@@ -16,6 +16,7 @@ import {
   describeReminderErrorCode,
   describeReminderFailure,
 } from "../reminder-error";
+import { esPruebaDeCobro, esRechazoPorPago } from "../billing-evidence";
 
 /* ─────────────── parseWaError ─────────────── */
 
@@ -143,4 +144,36 @@ test("sin nada reconocible devuelve null (la UI enseña el crudo, no un invento)
   assert.equal(describeReminderError("algo rarísimo"), null);
   assert.equal(describeReminderError(null), null);
   assert.equal(describeReminderFailure({}), null);
+});
+
+/* ─────────────── ws1-t2: evidencia de cobro en los status del webhook ─────────────── */
+
+test("esRechazoPorPago: solo `failed` con 131042 (número o texto)", () => {
+  assert.equal(esRechazoPorPago({ status: "failed", errors: [{ code: 131042 }] }), true);
+  assert.equal(esRechazoPorPago({ status: "FAILED", errors: [{ code: "131042" }] }), true);
+  assert.equal(esRechazoPorPago({ status: "failed", errors: [{ code: 131026 }] }), false);
+  assert.equal(esRechazoPorPago({ status: "failed", errors: [{ code: 131047 }] }), false);
+  assert.equal(esRechazoPorPago({ status: "failed" }), false);
+  assert.equal(esRechazoPorPago({ status: "sent", errors: [{ code: 131042 }] }), false);
+  assert.equal(esRechazoPorPago(null), false);
+  assert.equal(esRechazoPorPago("failed"), false);
+});
+
+test("esPruebaDeCobro: sent/delivered/read con pricing cobrable; nada sin pricing ni gratis", () => {
+  const cobrada = { billable: true, pricing_model: "PMP", category: "utility", type: "regular" };
+  assert.equal(esPruebaDeCobro({ status: "sent", pricing: cobrada }), true);
+  assert.equal(esPruebaDeCobro({ status: "delivered", pricing: cobrada }), true);
+  assert.equal(esPruebaDeCobro({ status: "read", pricing: cobrada }), true);
+  // Solo uno de los dos indicadores (Meta ha ido cambiando el formato).
+  assert.equal(esPruebaDeCobro({ status: "delivered", pricing: { billable: true, category: "marketing" } }), true);
+  assert.equal(esPruebaDeCobro({ status: "delivered", pricing: { type: "regular", category: "utility" } }), true);
+  // Gratis: texto en ventana, o plantilla de utilidad dentro de la ventana.
+  assert.equal(esPruebaDeCobro({ status: "delivered", pricing: { billable: false, category: "service", type: "free_customer_service" } }), false);
+  assert.equal(esPruebaDeCobro({ status: "delivered", pricing: { billable: false, category: "utility", type: "free_entry_point" } }), false);
+  // Sin pricing no se sabe nada → no es prueba.
+  assert.equal(esPruebaDeCobro({ status: "delivered" }), false);
+  // Un failed nunca es prueba, aunque traiga pricing.
+  assert.equal(esPruebaDeCobro({ status: "failed", pricing: cobrada, errors: [{ code: 131042 }] }), false);
+  assert.equal(esPruebaDeCobro({ status: "sent", pricing: cobrada, errors: [{ code: 1 }] }), false);
+  assert.equal(esPruebaDeCobro(undefined), false);
 });

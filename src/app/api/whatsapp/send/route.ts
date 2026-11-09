@@ -105,7 +105,7 @@ export async function POST(req: NextRequest) {
   });
 
   try {
-    await sendWhatsAppLogged({
+    const meta = await sendWhatsAppLogged({
       clinic,
       to: appt.patient.phone,
       body,
@@ -124,7 +124,19 @@ export async function POST(req: NextRequest) {
     });
     await prisma.appointment.update({ where: { id: appointmentId }, data: { reminderSent: true } });
     await prisma.whatsAppReminder.create({
-      data: { clinicId, appointmentId, type: "MANUAL", status: WA_REMINDER_STATUS.SENT, sentAt: new Date(), scheduledFor: new Date() },
+      data: {
+        clinicId,
+        appointmentId,
+        type: "MANUAL",
+        status: WA_REMINDER_STATUS.SENT,
+        sentAt: new Date(),
+        scheduledFor: new Date(),
+        // ws1-t2 — que Meta acepte NO es que llegue: el 131042 / 131026 llega
+        // después por el webhook y solo trae el wamid. Sin guardarlo (como ya
+        // hace la cola), markReminderFailedByWamid no encontraba esta fila y
+        // el recordatorio manual se quedaba en «enviado» para siempre.
+        ...(wamidDe(meta) ? { payload: { wamid: wamidDe(meta) } } : {}),
+      },
     });
     return NextResponse.json({ success: true });
   } catch (err: any) {
@@ -133,4 +145,10 @@ export async function POST(req: NextRequest) {
     });
     return NextResponse.json({ error: err.message }, { status: 500 });
   }
+}
+
+/** El wamid que devolvió Meta al aceptar el envío, o null. */
+function wamidDe(meta: unknown): string | null {
+  const id = (meta as { messages?: Array<{ id?: unknown }> } | null)?.messages?.[0]?.id;
+  return typeof id === "string" && id.length > 0 ? id : null;
 }
