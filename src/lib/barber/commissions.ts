@@ -326,6 +326,13 @@ export interface CommissionLine {
   kind: CommissionLineKind;
   qty: number;
   unitPrice: Prisma.Decimal | number | string;
+  /**
+   * Descuento que SOLO toca servicios (la línea «Cupón · CÓDIGO», idea 16:
+   * el cupón nunca aplica a productos). Con % de productos aparte (idea 25)
+   * baja entera la base de servicios en vez de repartirse por peso. Sin % de
+   * productos no cambia nada (los productos no están en la base).
+   */
+  servicesOnly?: boolean;
 }
 
 export function lineTotal(line: { qty: number; unitPrice: Prisma.Decimal | number | string }): Money {
@@ -430,7 +437,8 @@ export function computeCommissionSplit(
   for (const line of lines) {
     const t = lineTotal(line);
     if (line.kind === "product") products = products.plus(t);
-    else if (line.kind === "adjustment" && t.isNegative()) discounts = discounts.plus(t);
+    else if (line.kind === "adjustment" && t.isNegative() && !line.servicesOnly) discounts = discounts.plus(t);
+    // Servicios, líneas libres positivas y el cupón (descuento solo de servicios).
     else services = services.plus(t);
   }
   const gross = services.plus(products);

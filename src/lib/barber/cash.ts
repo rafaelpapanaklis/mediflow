@@ -151,7 +151,7 @@ import {
   type CouponPublicRule,
   type SaleCouponPlan,
 } from "@/lib/barber/cupones-tx";
-import { couponLineDescription } from "@/lib/barber/cupones-core";
+import { couponLineDescription, isCouponLine } from "@/lib/barber/cupones-core";
 import {
   cashMovementsReady,
   forgetIfCajaSqlGone,
@@ -1992,7 +1992,14 @@ export async function createSale(
           // Rafael, 14-nov-2026): SÍ comisiona, sobre el precio normal del
           // servicio. Solo cambia la base de comisión; la línea del ticket y
           // el ingreso de la barbería siguen en $0.
-          .map((b) => ({ kind: b.kind, qty: b.qty, unitPrice: b.commissionUnitPrice ?? b.unitPrice }));
+          // El cupón (idea 16) solo descuenta servicios: con % de productos
+          // (idea 25) baja solo la base de servicios.
+          .map((b) => ({
+            kind: b.kind,
+            qty: b.qty,
+            unitPrice: b.commissionUnitPrice ?? b.unitPrice,
+            servicesOnly: b.kind === "adjustment" && isCouponLine(b.description),
+          }));
         // % de productos aparte (ws6-t5 · idea 25): solo con su SQL pegado y
         // cobrando por Comisión. Vacío (null) = como hoy.
         const productCommissionPct =
