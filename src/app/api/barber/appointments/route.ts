@@ -7,6 +7,7 @@
 // así se valida contra getAccessibleBranchIds().
 // ═══════════════════════════════════════════════════════════════════════
 import { NextResponse } from "next/server";
+import { sincronizarCitaGoogleEnSegundoPlano } from "@/lib/barber/google-calendar";
 import { prisma } from "@/lib/prisma";
 import { hasBarberPermission } from "@/lib/barber/permissions";
 import {
@@ -218,6 +219,8 @@ export async function POST(req: Request) {
       });
     });
 
+    // Google Calendar del barbero (idea 14): tras guardar; nunca tumba el alta.
+    await sincronizarCitaGoogleEnSegundoPlano(shopId, created.id);
     return NextResponse.json({ appointment: toAppointmentDTO(created) }, { status: 201 });
   } catch (err) {
     if (isBarberOverlapError(err)) {

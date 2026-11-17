@@ -75,6 +75,7 @@ import {
   type BarberBotSkipReason,
   type BarberBotSpend,
 } from "@/lib/barber/bot-core";
+import { sincronizarCitaGoogleEnSegundoPlano } from "@/lib/barber/google-calendar";
 
 export * from "@/lib/barber/bot-core";
 
@@ -1448,6 +1449,8 @@ async function toolCancelar(ctx: ToolCtx, input: Record<string, unknown>): Promi
       data: reminderInvalidationData("CANCELLED"),
     });
   });
+  // Google Calendar del barbero (idea 14): sale de su calendario.
+  await sincronizarCitaGoogleEnSegundoPlano(ctx.shop.id, appt.id);
 
   ctx.effects.cancelled.push(shortReference(appt.id));
   ctx.effects.summary.push(`❌ Tu cita ${shortReference(appt.id)} quedó cancelada.`);
@@ -1583,6 +1586,8 @@ async function toolReagendar(ctx: ToolCtx, input: Record<string, unknown>): Prom
     }
     throw err;
   }
+  // Google Calendar (idea 14): nueva hora (y quizá otro barbero).
+  await sincronizarCitaGoogleEnSegundoPlano(ctx.shop.id, appt.id);
 
   ctx.effects.rescheduled.push(shortReference(appt.id));
   ctx.effects.summary.push(

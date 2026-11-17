@@ -8,6 +8,7 @@
 // entrada NO se marca atendida (todo va en una transacción).
 // ═══════════════════════════════════════════════════════════════════════
 import { NextResponse } from "next/server";
+import { sincronizarCitaGoogleEnSegundoPlano } from "@/lib/barber/google-calendar";
 import { prisma } from "@/lib/prisma";
 import { panelPhone } from "@/lib/barber/telefono-panel";
 import { hasBarberPermission } from "@/lib/barber/permissions";
@@ -198,6 +199,9 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
       });
       return { walkIn, appointment: full };
     });
+
+    // Google Calendar (idea 14): la visita de la fila también es una cita del barbero.
+    await sincronizarCitaGoogleEnSegundoPlano(shopId, result.appointment.id);
 
     return NextResponse.json({
       walkIn: toWalkInDTO(result.walkIn),

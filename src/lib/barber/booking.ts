@@ -42,6 +42,7 @@ import {
   type BusyInterval,
 } from "@/lib/barber/booking-core";
 import { barberiaTieneWhatsApp } from "@/lib/barber/wa-conectado";
+import { sincronizarCitaGoogleEnSegundoPlano } from "@/lib/barber/google-calendar";
 // Qué es una «solicitud»: PENDIENTE con origen web (PUBLIC) o bot (WHATSAPP).
 // Mismo criterio que los recordatorios y el «CONFIRMAR» del cliente.
 import { BARBER_REQUEST_SOURCES } from "@/lib/barber/whatsapp-core";
@@ -1028,6 +1029,9 @@ export async function createPublicBooking(
       await notifyBookingCreated({ barbershopId: shop.id, appointmentId: created.id, policy });
     }
 
+    // Google Calendar del barbero (idea 14). Nunca tumba la reserva.
+    await sincronizarCitaGoogleEnSegundoPlano(shop.id, created.id);
+
     return {
       ok: true,
       duplicate: false,
@@ -1276,6 +1280,8 @@ export async function resolveBookingRequest(args: {
       startAt: current.startAt,
     });
   }
+  // Google Calendar (idea 14): aprobada = sin «por confirmar»; rechazada = se borra.
+  await sincronizarCitaGoogleEnSegundoPlano(current.barbershopId, current.id);
   return { ok: true, status: target, notified };
 }
 
