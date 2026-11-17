@@ -10,6 +10,7 @@ import { AdminDenied, AdminFrame } from "@/components/barber/team/admin-frame";
 import { BarbersClient } from "@/components/barber/team/barbers-client";
 import { prisma } from "@/lib/prisma";
 import { salaryReady } from "@/lib/barber/sueldo";
+import { productCommissionReady } from "@/lib/barber/comision-productos";
 
 /**
  * /barber/barberos — fichas del profesional.
@@ -28,12 +29,14 @@ export default async function Page() {
   }
 
   const scope = await getBranchScopeFromCookie(ctx);
-  const [barbers, seat, branches, sueldoListo] = await Promise.all([
+  const [barbers, seat, branches, sueldoListo, productosListo] = await Promise.all([
     listBarbers(ctx, scope.branchIds),
     getBarberSeatLimit(ctx),
     listBranchOptions(ctx),
     // Sin sql/barber_sueldo.sql pegado, «Sueldo» se ve como hoy (sin monto).
     salaryReady(prisma),
+    // Sin sql/barber_comision_productos.sql pegado, no hay % de productos (idea 25).
+    productCommissionReady(prisma),
   ]);
 
   return (
@@ -45,6 +48,7 @@ export default async function Page() {
         activeBranchId={scope.activeId}
         isConsolidated={scope.isConsolidated}
         salaryReady={sueldoListo}
+        productPctReady={productosListo}
         canManageTeam={hasBarberPermission(permUser, "team.manage")}
       />
     </AdminFrame>

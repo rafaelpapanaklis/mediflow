@@ -31,6 +31,13 @@ export const BARBER_PERMISSIONS = [
   // (comida, permiso). Ninguno de los dos toca el horario recurrente.
   { key: "timeoff.manage", label: "Poner y quitar bloqueos de cualquiera" },
   { key: "timeoff.own", label: "Poner y quitar sus propios bloqueos" },
+  // Checador (ws6-t5 · idea 26, 17-nov): el barbero marca SU entrada y
+  // salida; Recepción puede marcar por cualquiera (queda quién lo hizo); el
+  // reporte de todos es de Dueño/Encargado; corregir, solo ellos y con nota.
+  { key: "timeclock.own", label: "Marcar su entrada y salida (checador)" },
+  { key: "timeclock.punch", label: "Marcar entrada y salida de cualquier barbero" },
+  { key: "timeclock.view", label: "Ver horas y retardos de todos" },
+  { key: "timeclock.edit", label: "Corregir marcas del checador y la tolerancia" },
   { key: "walkin.manage", label: "Operar la fila virtual" },
   { key: "requests.manage", label: "Atender solicitudes de reserva" },
   { key: "cash.view", label: "Ver caja" },
@@ -113,8 +120,10 @@ export const BARBER_ROLE_DEFAULT_PERMISSIONS: Record<BarberRole, BarberPermissio
     "whatsapp.send",
     // Bloqueos sí, horarios no (L3 ronda 2).
     "timeoff.manage",
+    // Checador (idea 26): marca por el barbero que llega; no ve el reporte ni corrige.
+    "timeclock.punch",
   ],
-  BARBER: ["agenda.view", "clients.view", "walkin.manage", "commissions.view", "timeoff.own"],
+  BARBER: ["agenda.view", "clients.view", "walkin.manage", "commissions.view", "timeoff.own", "timeclock.own"],
 };
 
 /**
@@ -132,6 +141,8 @@ export const BARBER_PERMISSION_IMPLIES: Partial<Record<BarberPermissionKey, Barb
   // se lee con commissions.view. Con «Administrar» sin «Ver», el pago SÍ se
   // guardaba y la respuesta era un 403: la pantalla decía que falló.
   "commissions.manage": ["commissions.view"],
+  // Quien corrige marcas necesita verlas.
+  "timeclock.edit": ["timeclock.view"],
 };
 
 /**
@@ -229,6 +240,41 @@ export function canMarkCommissionsPaid(user: {
   permissionsOverride?: string[] | null;
 }): boolean {
   return user.role !== "BARBER" && hasBarberPermission(user, "commissions.manage");
+}
+
+/**
+ * Qué puede hacer esta persona en el Checador (ws6-t5 · idea 26). Puro.
+ *   punchAll   → marcar por cualquier barbero de la sede (Recepción y arriba).
+ *   ownBarberId→ su ficha, si tiene timeclock.own y está ligada: marca y ve SOLO lo suyo.
+ *   viewAll    → reporte de horas y retardos de todos.
+ *   correct    → corregir/anular/agregar marcas y cambiar la tolerancia:
+ *                timeclock.edit Y rol Dueño o Encargado («solo Dueño/Encargado»,
+ *                decisión de Rafael), aunque a alguien más se le diera a mano.
+ */
+export interface TimeclockAccess {
+  punchAll: boolean;
+  ownBarberId: string | null;
+  viewAll: boolean;
+  correct: boolean;
+}
+
+export function timeclockAccess(user: {
+  role: BarberRole;
+  permissionsOverride?: string[] | null;
+  ownBarberId: string | null;
+}): TimeclockAccess {
+  const set = resolveBarberPermissions(user.role, user.permissionsOverride);
+  return {
+    punchAll: set.has("timeclock.punch"),
+    ownBarberId: set.has("timeclock.own") && user.ownBarberId ? user.ownBarberId : null,
+    viewAll: set.has("timeclock.view"),
+    correct: (user.role === "OWNER" || user.role === "MANAGER") && set.has("timeclock.edit"),
+  };
+}
+
+/** ¿Entra a la pantalla del Checador? (algo puede marcar o ver). */
+export function canOpenTimeclock(a: TimeclockAccess): boolean {
+  return a.punchAll || a.viewAll || a.correct || a.ownBarberId !== null;
 }
 
 /** Error tipado que lanzan los asserts; las APIs lo mapean a 403. */

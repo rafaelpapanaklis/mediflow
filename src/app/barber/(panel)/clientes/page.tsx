@@ -5,6 +5,7 @@ import { getBarberPlan } from "@/lib/barber/plans";
 import { getBarberDict, getBarberT, resolveBarberLocale } from "@/i18n/dictionaries/barber";
 import type { Dictionary } from "@/i18n/t";
 import { listBarberClients } from "@/lib/barber/clients";
+import { listTags, tagsReady } from "@/lib/barber/etiquetas";
 import { clientsViewScope, scopeUserFromCtx } from "@/lib/barber/own-visits";
 import { BarberClientsScreen } from "@/components/barber/clients/clients-screen";
 
@@ -42,7 +43,12 @@ export default async function Page() {
 
   // El rol Barbero recibe SOLO sus clientes: el recorte va dentro de
   // listBarberClients, igual para esta carga que para la API.
-  const initial = await listBarberClients(ctx, { filter: "all", page: 1 });
+  const [initial, etiquetasListas] = await Promise.all([
+    listBarberClients(ctx, { filter: "all", page: 1 }),
+    // Etiquetas (idea 18): sin sql/barber_etiquetas.sql, ni filtro ni chips.
+    tagsReady(),
+  ]);
+  const initialTags = etiquetasListas ? await listTags(ctx) : [];
 
   return (
     <BarberClientsScreen
@@ -52,6 +58,8 @@ export default async function Page() {
       initial={initial}
       canEdit={hasBarberPermission(permUser, "clients.edit")}
       canEditSettings={hasBarberPermission(permUser, "settings.edit")}
+      tagsReady={etiquetasListas}
+      initialTags={initialTags}
     />
   );
 }

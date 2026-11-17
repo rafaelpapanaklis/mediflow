@@ -23,6 +23,9 @@ import {
 } from "@/lib/barber/types";
 import type { BarberContext } from "@/lib/barber-auth";
 import { clientsViewScope, scopeClientsWhere, scopeUserFromCtx } from "@/lib/barber/own-visits";
+// Etiquetas de cliente (ws6-t5 · idea 18): SQL crudo que degrada (sin la tabla, ni filtro ni chips).
+import { clientIdsWithTag, tagsForClients } from "@/lib/barber/etiquetas";
+import type { ClientTag } from "@/lib/barber/etiquetas-core";
 
 /**
  * Recorte de clientes por quién pregunta (G1): el rol Barbero ve SOLO los
@@ -617,6 +620,8 @@ export interface BarberClientListItem extends BarberClientDTO {
   rewardAvailable: boolean;
   /** Día del mes del cumpleaños (solo se llena en la vista de cumpleaños). */
   birthdayDay: number | null;
+  /** Etiquetas del cliente (idea 18); ausente o [] sin etiquetas o sin SQL. */
+  tags?: ClientTag[];
 }
 
 export interface BarberClientListResult {
@@ -669,6 +674,8 @@ export interface ListClientsArgs {
   page?: number;
   /** Mes 1-12 para la vista de cumpleaños. Default: el mes de hoy. */
   month?: number;
+  /** Solo los clientes con esta etiqueta (idea 18). Se combina con la pestaña y la búsqueda. */
+  tagId?: string;
 }
 
 export async function listBarberClients(
@@ -716,6 +723,15 @@ export async function listBarberClients(
     where.id = { in: birthdayOrder };
     where.blockedAt = null;
   }
+  // Etiqueta (idea 18): se cruza con lo anterior. Una etiqueta de otra sede
+  // (o sin el SQL) no deja ver nada: lista vacía, nunca «todos».
+  if (args.tagId) {
+    const tagged = await clientIdsWithTag(barbershopId, args.tagId);
+    const keep = birthdayOrder ? (tagged ?? []).filter((id) => birthdayOrder!.includes(id)) : tagged ?? [];
+    if (keep.length === 0) return { items: [], total: 0, page: 1, pageSize: CLIENTS_PAGE_SIZE, config };
+    where.id = { in: keep };
+  }
+
   // filter === "all": los BLOQUEADOS SÍ salen (con su distintivo). Si se
   // escondieran, buscar el teléfono del que nunca llega no daría resultado y
   // el mostrador lo volvería a sentar sin ver el aviso — justo lo contrario
@@ -758,7 +774,7 @@ export async function listBarberClients(
   }
 
   const ids = rows.map((r) => r.id);
-  const [memberships, tallies] = await Promise.all([
+  const [memberships, tallies, tagsById] = await Promise.all([
     ids.length
       ? prisma.barberClientMembership.findMany({
           where: {
@@ -771,6 +787,10 @@ export async function listBarberClients(
         })
       : Promise.resolve([] as Array<{ clientId: string }>),
     tallyVisitsForClients(barbershopId, ids),
+    tagsForClients(barbershopId, ids).catch((e) => {
+      console.warn("[barber/clients] no se pudieron leer las etiquetas:", (e as Error).message);
+      return new Map<string, ClientTag[]>();
+    }),
   ]);
   const withMembership = new Set(memberships.map((m) => m.clientId));
 
@@ -844,6 +864,7 @@ export async function listBarberClients(
       hasMembership: withMembership.has(row.id),
       rewardAvailable: config.loyaltyEnabled && loyaltyCount >= config.loyaltyThreshold,
       birthdayDay: row.birthday ? row.birthday.getUTCDate() : null,
+      tags: tagsById.get(row.id) ?? [],
     };
   });
 

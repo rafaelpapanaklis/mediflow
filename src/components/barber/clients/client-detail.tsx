@@ -1,5 +1,7 @@
 "use client";
 
+import { ClientTagsLine } from "./client-tags";
+import type { ClientTag, ClientTagWithCount } from "@/lib/barber/etiquetas-core";
 import { mxTenDigits } from "@/lib/phone-mx";
 import { ChatClienteLink } from "../wa-chat";
 import { splitStoredPhone, telHref } from "@/lib/barber/telefono-panel";
@@ -136,6 +138,8 @@ export interface ClientDetailProps {
   membershipStripeReady?: boolean;
   /** Sub-árbol barber.membresias (el diálogo «Vender membresía» de Membresías). */
   membresiasDict?: Dictionary;
+  /** Etiquetas (idea 18): las de la sede y las suyas. null/ausente = sin sql/barber_etiquetas.sql. */
+  tagsInfo?: { all: ClientTagWithCount[]; mine: ClientTag[] } | null;
 }
 
 function sortPhotos(list: BarberVisitPhotoView[]): BarberVisitPhotoView[] {
@@ -175,6 +179,7 @@ export function BarberClientDetailScreen({
   membershipPlans = [],
   membershipStripeReady = false,
   membresiasDict,
+  tagsInfo = null,
 }: ClientDetailProps) {
   const t = useBarberT(dict);
   const cobrosT = useBarberT(cobrosDict ?? {});
@@ -493,6 +498,9 @@ export function BarberClientDetailScreen({
                 </span>
                 <StarsMini stars={starsView} loyalty={loyalty} t={t} />
               </div>
+              {tagsInfo ? (
+                <ClientTagsLine clientId={client.id} initialAll={tagsInfo.all} initialMine={tagsInfo.mine} canEdit={canEdit} t={t} />
+              ) : null}
             </div>
 
             <div className={f.actions}>

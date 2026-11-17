@@ -14,6 +14,7 @@ import {
   Search,
   Settings2,
   Star,
+  Tag,
   UserPlus,
   Users,
   X,
@@ -38,6 +39,8 @@ import {
   useToast,
 } from "./ui";
 import { BonosModal } from "./bonos-modal";
+import { TagChip, TagsManager } from "./client-tags";
+import type { ClientTagWithCount } from "@/lib/barber/etiquetas-core";
 import { starsT } from "@/components/barber/stars/stars-card";
 
 /**
@@ -68,6 +71,9 @@ export interface ClientsScreenProps {
   canEditSettings: boolean;
   /** Sub-árbol barber.estrellas (editor de bonos). */
   starsDict?: Dictionary;
+  /** ¿Ya se pegó sql/barber_etiquetas.sql? Sin él no hay filtro ni chips (idea 18). */
+  tagsReady?: boolean;
+  initialTags?: ClientTagWithCount[];
 }
 
 export function BarberClientsScreen({
@@ -77,6 +83,8 @@ export function BarberClientsScreen({
   canEdit,
   canEditSettings,
   starsDict,
+  tagsReady = false,
+  initialTags = [],
 }: ClientsScreenProps) {
   const t = useBarberT(dict);
   const router = useRouter();
@@ -87,6 +95,10 @@ export function BarberClientsScreen({
   const [filter, setFilter] = useState<BarberClientListFilter>("all");
   const [page, setPage] = useState(1);
   const [month, setMonth] = useState(new Date().getUTCMonth() + 1);
+  // Etiquetas (idea 18): filtro ("" = todas) y el administrador del catálogo.
+  const [tagFilter, setTagFilter] = useState("");
+  const [tags, setTags] = useState<ClientTagWithCount[]>(initialTags);
+  const [showTags, setShowTags] = useState(false);
 
   const [data, setData] = useState<BarberClientListResult>(initial);
   const [loading, setLoading] = useState(false);
@@ -132,6 +144,7 @@ export function BarberClientsScreen({
       const params = new URLSearchParams({ filter, page: String(page) });
       if (debounced) params.set("q", debounced);
       if (filter === "birthday") params.set("month", String(month));
+      if (tagFilter) params.set("tagId", tagFilter);
       const res = await fetch(`/api/barber/clients?${params.toString()}`);
       if (mine !== seq.current) return;
       if (!res.ok) {
@@ -150,7 +163,7 @@ export function BarberClientsScreen({
     // toast.show y t son estables; se omiten a propósito para no recargar
     // la lista cada vez que cambia un mensaje efímero.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [debounced, filter, page, month]);
+  }, [debounced, filter, page, month, tagFilter]);
 
   useEffect(() => {
     if (firstRun.current) {
@@ -162,7 +175,7 @@ export function BarberClientsScreen({
 
   useEffect(() => {
     setPage(1);
-  }, [debounced, filter, month]);
+  }, [debounced, filter, month, tagFilter]);
 
   const pages = Math.max(1, Math.ceil(data.total / data.pageSize));
   const monthName = t(`months.${month}`);
@@ -204,6 +217,12 @@ export function BarberClientsScreen({
                 >
                   <Star size={14} />
                   {st("bonos.cta")}
+                </button>
+              ) : null}
+              {tagsReady && canEdit ? (
+                <button type="button" className={s.btn} onClick={() => setShowTags(true)} data-accion="etiquetas">
+                  <Tag size={14} />
+                  {t("tags.manage")}
                 </button>
               ) : null}
               {canEditSettings ? (
@@ -278,6 +297,24 @@ export function BarberClientsScreen({
                 );
               })}
             </div>
+            {/* Etiquetas (idea 18): se combina con la pestaña y la búsqueda. */}
+            {tagsReady && tags.length > 0 ? (
+              <select
+                className={s.select}
+                style={{ width: "auto", maxWidth: "100%" }}
+                value={tagFilter}
+                aria-label={t("tags.filterLabel")}
+                onChange={(e) => setTagFilter(e.target.value)}
+                data-filtro-etiqueta
+              >
+                <option value="">{t("tags.filterAll")}</option>
+                {tags.map((tag) => (
+                  <option key={tag.id} value={tag.id}>
+                    {tag.name} ({tag.clients})
+                  </option>
+                ))}
+              </select>
+            ) : null}
           </div>
         </section>
 
@@ -334,7 +371,7 @@ export function BarberClientsScreen({
               <span className={s.emptyIcon}>
                 <Users size={20} />
               </span>
-              <span>{debounced ? t("empty.search") : t(`empty.${filter}`)}</span>
+              <span>{debounced ? t("empty.search") : tagFilter ? t("tags.emptyFiltered") : t(`empty.${filter}`)}</span>
             </div>
           ) : (
             <>
@@ -378,6 +415,20 @@ export function BarberClientsScreen({
 
       {/* Los diálogos viven FUERA de .page: ningún ancestro con
           container-type puede atrapar su position: fixed. */}
+      {showTags ? (
+        <TagsManager
+          open
+          onClose={() => setShowTags(false)}
+          tags={tags}
+          onChange={(next) => {
+            setTags(next);
+            // Si se borró la etiqueta del filtro, se vuelve a «todas».
+            if (tagFilter && !next.some((x) => x.id === tagFilter)) setTagFilter("");
+            else void load();
+          }}
+          t={t}
+        />
+      ) : null}
       {showNew ? (
         <NewClientModal
           t={t}
@@ -486,6 +537,9 @@ function ClientRow({
         </div>
 
         <div className={s.rowBadges}>
+          {(item.tags ?? []).map((tag) => (
+            <TagChip key={tag.id} tag={tag} small />
+          ))}
           {item.rewardAvailable ? (
             <Badge tone="brand">
               <Gift size={11} /> {t("badges.reward")}

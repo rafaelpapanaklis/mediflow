@@ -13,7 +13,8 @@ export type CampaignAudienceId =
   | "membershipExpiring"
   | "membershipExpired"
   | "loyaltyReward"
-  | "noShow";
+  | "noShow"
+  | "tagged";
 
 export type SkipReason = "optOut" | "blocked" | "noPhone" | "alreadySent" | "cooldown";
 
@@ -63,6 +64,8 @@ export interface AudiencePayload {
   audience: CampaignAudienceId;
   days: number | null;
   month: number | null;
+  /** Solo "tagged". */
+  tagId?: string | null;
   targets: CampaignTarget[];
   skipped: Record<SkipReason, number>;
   eligibleCount: number;
@@ -131,6 +134,8 @@ export interface CampaignLimits {
   inactiveDays: number;
   membershipExpiringDays: number;
   noShowMin: number;
+  /** Etiquetas de la sede para el público «por etiqueta» (idea 18). Ausente = sin sql/barber_etiquetas.sql. */
+  tags?: Array<{ id: string; name: string; color: string; clients: number }>;
   unitUsd: number;
 }
 

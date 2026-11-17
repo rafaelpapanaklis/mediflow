@@ -25,6 +25,7 @@ import { BARBER_NON_BLOCKING_STATUSES } from "@/lib/barber/agenda";
 import { getBarberPlan } from "@/lib/barber/plans";
 import { parseSalaryInput, type BarberSalary, type BarberSalaryPeriod, type SalaryInputError } from "@/lib/barber/sueldo-core";
 import { loadSalaries, salaryReady, saveSalary } from "@/lib/barber/sueldo";
+import { loadProductPcts, parseProductPctInput, productCommissionReady, saveProductPct } from "@/lib/barber/comision-productos";
 import { barberPlanHasFeature, isBarberUnlimited } from "@/lib/barber/plan-shared";
 import type { BarberCommissionType, BarberRole } from "@/lib/barber/types";
 import {
@@ -239,6 +240,11 @@ export interface BarberProfileRow {
    */
   salaryAmount: number | null;
   salaryPeriod: BarberSalaryPeriod | null;
+  /**
+   * % de comisión en PRODUCTOS (ws6-t5 · idea 25). null = vacío: los productos
+   * no le dan comisión, como hoy (o el SQL no está pegado).
+   */
+  productCommissionPct?: number | null;
 }
 
 export interface BarberProfileInput {
@@ -254,6 +260,8 @@ export interface BarberProfileInput {
   /** Opcionales (ws6-t6): monto vacío = sin sueldo. Ausentes = no se tocan. */
   salaryAmount?: unknown;
   salaryPeriod?: unknown;
+  /** Opcional (idea 25): vacío = como hoy. Ausente = no se toca. */
+  productCommissionPct?: unknown;
 }
 
 const BARBER_SELECT = {
@@ -310,6 +318,7 @@ function toBarberRow(r: BarberRowRaw): BarberProfileRow {
     noSchedule: r.isActive && (r._count?.schedules ?? 1) === 0,
     salaryAmount: null,
     salaryPeriod: null,
+    productCommissionPct: null,
   };
 }
 
@@ -333,18 +342,50 @@ async function salaryFromInput(input: BarberProfileInput): Promise<BarberSalary 
   return parsed.salary;
 }
 
-/** Pega el sueldo guardado a las filas (sin SQL pegado, quedan en null). */
-async function withSalaries(rows: BarberProfileRow[]): Promise<BarberProfileRow[]> {
-  if (rows.length === 0 || !(await salaryReady(prisma))) return rows;
-  const map = await loadSalaries(prisma, rows.map((r) => r.id));
-  return rows.map((r) => {
-    const sal = map.get(r.id) ?? null;
-    return sal ? { ...r, salaryAmount: sal.amount, salaryPeriod: sal.period } : r;
-  });
+/**
+ * % de productos que pidió el formulario (idea 25): undefined = no lo tocó (o
+ * el SQL no está pegado: se ignora y todo sigue como hoy). Lanza 400 claro.
+ */
+async function productPctFromInput(input: BarberProfileInput): Promise<number | null | undefined> {
+  if (input.productCommissionPct === undefined) return undefined;
+  if (!(await productCommissionReady(prisma))) return undefined;
+  const parsed = parseProductPctInput(input.productCommissionPct);
+  if (!parsed.ok) {
+    throw new BarberAdminError(
+      parsed.error === "range"
+        ? "El porcentaje de productos va de 0 a 100."
+        : "El porcentaje de productos debe ser un número (por ejemplo 10 o 12.5). Déjalo vacío para que los productos no le den comisión.",
+      400,
+    );
+  }
+  return parsed.value;
 }
 
-async function saveAndReturn(row: BarberProfileRow, salary: BarberSalary | null | undefined): Promise<BarberProfileRow> {
+/** Pega el sueldo y el % de productos guardados a las filas (sin SQL pegado, quedan en null). */
+async function withSalaries(rows: BarberProfileRow[]): Promise<BarberProfileRow[]> {
+  if (rows.length === 0) return rows;
+  let out = rows;
+  if (await salaryReady(prisma)) {
+    const map = await loadSalaries(prisma, rows.map((r) => r.id));
+    out = out.map((r) => {
+      const sal = map.get(r.id) ?? null;
+      return sal ? { ...r, salaryAmount: sal.amount, salaryPeriod: sal.period } : r;
+    });
+  }
+  if (await productCommissionReady(prisma)) {
+    const pcts = await loadProductPcts(prisma, rows.map((r) => r.id));
+    out = out.map((r) => ({ ...r, productCommissionPct: pcts.get(r.id) ?? null }));
+  }
+  return out;
+}
+
+async function saveAndReturn(
+  row: BarberProfileRow,
+  salary: BarberSalary | null | undefined,
+  productPct?: number | null,
+): Promise<BarberProfileRow> {
   if (salary !== undefined) await saveSalary(prisma, row.id, salary);
+  if (productPct !== undefined) await saveProductPct(prisma, row.id, productPct);
   return (await withSalaries([row]))[0];
 }
 
@@ -477,6 +518,7 @@ export async function createBarberProfile(
   const barbershopId = await targetBranchId(ctx, input.barbershopId);
   const pay = payFields(input);
   const salary = await salaryFromInput(input);
+  const productPct = await productPctFromInput(input);
 
   const last = await prisma.barber.findFirst({
     where: { barbershopId },
@@ -498,7 +540,7 @@ export async function createBarberProfile(
     select: BARBER_SELECT,
   });
   await heredarHorarioDelLocal(barbershopId, created.id, created.isActive === true);
-  return saveAndReturn(toBarberRow(created as BarberRowRaw), salary);
+  return saveAndReturn(toBarberRow(created as BarberRowRaw), salary, productPct);
 }
 
 /**
@@ -558,6 +600,7 @@ export async function updateBarberProfile(
   if (!current) throw new BarberAdminError("Barbero no encontrado.", 404);
   // Sueldo: se valida ANTES de escribir nada (ws6-t6).
   const salary = await salaryFromInput(input);
+  const productPct = await productPctFromInput(input);
 
   // Cambio de sede (L3 ronda 2, D4): solo sin citas futuras. Si las tiene, se
   // dice cuántas y no se mueve nada (las citas son de la sede donde se apartaron).
@@ -631,7 +674,7 @@ export async function updateBarberProfile(
       }),
       prisma.barber.update({ where: { id: barberId }, data, select: BARBER_SELECT }),
     ]);
-    return saveAndReturn(toBarberRow(updated as BarberRowRaw), salary);
+    return saveAndReturn(toBarberRow(updated as BarberRowRaw), salary, productPct);
   }
 
   const updated = await prisma.barber.update({
@@ -639,7 +682,7 @@ export async function updateBarberProfile(
     data,
     select: BARBER_SELECT,
   });
-  return saveAndReturn(toBarberRow(updated as BarberRowRaw), salary);
+  return saveAndReturn(toBarberRow(updated as BarberRowRaw), salary, productPct);
 }
 
 /** «Tiene 3 citas próximas…»: el porqué de no moverlo de sede (puro, probado). */

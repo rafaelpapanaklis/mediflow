@@ -382,6 +382,8 @@ export const BARBER_NAV_ITEMS: BarberNavItemDef[] = [
   { key: "inicio", href: "/barber/inicio", icon: "home", section: "operacion", permission: null, featureKey: null },
   { key: "agenda", href: "/barber/agenda", icon: "calendar", section: "operacion", permission: "agenda.view", featureKey: "agenda" },
   { key: "fila", href: "/barber/fila", icon: "timer", section: "operacion", permission: "walkin.manage", featureKey: "walkinQueue" },
+  // Checador (ws6-t5 · idea 26): quien marca lo suyo, quien marca por otros o quien ve el reporte.
+  { key: "checador", href: "/barber/checador", icon: "clock", section: "operacion", permission: null, featureKey: null, anyPermission: ["timeclock.own", "timeclock.punch", "timeclock.view", "timeclock.edit"] },
   { key: "solicitudes", href: "/barber/solicitudes", icon: "inbox", section: "operacion", permission: "requests.manage", featureKey: "publicBooking" },
   { key: "clientes", href: "/barber/clientes", icon: "users", section: "operacion", permission: "clients.view", featureKey: "clients" },
   // Mensajes (15-nov, pedido de Rafael): la bandeja de WhatsApp sale de la

@@ -1,0 +1,94 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   /barber/checador — tablero de hoy + semana (ws6-t5 · idea 26).
+   Tarjetas que se acomodan solas: en celular (390 px) una columna, sin
+   scroll lateral. Responsive con @container (regla del repo).
+   ═══════════════════════════════════════════════════════════════════════ */
+
+.barber-shell .bchk-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: 12px;
+}
+
+.barber-shell .bchk-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--border-soft);
+  border-radius: 12px;
+  background: var(--bg-elev);
+}
+
+.barber-shell .bchk-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.barber-shell .bchk-name { font-weight: 700; color: var(--text-1); font-size: 15px; }
+
+.barber-shell .bchk-punch {
+  width: 100%;
+  min-height: 44px;
+  font-size: 15px;
+}
+
+.barber-shell .bchk-week { display: flex; flex-direction: column; gap: 14px; }
+
+.barber-shell .bchk-barber {
+  border: 1px solid var(--border-soft);
+  border-radius: 12px;
+  background: var(--bg-elev);
+  overflow: hidden;
+}
+
+.barber-shell .bchk-barber__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.barber-shell .bchk-day {
+  display: grid;
+  grid-template-columns: minmax(84px, 1fr) minmax(110px, 1.4fr) minmax(70px, 0.8fr) minmax(90px, 1fr);
+  gap: 8px;
+  align-items: start;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border-soft);
+  font-size: 13px;
+}
+.barber-shell .bchk-day:last-child { border-bottom: 0; }
+
+.barber-shell .bchk-punches { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; grid-column: 1 / -1; }
+
+.barber-shell .bchk-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-soft);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12px;
+}
+.barber-shell button.bchk-pill { cursor: pointer; }
+.barber-shell button.bchk-pill:hover { background: var(--bg-hover); }
+.barber-shell .bchk-pill--void { text-decoration: line-through; opacity: 0.6; }
+
+.barber-shell .bchk-tol { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.barber-shell .bchk-tol .input-new { width: 90px; }
+
+.barber-shell .bchk-hist { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.barber-shell .bchk-hist li { list-style: none; border-bottom: 1px solid var(--border-soft); padding-bottom: 8px; }
+
+@container (max-width: 520px) {
+  .barber-shell .bchk-day { grid-template-columns: 1fr 1fr; }
+}

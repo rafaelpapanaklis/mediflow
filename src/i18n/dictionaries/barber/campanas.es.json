@@ -31,7 +31,15 @@
     "noShow": {
       "name": "Faltaron varias veces",
       "hint": "{count} faltas o más. Decide si les pides anticipo."
+    },
+    "tagged": {
+      "name": "Por etiqueta",
+      "hint": "Los clientes con la etiqueta que elijas (VIP, niño, barba…)."
     }
+  },
+  "tagged": {
+    "pick": "Etiqueta:",
+    "none": "Aún no tienes etiquetas. Créalas en Clientes → Etiquetas y pónselas a tus clientes."
   },
   "list": {
     "empty": "Nadie entra en esta lista ahora mismo. Es una buena noticia.",

@@ -149,7 +149,12 @@ export function ComisionesClient({
   const altaTxt = (r: CommissionSummaryRow) => (r.hiredInPeriod ? fmtHireDay(r.hiredInPeriod, locale) : null);
 
   const schemeLabel = (r: CommissionSummaryRow) =>
-    r.commissionType === "COMMISSION" ? t("comisiones.schemeCOMMISSION", { pct: r.commissionPct ?? 0 }) : t(`comisiones.scheme${r.commissionType}`);
+    r.commissionType === "COMMISSION"
+      ? t("comisiones.schemeCOMMISSION", { pct: r.commissionPct ?? 0 }) +
+        // Comisión por producto (idea 25): solo si tiene % de productos.
+        (r.productCommissionPct != null ? ` · ${t("comisiones.schemeProducts", { pct: r.productCommissionPct })}` : "")
+      : t(`comisiones.scheme${r.commissionType}`);
+  const anyProductPct = summary.rows.some((r) => r.commissionType === "COMMISSION" && r.productCommissionPct != null);
 
   return (
     <div className="bcaja-page bd-page">
@@ -189,6 +194,7 @@ export function ComisionesClient({
 
       <div className="bcaja-alert bcaja-alert--info">
         <strong>{t("comisiones.policy")}:</strong> {t(`comisiones.policy${summary.policy.base}`)} · {t("comisiones.policyHint")}
+        {anyProductPct ? <> {t("comisiones.policyHintProducts")}</> : null}
       </div>
 
       <CardNew title={fmtPeriod(summary.periodKey, locale)} noPad>
@@ -238,7 +244,15 @@ export function ComisionesClient({
                         <td className="bcaja-num" data-label={t("comisiones.colTickets")}>{r.ticketCount}</td>
                         <td className="bcaja-num" data-label={t("comisiones.colProduced")}>{fmtMoney(r.produced)}</td>
                         <td className="bcaja-num" data-label={t("comisiones.colBase")}>{fmtMoney(r.commissionBase)}</td>
-                        <td className="bcaja-num" data-label={t("comisiones.colCommission")}>{fmtMoney(r.commissionTotal)}</td>
+                        <td className="bcaja-num" data-label={t("comisiones.colCommission")}>
+                          {fmtMoney(r.commissionTotal)}
+                          {/* Idea 25: la parte de productos YA está dentro del total; solo se enseña. */}
+                          {r.productCommission != null && r.productCommission > 0 ? (
+                            <span className="bcaja-hint" style={{ display: "block", marginTop: 2 }} data-comision-productos>
+                              {t("comisiones.ofProducts", { amount: fmtMoney(r.productCommission) })}
+                            </span>
+                          ) : null}
+                        </td>
                         <td className="bcaja-num" data-label={t("comisiones.colTips")}>{fmtMoney(r.tips)}</td>
                         <td className="bcaja-num" data-label={t("comisiones.colRent")}>
                           {/* Sin renta en el periodo (no renta silla, o aún no estaba dado de alta): raya. */}
@@ -325,7 +339,7 @@ export function ComisionesClient({
                                         {e.coveredCut && <div className="bcaja-hint">{t("comisiones.entryCovered")}</div>}
                                       </td>
                                       <td className="bcaja-num">{fmtMoney(e.base)}</td>
-                                      <td className="bcaja-num">{fmtPct(e.pct)}</td>
+                                      <td className="bcaja-num">{fmtPct(e.pct)}{e.productPct != null ? <div className="bcaja-hint">{t("comisiones.entryProductPct", { pct: fmtPct(e.productPct) })}</div> : null}</td>
                                       <td className="bcaja-num">{fmtMoney(e.amount)}</td>
                                       <td className="bcaja-num">{fmtMoney(e.saleTip)}</td>
                                       <td>{e.paidAt ? <BadgeNew tone="success">{fmtDateTime(e.paidAt, tz)}</BadgeNew> : <BadgeNew tone="warning">{t("comisiones.statusPENDING")}</BadgeNew>}</td>

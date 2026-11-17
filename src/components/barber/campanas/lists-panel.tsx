@@ -58,6 +58,9 @@ export function ListsPanel({
   const [promoTouched, setPromoTouched] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [result, setResult] = useState<SendResult | null>(null);
+  // Público «por etiqueta» (idea 18): la etiqueta elegida (la primera por defecto).
+  const tagOptions = limits.tags ?? [];
+  const [tagId, setTagId] = useState<string>(tagOptions[0]?.id ?? "");
   const { saving, error, setError, run } = useSaving();
 
   const load = useCallback(
@@ -65,8 +68,9 @@ export function ListsPanel({
       setLoading(true);
       setLoadError(null);
       try {
+        const tagQuery = which === "tagged" ? `&tagId=${encodeURIComponent(tagId)}` : "";
         const payload = await apiCall<AudiencePayload>(
-          `/api/barber/campaigns?audience=${which}`,
+          `/api/barber/campaigns?audience=${which}${tagQuery}`,
         );
         setData(payload);
         // Se preselecciona la tanda completa: es lo que la barbería quiere
@@ -85,7 +89,7 @@ export function ListsPanel({
         setLoading(false);
       }
     },
-    [t],
+    [t, tagId],
   );
 
   useEffect(() => {
@@ -143,6 +147,7 @@ export function ListsPanel({
           confirmCost: totalUsd,
           month: data.month ?? undefined,
           days: data.days ?? undefined,
+          tagId: audience === "tagged" ? tagId : undefined,
         },
       });
       setResult(payload);
@@ -178,6 +183,31 @@ export function ListsPanel({
           </button>
         ))}
       </nav>
+
+      {audience === "tagged" ? (
+        tagOptions.length === 0 ? (
+          <Banner>{t("tagged.none")}</Banner>
+        ) : (
+          <label style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, fontSize: 14 }} data-publico-etiqueta>
+            <span>{t("tagged.pick")}</span>
+            <select
+              className="input-new"
+              style={{ width: "auto", maxWidth: "100%" }}
+              value={tagId}
+              onChange={(e) => {
+                setResult(null);
+                setTagId(e.target.value);
+              }}
+            >
+              {tagOptions.map((tag) => (
+                <option key={tag.id} value={tag.id}>
+                  {tag.name} ({tag.clients})
+                </option>
+              ))}
+            </select>
+          </label>
+        )
+      ) : null}
 
       {loadError ? <Banner tone="danger">{loadError}</Banner> : null}
 
