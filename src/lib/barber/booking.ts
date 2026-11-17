@@ -45,6 +45,10 @@ import { barberiaTieneWhatsApp } from "@/lib/barber/wa-conectado";
 // Qué es una «solicitud»: PENDIENTE con origen web (PUBLIC) o bot (WHATSAPP).
 // Mismo criterio que los recordatorios y el «CONFIRMAR» del cliente.
 import { BARBER_REQUEST_SOURCES } from "@/lib/barber/whatsapp-core";
+// Cupones (ws6-t1 regalo, idea 16): se apartan al reservar.
+import { BarberCajaError } from "@/lib/barber/commissions";
+import { COUPON_MESSAGES, normalizeCouponCode } from "@/lib/barber/cupones-core";
+import { couponsReady, reserveCouponForBookingTx } from "@/lib/barber/cupones-tx";
 
 /**
  * El núcleo PURO (parámetros del embudo, zona horaria, rejilla de huecos,
@@ -600,7 +604,9 @@ export type BookingErrorCode =
   /** Ya hay una cita viva de ese teléfono a esa hora, con OTRO nombre. */
   | "phoneConflict"
   /** Sin captcha verificado, la barbería llegó a BARBER_PUBLIC_NEW_PHONE_DAILY_CAP hoy. */
-  | "dailyCap";
+  | "dailyCap"
+  /** El cupón no existe, venció, se agotó, ya lo usó ese teléfono o no aplica (ws6-t1 regalo). */
+  | "couponInvalid";
 
 // ── Historial del teléfono ──────────────────────────────────────────────
 
@@ -683,11 +689,15 @@ export interface BookingResultOk {
   total: number;
   /** true si esta llamada NO creó nada (doble envío del mismo formulario). */
   duplicate: boolean;
+  /** Cupón apartado para esta cita (se descuenta al cobrar en Caja). */
+  coupon?: { code: string; discount: number; totalAfter: number } | null;
 }
 
 export interface BookingResultErr {
   ok: false;
   code: BookingErrorCode;
+  /** Texto exacto para la persona (solo couponInvalid: dice por qué). */
+  message?: string;
 }
 
 export type BookingResult = BookingResultOk | BookingResultErr;
@@ -726,6 +736,8 @@ export interface CreateBookingInput {
    * para mandarle la confirmación a un teléfono nuevo.
    */
   humanVerified?: boolean;
+  /** Código de cupón que escribió el cliente (ws6-t1 regalo). Se aparta para esta cita. */
+  couponCode?: string | null;
 }
 
 /**
@@ -778,6 +790,9 @@ export async function createPublicBooking(
   if (!name) return { ok: false, code: fromWeb ? "badName" : "badRequest" };
 
   const phone = fromWeb ? realMxPhone(input.phone) : normalizeBarberPhone(input.phone);
+  // Cupón: si viene, tiene que ser un código (la validación de fondo va en la transacción).
+  const couponCode = input.couponCode ? normalizeCouponCode(input.couponCode) : null;
+  if (input.couponCode && !couponCode) return { ok: false, code: "couponInvalid", message: COUPON_MESSAGES.COUPON_NOT_FOUND };
   if (!phone) return { ok: false, code: fromWeb ? "badPhone" : "badRequest" };
 
   const serviceIds = Array.from(
@@ -976,6 +991,24 @@ export async function createPublicBooking(
         select: { id: true, barberId: true },
       });
 
+      // Cupón (ws6-t1 regalo, idea 16): se valida y se APARTA dentro de la
+      // misma transacción (con el cupón bloqueado: dos reservas no rebasan
+      // su tope). Si no vale, la reserva entera se deshace y se dice por qué.
+      let coupon: { code: string; discount: number; totalAfter: number } | null = null;
+      if (couponCode) {
+        if (!(await couponsReady(tx))) throw new BarberCajaError(409, "COUPON_NOT_FOUND", COUPON_MESSAGES.COUPON_NOT_FOUND);
+        const r = await reserveCouponForBookingTx(tx, {
+          barbershopId: shop.id,
+          code: couponCode,
+          clientId,
+          phone,
+          appointmentId: appointment.id,
+          lines: services.map((s) => ({ serviceId: s.id, cents: Math.round(Number(s.price) * 100) })),
+          now,
+        });
+        coupon = { code: r.code, discount: r.discountCents / 100, totalAfter: Math.round(total * 100 - r.discountCents) / 100 };
+      }
+
       const barber = appointment.barberId
         ? await tx.barber.findUnique({
             where: { id: appointment.barberId },
@@ -988,6 +1021,7 @@ export async function createPublicBooking(
         id: appointment.id,
         barberName: barber ? barber.nickname || barber.name : null,
         hasHistory,
+        coupon,
       };
     },
     // El candado hace ESPERAR a la segunda reserva del mismo día; con el
@@ -1039,8 +1073,13 @@ export async function createPublicBooking(
       barberName: created.barberName,
       services: services.map((s) => ({ name: s.name, price: Number(s.price) })),
       total,
+      coupon: created.coupon,
     };
   } catch (err) {
+    // Cupón que no vale (ws6-t1 regalo): la reserva no se creó; se dice por qué.
+    if (err instanceof BarberCajaError && err.code.startsWith("COUPON")) {
+      return { ok: false, code: "couponInvalid", message: err.message };
+    }
     // LA ÚLTIMA PALABRA sobre dobles reservas la tiene Postgres: la
     // constraint EXCLUDE barber_appt_no_overlap (de T1, sql/barber_agenda.sql)
     // rechaza el INSERT que se solape con otra cita del mismo barbero. El

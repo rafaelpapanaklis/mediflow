@@ -38,6 +38,11 @@ export function CloseExpectedBreakdown({ view, t }: { view: CloseExpectedView; t
           {t("session.cashChargedTips", { tips: fmtMoney(view.cashTipsIncluded) })}
         </div>
       )}
+      {view.cashGiftCardsIncluded > 0 && (
+        <div className="bcaja-totals__note" data-note="regalo">
+          {t("regalo.corteIncluded", { amount: fmtMoney(view.cashGiftCardsIncluded) })}
+        </div>
+      )}
       {view.extras.map((x) => (
         <div key={x.key} className="bcaja-totals__row" data-sum={x.key}>
           <span>

@@ -16,6 +16,9 @@
 //   INGRESOS = lo cobrado (income.total) − propinas (tips.total)
 //              → es Σ subtotal, la MISMA cifra de «Ingresos» de Inicio y
 //                Reportes. La propina es del barbero, no del negocio.
+//                Con tarjetas de regalo (ws6-t1 regalo): − las vendidas
+//                (dinero que entra, aún no es venta) + lo pagado con ellas
+//                (venta sin dinero): ingresosDelResumen, sigue = Σ subtotal.
 //   GANANCIA = INGRESOS − gastos (todos los medios)
 //              − lo DEVENGADO por los barberos en el periodo (sin propinas):
 //                  comisión (Σ barber_commission_entries.amount, que nunca
@@ -48,6 +51,7 @@ import { saleKindOf } from "@/lib/barber/memberships-core";
 import { cashMovementsReady, loadMovements, type CashMovementRow } from "@/lib/barber/cash-movements";
 import {
   cajaResumen,
+  ingresosDelResumen,
   type CajaResumen,
   type CountTotal,
   type ResumenIncomeMethod,
@@ -116,8 +120,13 @@ export interface DineroPeriodo {
   /** Por medio de cobro (con propinas, como el resumen de Caja). Σ = charged. */
   byMethod: Record<ResumenIncomeMethod, CountTotal>;
   tips: number;
-  /** Ingresos del negocio = charged − tips (si GANANCIA_SIN_PROPINAS). */
+  /**
+   * Ingresos del negocio = charged − tips (si GANANCIA_SIN_PROPINAS) − tarjetas
+   * de regalo vendidas + lo pagado con tarjeta de regalo (= Σ subtotal).
+   */
   income: number;
+  /** Tarjetas de regalo del periodo (vendidas: dinero que entró; usadas: venta sin dinero). */
+  giftCards: { sold: CountTotal; redeemed: CountTotal };
   expenses: CajaResumen["expenses"];
   /** Lo ENTREGADO a los barberos (con propinas, adelantos…): informativo, no resta en la ganancia. */
   payouts: CajaResumen["payouts"];
@@ -266,13 +275,16 @@ export function dineroDe(
 ): DineroPeriodo {
   const charged = D(resumen.income.total);
   const tips = D(resumen.tips.total);
-  const income = GANANCIA_SIN_PROPINAS ? charged.minus(tips) : charged;
+  // ws6-t1 regalo: sin las tarjetas vendidas (no son venta) y con lo pagado
+  // con tarjeta (sí lo es). Sin tarjetas es charged − tips, como siempre.
+  const income = D(ingresosDelResumen(resumen, GANANCIA_SIN_PROPINAS));
   const profit = barberCost === null ? null : income.minus(D(resumen.expenses.total)).minus(D(barberCost.total));
   return {
     charged: out(charged),
     byMethod: resumen.income.byMethod,
     tips: out(tips),
     income: out(income),
+    giftCards: resumen.giftCards ?? { sold: { count: 0, total: 0 }, redeemed: { count: 0, total: 0 } },
     expenses: resumen.expenses,
     payouts: resumen.payouts,
     payoutsSplit: pagos

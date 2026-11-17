@@ -18,6 +18,11 @@
 //            − pagos a barberos en efectivo (BARBER_PAYOUT, method CASH)
 //            − anticipos devueltos en efectivo (ticket negativo «refund»)
 //
+// Tarjetas de regalo (ws6-t1 regalo, 17-nov): su VENTA es un ticket en su
+// método (entra al efectivo cobrado si fue en efectivo) y su USO baja el
+// `total` del ticket de la visita (solo se espera lo que pagó el método). La
+// fórmula no cambia; ver regalo-core.ts e ingresosDelResumen.
+//
 // Sin movimientos es EXACTAMENTE la de antes: fondo + Σ total de los tickets
 // en efectivo (la devolución ya era un ticket negativo en efectivo; aquí solo
 // se enseña aparte). expectedCashFor de cash.ts llama a esta misma función.
@@ -62,7 +67,7 @@ function out(v: Dec): number {
 // ── Entrada ─────────────────────────────────────────────────────────────
 
 /** De qué es el ticket (memberships-core.saleKindOf). */
-export type ResumenTicketKind = "sale" | "membership" | "deposit" | "refund";
+export type ResumenTicketKind = "sale" | "membership" | "deposit" | "refund" | "giftcard";
 
 /** Lo mínimo de un ticket (SaleRow de cash.ts lo cumple, más `discount`). */
 export interface ResumenTicket {
@@ -129,6 +134,11 @@ export interface EsperadoDesglose {
   cashPayouts: number;
   /** − anticipos devueltos en efectivo. */
   cashRefunds: number;
+  /**
+   * Parte de cashCharged que son tarjetas de regalo VENDIDAS en efectivo (nota,
+   * no se suma aparte: el dinero sí entró al cajón, pero no es venta).
+   */
+  cashGiftCardsIncluded?: number;
   /** = lo que debe haber en el cajón. */
   expected: number;
 }
@@ -186,6 +196,15 @@ export interface CajaResumen {
   /** Anticipos devueltos (todos los medios; el efectivo también va en el desglose). */
   refunds: CountTotal;
   voidedMovements: number;
+  /**
+   * Tarjetas de regalo (ws6-t1 regalo). `sold` = tarjetas vendidas: su dinero
+   * está en income.total y en su método, pero NO es venta. `redeemed` = lo
+   * pagado con tarjeta en tickets de venta: es venta (está en el subtotal) y
+   * NO es dinero que entra (no está en income.total ni en ningún método).
+   * Ingresos (Σ subtotal) = income.total − tips − sold + redeemed: ver
+   * ingresosDelResumen.
+   */
+  giftCards?: { sold: CountTotal; redeemed: CountTotal };
   /** El esperado y cómo se llega a él. */
   esperado: EsperadoDesglose;
   expectedCash: number;
@@ -259,7 +278,13 @@ export function cajaResumen(input: ResumenInput): CajaResumen {
     membership: { count: 0, total: Z() },
     deposit: { count: 0, total: Z() },
     refund: { count: 0, total: Z() },
+    giftcard: { count: 0, total: Z() },
   };
+  let giftSold = Z();
+  let giftSoldCount = 0;
+  let giftSoldCash = Z();
+  let giftRedeemed = Z();
+  let giftRedeemedCount = 0;
   let incomeTotal = Z();
   let salesSubtotal = Z();
   let saleCount = 0;
@@ -311,7 +336,20 @@ export function cajaResumen(input: ResumenInput): CajaResumen {
       cashTickets += 1;
     }
 
+    if (t.kind === "giftcard") {
+      // Venta de tarjeta: dinero que entra (ya sumó arriba en su método y, si
+      // fue en efectivo, en cashCharged), pero no es venta.
+      giftSoldCount += 1;
+      giftSold = giftSold.plus(total);
+      if (t.paymentMethod === "CASH") giftSoldCash = giftSoldCash.plus(total);
+    }
     if (t.kind === "sale") {
+      // Lo pagado con tarjeta de regalo: subtotal + propina − total (regalo-core.ts).
+      const gift = sub.plus(tip).minus(total);
+      if (gift.gt(0)) {
+        giftRedeemedCount += 1;
+        giftRedeemed = giftRedeemed.plus(gift);
+      }
       saleCount += 1;
       salesSubtotal = salesSubtotal.plus(sub);
     }
@@ -413,7 +451,7 @@ export function cajaResumen(input: ResumenInput): CajaResumen {
     income: {
       total: out(incomeTotal),
       byMethod: { CASH: ct(byMethod.CASH), CARD: ct(byMethod.CARD), SPEI: ct(byMethod.SPEI), ONLINE: ct(byMethod.ONLINE) },
-      byKind: { sale: ct(byKind.sale), membership: ct(byKind.membership), deposit: ct(byKind.deposit), refund: ct(byKind.refund) },
+      byKind: { sale: ct(byKind.sale), membership: ct(byKind.membership), deposit: ct(byKind.deposit), refund: ct(byKind.refund), giftcard: ct(byKind.giftcard) },
       sales: out(salesSubtotal),
     },
     tips: {
@@ -446,6 +484,10 @@ export function cajaResumen(input: ResumenInput): CajaResumen {
       byKind: Object.fromEntries(BARBER_PAYOUT_KINDS.map((k) => [k, out(payByKind[k])])) as Record<BarberPayoutKind, number>,
     },
     refunds: { count: refundCount, total: out(refundsAll) },
+    giftCards: {
+      sold: { count: giftSoldCount, total: out(giftSold) },
+      redeemed: { count: giftRedeemedCount, total: out(giftRedeemed) },
+    },
     voidedMovements: voided,
     esperado: {
       opening: out(opening),
@@ -457,8 +499,22 @@ export function cajaResumen(input: ResumenInput): CajaResumen {
       withdrawals: out(wdr),
       cashPayouts: out(payCash),
       cashRefunds: out(cashRefunds),
+      cashGiftCardsIncluded: out(giftSoldCash),
       expected: out(expected),
     },
     expectedCash: out(expected),
   };
+}
+
+/**
+ * Lo cobrado SIN lo que no es venta del negocio (ws6-t1 regalo): menos las
+ * tarjetas de regalo vendidas (dinero que entra pero se debe), más lo pagado
+ * con tarjeta (venta que hoy no trae dinero). Con `sinPropinas` también sin
+ * propinas: es Σ subtotal, la cifra de «Ingresos» de Inicio y Reportes.
+ */
+export function ingresosDelResumen(r: CajaResumen, sinPropinas = true): number {
+  const g = r.giftCards ?? { sold: { count: 0, total: 0 }, redeemed: { count: 0, total: 0 } };
+  let v = D(r.income.total).minus(D(g.sold.total)).plus(D(g.redeemed.total));
+  if (sinPropinas) v = v.minus(D(r.tips.total));
+  return out(v);
 }

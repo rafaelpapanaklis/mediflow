@@ -229,8 +229,14 @@ function liveSale(alias: string): Prisma.Sql {
  * 4 movimientos, ingreso $200 y promedio $66.67 (200 ÷ 3 ventas).
  */
 function countsAsTicket(alias: string): Prisma.Sql {
-  return Prisma.sql`${Prisma.raw(`${alias}."subtotal"`)} >= 0`;
+  // La venta de una tarjeta de regalo (ws6-t1 regalo) es un ticket de
+  // subtotal 0 que NO es venta: tampoco entra al denominador del promedio.
+  const notes = Prisma.raw(`${alias}."notes"`);
+  return Prisma.sql`(${Prisma.raw(`${alias}."subtotal"`)} >= 0 AND (${notes} IS NULL OR ${notes} NOT LIKE ${GIFT_CARD_TICKET_LIKE}))`;
 }
+
+/** Sello del ticket que vendió una tarjeta de regalo (memberships-core.giftCardTagNeedle). */
+const GIFT_CARD_TICKET_LIKE = `%"k":"giftcard","gc":%`;
 
 /**
  * «Anticipo aplicado · …»: la línea negativa que descuenta, al cobrar la cita,

@@ -1,0 +1,186 @@
+{
+  "tab": "Gift cards",
+  "intro": "Sell them at the counter and redeem them when paying a ticket. The money goes into the register today, but it counts as a sale when the card is used.",
+  "sqlPending": "Gift cards aren't turned on for your account yet. Message support and we'll set them up.",
+  "loadError": "We couldn't load the cards. Try again.",
+  "retry": "Retry",
+  "sell": "Sell card",
+  "settings": "Fixed amounts",
+  "search": "Search by code or name",
+  "empty": "You haven't sold any gift cards yet.",
+  "emptySearch": "No card matches your search.",
+  "col": {
+    "code": "Code",
+    "for": "For",
+    "amount": "Value",
+    "balance": "Balance",
+    "state": "Status",
+    "expires": "Expires",
+    "sold": "Sold"
+  },
+  "state": {
+    "active": "Active",
+    "spent": "Used up",
+    "expired": "Expired",
+    "cancelled": "Cancelled"
+  },
+  "noExpiry": "No expiry",
+  "sellModal": {
+    "title": "Sell a gift card",
+    "amount": "Card value",
+    "custom": "Other amount",
+    "fixedOnly": "This location only sells the fixed amounts.",
+    "amountInvalid": "The value goes from $1 to $50,000.",
+    "method": "How do they pay?",
+    "recipientName": "Who it's for (optional)",
+    "recipientPhone": "Their mobile, to send it by WhatsApp (optional)",
+    "message": "Message (optional)",
+    "expiresOn": "Expires on (optional)",
+    "expiresHint": "Leave it empty so it never expires.",
+    "notRevenue": "The money goes into this shift's register, but it doesn't count as a sale until the card is used.",
+    "submit": "Charge {amount}",
+    "noSession": "Open a register shift to sell the card.",
+    "cancel": "Cancel"
+  },
+  "done": {
+    "title": "Card ready",
+    "body": "Charged {amount}. Hand over the code or send it by WhatsApp.",
+    "print": "Print card",
+    "whatsapp": "Send by WhatsApp",
+    "whatsappHint": "Your WhatsApp opens with the message written; you decide whether to send it. DaleControl sends nothing and doesn't charge for it.",
+    "copy": "Copy code",
+    "copied": "Copied",
+    "close": "Done"
+  },
+  "detail": {
+    "title": "Card {code}",
+    "soldBy": "Sold on {date} by {name}",
+    "buyer": "Bought by",
+    "history": "Uses",
+    "noMoves": "Not used yet.",
+    "use": "Paid a ticket",
+    "restore": "Balance returned (ticket cancelled)",
+    "ticket": "View ticket",
+    "expiry": "Expiry",
+    "saveExpiry": "Save expiry",
+    "expirySaved": "Expiry saved",
+    "cancelHint": "To cancel the sale, cancel its ticket in Register → Today while its shift is still open. Only possible if the card hasn't been used.",
+    "close": "Close"
+  },
+  "settingsModal": {
+    "title": "Fixed card amounts",
+    "hint": "They show up as buttons when selling (up to 6). Without fixed amounts, any amount can be sold.",
+    "add": "Add amount",
+    "allowCustom": "Also allow another amount",
+    "save": "Save",
+    "saved": "Amounts saved",
+    "invalid": "Check the amounts: $1 to $50,000 and up to 6."
+  },
+  "report": {
+    "title": "Gift cards",
+    "sold": "Sold",
+    "used": "Used",
+    "outstanding": "Outstanding balance",
+    "expired": "Expired balance",
+    "count": {
+      "one": "1 card",
+      "other": "{count} cards"
+    },
+    "uses": {
+      "one": "1 use",
+      "other": "{count} uses"
+    },
+    "hint": "Sold and used are for the period; outstanding balance is what's owed today on active cards.",
+    "soldHint": "Cash in, not a sale.",
+    "usedHint": "A sale in the period."
+  },
+  "cupones": {
+    "tab": "Coupons",
+    "intro": "Discount codes in % or pesos for your services. They work on your booking page and at the Register.",
+    "sqlPending": "Coupons aren't turned on for your account yet. Message support and we'll set them up.",
+    "loadError": "We couldn't load the coupons. Try again.",
+    "retry": "Retry",
+    "new": "New coupon",
+    "edit": "Edit",
+    "empty": "You don't have coupons yet.",
+    "col": {
+      "code": "Code",
+      "discount": "Discount",
+      "validity": "Valid",
+      "uses": "Uses",
+      "total": "Discounted",
+      "state": "Status"
+    },
+    "state": {
+      "active": "Active",
+      "inactive": "Paused",
+      "scheduled": "Scheduled",
+      "expired": "Expired",
+      "exhausted": "Used up"
+    },
+    "always": "Always",
+    "from": "From {date}",
+    "until": "Until {date}",
+    "range": "{from} – {to}",
+    "usesOf": "{uses} of {max}",
+    "allServices": "All services",
+    "servicesCount": {
+      "one": "1 service",
+      "other": "{count} services"
+    },
+    "onePerClient": "1 per client",
+    "form": {
+      "titleNew": "New coupon",
+      "titleEdit": "Edit coupon",
+      "code": "Code",
+      "codeHint": "3 to 20 letters, numbers or dashes. Your clients type it like this.",
+      "kind": "Type",
+      "percent": "Percent (%)",
+      "amount": "Pesos ($)",
+      "value": "Discount",
+      "startsOn": "Starts on (optional)",
+      "endsOn": "Ends on (optional)",
+      "maxUses": "Max uses (optional)",
+      "maxUsesHint": "Empty = no limit. Bookings that reserved it and charges both count.",
+      "onePerClient": "One per client (by phone)",
+      "services": "Services it applies to",
+      "servicesHint": "With none checked, it applies to all services. Never to products.",
+      "active": "Active",
+      "note": "Internal note (optional)",
+      "save": "Save",
+      "cancel": "Cancel",
+      "saved": "Coupon saved"
+    },
+    "caja": {
+      "label": "Coupon",
+      "placeholder": "Coupon code",
+      "remove": "Remove",
+      "reserved": "The client reserved coupon {code} when booking: it applies at checkout.",
+      "applied": "Coupon {code}",
+      "hint": "It applies to the ticket services it covers."
+    },
+    "reserva": {
+      "label": "Got a coupon?",
+      "placeholder": "Code",
+      "apply": "Apply",
+      "checking": "Checking…",
+      "remove": "Remove",
+      "applied": "Coupon {code}: −{amount}",
+      "totalAfter": "Total with coupon",
+      "note": "The discount is applied when you pay at the shop.",
+      "error": "That coupon can't be used."
+    },
+    "report": {
+      "title": "Coupons",
+      "uses": "Uses",
+      "discount": "Total discount",
+      "reserved": "Reserved in bookings",
+      "usesCount": {
+        "one": "1 ticket",
+        "other": "{count} tickets"
+      },
+      "hint": "Tickets charged with a coupon in the period. The discount is already inside «Discounts».",
+      "none": "No coupon was used in the period."
+    }
+  }
+}

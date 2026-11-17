@@ -17,6 +17,8 @@ import { useBarberT } from "./use-barber-t";
 import { fmtMoney, fmtTime, fromCents, parseAmountText, ticketDiscountCents, toCents, PAYMENT_METHOD_KEYS, type TicketDiscountMode } from "./money";
 import { formatBarberPhone } from "@/lib/barber/phone-format";
 import { TicketNewClient } from "./ticket-new-client";
+import { TicketGiftCard, giftCentsOf, type GiftPick } from "./ticket-regalo";
+import { TicketCoupon, couponCentsOf, type CouponPick } from "./ticket-cupon";
 
 interface Line {
   key: string;
@@ -174,6 +176,12 @@ export function TicketModal({
   const [tipMode, setTipMode] = useState<TipMode>({ kind: "none" });
   const [tipText, setTipText] = useState("");
   const [method, setMethod] = useState<BarberPaymentMethod>("CASH");
+  // Tarjeta de regalo con que se paga una parte (ws6-t1 regalo).
+  const [gift, setGift] = useState<GiftPick | null>(null);
+  // Cupón (ws6-t1 regalo, idea 16): el que apartó la cita al reservar, o el que se escriba aquí.
+  const [coupon, setCoupon] = useState<CouponPick | null>(
+    appointment?.coupon ? { ...appointment.coupon, onePerClient: false, reserved: true } : null,
+  );
   const [notes, setNotes] = useState(draft?.payload.notes ?? "");
   const [savingDraft, setSavingDraft] = useState(false);
   const [loyaltyKey, setLoyaltyKey] = useState<string | null>(null);
@@ -250,7 +258,16 @@ export function TicketModal({
     let bonusOff = 0;
     if (bonus?.kind === "amount") bonusOff = Math.min(toCents(bonus.amount ?? 0), gross);
     else if (bonus?.kind === "percent") bonusOff = Math.round((gross * (bonus.percent ?? 0)) / 100);
-    const grossAfterBonus = gross - bonusOff;
+    const grossAfterBonus0 = gross - bonusOff;
+    // Cupón: sobre los servicios a los que aplica (sin los cubiertos), antes del descuento a mano.
+    const couponOff = couponCentsOf(
+      coupon,
+      lines
+        .filter((l) => l.key !== loyaltyKey && l.key !== membershipKey)
+        .map((l) => ({ kind: l.kind, id: l.id, cents: toCents(l.unitPrice) * l.qty })),
+      grossAfterBonus0,
+    );
+    const grossAfterBonus = grossAfterBonus0 - couponOff;
     const disc = ticketDiscountCents(grossAfterBonus, discountText, discountMode);
     const discount = disc.cents;
     // Lo que vale el servicio ya con descuento: base de la propina en %.
@@ -264,8 +281,8 @@ export function TicketModal({
       const p = parseAmountText(tipText);
       tip = p === null ? 0 : toCents(p);
     }
-    return { gross, bonusOff, discount, deposit, depositRest: depositPaidCents - deposit, subtotal, tip, total: subtotal + tip, discountInvalid: disc.invalid, discountReason: disc.reason, discountCapped: disc.capped };
-  }, [lines, loyaltyKey, membershipKey, discountText, discountMode, tipMode, tipText, depositPaidCents, bonus]);
+    return { gross, bonusOff, couponOff, discount, deposit, depositRest: depositPaidCents - deposit, subtotal, tip, total: subtotal + tip, discountInvalid: disc.invalid, discountReason: disc.reason, discountCapped: disc.capped };
+  }, [lines, loyaltyKey, membershipKey, discountText, discountMode, tipMode, tipText, depositPaidCents, bonus, coupon]);
 
   function addService() {
     const s = checkout.services.find((x) => x.id === addServiceId);
@@ -300,7 +317,9 @@ export function TicketModal({
 
   const tipInvalid = tipMode.kind === "custom" && parseAmountText(tipText) === null;
   const tipNeedsBarber = totals.tip > 0 && !barberId;
-  const canSubmit = lines.length > 0 && !submitting && !totals.discountInvalid && !tipInvalid && !tipNeedsBarber && !bonusNeedsService;
+  // Lo que paga la tarjeta de regalo: tope en lo que se debe (con propina) y en su saldo.
+  const giftPay = giftCentsOf(gift, totals.total);
+  const canSubmit = lines.length > 0 && !submitting && !totals.discountInvalid && !tipInvalid && !tipNeedsBarber && !bonusNeedsService && !giftPay.invalid && !(coupon && coupon.onePerClient && !coupon.reserved && !client);
 
   async function submit() {
     if (!canSubmit) return;
@@ -324,6 +343,10 @@ export function TicketModal({
         draftId: draft?.id ?? appointment?.draft?.id ?? null,
         // El pedido de la tienda que este ticket entrega (ídem, una sola vez).
         productOrderId: productOrder?.id ?? null,
+        // La parte que paga la tarjeta de regalo (el servidor la gasta con la tarjeta bloqueada).
+        giftCard: gift && giftPay.cents > 0 ? { code: gift.code, amount: fromCents(giftPay.cents).toFixed(2) } : null,
+        // El cupón escrito aquí; el apartado al reservar lo pone el servidor solo.
+        couponCode: coupon && !coupon.reserved ? coupon.code : null,
         notes: notes.trim() || null,
       };
       const res = await fetch("/api/barber/sales", {
@@ -397,6 +420,8 @@ export function TicketModal({
     setBonusId(null);
     setLinkCopied(false);
     setMembershipKey(null);
+    setGift(null);
+    setCoupon(null);
     setError(null);
   }
 
@@ -435,6 +460,9 @@ export function TicketModal({
           <div className="bcaja-success__icon"><CheckCircle2 size={28} /></div>
           <div className="bcaja-success__amount">{fmtMoney(result.total)}</div>
           <div className="bcaja-hint">{t("ticket.successBody", { amount: fmtMoney(result.total), method: t(PAYMENT_METHOD_KEYS[result.paymentMethod]) })}</div>
+          {(result.giftCardPaid ?? 0) > 0 ? (
+            <div className="bcaja-hint" data-pagado-regalo>{t("regalo.paidWith", { amount: fmtMoney(result.giftCardPaid) })}</div>
+          ) : null}
           {out && miniView ? (
             <div data-estrellas-cobro style={{ width: "100%", maxWidth: 420, margin: "10px auto 0", textAlign: "left", display: "grid", gap: 8 }}>
               <div className="bcaja-alert bcaja-alert--info" role="status" style={{ fontWeight: 700 }}>
@@ -791,6 +819,16 @@ export function TicketModal({
           )}
         </div>
 
+        {/* Cupón (ws6-t1 regalo, idea 16): solo con el SQL pegado y sin pedido pagado en línea. */}
+        {(checkout.couponsReady || coupon?.reserved) && !productOrder ? (
+          <TicketCoupon t={t} pick={coupon} hasClient={Boolean(client)} discountCents={totals.couponOff} fmt={(c) => fmtMoney(fromCents(c))} onChange={setCoupon} />
+        ) : null}
+
+        {/* Tarjeta de regalo (ws6-t1 regalo): solo con el SQL pegado y sin pedido pagado en línea. */}
+        {checkout.giftCardsReady && !productOrder ? (
+          <TicketGiftCard t={t} gift={gift} dueCents={totals.total} onChange={setGift} />
+        ) : null}
+
         {/* Método */}
         <div className="field-new">
           <label className="field-new__label">{t("ticket.paymentMethod")}</label>
@@ -813,6 +851,9 @@ export function TicketModal({
           {totals.bonusOff > 0 && bonus && (
             <div className="bcaja-totals__row"><span>{st("caja.bonusDiscount", { bonus: bonus.name })}</span><span>−{fmtMoney(fromCents(totals.bonusOff))}</span></div>
           )}
+          {totals.couponOff > 0 && coupon && (
+            <div className="bcaja-totals__row" data-total-cupon><span>{t("cupon.applied", { code: coupon.code })}</span><span>−{fmtMoney(fromCents(totals.couponOff))}</span></div>
+          )}
           {totals.discount > 0 && (
             <div className="bcaja-totals__row"><span>{t("common.discount")}</span><span>−{fmtMoney(fromCents(totals.discount))}</span></div>
           )}
@@ -827,6 +868,15 @@ export function TicketModal({
             <div className="bcaja-totals__row"><span>{t("common.tip")}</span><span>{fmtMoney(fromCents(totals.tip))}</span></div>
           )}
           <div className="bcaja-totals__row bcaja-totals__row--big"><span>{t("ticket.total")}</span><span>{fmtMoney(fromCents(totals.total))}</span></div>
+          {gift && giftPay.cents > 0 && !giftPay.invalid ? (
+            <>
+              <div className="bcaja-totals__row" data-total-regalo><span>{t("regalo.applied", { code: gift.code })}</span><span>−{fmtMoney(fromCents(giftPay.cents))}</span></div>
+              <div className="bcaja-totals__row bcaja-totals__row--big">
+                <span>{giftPay.cents >= totals.total ? t("regalo.allCovered") : t(PAYMENT_METHOD_KEYS[method])}</span>
+                <span>{fmtMoney(fromCents(totals.total - giftPay.cents))}</span>
+              </div>
+            </>
+          ) : null}
         </div>
       </div>
     </BarberModal>

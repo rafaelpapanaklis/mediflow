@@ -99,6 +99,8 @@ test("todo lo transaccional es `utility` — nada se cuela como marketing", () =
     bookingConfirmed: "UTILITY",
     // La tarjeta de estrellas tras el cobro (ws6-t1, 16-nov): aviso de su cuenta, no promoción.
     starsCard: "UTILITY",
+    // ws6-t1 regalo: solo definida (hoy se manda por wa.me desde Caja).
+    giftCard: "UTILITY",
     // Meta EXIGE authentication para un código de un solo uso; mandarlo como
     // utilidad se rechaza.
     portalCode: "AUTHENTICATION",
@@ -206,6 +208,8 @@ test("🔴 CONTRATO: la cantidad de variables es la que pasa el emisor (132000)"
     // ownerOrder → ownerOrderWaParams() devuelve 3: folio, total, forma de pago.
     ownerOrder: 3,
     starsCard: 4,
+    // giftCard → [para quién, barbería, monto, código] (ws6-t1 regalo; aún sin emisor: liga wa.me).
+    giftCard: 4,
   };
   for (const tpl of BARBER_WA_TEMPLATES) {
     assert.equal(tpl.variables.length, contrato[tpl.kind], `variables de ${tpl.kind}`);

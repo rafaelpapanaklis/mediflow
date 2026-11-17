@@ -14,6 +14,9 @@ import { RevenueChart } from "./revenue-chart";
 import { Heatmap } from "./heatmap";
 import { ItemBars, PaymentsBar } from "./bars";
 import { CashFlowCard } from "./cash-flow-card";
+import { CuponesReportCard, RegaloReportCard } from "./regalo-report-card";
+import type { CouponReport } from "@/lib/barber/cupones-core";
+import type { GiftCardReport } from "@/lib/barber/regalo-core";
 import type { BranchOption } from "./branch-select";
 
 export interface BarberOption {
@@ -38,7 +41,16 @@ export function ReportesView({
   currentBranch,
   currentBarber,
   categoryLabels = {},
+  giftCards = null,
+  coupons = null,
+  regaloDict,
 }: {
+  /** Reporte de cupones del periodo (null = no viaja). */
+  coupons?: CouponReport | null;
+  /** Reporte de tarjetas de regalo del periodo (null = no viaja). */
+  giftCards?: GiftCardReport | null;
+  /** Sub-árbol barber.regalo. */
+  regaloDict?: Dictionary;
   dict: Dictionary;
   summary: ReportsSummary;
   locale: string;
@@ -271,6 +283,11 @@ export function ReportesView({
 
       {/* Ingresos y gastos (ws6-t5): solo viaja con «Ver caja» y el SQL de caja completa. */}
       {s.cashFlow && <CashFlowCard cf={s.cashFlow} locale={locale} csvHref={`${csvHref}&section=money`} t={t} categoryLabels={categoryLabels} />}
+
+      {/* Tarjetas de regalo (ws6-t1 regalo): «Ver caja» y el SQL pegado. */}
+      {giftCards && regaloDict && <RegaloReportCard report={giftCards} dict={regaloDict} />}
+      {/* Cupones (ws6-t1 regalo, idea 16): mismo alcance que las tarjetas. */}
+      {coupons && regaloDict && <CuponesReportCard report={coupons} dict={regaloDict} />}
 
       <div className="bdash-grid bdash-grid--even">
         {/* Por barbero */}

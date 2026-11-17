@@ -70,7 +70,7 @@ test("la fórmula: fondo + efectivo + entradas − gastos − retiros − pagos 
   assert.equal(r.expectedCash, 1170);
   assert.deepEqual(
     { ...r.esperado },
-    { opening: 500, cashCharged: 1000, cashTickets: 1, cashTipsIncluded: 0, cashIn: 150, cashExpenses: 80, withdrawals: 300, cashPayouts: 100, cashRefunds: 0, expected: 1170 },
+    { opening: 500, cashCharged: 1000, cashTickets: 1, cashTipsIncluded: 0, cashIn: 150, cashExpenses: 80, withdrawals: 300, cashPayouts: 100, cashRefunds: 0, cashGiftCardsIncluded: 0, expected: 1170 },
   );
   assert.equal(r.expenses.total, 5180, "los gastos cuentan TODOS en la pestaña Gastos…");
   assert.equal(r.expenses.cash, 80, "…pero al cajón solo el efectivo");
