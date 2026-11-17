@@ -300,6 +300,7 @@ export const BARBER_NAV_ICON: Record<string, BarberIconName> = {
   inicio: "poste",
   agenda: "agenda",
   fila: "silla",
+  checador: "reloj",
   solicitudes: "bandeja",
   clientes: "clientes",
   mensajes: "charla",

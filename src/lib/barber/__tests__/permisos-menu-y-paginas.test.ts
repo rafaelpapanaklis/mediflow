@@ -38,9 +38,14 @@ test("cada entrada del menú existe y su página pide el MISMO permiso en el ser
     }
     const revisa = /hasBarberPermission|canViewReports|assertBarberPermission/.test(src);
     assert.ok(revisa, `${item.key}: la página no revisa permiso en el servidor`);
-    if (item.anyPermission) {
+    if (item.anyPermission && item.key === "reportes") {
       // Reportes: canViewReports = cash.view || commissions.view (stats.ts).
       assert.ok(/canViewReports/.test(src), `${item.key}: debe usar canViewReports`);
+    } else if (item.anyPermission) {
+      // Checador (ws6-t5): la página pide CADA clave del menú, igual que él.
+      for (const k of item.anyPermission) {
+        assert.ok(src.includes(`"${k}"`), `${item.key}: la página no pide «${k}» como el menú`);
+      }
     } else {
       assert.ok(src.includes(`"${item.permission}"`), `${item.key}: la página no pide «${item.permission}» como el menú`);
     }
