@@ -2,6 +2,7 @@
 
 import type { Dictionary } from "@/i18n/t";
 import type { GiftCardReport } from "@/lib/barber/regalo-core";
+import type { CouponReport } from "@/lib/barber/cupones-core";
 import { CardNew } from "@/components/ui/design-system/card-new";
 import { useBarberT } from "@/components/barber/cash/use-barber-t";
 import { fmtMoney } from "./format";
@@ -34,6 +35,51 @@ export function RegaloReportCard({ report, dict }: { report: GiftCardReport; dic
         ))}
       </dl>
       <p className="bdash-note" style={{ marginTop: 10 }}>{t("report.hint")}</p>
+    </CardNew>
+  );
+}
+
+/**
+ * Reportes → «Cupones» (ws6-t1 regalo, idea 16): tickets cobrados con cupón y
+ * su descuento total en el periodo (ya va dentro de «Descuentos»).
+ */
+export function CuponesReportCard({ report, dict }: { report: CouponReport; dict: Dictionary }) {
+  const t = useBarberT(dict);
+  return (
+    <CardNew title={t("cupones.report.title")}>
+      {report.uses === 0 && report.reserved === 0 ? (
+        <div className="bdash-empty" data-reporte-cupones="vacio">{t("cupones.report.none")}</div>
+      ) : (
+        <dl className="bdash-ledger" data-reporte-cupones>
+          <div className="bdash-ledger__row" data-fila="usos">
+            <dt>
+              {t("cupones.report.uses")}
+              <span className="bdash-ledger__meta">{t("cupones.report.usesCount", { count: report.uses })}</span>
+            </dt>
+            <dd>{report.uses}</dd>
+          </div>
+          <div className="bdash-ledger__row bdash-ledger__row--total" data-fila="descuento">
+            <dt>{t("cupones.report.discount")}</dt>
+            <dd>{fmtMoney(report.discount)}</dd>
+          </div>
+          {report.byCoupon.map((c) => (
+            <div key={c.code} className="bdash-ledger__row" data-fila={`cupon-${c.code}`}>
+              <dt>
+                <span style={{ fontFamily: "monospace" }}>{c.code}</span>
+                <span className="bdash-ledger__meta">{t("cupones.report.usesCount", { count: c.uses })}</span>
+              </dt>
+              <dd>{fmtMoney(c.discount)}</dd>
+            </div>
+          ))}
+          {report.reserved > 0 ? (
+            <div className="bdash-ledger__row" data-fila="apartados">
+              <dt>{t("cupones.report.reserved")}</dt>
+              <dd>{report.reserved}</dd>
+            </div>
+          ) : null}
+        </dl>
+      )}
+      <p className="bdash-note" style={{ marginTop: 10 }}>{t("cupones.report.hint")}</p>
     </CardNew>
   );
 }

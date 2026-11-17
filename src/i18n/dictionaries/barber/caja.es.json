@@ -868,5 +868,22 @@
     "cardSoldHint": "Entran a la caja, pero cuentan como venta cuando se usan.",
     "cardRedeemed": "Pagado con tarjetas de regalo",
     "cardRedeemedHint": "Es venta de hoy, pero el dinero entró cuando se vendió la tarjeta."
+  },
+  "cupon": {
+    "label": "Cupón",
+    "placeholder": "Código del cupón",
+    "check": "Aplicar",
+    "checking": "Revisando…",
+    "remove": "Quitar",
+    "applied": "Cupón {code}",
+    "reserved": "El cliente apartó este cupón al reservar: se aplica solo al cobrar.",
+    "notFound": "Ese cupón no existe en esta sucursal.",
+    "inactive": "Ese cupón está pausado.",
+    "scheduled": "Ese cupón todavía no empieza.",
+    "expired": "Ese cupón ya venció.",
+    "exhausted": "Ese cupón ya se usó todas las veces que se podía.",
+    "needsClient": "Es de uno por cliente: elige al cliente para aplicarlo.",
+    "notApplicable": "No aplica a ningún servicio de este ticket.",
+    "hint": "Descuenta solo los servicios a los que aplica."
   }
 }

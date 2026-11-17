@@ -59,6 +59,8 @@ export interface BookingFlowProps {
    * captcha apagado (faltan las variables): se reserva como siempre.
    */
   captchaSiteKey?: string | null;
+  /** La sede tiene algún cupón activo (ws6-t1 regalo): se pide el código al final. */
+  couponsEnabled?: boolean;
 }
 
 const ANY = "any";
@@ -122,6 +124,7 @@ export function BookingFlow({
   pinnedBarberId,
   pinnedServiceId = null,
   captchaSiteKey = null,
+  couponsEnabled = false,
 }: BookingFlowProps) {
   const t = useMemo(() => getBarberT(shop.locale), [shop.locale]);
   const captcha = useRef<BarberCaptchaHandle>(null);
@@ -161,6 +164,11 @@ export function BookingFlow({
   // Sin captcha, la barbería llegó al tope de reservas en línea de hoy (dailyCap).
   const [capReached, setCapReached] = useState(false);
   const [done, setDone] = useState<BookingConfirmation | null>(null);
+  // Cupón (ws6-t1 regalo): vista previa; se aparta de verdad al reservar.
+  const [couponText, setCouponText] = useState("");
+  const [coupon, setCoupon] = useState<{ code: string; discount: number; totalAfter: number } | null>(null);
+  const [couponError, setCouponError] = useState<string | null>(null);
+  const [couponBusy, setCouponBusy] = useState(false);
 
   const topRef = useRef<HTMLDivElement | null>(null);
   const daysReq = useRef(0);
@@ -172,6 +180,34 @@ export function BookingFlow({
   );
   const totalPrice = sumMoneyBy(chosen, (s) => s.price);
   const totalMin = chosen.reduce((acc, s) => acc + s.durationMin, 0);
+  // Otros servicios = otro descuento: el cupón se vuelve a aplicar.
+  const servicesKey = selectedServices.join(",");
+  useEffect(() => {
+    setCoupon(null);
+  }, [servicesKey]);
+
+  const applyCoupon = async () => {
+    const code = couponText.trim();
+    if (!code) return;
+    setCouponBusy(true);
+    setCouponError(null);
+    try {
+      const qs = new URLSearchParams({ code, services: servicesKey });
+      if (phone.replace(/\D/g, "").length >= 10) qs.set("phone", phone);
+      const res = await fetch(`/api/barber/public/booking/${slug}/coupon?${qs.toString()}`, { cache: "no-store" });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok) {
+        setCoupon(null);
+        setCouponError(data?.error ?? t("barber.regalo.cupones.reserva.error"));
+        return;
+      }
+      setCoupon({ code: data.code, discount: data.discount, totalAfter: data.totalAfter });
+    } catch {
+      setCouponError(t("barber.reserva.errores.sinRed"));
+    } finally {
+      setCouponBusy(false);
+    }
+  };
 
   // ── Sin horarios cargados: decir la verdad, no "está llena" ────────────
   // Los días vacíos tienen dos causas que se leen distinto: de verdad no
@@ -317,6 +353,7 @@ export function BookingFlow({
           notes: notes.trim() || null,
           website,
           captchaToken,
+          couponCode: coupon?.code ?? null,
         }),
       });
       const data = await res.json().catch(() => null);
@@ -325,6 +362,12 @@ export function BookingFlow({
         // el aviso con WhatsApp y teléfono de la barbería.
         if (data?.code === "dailyCap") {
           setCapReached(true);
+          return;
+        }
+        // El cupón dejó de valer entre la vista previa y la reserva: se quita y se dice por qué.
+        if (data?.code === "couponInvalid") {
+          setCoupon(null);
+          setCouponError(data?.error ?? t("barber.regalo.cupones.reserva.error"));
           return;
         }
         setError(data?.error ?? t("barber.reserva.errores.generico"));
@@ -344,7 +387,7 @@ export function BookingFlow({
         endAt: data.endAt,
         barberName: data.barberName ?? null,
         services: data.services ?? [],
-        total: data.total ?? totalPrice,
+        total: data.coupon?.totalAfter ?? data.total ?? totalPrice,
         duplicate: !!data.duplicate,
         clientName: name.trim(),
       });
@@ -641,12 +684,53 @@ export function BookingFlow({
                 <span>{t("barber.reserva.datos.resumenBarbero")}</span>
                 <b>{chosenBarber ? chosenBarber.nickname ?? chosenBarber.name : t("barber.reserva.barbero.cualquiera")}</b>
               </li>
+              {coupon ? (
+                <li data-cupon-aplicado>
+                  <span>{t("barber.regalo.cupones.reserva.applied", { code: coupon.code, amount: money.format(coupon.discount) })}</span>
+                  <b>−{money.format(coupon.discount)}</b>
+                </li>
+              ) : null}
               <li className="dcb-summary__total">
                 <span>{whenLabel(dateISO, time, shop.locale)}</span>
-                <b>{money.format(totalPrice)}</b>
+                <b>{money.format(coupon ? coupon.totalAfter : totalPrice)}</b>
               </li>
             </ul>
+            {coupon ? <p className="dcb-help" style={{ margin: "8px 0 0" }}>{t("barber.regalo.cupones.reserva.note")}</p> : null}
           </div>
+
+          {couponsEnabled ? (
+            <div className="dcb-field" data-cupon-reserva>
+              <span className="dcb-label">{t("barber.regalo.cupones.reserva.label")}</span>
+              <div style={{ display: "flex", gap: 8 }}>
+                <input
+                  className="dcb-input"
+                  type="text"
+                  name="coupon"
+                  autoComplete="off"
+                  autoCapitalize="characters"
+                  maxLength={20}
+                  placeholder={t("barber.regalo.cupones.reserva.placeholder")}
+                  value={coupon ? coupon.code : couponText}
+                  disabled={!!coupon}
+                  onChange={(e) => {
+                    setCouponText(e.target.value);
+                    setCouponError(null);
+                  }}
+                  style={{ flex: 1, minWidth: 0, textTransform: "uppercase" }}
+                />
+                {coupon ? (
+                  <button type="button" className="dcb-btn dcb-btn--ghost dcb-btn--sm" onClick={() => { setCoupon(null); setCouponText(""); }}>
+                    {t("barber.regalo.cupones.reserva.remove")}
+                  </button>
+                ) : (
+                  <button type="button" className="dcb-btn dcb-btn--ghost dcb-btn--sm" onClick={() => void applyCoupon()} disabled={couponBusy || couponText.trim().length < 3}>
+                    {couponBusy ? t("barber.regalo.cupones.reserva.checking") : t("barber.regalo.cupones.reserva.apply")}
+                  </button>
+                )}
+              </div>
+              {couponError ? <span className="dcb-help" role="alert" style={{ color: "var(--danger, #b42318)" }}>{couponError}</span> : null}
+            </div>
+          ) : null}
 
           {/* noValidate: el aviso lo da submit() en el idioma de la barbería
               («Escribe tu nombre.»), no la burbuja del navegador, que con el

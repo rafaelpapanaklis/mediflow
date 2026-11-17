@@ -33,6 +33,7 @@ import { CancelSaleModal, ChangeMethodModal, CloseSessionModal, OpenSessionModal
 import { CortesTab } from "./cortes-tab";
 import { GastosTab } from "./gastos-tab";
 import { RegaloTab } from "./regalo-tab";
+import { CuponesTab } from "./cupones-tab";
 import { categoryLabel, MovementModal, VoidMovementModal } from "./movement-modals";
 import { DayList } from "./day-list";
 import { PayCommissionPanel } from "./pay-commission-panel";
@@ -102,7 +103,7 @@ export function CajaClient({
   const t = useBarberT(dict);
   const router = useRouter();
   const [modal, setModal] = useState<ModalState>({ kind: "none" });
-  const [tab, setTab] = useState<"hoy" | "cortes" | "gastos" | "regalo">("hoy");
+  const [tab, setTab] = useState<"hoy" | "cortes" | "gastos" | "regalo" | "cupones">("hoy");
   const [chargeDraft, setChargeDraft] = useState<SaleDraftRow | null>(null);
   const closeModal = useCallback(() => setModal({ kind: "none" }), []);
   // El refresco del servidor tarda 1-4 s: mientras tanto se dice «Actualizando…» (QA E, ronda 4).
@@ -123,9 +124,11 @@ export function CajaClient({
   const stale = open ? isStaleSession(open.session.openedAt, now, tz) : false;
   const resumen = open?.resumen ?? null;
   const currentPeriod = todayKey.slice(0, 7);
-  const tabs: Array<"hoy" | "cortes" | "gastos" | "regalo"> = ready ? ["hoy", "cortes", "gastos"] : ["hoy", "cortes"];
+  const tabs: Array<"hoy" | "cortes" | "gastos" | "regalo" | "cupones"> = ready ? ["hoy", "cortes", "gastos"] : ["hoy", "cortes"];
   // Tarjetas de regalo (ws6-t1 regalo): solo con sql/barber_tarjetas_regalo.sql pegado.
   if (regaloDict && checkout.giftCardsReady) tabs.push("regalo");
+  // Cupones (ws6-t1 regalo, idea 16): solo con sql/barber_cupones.sql pegado.
+  if (regaloDict && checkout.couponsReady) tabs.push("cupones");
   // Un pago marcado en Comisiones se anula deshaciendo ese pago: pide además poder marcar pagado.
   const canVoid = (m: CashMovementRow) =>
     (m.type === "EXPENSE" || m.type === "DEPOSIT" ? can.expenses : can.withdraw) && (!isLinkedCommissionMovement(m) || can.payCommissions);
@@ -199,7 +202,11 @@ export function CajaClient({
       <div className="bcaja-tabs" role="tablist" aria-label={t("caja.title")}>
         {tabs.map((k) => (
           <button key={k} type="button" role="tab" id={`bcaja-tab-${k}`} aria-controls={`bcaja-panel-${k}`} aria-selected={tab === k} className="bcaja-tab" onClick={() => setTab(k)} data-tab={k}>
-            {k === "regalo" ? String((regaloDict as Record<string, unknown> | undefined)?.tab ?? "") : t(`tabs.${k}`)}
+            {k === "regalo"
+              ? String((regaloDict as Record<string, unknown> | undefined)?.tab ?? "")
+              : k === "cupones"
+                ? String(((regaloDict as Record<string, Record<string, unknown>> | undefined)?.cupones ?? {}).tab ?? "")
+                : t(`tabs.${k}`)}
           </button>
         ))}
       </div>
@@ -212,6 +219,11 @@ export function CajaClient({
       {tab === "regalo" && regaloDict && (
         <div role="tabpanel" id="bcaja-panel-regalo" aria-labelledby="bcaja-tab-regalo">
           <RegaloTab dict={regaloDict} cajaDict={dict} tz={tz} hasOpenSession={Boolean(open)} canCharge={canManage} onChanged={refresh} />
+        </div>
+      )}
+      {tab === "cupones" && regaloDict && (
+        <div role="tabpanel" id="bcaja-panel-cupones" aria-labelledby="bcaja-tab-cupones">
+          <CuponesTab dict={regaloDict} cajaDict={dict} />
         </div>
       )}
       {tab === "gastos" && ready && (

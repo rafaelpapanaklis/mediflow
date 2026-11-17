@@ -868,5 +868,22 @@
     "cardSoldHint": "Cash comes in, but it counts as a sale when the card is used.",
     "cardRedeemed": "Paid with gift cards",
     "cardRedeemedHint": "Today's sale, but the money came in when the card was sold."
+  },
+  "cupon": {
+    "label": "Coupon",
+    "placeholder": "Coupon code",
+    "check": "Apply",
+    "checking": "Checking…",
+    "remove": "Remove",
+    "applied": "Coupon {code}",
+    "reserved": "The client reserved this coupon when booking: it applies at checkout.",
+    "notFound": "That coupon doesn't exist at this location.",
+    "inactive": "That coupon is paused.",
+    "scheduled": "That coupon hasn't started yet.",
+    "expired": "That coupon has expired.",
+    "exhausted": "That coupon has been used as many times as allowed.",
+    "needsClient": "It's one per client: pick the client to apply it.",
+    "notApplicable": "It doesn't apply to any service on this ticket.",
+    "hint": "It only discounts the services it covers."
   }
 }

@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { getBarberContext, hasBarberPermission } from "@/lib/barber-auth";
 import { giftCardReportFor } from "@/lib/barber/regalo";
+import { couponReportFor } from "@/lib/barber/cupones";
 import { requireBarberPaidAccess } from "@/lib/barber/paid-access";
 import { getBarberPlan } from "@/lib/barber/plans";
 import { barberPlanHasFeature } from "@/lib/barber/plan-shared";
@@ -103,6 +104,12 @@ export default async function Page(
         return null;
       })
     : null;
+  const coupons = canGift
+    ? await couponReportFor(summary.scope.branchIds, { from: new Date(summary.period.start), to: new Date(summary.period.end) }).catch((e) => {
+        console.warn("[barber/reportes] cupones:", (e as Error).message);
+        return null;
+      })
+    : null;
 
   const currentBranch = summary.scope.consolidated ? "all" : summary.scope.activeBranchId ?? "";
   const currentBarber = !summary.scope.selfOnly && summary.scope.barberIds && summary.scope.barberIds.length === 1
@@ -120,6 +127,7 @@ export default async function Page(
       currentBarber={currentBarber}
       categoryLabels={Object.fromEntries(CASH_EXPENSE_CATEGORIES.map((c) => [c, t(`barber.caja.mov.cat.${c}`)]))}
       giftCards={giftCards}
+      coupons={coupons}
       regaloDict={((getBarberDict(locale).barber as Dictionary).regalo ?? {}) as Dictionary}
     />
   );

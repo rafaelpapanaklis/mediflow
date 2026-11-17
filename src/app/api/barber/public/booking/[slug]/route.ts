@@ -85,6 +85,8 @@ const ERROR_UI: Record<BookingErrorCode, { status: number; message: string; code
     status: 429,
     message: "Por hoy ya no recibimos más reservas en línea. Escríbenos por WhatsApp o llámanos.",
   },
+  // ws6-t1 regalo: el texto exacto (vencido, agotado, ya usado…) viaja en result.message.
+  couponInvalid: { status: 409, message: "Ese cupón no se puede usar." },
 };
 
 /** El mensaje del tope lleva el teléfono de la barbería cuando lo hay. */
@@ -148,11 +150,13 @@ export async function POST(req: NextRequest, props: { params: Promise<{ slug: st
       // Pasó el captcha aquí arriba: con la política automática, el teléfono
       // nuevo también recibe su confirmación.
       humanVerified: captcha.verified,
+      // Cupón que escribió el cliente (ws6-t1 regalo): se aparta para esta cita.
+      couponCode: typeof body.couponCode === "string" && body.couponCode.trim() ? body.couponCode.trim().slice(0, 40) : null,
     });
 
     if (isBookingError(result)) {
       const ui = ERROR_UI[result.code];
-      const message = result.code === "dailyCap" ? dailyCapMessage(gate.shop.phone) : ui.message;
+      const message = result.code === "dailyCap" ? dailyCapMessage(gate.shop.phone) : result.message ?? ui.message;
       return NextResponse.json(
         { error: message, code: ui.code ?? result.code },
         { status: ui.status },
@@ -172,6 +176,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ slug: st
       services: result.services,
       total: result.total,
       duplicate: result.duplicate,
+      coupon: result.coupon ?? null,
     });
   } catch (err) {
     console.error("[barber/public/booking] error:", err);

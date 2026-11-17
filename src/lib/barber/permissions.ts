@@ -46,6 +46,9 @@ export const BARBER_PERMISSIONS = [
   // y cambiarle el vencimiento. Cobrar CON una tarjeta es cobrar (cash.manage).
   { key: "giftcards.sell", label: "Vender tarjetas de regalo" },
   { key: "giftcards.manage", label: "Administrar tarjetas de regalo (montos y vencimiento)" },
+  // Cupones (ws6-t1 regalo, idea 16): crearlos, editarlos y pausarlos. APLICAR
+  // uno al cobrar es cobrar (cash.manage); verlos en Caja es cash.view.
+  { key: "coupons.manage", label: "Crear y editar cupones" },
   { key: "commissions.view", label: "Ver comisiones" },
   { key: "commissions.manage", label: "Administrar comisiones" },
   // Vender ≠ administrar (decisión #13 de Rafael, 15-nov: «que la Recepción

@@ -8,6 +8,7 @@ import {
   toPublicShop,
 } from "@/lib/barber/booking";
 import { barberiaTieneWhatsApp } from "@/lib/barber/wa-conectado";
+import { hasActiveCoupons } from "@/lib/barber/cupones";
 import { getBarberT } from "@/i18n/dictionaries/barber";
 import { BookingFlow } from "@/components/barber/booking/booking-flow";
 import { barberCaptchaSiteKey } from "@/lib/barber/captcha";
@@ -95,12 +96,14 @@ export default async function BarberBookingPage(props: PageProps) {
   // El contacto viaja aparte de toPublicShop(): solo WhatsApp y teléfono,
   // para que la página pueda decir "escríbeles" cuando no hay horarios en
   // línea en vez de dar a entender que la barbería está llena.
-  const [services, barbers, contact, whatsappConnected] = await Promise.all([
+  const [services, barbers, contact, whatsappConnected, couponsEnabled] = await Promise.all([
     getPublicServices(shop.id),
     getPublicBarbers(shop.id),
     getPublicContact({ id: shop.id, phone: shop.phone }),
     // Sí/no resuelto aquí: sin WhatsApp conectado la reserva no promete mensajes.
     barberiaTieneWhatsApp(shop.id),
+    // Cupones (ws6-t1 regalo): el campo solo sale si la sede tiene alguno activo.
+    hasActiveCoupons(shop.id).catch(() => false),
   ]);
 
   // Liga directa por barbero (?barbero=<id>) para compartir en WhatsApp o en
@@ -145,6 +148,7 @@ export default async function BarberBookingPage(props: PageProps) {
         pinnedBarberId={pinnedBarberId}
         pinnedServiceId={pinnedServiceId}
         captchaSiteKey={barberCaptchaSiteKey()}
+        couponsEnabled={couponsEnabled}
       />
     </Shell>
   );

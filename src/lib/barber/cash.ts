@@ -142,6 +142,17 @@ import {
 } from "@/lib/barber/regalo-tx";
 import { giftCardPaidCents } from "@/lib/barber/regalo-core";
 import {
+  couponsReady,
+  parseCouponCodeInput,
+  planCouponForSaleTx,
+  recordCouponUseTx,
+  releaseCouponOfSaleTx,
+  reservedCouponsOfAppointments,
+  type CouponPublicRule,
+  type SaleCouponPlan,
+} from "@/lib/barber/cupones-tx";
+import { couponLineDescription } from "@/lib/barber/cupones-core";
+import {
   cashMovementsReady,
   forgetIfCajaSqlGone,
   retryIfCajaSqlGone,
@@ -410,6 +421,8 @@ export interface PendingAppointment {
    * Solo productos activos del catálogo de hoy (con su precio de hoy).
    */
   draft?: { id: string; items: Array<{ productId: string; name: string; qty: number; unitPrice: number }> } | null;
+  /** Cupón que el cliente apartó al reservar (ws6-t1 regalo): se aplica solo al cobrar. */
+  coupon?: CouponPublicRule | null;
 }
 
 export interface CheckoutContext {
@@ -429,6 +442,8 @@ export interface CheckoutContext {
   draftsReady: boolean;
   /** Existen las tablas de tarjetas de regalo (sql/barber_tarjetas_regalo.sql): se puede cobrar con una. */
   giftCardsReady?: boolean;
+  /** Existen las tablas de cupones (sql/barber_cupones.sql): Caja pide el código. */
+  couponsReady?: boolean;
   features: { products: boolean; tips: boolean; commissions: boolean };
 }
 
@@ -1199,6 +1214,13 @@ export async function getCheckoutContext(
     return { id: d.draftId, items };
   };
 
+  // Cupones apartados al reservar (ws6-t1 regalo): una sola lectura.
+  const withCoupons = await couponsReady(prisma);
+  const couponCodes = withCoupons
+    ? await reservedCouponsOfAppointments(prisma, ctx.barbershopId, pendingRows.map((a) => a.id))
+    : new Map<string, CouponPublicRule>();
+  const couponOfAppt = couponCodes;
+
   const pending: PendingAppointment[] = pendingRows
     .map((a) => ({
       id: a.id,
@@ -1219,6 +1241,7 @@ export async function getCheckoutContext(
       // Sin ticket vivo (filtro de arriba) el anticipo pagado está sin aplicar.
       deposit: paidDepositOf(a) ? { amount: toNum(paidDepositOf(a)) } : null,
       draft: draftOf(a.id),
+      coupon: couponOfAppt.get(a.id) ?? null,
     }));
 
   return {
@@ -1238,6 +1261,7 @@ export async function getCheckoutContext(
     bonuses,
     draftsReady: await saleDraftsReady(prisma),
     giftCardsReady: await giftCardsReady(prisma),
+    couponsReady: withCoupons,
     features: {
       products: features.products === true,
       tips: features.tips === true,
@@ -1425,6 +1449,12 @@ export interface CreateSaleInput {
    * se gasta DENTRO de la transacción (candado de la tarjeta).
    */
   giftCard?: unknown;
+  /**
+   * Código de CUPÓN escrito en Caja (ws6-t1 regalo, idea 16). Sin él, si la
+   * cita apartó uno al reservar, se aplica ese. Es un descuento sobre los
+   * servicios a los que aplica: línea «Cupón · CÓDIGO» negativa.
+   */
+  couponCode?: unknown;
   notes?: unknown;
 }
 
@@ -1553,6 +1583,10 @@ export async function createSale(
     throw new BarberCajaError(403, "FEATURE_NOT_IN_PLAN", `Tu plan no incluye "${barberFeatureLabel("tips")}"`, { feature: "tips" });
   }
   const giftUse = parseGiftCardUse(input.giftCard);
+  const couponCode = parseCouponCodeInput(input.couponCode);
+  if (couponCode && onlinePaidDelivery) {
+    throw new BarberCajaError(400, "ORDER_PAID_AS_IS", "Un pedido pagado en línea se entrega tal cual: sin cupón");
+  }
   if (giftUse && onlinePaidDelivery) {
     throw new BarberCajaError(400, "ORDER_PAID_AS_IS", "Un pedido pagado en línea se entrega tal cual: sin tarjeta de regalo");
   }
@@ -1579,6 +1613,7 @@ export async function createSale(
       //    anticipo, si lo hay, se aplica una sola vez).
       let frozen = new Map<string, Money>();
       let depositToApply: { amount: Money; label: string } | null = null;
+      let apptPhone: string | null = null;
       if (appointmentId) {
         if (!(await lockAppointmentTx(tx, barbershopId, appointmentId))) {
           throw new BarberCajaError(404, "APPOINTMENT_NOT_FOUND", "Cita no encontrada");
@@ -1607,6 +1642,7 @@ export async function createSale(
           throw new BarberCajaError(409, "ALREADY_CHARGED", "Esa cita ya tiene un ticket cobrado");
         }
         frozen = new Map(appt.services.map((s) => [s.serviceId, D(s.priceAtBooking)]));
+        apptPhone = appt.clientPhone ?? null;
         if (!barberId && appt.barberId) barberId = appt.barberId;
         if (!clientId && appt.clientId) clientId = appt.clientId;
         // Anticipo PAGADO: sin ticket vivo (se acaba de comprobar) no está
@@ -1798,6 +1834,41 @@ export async function createSale(
         });
       }
 
+      // 5c. Cupón (ws6-t1 regalo, idea 16): el escrito en Caja o el que la
+      //     cita apartó al reservar. Descuenta SOLO los servicios a los que
+      //     aplica, va ANTES del descuento a mano y nunca deja el ticket en
+      //     negativo. El cupón queda bloqueado: dos cobros no rebasan su tope.
+      let couponPlan: SaleCouponPlan | null = null;
+      if (couponCode || appointmentId) {
+        if (await couponsReady(tx)) {
+          couponPlan = await planCouponForSaleTx(tx, {
+            barbershopId,
+            manualCode: couponCode,
+            appointmentId,
+            clientId: client?.id ?? null,
+            clientPhone: client?.phone ?? apptPhone,
+            lines: built
+              .filter((b) => b.kind === "service")
+              .map((b) => ({ serviceId: b.serviceId, cents: Math.round(lineTotal(b).times(100).toNumber()) })),
+            now,
+          });
+          if (couponPlan) {
+            const left = money(sumMoney(built.map(lineTotal)));
+            const off = Prisma.Decimal.min(couponPlan.discount, Prisma.Decimal.max(left, ZERO));
+            couponPlan = { ...couponPlan, discount: money(off) };
+            if (off.gt(0)) {
+              built.push({ kind: "adjustment", serviceId: null, productId: null, description: couponLineDescription(couponPlan.code), qty: 1, unitPrice: off.negated() });
+            } else if (couponCode) {
+              throw new BarberCajaError(400, "COUPON_NOT_APPLICABLE", "Ese cupón no aplica a los servicios elegidos");
+            } else {
+              couponPlan = null;
+            }
+          }
+        } else if (couponCode) {
+          throw new BarberCajaError(409, "COUPONS_SQL_PENDING", "Falta activar los cupones (sql/barber_cupones.sql)");
+        }
+      }
+
       // 6. Descuento del ticket como línea de ajuste (negativa). En % se
       //    convierte a pesos AQUÍ, con el mismo redondeo único del módulo.
       const gross = sumMoney(built.map(lineTotal));
@@ -1878,6 +1949,19 @@ export async function createSale(
       //     falla, el ticket de arriba se deshace con todo lo demás.
       if (giftUse) {
         await useGiftCardTx(tx, { barbershopId, code: giftUse.code, amount: giftUse.amount, saleId: created.id, userId: ctx.barberUserId, now });
+      }
+
+      // 8c. Uso del cupón, ligado al ticket (o la reserva de la cita que pasa a cobrada).
+      if (couponPlan) {
+        await recordCouponUseTx(tx, {
+          barbershopId,
+          plan: couponPlan,
+          saleId: created.id,
+          clientId: client?.id ?? null,
+          clientPhone: client?.phone ?? apptPhone,
+          appointmentId,
+          now,
+        });
       }
 
       // 9. Stock: cada producto vendido descuenta (guarda anti-negativo) y
@@ -2165,6 +2249,8 @@ export async function cancelSaleTx(
   if (tag?.k === "giftcard") await cancelGiftCardOfSaleTx(tx, { barbershopId, giftCardId: tag.gc, userId: actor.userId, now });
   // Ticket que pagó con tarjeta de regalo: el saldo vuelve a la tarjeta.
   if (!tag) await restoreGiftCardUsesOfSaleTx(tx, { barbershopId, saleId: s.id, userId: actor.userId, now });
+  // Ticket con cupón (ws6-t1 regalo): el uso deja de contar (vuelve a apartado si era de una reserva).
+  if (!tag) await releaseCouponOfSaleTx(tx, { barbershopId, saleId: s.id });
 
   // Ticket de una cita: se bloquea la cita para que el anticipo que este
   // ticket traía aplicado no lo tome otro cobro a medias. Al borrarse las

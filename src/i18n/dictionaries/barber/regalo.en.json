@@ -82,10 +82,105 @@
     "used": "Used",
     "outstanding": "Outstanding balance",
     "expired": "Expired balance",
-    "count": { "one": "1 card", "other": "{count} cards" },
-    "uses": { "one": "1 use", "other": "{count} uses" },
+    "count": {
+      "one": "1 card",
+      "other": "{count} cards"
+    },
+    "uses": {
+      "one": "1 use",
+      "other": "{count} uses"
+    },
     "hint": "Sold and used are for the period; outstanding balance is what's owed today on active cards.",
     "soldHint": "Cash in, not a sale.",
     "usedHint": "A sale in the period."
+  },
+  "cupones": {
+    "tab": "Coupons",
+    "intro": "Discount codes in % or pesos for your services. They work on your booking page and at the Register.",
+    "sqlPending": "Coupons aren't turned on for your account yet. Message support and we'll set them up.",
+    "loadError": "We couldn't load the coupons. Try again.",
+    "retry": "Retry",
+    "new": "New coupon",
+    "edit": "Edit",
+    "empty": "You don't have coupons yet.",
+    "col": {
+      "code": "Code",
+      "discount": "Discount",
+      "validity": "Valid",
+      "uses": "Uses",
+      "total": "Discounted",
+      "state": "Status"
+    },
+    "state": {
+      "active": "Active",
+      "inactive": "Paused",
+      "scheduled": "Scheduled",
+      "expired": "Expired",
+      "exhausted": "Used up"
+    },
+    "always": "Always",
+    "from": "From {date}",
+    "until": "Until {date}",
+    "range": "{from} – {to}",
+    "usesOf": "{uses} of {max}",
+    "allServices": "All services",
+    "servicesCount": {
+      "one": "1 service",
+      "other": "{count} services"
+    },
+    "onePerClient": "1 per client",
+    "form": {
+      "titleNew": "New coupon",
+      "titleEdit": "Edit coupon",
+      "code": "Code",
+      "codeHint": "3 to 20 letters, numbers or dashes. Your clients type it like this.",
+      "kind": "Type",
+      "percent": "Percent (%)",
+      "amount": "Pesos ($)",
+      "value": "Discount",
+      "startsOn": "Starts on (optional)",
+      "endsOn": "Ends on (optional)",
+      "maxUses": "Max uses (optional)",
+      "maxUsesHint": "Empty = no limit. Bookings that reserved it and charges both count.",
+      "onePerClient": "One per client (by phone)",
+      "services": "Services it applies to",
+      "servicesHint": "With none checked, it applies to all services. Never to products.",
+      "active": "Active",
+      "note": "Internal note (optional)",
+      "save": "Save",
+      "cancel": "Cancel",
+      "saved": "Coupon saved"
+    },
+    "caja": {
+      "label": "Coupon",
+      "placeholder": "Coupon code",
+      "remove": "Remove",
+      "reserved": "The client reserved coupon {code} when booking: it applies at checkout.",
+      "applied": "Coupon {code}",
+      "hint": "It applies to the ticket services it covers."
+    },
+    "reserva": {
+      "label": "Got a coupon?",
+      "placeholder": "Code",
+      "apply": "Apply",
+      "checking": "Checking…",
+      "remove": "Remove",
+      "applied": "Coupon {code}: −{amount}",
+      "totalAfter": "Total with coupon",
+      "note": "The discount is applied when you pay at the shop.",
+      "error": "That coupon can't be used."
+    },
+    "report": {
+      "title": "Coupons",
+      "uses": "Uses",
+      "discount": "Total discount",
+      "reserved": "Reserved in bookings",
+      "usesCount": {
+        "one": "1 ticket",
+        "other": "{count} tickets"
+      },
+      "hint": "Tickets charged with a coupon in the period. The discount is already inside «Discounts».",
+      "none": "No coupon was used in the period."
+    }
   }
 }

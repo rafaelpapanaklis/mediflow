@@ -14,7 +14,8 @@ import { RevenueChart } from "./revenue-chart";
 import { Heatmap } from "./heatmap";
 import { ItemBars, PaymentsBar } from "./bars";
 import { CashFlowCard } from "./cash-flow-card";
-import { RegaloReportCard } from "./regalo-report-card";
+import { CuponesReportCard, RegaloReportCard } from "./regalo-report-card";
+import type { CouponReport } from "@/lib/barber/cupones-core";
 import type { GiftCardReport } from "@/lib/barber/regalo-core";
 import type { BranchOption } from "./branch-select";
 
@@ -41,8 +42,11 @@ export function ReportesView({
   currentBarber,
   categoryLabels = {},
   giftCards = null,
+  coupons = null,
   regaloDict,
 }: {
+  /** Reporte de cupones del periodo (null = no viaja). */
+  coupons?: CouponReport | null;
   /** Reporte de tarjetas de regalo del periodo (null = no viaja). */
   giftCards?: GiftCardReport | null;
   /** Sub-árbol barber.regalo. */
@@ -282,6 +286,8 @@ export function ReportesView({
 
       {/* Tarjetas de regalo (ws6-t1 regalo): «Ver caja» y el SQL pegado. */}
       {giftCards && regaloDict && <RegaloReportCard report={giftCards} dict={regaloDict} />}
+      {/* Cupones (ws6-t1 regalo, idea 16): mismo alcance que las tarjetas. */}
+      {coupons && regaloDict && <CuponesReportCard report={coupons} dict={regaloDict} />}
 
       <div className="bdash-grid bdash-grid--even">
         {/* Por barbero */}
