@@ -699,6 +699,15 @@ export async function cancelPortalAppointment(args: {
     data: { status: "CANCELLED" },
   });
   if (res.count === 0) return { ok: false, code: "badStatus" };
+  // Reserva en grupo (idea 12): si era la cita de quien reservó, las de sus
+  // acompañantes (sin cuenta ni teléfono) se cancelan con ella. Nunca tumba
+  // la cancelación del cliente, que ya quedó.
+  try {
+    const { cancelarAcompanantes } = await import("@/lib/barber/grupo");
+    await cancelarAcompanantes(prisma, args.barbershopId, appointment.id);
+  } catch (err) {
+    console.error(`[barber/portal] acompañantes sin cancelar (${appointment.id}):`, err);
+  }
   return { ok: true };
 }
 

@@ -85,6 +85,8 @@ const ERROR_UI: Record<BookingErrorCode, { status: number; message: string; code
     status: 429,
     message: "Por hoy ya no recibimos más reservas en línea. Escríbenos por WhatsApp o llámanos.",
   },
+  badGroup: { status: 400, message: "Escribe el nombre de cada acompañante, solo con letras." },
+  groupOff: { status: 409, message: "Esta barbería todavía no recibe reservas en grupo. Reserva una por persona." },
 };
 
 /** El mensaje del tope lleva el teléfono de la barbería cuando lo hay. */
@@ -148,6 +150,8 @@ export async function POST(req: NextRequest, props: { params: Promise<{ slug: st
       // Pasó el captcha aquí arriba: con la política automática, el teléfono
       // nuevo también recibe su confirmación.
       humanVerified: captcha.verified,
+      // Reserva en grupo (idea 12): { mode, companions }. Se valida adentro.
+      group: body.group,
     });
 
     if (isBookingError(result)) {
@@ -172,6 +176,8 @@ export async function POST(req: NextRequest, props: { params: Promise<{ slug: st
       services: result.services,
       total: result.total,
       duplicate: result.duplicate,
+      // Acompañantes: nombre, barbero, hora y total. Sin ids ni teléfonos.
+      group: result.group ?? null,
     });
   } catch (err) {
     console.error("[barber/public/booking] error:", err);

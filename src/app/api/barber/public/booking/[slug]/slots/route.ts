@@ -13,6 +13,8 @@ import {
   loadBookingDurations,
   resolveBookingGate,
 } from "@/lib/barber/booking";
+import { isModoGrupo, leerPersonas } from "@/lib/barber/grupo-core";
+import { gruposReady } from "@/lib/barber/grupo";
 
 /**
  * GET /api/barber/public/booking/[slug]/slots — huecos REALES.
@@ -82,6 +84,14 @@ export async function GET(req: NextRequest, props: { params: Promise<{ slug: str
       barberId = b.id;
     }
 
+    // ── Grupo (idea 12): ?personas=2..4&modo=juntos|seguidas ─────────────
+    const personas = leerPersonas(q.get("personas"));
+    const modo = q.get("modo");
+    const group =
+      personas > 1 && isModoGrupo(modo) && (await gruposReady(prisma))
+        ? { personas, modo, pinnedBarberId: barberId }
+        : null;
+
     const todayISO = barberTodayISO(shop.timezone);
 
     if (q.get("modo") === "dias") {
@@ -97,7 +107,7 @@ export async function GET(req: NextRequest, props: { params: Promise<{ slug: str
         // Nunca más allá del horizonte de reserva.
         BARBER_MAX_DAYS_AHEAD - isoDaysBetween(todayISO, desde) + 1,
       );
-      const open = await getOpenDays({ shop, fromISO: desde, days, durationMin, barberId, durationByBarber });
+      const open = await getOpenDays({ shop, fromISO: desde, days, durationMin, barberId, durationByBarber, group });
       return NextResponse.json({
         days: open,
         from: desde,
@@ -114,7 +124,7 @@ export async function GET(req: NextRequest, props: { params: Promise<{ slug: str
       return NextResponse.json({ date: fecha, slots: [], durationMin });
     }
 
-    const slots = await getPublicSlots({ shop, dateISO: fecha, durationMin, barberId, durationByBarber });
+    const slots = await getPublicSlots({ shop, dateISO: fecha, durationMin, barberId, durationByBarber, group });
     return NextResponse.json({
       date: fecha,
       slots,

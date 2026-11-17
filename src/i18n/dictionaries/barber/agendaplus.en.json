@@ -55,5 +55,38 @@
       "one": "{count} appointment cancelled",
       "other": "{count} appointments cancelled"
     }
+  },
+  "grupo": {
+    "cuantas": "How many people?",
+    "modo": {
+      "juntos": "At the same time",
+      "seguidas": "One after another"
+    },
+    "modoSub": {
+      "juntos": "Each person with a different barber, at the same time.",
+      "seguidas": "With the same barber, one appointment after the other."
+    },
+    "juntosNo": "{n} people at the same time need {n} barbers.",
+    "mismosServicios": "Everyone gets the services you chose; the shop can change them.",
+    "barbero": {
+      "juntos": "Pick who serves you; everyone else gets another free barber.",
+      "seguidas": "The same barber serves everyone, one after another."
+    },
+    "porPersonas": "{price} × {n}",
+    "resumen": "Group of {n}",
+    "acompanante": "Name of person {n}",
+    "telefonoTuyo": "Your WhatsApp covers the whole group: we only message you.",
+    "faltaNombre": "Write each person's name.",
+    "confirmacionPersona": "{name} · {barber} · {time}",
+    "lineaJuntos": "Group of {count} at the same time · booked by {name}",
+    "lineaSeguidas": "Group of {count} one after another · booked by {name}",
+    "persona": "{name} with {barber}, {time}",
+    "cancelarTitulo": "Cancel the whole group?",
+    "cancelar": {
+      "esta": "Only this one",
+      "grupo": "The whole group"
+    },
+    "solicitud": "Group of {count}:",
+    "solicitudPersona": "{name} ({barber}, {time})"
   }
 }

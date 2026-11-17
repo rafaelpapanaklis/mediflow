@@ -79,6 +79,7 @@ import {
   type T,
 } from "./cita-piezas";
 import { AlcanceCancelar, RepetirPanel, SerieLinea, haySiguientes, useSerie } from "./serie-panel";
+import { AlcanceGrupo, GrupoLinea, hayOtrosVivos, useGrupo } from "./grupo-panel";
 import css from "./cita.module.css";
 
 
@@ -205,6 +206,10 @@ export function AppointmentDetail(props: AppointmentDetailProps) {
   const serie = useSerie(appt.id, props.branchId);
   const [alcance, setAlcance] = useState<"esta" | "siguientes">("esta");
   const conSiguientes = haySiguientes(serie.serie, appt.id);
+  // Reserva en grupo (idea 12): las citas ligadas y «solo esta / todo el grupo».
+  const grupo = useGrupo(appt.id, props.branchId);
+  const [alcanceGrupo, setAlcanceGrupo] = useState<"esta" | "grupo">("esta");
+  const conGrupo = hayOtrosVivos(grupo.grupo, appt.id);
   const [showNext, setShowNext] = useState(appt.status === "IN_PROGRESS" || appt.status === "DONE");
   const nextRef = useRef<HTMLDivElement | null>(null);
 
@@ -325,11 +330,15 @@ export function AppointmentDetail(props: AppointmentDetailProps) {
   };
 
   /** «Esta y las siguientes» (idea 11): cancela esta y las que vienen de la serie. */
-  const cancelSerie = async (reason: string | null) => {
+  const cancelSerie = (reason: string | null) => cancelVarias("serie", reason);
+  /** «Todo el grupo» (idea 12): cancela las citas vivas del grupo, esta incluida. */
+  const cancelGrupo = (reason: string | null) => cancelVarias("grupo", reason);
+
+  const cancelVarias = async (ruta: "serie" | "grupo", reason: string | null) => {
     setBusy("CANCELLED");
     setError(null);
     try {
-      const res = await fetch(`/api/barber/appointments/${appt.id}/serie`, {
+      const res = await fetch(`/api/barber/appointments/${appt.id}/${ruta}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ accion: "cancelar", reason, branchId: props.branchId }),
@@ -343,6 +352,7 @@ export function AppointmentDetail(props: AppointmentDetailProps) {
       const note = t("barber.agendaplus.repetir.canceladas", { count: n });
       setSub(null);
       void serie.reload();
+      void grupo.reload();
       const fresh = await fetch(`/api/barber/appointments/${appt.id}`).then((r) => (r.ok ? readJson(r) : null));
       const updated = (fresh?.appointment as BarberAppointmentDTO | undefined) ?? appt;
       // onCreated recarga TODA la agenda: las siguientes también se ven canceladas.
@@ -680,6 +690,9 @@ export function AppointmentDetail(props: AppointmentDetailProps) {
             </div>
           ) : null}
           {serie.serie ? <SerieLinea serie={serie.serie} appointmentId={appt.id} t={t} /> : null}
+          {grupo.grupo ? (
+            <GrupoLinea grupo={grupo.grupo} appointmentId={appt.id} timezone={timezone} t={t} />
+          ) : null}
 
           <div className={css.tabs} role="tablist">
             {(["visit", "client"] as const).map((k) => (
@@ -942,9 +955,20 @@ export function AppointmentDetail(props: AppointmentDetailProps) {
             busy={busy !== null}
             onBack={() => setSub(null)}
             onConfirm={(reason) =>
-              void (conSiguientes && alcance === "siguientes" ? cancelSerie(reason) : move("CANCELLED", reason))
+              void (conGrupo && alcanceGrupo === "grupo"
+                ? cancelGrupo(reason)
+                : conSiguientes && alcance === "siguientes"
+                  ? cancelSerie(reason)
+                  : move("CANCELLED", reason))
             }
-            extra={conSiguientes ? <AlcanceCancelar value={alcance} onChange={setAlcance} t={t} /> : undefined}
+            extra={
+              conSiguientes || conGrupo ? (
+                <>
+                  {conGrupo ? <AlcanceGrupo value={alcanceGrupo} onChange={setAlcanceGrupo} t={t} /> : null}
+                  {conSiguientes ? <AlcanceCancelar value={alcance} onChange={setAlcance} t={t} /> : null}
+                </>
+              ) : undefined
+            }
             t={t}
           />
         ) : null}

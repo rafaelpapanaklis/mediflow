@@ -19,6 +19,7 @@ import {
   totalConBarbero,
   type AjusteBarbero,
 } from "@/lib/barber/precio-barbero-core";
+import { GRUPO_MAX_PERSONAS, type ModoGrupo } from "@/lib/barber/grupo-core";
 import { BookingDone, type BookingConfirmation } from "./booking-done";
 import { BarberCaptcha, type BarberCaptchaHandle } from "@/components/barber/captcha/barber-captcha";
 import { BARBER_CAPTCHA_ACTIONS } from "@/lib/barber/captcha-core";
@@ -58,6 +59,11 @@ export interface BookingFlowProps {
    * el servidor con el barbero que atiende.
    */
   barberPrices?: AjusteBarbero[];
+  /**
+   * Reserva en grupo (idea 12): true = se pregunta «¿cuántas personas?» (hasta
+   * 4). false/ausente (sin sql/barber_reserva_grupo.sql) = como siempre.
+   */
+  groupEnabled?: boolean;
   /** WhatsApp y teléfono de la barbería, para cuando aquí no se puede apartar. */
   contact: PublicContactDTO;
   /** ¿La barbería tiene WhatsApp conectado? Lo resuelve el servidor. Sin él no se
@@ -131,6 +137,7 @@ export function BookingFlow({
   services,
   barbers,
   barberPrices,
+  groupEnabled = false,
   contact,
   whatsappConnected = true,
   pinnedBarberId,
@@ -165,6 +172,15 @@ export function BookingFlow({
   const [slots, setSlots] = useState<SlotDTO[] | null>(null);
   const [loadingDays, setLoadingDays] = useState(false);
   const [loadingSlots, setLoadingSlots] = useState(false);
+
+  // ── Reserva en grupo (idea 12) ─────────────────────────────────────────
+  // «juntos» (misma hora, barberos distintos) solo si hay barberos para todos.
+  const [personas, setPersonas] = useState(1);
+  const [modo, setModo] = useState<ModoGrupo>("juntos");
+  const [companions, setCompanions] = useState<string[]>([]);
+  const juntosPosible = barbers.length >= personas;
+  const modoEfectivo: ModoGrupo = juntosPosible ? modo : "seguidas";
+  const enGrupo = groupEnabled && personas > 1;
 
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -226,6 +242,11 @@ export function BookingFlow({
     const r = rangoDePrecio(list, elegibles, ajustes);
     return r.varia ? t("barber.agendaplus.reserva.desde", { price: money.format(r.min) }) : money.format(r.min);
   };
+  /** En grupo: «$150 × 3» (cada quien paga lo de su barbero; el total llega al confirmar). */
+  const precioTotal = (list: PublicServiceDTO[]): string =>
+    enGrupo ? t("barber.agendaplus.grupo.porPersonas", { price: precioDe(list), n: personas }) : precioDe(list);
+  const grupoQs = (): Record<string, string> =>
+    enGrupo ? { personas: String(personas), modo: modoEfectivo } : {};
 
   // ── Carga de días con lugar ────────────────────────────────────────────
   const loadDays = useCallback(async () => {
@@ -238,6 +259,7 @@ export function BookingFlow({
         servicios: selectedServices.join(","),
         barbero: barberId,
         dias: "28",
+        ...grupoQs(),
       });
       const res = await fetch(`/api/barber/public/booking/${slug}/slots?${qs}`, {
         cache: "no-store",
@@ -250,7 +272,8 @@ export function BookingFlow({
     } finally {
       if (req === daysReq.current) setLoadingDays(false);
     }
-  }, [slug, selectedServices, barberId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slug, selectedServices, barberId, enGrupo, personas, modoEfectivo]);
 
   const loadSlots = useCallback(
     async (day: string) => {
@@ -263,6 +286,7 @@ export function BookingFlow({
           fecha: day,
           servicios: selectedServices.join(","),
           barbero: barberId,
+          ...grupoQs(),
         });
         const res = await fetch(`/api/barber/public/booking/${slug}/slots?${qs}`, {
           cache: "no-store",
@@ -276,7 +300,8 @@ export function BookingFlow({
         if (req === slotsReq.current) setLoadingSlots(false);
       }
     },
-    [slug, selectedServices, barberId],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [slug, selectedServices, barberId, enGrupo, personas, modoEfectivo],
   );
 
   // Al llegar al paso de fecha se piden los días. Si cambia el servicio o el
@@ -326,6 +351,10 @@ export function BookingFlow({
       return setError(t("barber.reserva.errores.telefonoInvalido"));
     }
     if (!dateISO || !time) return setError(t("barber.reserva.errores.sinHora"));
+    const acompanantes = enGrupo ? companions.slice(0, personas - 1).map((c) => (c ?? "").trim()) : [];
+    if (enGrupo && (acompanantes.length !== personas - 1 || acompanantes.some((c) => c.length < 2))) {
+      return setError(t("barber.agendaplus.grupo.faltaNombre"));
+    }
 
     setSending(true);
     let sentToken = false;
@@ -350,6 +379,7 @@ export function BookingFlow({
           notes: notes.trim() || null,
           website,
           captchaToken,
+          ...(enGrupo ? { group: { mode: modoEfectivo, companions: acompanantes } } : {}),
         }),
       });
       const data = await res.json().catch(() => null);
@@ -380,6 +410,7 @@ export function BookingFlow({
         total: data.total ?? totalPrice,
         duplicate: !!data.duplicate,
         clientName: name.trim(),
+        group: data.group ?? null,
       });
     } catch {
       setError(t("barber.reserva.errores.sinRed"));
@@ -487,6 +518,58 @@ export function BookingFlow({
               })}
             </div>
           )}
+
+          {/* ── Reserva en grupo (idea 12) ── */}
+          {groupEnabled && services.length > 0 ? (
+            <>
+              <p className="dcb-section">{t("barber.agendaplus.grupo.cuantas")}</p>
+              <div className="dcb-times" role="group" aria-label={t("barber.agendaplus.grupo.cuantas")}>
+                {Array.from({ length: GRUPO_MAX_PERSONAS }, (_, i) => i + 1).map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    className={"dcb-time" + (personas === n ? " dcb-time--on" : "")}
+                    aria-pressed={personas === n}
+                    onClick={() => setPersonas(n)}
+                  >
+                    {n}
+                  </button>
+                ))}
+              </div>
+              {personas > 1 ? (
+                <>
+                  <div className="dcb-options" style={{ marginTop: 10 }}>
+                    {(["juntos", "seguidas"] as const).map((m) => {
+                      const disabled = m === "juntos" && !juntosPosible;
+                      return (
+                        <button
+                          key={m}
+                          type="button"
+                          className={"dcb-option" + (modoEfectivo === m ? " dcb-option--on" : "")}
+                          aria-pressed={modoEfectivo === m}
+                          disabled={disabled}
+                          onClick={() => setModo(m)}
+                        >
+                          <span className="dcb-option__body">
+                            <span className="dcb-option__name">{t(`barber.agendaplus.grupo.modo.${m}`)}</span>
+                            <span className="dcb-option__meta">
+                              {disabled
+                                ? t("barber.agendaplus.grupo.juntosNo", { n: personas })
+                                : t(`barber.agendaplus.grupo.modoSub.${m}`)}
+                            </span>
+                          </span>
+                          <span className="dcb-option__check" aria-hidden="true">
+                            <Check size={14} strokeWidth={3} />
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="dcb-help">{t("barber.agendaplus.grupo.mismosServicios")}</p>
+                </>
+              ) : null}
+            </>
+          ) : null}
         </section>
       ) : null}
 
@@ -494,7 +577,11 @@ export function BookingFlow({
       {step === "barbero" ? (
         <section>
           <h1 className="dcb-title">{t("barber.reserva.barbero.title")}</h1>
-          <p className="dcb-sub">{t("barber.reserva.barbero.sub")}</p>
+          <p className="dcb-sub">
+            {enGrupo
+              ? t(`barber.agendaplus.grupo.barbero.${modoEfectivo}`)
+              : t("barber.reserva.barbero.sub")}
+          </p>
           {barbers.length === 0 ? (
             <p className="dcb-empty">{t("barber.reserva.barbero.vacio")}</p>
           ) : (
@@ -678,9 +765,15 @@ export function BookingFlow({
                 <span>{t("barber.reserva.datos.resumenBarbero")}</span>
                 <b>{chosenBarber ? chosenBarber.nickname ?? chosenBarber.name : t("barber.reserva.barbero.cualquiera")}</b>
               </li>
+              {enGrupo ? (
+                <li>
+                  <span>{t("barber.agendaplus.grupo.resumen", { n: personas })}</span>
+                  <b>{t(`barber.agendaplus.grupo.modo.${modoEfectivo}`)}</b>
+                </li>
+              ) : null}
               <li className="dcb-summary__total">
                 <span>{whenLabel(dateISO, time, shop.locale)}</span>
-                <b>{precioDe(chosen)}</b>
+                <b>{precioTotal(chosen)}</b>
               </li>
             </ul>
           </div>
@@ -730,6 +823,30 @@ export function BookingFlow({
                   ? t("barber.reserva.datos.telefonoAyuda")
                   : t("barber.reserva.datos.telefonoAyudaSinWa")}</span>
             </label>
+
+            {/* Acompañantes (idea 12): solo el nombre; el teléfono es el tuyo. */}
+            {enGrupo
+              ? Array.from({ length: personas - 1 }, (_, i) => (
+                  <label className="dcb-field" key={`acompanante-${i}`}>
+                    <span className="dcb-label">{t("barber.agendaplus.grupo.acompanante", { n: i + 2 })}</span>
+                    <input
+                      className="dcb-input"
+                      type="text"
+                      autoComplete="off"
+                      maxLength={80}
+                      value={companions[i] ?? ""}
+                      onChange={(e) =>
+                        setCompanions((prev) => {
+                          const next = prev.slice();
+                          next[i] = e.target.value;
+                          return next;
+                        })
+                      }
+                    />
+                  </label>
+                ))
+              : null}
+            {enGrupo ? <p className="dcb-help">{t("barber.agendaplus.grupo.telefonoTuyo")}</p> : null}
 
             <label className="dcb-field">
               <span className="dcb-label">{t("barber.reserva.datos.notas")}</span>
@@ -813,7 +930,7 @@ export function BookingFlow({
               </button>
             ) : null}
             <div className="dcb-bar__total">
-              <b>{chosen.length > 0 ? precioDe(chosen) : "—"}</b>
+              <b>{chosen.length > 0 ? precioTotal(chosen) : "—"}</b>
               <span>
                 {chosen.length > 0
                   ? t("barber.reserva.servicio.minutos", { min: totalMin })

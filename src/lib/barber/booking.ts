@@ -44,6 +44,15 @@ import {
 import { barberiaTieneWhatsApp } from "@/lib/barber/wa-conectado";
 import { cargarAjustes, listarAjustes } from "@/lib/barber/precio-barbero";
 import {
+  duracionesSeguidas,
+  filtrarJuntos,
+  horariosSeguidas,
+  leerGrupo,
+  repartirJuntos,
+  type ModoGrupo,
+} from "@/lib/barber/grupo-core";
+import { crearGrupoTx, gruposDeCitas, gruposReady, indicePorCita } from "@/lib/barber/grupo";
+import {
   duracionPorBarbero,
   duracionTotalConBarbero,
   precioConBarbero,
@@ -446,8 +455,51 @@ export interface AvailabilityInput {
   barberId: string | null;
   /** Duración propia de algunos barberos (idea 9). Ver loadBookingDurations. */
   durationByBarber?: ReadonlyMap<string, number> | null;
+  /**
+   * Reserva en grupo (idea 12). null o 1 persona = como siempre. «juntos»
+   * busca entre TODOS los barberos y deja solo los horarios con tantos libres
+   * como personas (con el elegido entre ellos); «seguidas» busca N veces la
+   * duración con el barbero elegido (o cualquiera).
+   */
+  group?: BookingGroupQuery | null;
   now?: Date;
   db?: Db;
+}
+
+export interface BookingGroupQuery {
+  personas: number;
+  modo: ModoGrupo;
+  /** El barbero que eligió quien reserva (null = cualquiera). */
+  pinnedBarberId: string | null;
+}
+
+/** Los libres de un día, ya con la regla del grupo aplicada. */
+function freeForDay(
+  data: AvailabilityData,
+  dateISO: string,
+  durationMin: number,
+  timezone: string,
+  now: Date,
+  durationByBarber: ReadonlyMap<string, number> | null | undefined,
+  group: BookingGroupQuery | null | undefined,
+): Map<string, string[]> {
+  if (!group || group.personas <= 1) {
+    return computeFreeBarbersForDay(data, dateISO, durationMin, timezone, now, durationByBarber);
+  }
+  if (group.modo === "seguidas") {
+    const s = duracionesSeguidas(durationMin, durationByBarber, group.personas);
+    return computeFreeBarbersForDay(data, dateISO, s.durationMin, timezone, now, s.durationByBarber);
+  }
+  return filtrarJuntos(
+    computeFreeBarbersForDay(data, dateISO, durationMin, timezone, now, durationByBarber),
+    group.personas,
+    group.pinnedBarberId,
+  );
+}
+
+/** «juntos» necesita ver a TODOS los barberos aunque se haya elegido uno. */
+function barberToLoad(barberId: string | null, group: BookingGroupQuery | null | undefined): string | null {
+  return group && group.personas > 1 && group.modo === "juntos" ? null : barberId;
 }
 
 /**
@@ -500,11 +552,11 @@ export async function getFreeBarbersByTime(
   const data = await loadAvailabilityData({
     db: input.db ?? prisma,
     shop,
-    barberId,
+    barberId: barberToLoad(barberId, input.group),
     fromISO: dateISO,
     days: 1,
   });
-  return computeFreeBarbersForDay(data, dateISO, durationMin, shop.timezone, now, input.durationByBarber);
+  return freeForDay(data, dateISO, durationMin, shop.timezone, now, input.durationByBarber, input.group);
 }
 
 /** Los huecos del día tal como se publican: hora + cuántos barberos hay. */
@@ -527,16 +579,23 @@ export async function getOpenDays(args: {
   durationMin: number;
   barberId: string | null;
   durationByBarber?: ReadonlyMap<string, number> | null;
+  group?: BookingGroupQuery | null;
   now?: Date;
 }): Promise<string[]> {
   const { shop, fromISO, days, durationMin, barberId } = args;
   const now = args.now ?? new Date();
   if (durationMin <= 0 || days <= 0) return [];
-  const data = await loadAvailabilityData({ db: prisma, shop, barberId, fromISO, days });
+  const data = await loadAvailabilityData({
+    db: prisma,
+    shop,
+    barberId: barberToLoad(barberId, args.group),
+    fromISO,
+    days,
+  });
   const out: string[] = [];
   for (let i = 0; i < days; i++) {
     const dateISO = addIsoDays(fromISO, i);
-    const free = computeFreeBarbersForDay(data, dateISO, durationMin, shop.timezone, now, args.durationByBarber);
+    const free = freeForDay(data, dateISO, durationMin, shop.timezone, now, args.durationByBarber, args.group);
     if (free.size > 0) out.push(dateISO);
   }
   return out;
@@ -641,7 +700,11 @@ export type BookingErrorCode =
   /** Ya hay una cita viva de ese teléfono a esa hora, con OTRO nombre. */
   | "phoneConflict"
   /** Sin captcha verificado, la barbería llegó a BARBER_PUBLIC_NEW_PHONE_DAILY_CAP hoy. */
-  | "dailyCap";
+  | "dailyCap"
+  /** Reserva en grupo (idea 12) mal armada: modo raro, más de 4 o un nombre que no es nombre. */
+  | "badGroup"
+  /** Reserva en grupo sin sql/barber_reserva_grupo.sql pegado. */
+  | "groupOff";
 
 // ── Historial del teléfono ──────────────────────────────────────────────
 
@@ -724,6 +787,11 @@ export interface BookingResultOk {
   total: number;
   /** true si esta llamada NO creó nada (doble envío del mismo formulario). */
   duplicate: boolean;
+  /**
+   * Reserva en grupo (idea 12): los acompañantes. `total` ya los incluye.
+   * Nunca lleva ids ni teléfonos.
+   */
+  group?: { people: { name: string; barberName: string | null; startAt: string; total: number }[] } | null;
 }
 
 export interface BookingResultErr {
@@ -767,6 +835,11 @@ export interface CreateBookingInput {
    * para mandarle la confirmación a un teléfono nuevo.
    */
   humanVerified?: boolean;
+  /**
+   * Reserva en grupo (idea 12), tal cual llegó: `{ mode, companions }`. Se
+   * valida aquí (leerGrupo). Ausente = una persona, como siempre.
+   */
+  group?: unknown;
 }
 
 /**
@@ -825,6 +898,12 @@ export async function createPublicBooking(
     new Set((input.serviceIds ?? []).filter((s): s is string => typeof s === "string" && !!s)),
   ).slice(0, 6);
   if (serviceIds.length === 0) return { ok: false, code: "noServices" };
+
+  // ── Grupo (idea 12): hasta 4 personas, los acompañantes solo con nombre ──
+  const grupo = leerGrupo(input.group, { web: fromWeb });
+  if (grupo === "bad") return { ok: false, code: "badGroup" };
+  const personas = grupo ? 1 + grupo.companions.length : 1;
+  if (grupo && !(await gruposReady(prisma))) return { ok: false, code: "groupOff" };
 
   // ── Ventana de fechas ────────────────────────────────────────────────
   const todayISO = barberTodayISO(shop.timezone, now);
@@ -972,6 +1051,7 @@ export async function createPublicBooking(
         durationMin,
         barberId: requestedBarberId,
         durationByBarber,
+        group: grupo ? { personas, modo: grupo.modo, pinnedBarberId: requestedBarberId } : null,
         now,
         db: tx,
       });
@@ -982,9 +1062,27 @@ export async function createPublicBooking(
       // se dejara barberId null, dos reservas "cualquiera" a la misma hora
       // cabrían aunque solo hubiera un barbero libre, y el empalme lo
       // descubriría la barbería el día de la cita.
-      const assignedBarberId = requestedBarberId ?? (await pickLeastBusyBarber(
-        tx, shop.id, candidates, dateISO, shop.timezone,
-      ));
+      //
+      // Grupo «juntos»: cada persona con un barbero DISTINTO de los libres
+      // (quien reserva, con el que eligió). «seguidas»: el mismo barbero para
+      // todos, una cita tras otra. Se decide AQUÍ, dentro del candado.
+      let assignedBarberId: string;
+      let companionPlan: { barberId: string; startAt: Date; endAt: Date }[] = [];
+      if (grupo && grupo.modo === "juntos") {
+        const load = await loadOfDay(tx, shop.id, candidates, dateISO, shop.timezone);
+        const reparto = repartirJuntos(candidates, personas, requestedBarberId, load);
+        if (!reparto) return { taken: true as const };
+        assignedBarberId = reparto[0];
+        companionPlan = reparto.slice(1).map((b) => ({ barberId: b, startAt, endAt: endFor(b) }));
+      } else {
+        assignedBarberId = requestedBarberId ?? (await pickLeastBusyBarber(
+          tx, shop.id, candidates, dateISO, shop.timezone,
+        ));
+        if (grupo) {
+          const turnos = horariosSeguidas(startAt, minutesFor(assignedBarberId), personas);
+          companionPlan = turnos.slice(1).map((h) => ({ barberId: assignedBarberId, ...h }));
+        }
+      }
 
       if (client?.blockedAt) return { blocked: true as const };
 
@@ -1036,6 +1134,51 @@ export async function createPublicBooking(
           })
         : null;
 
+      // ── Acompañantes (idea 12): cada uno su cita, ligadas ─────────────
+      // Sin cliente ni teléfono a propósito: el teléfono es de quien reservó
+      // y así la confirmación y el recordatorio salen UNA vez (a él), no uno
+      // por persona. Mismo estado y mismo origen que la de quien reservó: la
+      // barbería acepta o rechaza el grupo entero (resolveBookingRequest).
+      const people: { name: string; barberId: string; startAt: Date; endAt: Date }[] = [];
+      if (grupo && companionPlan.length > 0) {
+        const ids: string[] = [appointment.id];
+        for (let i = 0; i < companionPlan.length; i++) {
+          const c = companionPlan[i];
+          const a = await tx.barberAppointment.create({
+            data: {
+              barbershopId: shop.id,
+              clientId: null,
+              clientName: grupo.companions[i],
+              clientPhone: null,
+              barberId: c.barberId,
+              startAt: c.startAt,
+              endAt: c.endAt,
+              status: policy === "auto" ? "CONFIRMED" : "PENDING",
+              source,
+              notes: null,
+              services: {
+                create: services.map((s) => ({
+                  serviceId: s.id,
+                  priceAtBooking: precioConBarbero(s, c.barberId, ajustes) as Prisma.Decimal | number,
+                })),
+              },
+            },
+            select: { id: true },
+          });
+          ids.push(a.id);
+          people.push({ name: grupo.companions[i], ...c });
+        }
+        await crearGrupoTx(tx, { barbershopId: shop.id, mode: grupo.modo, appointmentIds: ids });
+      }
+      const nombres = new Map<string, string>();
+      if (people.length > 0) {
+        const bs = await tx.barber.findMany({
+          where: { id: { in: Array.from(new Set(people.map((p) => p.barberId))) }, barbershopId: shop.id },
+          select: { id: true, name: true, nickname: true },
+        });
+        for (const b of bs) nombres.set(b.id, b.nickname || b.name);
+      }
+
       return {
         taken: false as const,
         id: appointment.id,
@@ -1043,6 +1186,12 @@ export async function createPublicBooking(
         endAt: appointment.endAt,
         barberName: barber ? barber.nickname || barber.name : null,
         hasHistory,
+        people: people.map((p) => ({
+          name: p.name,
+          barberId: p.barberId,
+          barberName: nombres.get(p.barberId) ?? null,
+          startAt: p.startAt,
+        })),
       };
     },
     // El candado hace ESPERAR a la segunda reserva del mismo día; con el
@@ -1085,6 +1234,15 @@ export async function createPublicBooking(
     }
 
     const priced = pricedFor(created.barberId);
+    const people = created.people.map((p) => {
+      const lines = pricedFor(p.barberId);
+      return {
+        name: p.name,
+        barberName: p.barberName,
+        startAt: p.startAt.toISOString(),
+        total: sumMoneyBy(lines, (s) => s.price),
+      };
+    });
     return {
       ok: true,
       duplicate: false,
@@ -1095,7 +1253,8 @@ export async function createPublicBooking(
       endAt: created.endAt.toISOString(),
       barberName: created.barberName,
       services: priced,
-      total: sumMoneyBy(priced, (s) => s.price),
+      total: sumMoneyBy([...priced, ...people.map((p) => ({ price: p.total }))], (s) => s.price),
+      group: people.length > 0 ? { people } : null,
     };
   } catch (err) {
     // LA ÚLTIMA PALABRA sobre dobles reservas la tiene Postgres: la
@@ -1129,6 +1288,19 @@ async function pickLeastBusyBarber(
   timezone: string,
 ): Promise<string> {
   if (candidates.length === 1) return candidates[0];
+  const load = await loadOfDay(db, barbershopId, candidates, dateISO, timezone);
+  // `candidates` ya viene en el orden sortOrder → name de getFreeBarbersByTime.
+  return pickLeastBusy(candidates, load) ?? candidates[0];
+}
+
+/** Cuántas citas que ocupan el sillón tiene cada candidato ese día. */
+async function loadOfDay(
+  db: Db,
+  barbershopId: string,
+  candidates: string[],
+  dateISO: string,
+  timezone: string,
+): Promise<Map<string, number>> {
   const dayStart = barberTzLocalToUtc(dateISO, 0, 0, timezone);
   const dayEnd = new Date(dayStart.getTime() + 86_400_000);
   const counts = await db.barberAppointment.groupBy({
@@ -1143,8 +1315,7 @@ async function pickLeastBusyBarber(
   });
   const load = new Map<string, number>();
   for (const row of counts) if (row.barberId) load.set(row.barberId, row._count._all);
-  // `candidates` ya viene en el orden sortOrder → name de getFreeBarbersByTime.
-  return pickLeastBusy(candidates, load) ?? candidates[0];
+  return load;
 }
 
 // ── Bandeja de solicitudes (lado panel) ─────────────────────────────────
@@ -1176,6 +1347,12 @@ export interface BarberBookingRequestDTO {
   notes: string | null;
   /** El horario pedido ya pasó y nadie la atendió. */
   isPast: boolean;
+  /**
+   * Reserva en grupo (idea 12): quién viene con quien reservó. Los
+   * acompañantes NO salen como solicitudes sueltas: van aquí, y aceptar o
+   * rechazar ésta mueve a todo el grupo.
+   */
+  group?: { companions: { name: string; barberName: string | null; startAt: string }[] } | null;
 }
 
 /**
@@ -1214,10 +1391,21 @@ export async function listBookingRequests(args: {
       services: { select: { priceAtBooking: true, service: { select: { name: true } } } },
     },
     orderBy: scope === "pendientes" ? { startAt: "asc" } : { createdAt: "desc" },
-    take: limit,
+    // Holgura para los acompañantes de un grupo, que se quitan abajo.
+    take: limit * 4,
   });
 
-  return rows.map((r) => {
+  // Reserva en grupo (idea 12): fuera los acompañantes (position > 0); su
+  // nombre, barbero y hora viajan en la de quien reservó.
+  const porCita = indicePorCita(await gruposDeCitas(prisma, barbershopIds, rows.map((r) => r.id)));
+  const esAcompanante = (id: string) => {
+    const g = porCita.get(id);
+    return !!g && g.items[0]?.appointmentId !== id;
+  };
+  const heads = rows.filter((r) => !esAcompanante(r.id)).slice(0, limit);
+
+  return heads.map((r) => {
+    const g = porCita.get(r.id);
     const services = r.services.map((s) => ({
       name: s.service.name,
       price: Number(s.priceAtBooking),
@@ -1240,6 +1428,15 @@ export async function listBookingRequests(args: {
       total: sumMoneyBy(services, (s) => s.price),
       notes: r.notes,
       isPast: r.startAt.getTime() < now.getTime(),
+      group: g
+        ? {
+            companions: g.items.slice(1).map((p) => ({
+              name: p.clientName ?? "—",
+              barberName: p.barberName,
+              startAt: p.startAt,
+            })),
+          }
+        : null,
     };
   });
 }
@@ -1281,8 +1478,15 @@ export async function resolveBookingRequest(args: {
   appointmentId: string;
   action: "aceptar" | "rechazar";
 }): Promise<RequestActionResult> {
-  const { barbershopIds, appointmentId, action } = args;
+  const { barbershopIds, action } = args;
   if (barbershopIds.length === 0) return { ok: false, code: "notFound" };
+
+  // Reserva en grupo (idea 12): la solicitud es la de quien reservó. Si llega
+  // la de un acompañante (p. ej. desde su tarjeta en la agenda), se resuelve
+  // el grupo entero por la cabeza; los acompañantes van detrás.
+  const grupo = Array.from((await gruposDeCitas(prisma, barbershopIds, [args.appointmentId])).values())[0] ?? null;
+  const appointmentId = grupo?.items[0]?.appointmentId ?? args.appointmentId;
+  const companions = grupo ? grupo.items.slice(1).map((p) => p.appointmentId) : [];
 
   const target = action === "aceptar" ? "CONFIRMED" : "CANCELLED";
 
@@ -1310,6 +1514,14 @@ export async function resolveBookingRequest(args: {
     data: { status: target },
   });
   if (res.count === 0) return { ok: false, code: "badStatus" };
+  // Los acompañantes siguen a la cabeza (los que sigan pendientes). Sin
+  // teléfono no se les avisa aparte: el aviso de abajo es UNO, a quien reservó.
+  if (companions.length > 0) {
+    await prisma.barberAppointment.updateMany({
+      where: { id: { in: companions }, barbershopId: { in: barbershopIds }, status: "PENDING" },
+      data: { status: target },
+    });
+  }
 
   // El aviso al cliente sale DESPUÉS de cambiar el estado y nunca tumba la
   // acción: la barbería ya decidió; un mensaje que no se encola se ve en la

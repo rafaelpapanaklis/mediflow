@@ -55,5 +55,38 @@
       "one": "Se canceló {count} cita",
       "other": "Se cancelaron {count} citas"
     }
+  },
+  "grupo": {
+    "cuantas": "¿Cuántas personas?",
+    "modo": {
+      "juntos": "Al mismo tiempo",
+      "seguidas": "Uno tras otro"
+    },
+    "modoSub": {
+      "juntos": "Cada quien con un barbero distinto, a la misma hora.",
+      "seguidas": "Con el mismo barbero, una cita después de la otra."
+    },
+    "juntosNo": "Para {n} al mismo tiempo hacen falta {n} barberos.",
+    "mismosServicios": "Todos con los servicios que elegiste; en la barbería lo pueden cambiar.",
+    "barbero": {
+      "juntos": "Elige con quién te atiendes tú; a los demás les toca otro barbero libre.",
+      "seguidas": "El mismo barbero los atiende a todos, uno tras otro."
+    },
+    "porPersonas": "{price} × {n}",
+    "resumen": "Grupo de {n}",
+    "acompanante": "Nombre de la persona {n}",
+    "telefonoTuyo": "Tu WhatsApp sirve para todo el grupo: te avisamos solo a ti.",
+    "faltaNombre": "Escribe el nombre de cada persona.",
+    "confirmacionPersona": "{name} · {barber} · {time}",
+    "lineaJuntos": "Grupo de {count} a la misma hora · reservó {name}",
+    "lineaSeguidas": "Grupo de {count} uno tras otro · reservó {name}",
+    "persona": "{name} con {barber}, {time}",
+    "cancelarTitulo": "¿Cancelas a todo el grupo?",
+    "cancelar": {
+      "esta": "Solo esta",
+      "grupo": "Todo el grupo"
+    },
+    "solicitud": "Grupo de {count}:",
+    "solicitudPersona": "{name} ({barber}, {time})"
   }
 }
