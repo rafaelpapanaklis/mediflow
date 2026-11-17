@@ -3,7 +3,8 @@ export const dynamic = "force-dynamic";
 import "@/components/barber/dashboard/dashboard.css";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
-import { getBarberContext } from "@/lib/barber-auth";
+import { getBarberContext, hasBarberPermission } from "@/lib/barber-auth";
+import { giftCardReportFor } from "@/lib/barber/regalo";
 import { requireBarberPaidAccess } from "@/lib/barber/paid-access";
 import { getBarberPlan } from "@/lib/barber/plans";
 import { barberPlanHasFeature } from "@/lib/barber/plan-shared";
@@ -90,6 +91,19 @@ export default async function Page(
         }),
   ]);
 
+  // Tarjetas de regalo (ws6-t1 regalo): con «Ver caja», plan con caja y nunca
+  // la vista propia del Barbero. Sin el SQL, null y no se pinta.
+  const canGift =
+    !summary.scope.selfOnly &&
+    plan.features.cash === true &&
+    hasBarberPermission({ role: ctx.role, permissionsOverride: ctx.user.permissionsOverride }, "cash.view");
+  const giftCards = canGift
+    ? await giftCardReportFor(summary.scope.branchIds, { from: new Date(summary.period.start), to: new Date(summary.period.end) }).catch((e) => {
+        console.warn("[barber/reportes] tarjetas de regalo:", (e as Error).message);
+        return null;
+      })
+    : null;
+
   const currentBranch = summary.scope.consolidated ? "all" : summary.scope.activeBranchId ?? "";
   const currentBarber = !summary.scope.selfOnly && summary.scope.barberIds && summary.scope.barberIds.length === 1
     ? summary.scope.barberIds[0]
@@ -105,6 +119,8 @@ export default async function Page(
       currentBranch={currentBranch}
       currentBarber={currentBarber}
       categoryLabels={Object.fromEntries(CASH_EXPENSE_CATEGORIES.map((c) => [c, t(`barber.caja.mov.cat.${c}`)]))}
+      giftCards={giftCards}
+      regaloDict={((getBarberDict(locale).barber as Dictionary).regalo ?? {}) as Dictionary}
     />
   );
 }

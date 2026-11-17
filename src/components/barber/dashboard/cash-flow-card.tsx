@@ -96,6 +96,25 @@ export function CashFlowCard({
               </dt>
               <dd>{neg(c.tips)}</dd>
             </div>
+            {/* ws6-t1 regalo: lo cobrado trae las tarjetas vendidas (no son venta) y no trae lo pagado con ellas (sí lo es). */}
+            {(c.giftCards?.sold.total ?? 0) !== 0 && (
+              <div className="bdash-ledger__row bdash-ledger__row--neg" data-fila="regalo-vendidas">
+                <dt>
+                  {k("giftSold")}
+                  <span className="bdash-ledger__meta">{k("giftSoldMeta")}</span>
+                </dt>
+                <dd>{neg(c.giftCards!.sold.total)}</dd>
+              </div>
+            )}
+            {(c.giftCards?.redeemed.total ?? 0) !== 0 && (
+              <div className="bdash-ledger__row" data-fila="regalo-usadas">
+                <dt>
+                  {k("giftRedeemed")}
+                  <span className="bdash-ledger__meta">{k("giftRedeemedMeta")}</span>
+                </dt>
+                <dd>+{fmtMoney(c.giftCards!.redeemed.total)}</dd>
+              </div>
+            )}
             <div className="bdash-ledger__row bdash-ledger__row--total">
               <dt>{k("income")}</dt>
               <dd>{signed(c.income)}</dd>

@@ -1,0 +1,91 @@
+{
+  "tab": "Gift cards",
+  "intro": "Sell them at the counter and redeem them when paying a ticket. The money goes into the register today, but it counts as a sale when the card is used.",
+  "sqlPending": "Gift cards aren't turned on for your account yet. Message support and we'll set them up.",
+  "loadError": "We couldn't load the cards. Try again.",
+  "retry": "Retry",
+  "sell": "Sell card",
+  "settings": "Fixed amounts",
+  "search": "Search by code or name",
+  "empty": "You haven't sold any gift cards yet.",
+  "emptySearch": "No card matches your search.",
+  "col": {
+    "code": "Code",
+    "for": "For",
+    "amount": "Value",
+    "balance": "Balance",
+    "state": "Status",
+    "expires": "Expires",
+    "sold": "Sold"
+  },
+  "state": {
+    "active": "Active",
+    "spent": "Used up",
+    "expired": "Expired",
+    "cancelled": "Cancelled"
+  },
+  "noExpiry": "No expiry",
+  "sellModal": {
+    "title": "Sell a gift card",
+    "amount": "Card value",
+    "custom": "Other amount",
+    "fixedOnly": "This location only sells the fixed amounts.",
+    "amountInvalid": "The value goes from $1 to $50,000.",
+    "method": "How do they pay?",
+    "recipientName": "Who it's for (optional)",
+    "recipientPhone": "Their mobile, to send it by WhatsApp (optional)",
+    "message": "Message (optional)",
+    "expiresOn": "Expires on (optional)",
+    "expiresHint": "Leave it empty so it never expires.",
+    "notRevenue": "The money goes into this shift's register, but it doesn't count as a sale until the card is used.",
+    "submit": "Charge {amount}",
+    "noSession": "Open a register shift to sell the card.",
+    "cancel": "Cancel"
+  },
+  "done": {
+    "title": "Card ready",
+    "body": "Charged {amount}. Hand over the code or send it by WhatsApp.",
+    "print": "Print card",
+    "whatsapp": "Send by WhatsApp",
+    "whatsappHint": "Your WhatsApp opens with the message written; you decide whether to send it. DaleControl sends nothing and doesn't charge for it.",
+    "copy": "Copy code",
+    "copied": "Copied",
+    "close": "Done"
+  },
+  "detail": {
+    "title": "Card {code}",
+    "soldBy": "Sold on {date} by {name}",
+    "buyer": "Bought by",
+    "history": "Uses",
+    "noMoves": "Not used yet.",
+    "use": "Paid a ticket",
+    "restore": "Balance returned (ticket cancelled)",
+    "ticket": "View ticket",
+    "expiry": "Expiry",
+    "saveExpiry": "Save expiry",
+    "expirySaved": "Expiry saved",
+    "cancelHint": "To cancel the sale, cancel its ticket in Register → Today while its shift is still open. Only possible if the card hasn't been used.",
+    "close": "Close"
+  },
+  "settingsModal": {
+    "title": "Fixed card amounts",
+    "hint": "They show up as buttons when selling (up to 6). Without fixed amounts, any amount can be sold.",
+    "add": "Add amount",
+    "allowCustom": "Also allow another amount",
+    "save": "Save",
+    "saved": "Amounts saved",
+    "invalid": "Check the amounts: $1 to $50,000 and up to 6."
+  },
+  "report": {
+    "title": "Gift cards",
+    "sold": "Sold",
+    "used": "Used",
+    "outstanding": "Outstanding balance",
+    "expired": "Expired balance",
+    "count": { "one": "1 card", "other": "{count} cards" },
+    "uses": { "one": "1 use", "other": "{count} uses" },
+    "hint": "Sold and used are for the period; outstanding balance is what's owed today on active cards.",
+    "soldHint": "Cash in, not a sale.",
+    "usedHint": "A sale in the period."
+  }
+}

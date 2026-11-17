@@ -429,7 +429,7 @@ export function CloseSessionModal({
 }
 
 /** Lo que usan los dos diálogos de un ticket: Caja pasa su SaleRow y la ficha del cliente (Pagos) la suya. */
-export type SaleForModal = Pick<SaleRow, "id" | "itemsSummary" | "total" | "paymentMethod" | "kind">;
+export type SaleForModal = Pick<SaleRow, "id" | "itemsSummary" | "total" | "paymentMethod" | "kind"> & { giftCardPaid?: number };
 
 export function CancelSaleModal({ dict, sale, onClose, onDone }: { dict: Dictionary; sale: SaleForModal; onClose: () => void; onDone: () => void }) {
   const t = useBarberT(dict);
@@ -476,7 +476,10 @@ export function CancelSaleModal({ dict, sale, onClose, onDone }: { dict: Diction
               ? t("caja.cancelDepositBody")
               : sale.kind === "refund"
                 ? t("caja.cancelRefundBody")
-                : t("caja.cancelTicketBody")}
+                : sale.kind === "giftcard"
+                  ? t("regalo.cancelBody")
+                  : t("caja.cancelTicketBody")}
+          {sale.kind === "sale" && (sale.giftCardPaid ?? 0) > 0 ? <div style={{ marginTop: 6 }}>{t("regalo.cancelUsesBody")}</div> : null}
         </div>
         {error && <div className="bcaja-alert bcaja-alert--danger" role="alert">{error}</div>}
         <div className="field-new">

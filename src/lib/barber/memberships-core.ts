@@ -408,6 +408,18 @@ export function membershipSaleLineDescription(planName: string, renewal = false)
   return `${renewal ? BARBER_MEMBERSHIP_RENEWAL_LINE_PREFIX : BARBER_MEMBERSHIP_SALE_LINE_PREFIX}${planName}`;
 }
 
+/**
+ * Venta de una TARJETA DE REGALO (ws6-t1 regalo, 17-nov-2026): ticket de
+ * mostrador con subtotal 0 y total = lo cobrado. El dinero entra a la caja
+ * (efectivo esperado, por método) pero NO es venta: la venta cuenta cuando la
+ * tarjeta se usa. Ver regalo-core.ts.
+ */
+export const BARBER_GIFT_CARD_SALE_LINE_PREFIX = "Tarjeta de regalo · ";
+
+export function giftCardSaleLineDescription(code: string): string {
+  return `${BARBER_GIFT_CARD_SALE_LINE_PREFIX}${code}`;
+}
+
 export function depositReceivedLineDescription(label: string): string {
   return `${BARBER_DEPOSIT_RECEIVED_LINE_PREFIX}${label}`;
 }
@@ -419,7 +431,8 @@ export function isCounterTicketLine(description: string | null | undefined): boo
     description.startsWith(BARBER_MEMBERSHIP_SALE_LINE_PREFIX) ||
     description.startsWith(BARBER_MEMBERSHIP_RENEWAL_LINE_PREFIX) ||
     description.startsWith(BARBER_DEPOSIT_RECEIVED_LINE_PREFIX) ||
-    description.startsWith(BARBER_DEPOSIT_REFUND_LINE_PREFIX)
+    description.startsWith(BARBER_DEPOSIT_REFUND_LINE_PREFIX) ||
+    description.startsWith(BARBER_GIFT_CARD_SALE_LINE_PREFIX)
   );
 }
 
@@ -438,6 +451,8 @@ export type BarberSaleTag =
   | { k: "deposit"; appt: string }
   /** Devolución (ticket negativo) del anticipo de esa cita. */
   | { k: "refund"; appt: string }
+  /** Venta de la tarjeta de regalo `gc` (id de barber_gift_cards). */
+  | { k: "giftcard"; gc: string }
   | {
       k: "membership";
       /**
@@ -453,14 +468,16 @@ export type BarberSaleTag =
       prev?: BarberMembershipSnapshot;
     };
 
-export type BarberSaleKind = "sale" | "membership" | "deposit" | "refund";
+export type BarberSaleKind = "sale" | "membership" | "deposit" | "refund" | "giftcard";
 
 export function buildSaleTag(tag: BarberSaleTag): string {
   // El orden de las llaves es FIJO: depositTagNeedle() busca ese texto exacto.
   const canon =
     tag.k === "deposit" || tag.k === "refund"
       ? { k: tag.k, appt: tag.appt }
-      : { k: tag.k, op: tag.op, cm: tag.cm, end: tag.end, ...(tag.prev ? { prev: tag.prev } : {}) };
+      : tag.k === "giftcard"
+        ? { k: tag.k, gc: tag.gc }
+        : { k: tag.k, op: tag.op, cm: tag.cm, end: tag.end, ...(tag.prev ? { prev: tag.prev } : {}) };
   return `${BARBER_SALE_TAG_PREFIX}${JSON.stringify(canon)}`;
 }
 
@@ -488,6 +505,9 @@ export function parseSaleTag(notes: string | null | undefined): BarberSaleTag | 
       const raw = JSON.parse(line.slice(BARBER_SALE_TAG_PREFIX.length)) as Record<string, unknown>;
       if ((raw.k === "deposit" || raw.k === "refund") && typeof raw.appt === "string" && raw.appt) {
         return { k: raw.k, appt: raw.appt };
+      }
+      if (raw.k === "giftcard" && typeof raw.gc === "string" && raw.gc) {
+        return { k: "giftcard", gc: raw.gc };
       }
       if (
         raw.k === "membership" &&
@@ -530,6 +550,11 @@ export function stripSaleTag(notes: string | null | undefined): string | null {
 export function saleKindOf(notes: string | null | undefined): BarberSaleKind {
   const tag = parseSaleTag(notes);
   return tag ? tag.k : "sale";
+}
+
+/** Texto que busca, en `notes`, el ticket que vendió UNA tarjeta de regalo. */
+export function giftCardTagNeedle(giftCardId: string): string {
+  return `"k":"giftcard","gc":"${giftCardId}"`;
 }
 
 /** Texto que busca, en `notes`, el ticket de anticipo de UNA cita. */

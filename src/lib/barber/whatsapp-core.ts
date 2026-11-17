@@ -261,7 +261,8 @@ export type BarberWaKind =
   | "birthday"
   | "winback"
   | "ownerOrder"
-  | "starsCard";
+  | "starsCard"
+  | "giftCard";
 
 export interface BarberWaTemplate {
   kind: BarberWaKind;
@@ -393,6 +394,24 @@ export const BARBER_WA_TEMPLATES: readonly BarberWaTemplate[] = [
       "Guárdala para ver tus premios.",
     variables: ["cliente", "estrellas", "total", "enlace de la tarjeta"],
     sample: ["Luis", "4", "6", "https://dalecontrol.com/b/el-corte/tarjeta/abc123"],
+    optional: false,
+  },
+  {
+    // TARJETA DE REGALO (ws6-t1 regalo, 17-nov). SOLO DEFINIDA: hoy Caja la
+    // manda con una liga wa.me que abre quien vende (no la manda DaleControl
+    // ni la cobra Meta). Queda en el catálogo para cuando se quiera mandar
+    // sola desde el número de la barbería. Variables: para quién, barbería,
+    // monto y código (regalo-core.ts → giftCardMessage dice lo mismo).
+    kind: "giftCard",
+    name: "dc_barber_tarjeta_regalo",
+    category: "UTILITY",
+    lang: BARBER_WA_LANG,
+    body:
+      "🎁 Hola {{1}}, te regalaron una tarjeta de regalo en {{2}} por {{3}}.\n\n" +
+      "Tu código: {{4}}\n\n" +
+      "Muéstralo en el mostrador al pagar.",
+    variables: ["cliente", "barbería", "monto", "código"],
+    sample: ["Luis", "Barbería El Corte", "$500.00", "K7M2-QX4P"],
     optional: false,
   },
   {

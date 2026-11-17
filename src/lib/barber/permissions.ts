@@ -41,6 +41,11 @@ export const BARBER_PERMISSIONS = [
   // Ninguno exige cash.manage: Recepción anota el garrafón sin poder sacar.
   { key: "cash.expenses", label: "Registrar gastos y entradas" },
   { key: "cash.withdraw", label: "Sacar efectivo y pagar a barberos" },
+  // Tarjetas de regalo (ws6-t1 regalo, 17-nov): vender en Caja ≠ administrar.
+  // Vender = venderla, imprimirla y mandarla. Administrar = los montos fijos
+  // y cambiarle el vencimiento. Cobrar CON una tarjeta es cobrar (cash.manage).
+  { key: "giftcards.sell", label: "Vender tarjetas de regalo" },
+  { key: "giftcards.manage", label: "Administrar tarjetas de regalo (montos y vencimiento)" },
   { key: "commissions.view", label: "Ver comisiones" },
   { key: "commissions.manage", label: "Administrar comisiones" },
   // Vender ≠ administrar (decisión #13 de Rafael, 15-nov: «que la Recepción
@@ -108,6 +113,8 @@ export const BARBER_ROLE_DEFAULT_PERMISSIONS: Record<BarberRole, BarberPermissio
     // precios, catálogo, costos, comisiones, configuración, equipo ni
     // suscripción.
     "memberships.sell",
+    // Y tarjetas de regalo (ws6-t1 regalo): vende, no administra.
+    "giftcards.sell",
     "products.view",
     "whatsapp.view",
     "whatsapp.send",
@@ -125,6 +132,7 @@ export const BARBER_ROLE_DEFAULT_PERMISSIONS: Record<BarberRole, BarberPermissio
  */
 export const BARBER_PERMISSION_IMPLIES: Partial<Record<BarberPermissionKey, BarberPermissionKey[]>> = {
   "memberships.manage": ["memberships.sell"],
+  "giftcards.manage": ["giftcards.sell"],
   "products.manage": ["products.view"],
   "schedule.manage": ["timeoff.manage", "timeoff.own"],
   "timeoff.manage": ["timeoff.own"],

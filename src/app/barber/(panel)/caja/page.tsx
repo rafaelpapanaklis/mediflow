@@ -72,6 +72,7 @@ export default async function Page() {
       locale={ctx.barbershop.locale === "en" ? "en" : "es"}
       drafts={drafts}
       cobrosDict={((getBarberDict(ctx.barbershop.locale).barber as Dictionary).cobros ?? {}) as Dictionary}
+      regaloDict={((getBarberDict(ctx.barbershop.locale).barber as Dictionary).regalo ?? {}) as Dictionary}
     />
   );
 }

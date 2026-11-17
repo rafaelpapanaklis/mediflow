@@ -133,6 +133,15 @@ import {
 import { cajaResumen, discountFromItems, esperadoEnEfectivo, type CajaResumen, type ResumenTicket } from "@/lib/barber/caja-resumen";
 import { parseCashCount, type CashCount } from "@/lib/barber/caja-movimientos-core";
 import {
+  cancelGiftCardOfSaleTx,
+  giftCardsReady,
+  giftCardUsesOfSale,
+  parseGiftCardUse,
+  restoreGiftCardUsesOfSaleTx,
+  useGiftCardTx,
+} from "@/lib/barber/regalo-tx";
+import { giftCardPaidCents } from "@/lib/barber/regalo-core";
+import {
   cashMovementsReady,
   forgetIfCajaSqlGone,
   retryIfCajaSqlGone,
@@ -274,6 +283,11 @@ export interface SaleRow {
   itemsSummary: string;
   /** Bitácora de «Cambiar método» (quién, cuándo, de qué a qué), en orden. */
   methodChanges: MethodChange[];
+  /**
+   * Lo pagado con tarjeta de regalo (ws6-t1 regalo): subtotal + propina −
+   * total de un ticket de venta. `total` es solo lo que pagó `paymentMethod`.
+   */
+  giftCardPaid: number;
 }
 
 export interface SaleDetail extends SaleRow {
@@ -292,6 +306,10 @@ export interface SaleDetail extends SaleRow {
   discount: number;
   /** Anticipo de la cita descontado en este ticket (0 si no hubo). */
   depositApplied: number;
+  /** Tarjetas de regalo con que se pagó (ws6-t1 regalo); [] si ninguna. */
+  giftCardsUsed?: Array<{ code: string; amount: number }>;
+  /** Si el ticket VENDIÓ una tarjeta de regalo: la tarjeta (para imprimir código y QR). */
+  giftCardSold?: { id: string; code: string; amount: number; expiresAt: string | null; recipientName: string | null; message: string | null } | null;
 }
 
 export interface MethodTotals {
@@ -409,6 +427,8 @@ export interface CheckoutContext {
   bonuses: StarBonus[];
   /** Existe la tabla de notas «Por cobrar» (sql/barber_por_cobrar.sql). */
   draftsReady: boolean;
+  /** Existen las tablas de tarjetas de regalo (sql/barber_tarjetas_regalo.sql): se puede cobrar con una. */
+  giftCardsReady?: boolean;
   features: { products: boolean; tips: boolean; commissions: boolean };
 }
 
@@ -473,6 +493,14 @@ export function toSaleRow(s: SaleWithRelations): SaleRow {
       unitPrice: toNum(it.unitPrice),
     })),
     itemsSummary: itemsSummaryOf(s.items),
+    giftCardPaid:
+      giftCardPaidCents({
+        kind: saleKindOf(s.notes),
+        cancelled: isSaleCancelled(s),
+        subtotal: toNum(s.subtotal),
+        tip: toNum(s.tip),
+        total: toNum(s.total),
+      }) / 100,
   };
 }
 
@@ -1209,6 +1237,7 @@ export async function getCheckoutContext(
     loyaltyReward: rule.reward,
     bonuses,
     draftsReady: await saleDraftsReady(prisma),
+    giftCardsReady: await giftCardsReady(prisma),
     features: {
       products: features.products === true,
       tips: features.tips === true,
@@ -1295,13 +1324,16 @@ export async function createCounterTicketTx(tx: Tx, input: CounterTicketInput): 
   const session = await lockOpenSessionShared(tx, input.barbershopId);
   if (!session) throw new BarberCajaError(409, "NO_OPEN_SESSION", input.noSessionMessage);
 
+  // Tarjeta de regalo (ws6-t1 regalo): el dinero ENTRA (total, en su método)
+  // pero no es venta: subtotal y línea en 0. La venta cuenta cuando se usa.
+  const notRevenue = input.tag.k === "giftcard";
   const created = await tx.barberSale.create({
     data: {
       barbershopId: input.barbershopId,
       appointmentId: null,
       clientId: input.clientId,
       barberId: null,
-      subtotal: amount,
+      subtotal: notRevenue ? ZERO : amount,
       tip: ZERO,
       total: amount,
       paymentMethod,
@@ -1309,7 +1341,9 @@ export async function createCounterTicketTx(tx: Tx, input: CounterTicketInput): 
       soldByUserId: input.soldByUserId,
       notes: buildSaleTag(input.tag),
       createdAt: input.now,
-      items: { create: [{ serviceId: null, productId: null, description: input.description, qty: 1, unitPrice: amount }] },
+      items: {
+        create: [{ serviceId: null, productId: null, description: input.description, qty: 1, unitPrice: notRevenue ? ZERO : amount }],
+      },
     },
     select: { id: true },
   });
@@ -1384,6 +1418,13 @@ export interface CreateSaleInput {
    * del turno, dentro de los reportes) y tal cual se pagó.
    */
   productOrderId?: string | null;
+  /**
+   * Parte del ticket pagada con TARJETA DE REGALO (ws6-t1 regalo):
+   * { code, amount } en pesos. El ticket conserva su subtotal (es venta) y su
+   * total baja en ese monto: el resto lo paga `paymentMethod`. Se valida y
+   * se gasta DENTRO de la transacción (candado de la tarjeta).
+   */
+  giftCard?: unknown;
   notes?: unknown;
 }
 
@@ -1510,6 +1551,10 @@ export async function createSale(
   }
   if (!tip.isZero() && features.tips !== true) {
     throw new BarberCajaError(403, "FEATURE_NOT_IN_PLAN", `Tu plan no incluye "${barberFeatureLabel("tips")}"`, { feature: "tips" });
+  }
+  const giftUse = parseGiftCardUse(input.giftCard);
+  if (giftUse && onlinePaidDelivery) {
+    throw new BarberCajaError(400, "ORDER_PAID_AS_IS", "Un pedido pagado en línea se entrega tal cual: sin tarjeta de regalo");
   }
   if (onlinePaidDelivery) {
     // Lo pagado en línea se registra tal cual se pagó: ni descuento, ni
@@ -1787,7 +1832,19 @@ export async function createSale(
       // 7. Totales — redondeo ÚNICO al final.
       const subtotal = money(sumMoney(built.map(lineTotal)));
       if (subtotal.isNegative()) throw new BarberCajaError(400, "INVALID_INPUT", "El subtotal no puede ser negativo");
-      const total = money(subtotal.plus(tip));
+      // 7b. Tarjeta de regalo (ws6-t1 regalo): paga una parte (o todo) de lo
+      //     que se debe. El subtotal NO cambia (la venta cuenta hoy); el total
+      //     es lo que paga el método: subtotal + propina − tarjeta.
+      const due = money(subtotal.plus(tip));
+      if (giftUse) {
+        if (!(await giftCardsReady(tx))) {
+          throw new BarberCajaError(409, "GIFT_CARDS_SQL_PENDING", "Falta activar las tarjetas de regalo (sql/barber_tarjetas_regalo.sql)");
+        }
+        if (giftUse.amount.gt(due)) {
+          throw new BarberCajaError(400, "GIFT_CARD_TOO_MUCH", "La tarjeta de regalo no puede pagar más de lo que se cobra");
+        }
+      }
+      const total = giftUse ? money(due.minus(giftUse.amount)) : due;
 
       // 8. Ticket + líneas.
       const created = await tx.barberSale.create({
@@ -1816,6 +1873,12 @@ export async function createSale(
         },
         select: { id: true },
       });
+
+      // 8b. Saldo de la tarjeta de regalo: candado, vigencia y saldo; si algo
+      //     falla, el ticket de arriba se deshace con todo lo demás.
+      if (giftUse) {
+        await useGiftCardTx(tx, { barbershopId, code: giftUse.code, amount: giftUse.amount, saleId: created.id, userId: ctx.barberUserId, now });
+      }
 
       // 9. Stock: cada producto vendido descuenta (guarda anti-negativo) y
       //    deja su movimiento SALE en esta misma transacción.
@@ -2098,6 +2161,10 @@ export async function cancelSaleTx(
   if (tag?.k === "membership") await revertMembershipTicketTx(tx, barbershopId, tag);
   if (tag?.k === "deposit") await revertDepositTicketTx(tx, barbershopId, tag);
   if (tag?.k === "refund") await revertRefundTicketTx(tx, barbershopId, tag);
+  // Venta de tarjeta de regalo: solo si nunca se usó (y la tarjeta queda cancelada).
+  if (tag?.k === "giftcard") await cancelGiftCardOfSaleTx(tx, { barbershopId, giftCardId: tag.gc, userId: actor.userId, now });
+  // Ticket que pagó con tarjeta de regalo: el saldo vuelve a la tarjeta.
+  if (!tag) await restoreGiftCardUsesOfSaleTx(tx, { barbershopId, saleId: s.id, userId: actor.userId, now });
 
   // Ticket de una cita: se bloquea la cita para que el anticipo que este
   // ticket traía aplicado no lo tome otro cobro a medias. Al borrarse las
@@ -2279,6 +2346,20 @@ export async function getSaleDetail(ctx: BarberContext, saleId: string): Promise
   const discount = discountFromItems(row.items);
   const depositApplied = sumMoney(negative.filter((it) => isDepositLine(it.description)).map((it) => D(it.unitPrice).times(it.qty))).abs();
   const shop = ctx.barbershop;
+  // Tarjetas de regalo (ws6-t1 regalo): con cuál se pagó, o cuál se vendió.
+  const tag = parseSaleTag(s.notes);
+  const giftCardsUsed = row.giftCardPaid > 0 ? (await giftCardUsesOfSale(prisma, ctx.barbershopId, s.id)).map((u) => ({ code: u.code, amount: toNum(u.net) })) : [];
+  let giftCardSold: SaleDetail["giftCardSold"] = null;
+  if (tag?.k === "giftcard" && (await giftCardsReady(prisma))) {
+    const rows = await prisma.$queryRaw<Array<{ id: string; code: string; amount: Prisma.Decimal; expiresAt: Date | null; recipientName: string | null; message: string | null }>>`
+      SELECT "id", "code", "amount", "expiresAt", "recipientName", "message" FROM "barber_gift_cards"
+      WHERE "id" = ${tag.gc} AND "barbershopId" = ${ctx.barbershopId}
+    `;
+    const g = rows[0];
+    if (g) {
+      giftCardSold = { id: g.id, code: g.code, amount: toNum(g.amount), expiresAt: g.expiresAt ? g.expiresAt.toISOString() : null, recipientName: g.recipientName, message: g.message };
+    }
+  }
   return {
     ...row,
     shop: {
@@ -2293,6 +2374,8 @@ export async function getSaleDetail(ctx: BarberContext, saleId: string): Promise
     grossItems: toNum(gross),
     discount: toNum(discount),
     depositApplied: toNum(depositApplied),
+    giftCardsUsed,
+    giftCardSold,
   };
 }
 

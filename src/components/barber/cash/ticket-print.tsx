@@ -7,7 +7,7 @@ import { ArrowLeft, MessageCircle } from "lucide-react";
 import type { Dictionary } from "@/i18n/t";
 import type { SaleDetail } from "@/lib/barber/cash";
 import { useBarberT } from "./use-barber-t";
-import { fmtDateTime, fmtMoney, PAYMENT_METHOD_KEYS } from "./money";
+import { fmtDate, fmtDateTime, fmtMoney, PAYMENT_METHOD_KEYS } from "./money";
 import { ticketPrintLines } from "./print-lines";
 import { PrintSetupControls, printWithWidth, usePrintSetup } from "./print-setup";
 import { ChatClienteLink } from "../wa-chat";
@@ -109,7 +109,43 @@ export function TicketPrint({
         )}
         <div className="bcaja-print__row"><span>{t("print.subtotal")}</span><span>{fmtMoney(sale.subtotal)}</span></div>
         {sale.tip > 0 && <div className="bcaja-print__row"><span>{t("print.tip")}</span><span>{fmtMoney(sale.tip)}</span></div>}
-        <div className="bcaja-print__row bcaja-print__row--total"><span>{t("print.total")}</span><span>{fmtMoney(sale.total)}</span></div>
+        {/* ws6-t1 regalo: con tarjeta de regalo, el total es lo que costó y abajo cómo se pagó. */}
+        {sale.giftCardPaid > 0 ? (
+          <>
+            <div className="bcaja-print__row bcaja-print__row--total"><span>{t("print.total")}</span><span>{fmtMoney(sale.subtotal + sale.tip)}</span></div>
+            {(sale.giftCardsUsed ?? []).length > 0 ? (
+              (sale.giftCardsUsed ?? []).map((g) => (
+                <div key={g.code} className="bcaja-print__row" data-impreso-regalo><span>{t("regalo.applied", { code: g.code })}</span><span>−{fmtMoney(g.amount)}</span></div>
+              ))
+            ) : (
+              <div className="bcaja-print__row" data-impreso-regalo><span>{t("regalo.printPaid")}</span><span>−{fmtMoney(sale.giftCardPaid)}</span></div>
+            )}
+            <div className="bcaja-print__row"><span>{t("regalo.printRest", { method: t(PAYMENT_METHOD_KEYS[sale.paymentMethod]) })}</span><span>{fmtMoney(sale.total)}</span></div>
+          </>
+        ) : (
+          <div className="bcaja-print__row bcaja-print__row--total"><span>{t("print.total")}</span><span>{fmtMoney(sale.total)}</span></div>
+        )}
+
+        {/* ws6-t1 regalo: el ticket que VENDIÓ una tarjeta trae la tarjeta para entregarla. */}
+        {!sale.cancelled && sale.giftCardSold ? (
+          <div className="bcaja-print__qr" data-impreso-tarjeta-regalo style={{ borderTop: "1px dashed currentColor", paddingTop: 10, marginTop: 10 }}>
+            <div className="bcaja-print__section">{t("regalo.printTitle")}</div>
+            <div className="bcaja-print__row"><span>{t("regalo.printValue")}</span><span>{fmtMoney(sale.giftCardSold.amount)}</span></div>
+            {sale.giftCardSold.recipientName ? (
+              <div className="bcaja-print__row"><span>{t("regalo.printFor")}</span><span>{sale.giftCardSold.recipientName}</span></div>
+            ) : null}
+            {sale.giftCardSold.message ? <div className="bcaja-print__meta" style={{ textAlign: "center" }}>«{sale.giftCardSold.message}»</div> : null}
+            <div className="bcaja-print__qr-label">{t("regalo.printCode")}</div>
+            <div style={{ fontSize: 22, fontWeight: 800, letterSpacing: 2, textAlign: "center", fontFamily: "monospace" }}>{sale.giftCardSold.code}</div>
+            <QRCodeSVG value={sale.giftCardSold.code} size={128} level="M" marginSize={2} className="bcaja-print__qr-code" />
+            <div className="bcaja-print__meta" style={{ textAlign: "center" }}>
+              {sale.giftCardSold.expiresAt
+                ? t("regalo.printExpires", { date: fmtDate(new Date(new Date(sale.giftCardSold.expiresAt).getTime() - 1).toISOString(), tz) })
+                : t("regalo.printNoExpiry")}
+            </div>
+            <div className="bcaja-print__meta" style={{ textAlign: "center" }}>{t("regalo.printHowTo")}</div>
+          </div>
+        ) : null}
 
         {!sale.cancelled && <div className="bcaja-print__thanks">{t("print.thanks")}</div>}
 

@@ -134,7 +134,9 @@ function DayRowView({
           ? t("day.kind.refund")
           : s.kind === "membership"
             ? t("day.kind.membership")
-            : t("day.kind.ticket");
+            : s.kind === "giftcard"
+              ? t("regalo.kind")
+              : t("day.kind.ticket");
     const detail = [s.clientName, s.barberName, s.itemsSummary].filter(Boolean).join(" · ");
     return (
       <tr className={s.cancelled ? "bcaja-strike" : undefined} data-renglon="ticket" data-grupo={row.group}>
@@ -154,6 +156,11 @@ function DayRowView({
         <td className="bcaja-num" data-label={t("day.colAmount")}>
           <strong style={{ color: tone }}>{sign}{fmtMoney(Math.abs(s.total))}</strong>
           {s.tip > 0 ? <span className="bcaja-muted" style={{ display: "block", fontSize: 11.5 }}>{t("day.tipIncluded", { tip: fmtMoney(s.tip) })}</span> : null}
+          {(s.giftCardPaid ?? 0) > 0 ? (
+            <span className="bcaja-muted" style={{ display: "block", fontSize: 11.5 }} data-pagado-regalo>
+              {t("regalo.paidWith", { amount: fmtMoney(s.giftCardPaid) })}
+            </span>
+          ) : null}
         </td>
         <td>
           <span className="bcaja-row-actions">

@@ -32,6 +32,7 @@ import { ClientChargeBridge } from "@/components/barber/clients/client-charge-br
 import { CancelSaleModal, ChangeMethodModal, CloseSessionModal, OpenSessionModal } from "./session-modals";
 import { CortesTab } from "./cortes-tab";
 import { GastosTab } from "./gastos-tab";
+import { RegaloTab } from "./regalo-tab";
 import { categoryLabel, MovementModal, VoidMovementModal } from "./movement-modals";
 import { DayList } from "./day-list";
 import { PayCommissionPanel } from "./pay-commission-panel";
@@ -77,6 +78,7 @@ export function CajaClient({
   locale = "es",
   drafts = null,
   cobrosDict,
+  regaloDict,
   shopName = "",
 }: {
   dict: Dictionary;
@@ -92,13 +94,15 @@ export function CajaClient({
   drafts?: SaleDraftList | null;
   /** Sub-árbol barber.cobros (textos de las notas «Por cobrar»). */
   cobrosDict?: Dictionary;
+  /** Sub-árbol barber.regalo: pestaña «Tarjetas de regalo» (ws6-t1 regalo). */
+  regaloDict?: Dictionary;
   /** Nombre de la sede (encabezado del corte por WhatsApp). */
   shopName?: string;
 }) {
   const t = useBarberT(dict);
   const router = useRouter();
   const [modal, setModal] = useState<ModalState>({ kind: "none" });
-  const [tab, setTab] = useState<"hoy" | "cortes" | "gastos">("hoy");
+  const [tab, setTab] = useState<"hoy" | "cortes" | "gastos" | "regalo">("hoy");
   const [chargeDraft, setChargeDraft] = useState<SaleDraftRow | null>(null);
   const closeModal = useCallback(() => setModal({ kind: "none" }), []);
   // El refresco del servidor tarda 1-4 s: mientras tanto se dice «Actualizando…» (QA E, ronda 4).
@@ -119,7 +123,9 @@ export function CajaClient({
   const stale = open ? isStaleSession(open.session.openedAt, now, tz) : false;
   const resumen = open?.resumen ?? null;
   const currentPeriod = todayKey.slice(0, 7);
-  const tabs: Array<"hoy" | "cortes" | "gastos"> = ready ? ["hoy", "cortes", "gastos"] : ["hoy", "cortes"];
+  const tabs: Array<"hoy" | "cortes" | "gastos" | "regalo"> = ready ? ["hoy", "cortes", "gastos"] : ["hoy", "cortes"];
+  // Tarjetas de regalo (ws6-t1 regalo): solo con sql/barber_tarjetas_regalo.sql pegado.
+  if (regaloDict && checkout.giftCardsReady) tabs.push("regalo");
   // Un pago marcado en Comisiones se anula deshaciendo ese pago: pide además poder marcar pagado.
   const canVoid = (m: CashMovementRow) =>
     (m.type === "EXPENSE" || m.type === "DEPOSIT" ? can.expenses : can.withdraw) && (!isLinkedCommissionMovement(m) || can.payCommissions);
@@ -193,7 +199,7 @@ export function CajaClient({
       <div className="bcaja-tabs" role="tablist" aria-label={t("caja.title")}>
         {tabs.map((k) => (
           <button key={k} type="button" role="tab" id={`bcaja-tab-${k}`} aria-controls={`bcaja-panel-${k}`} aria-selected={tab === k} className="bcaja-tab" onClick={() => setTab(k)} data-tab={k}>
-            {t(`tabs.${k}`)}
+            {k === "regalo" ? String((regaloDict as Record<string, unknown> | undefined)?.tab ?? "") : t(`tabs.${k}`)}
           </button>
         ))}
       </div>
@@ -201,6 +207,11 @@ export function CajaClient({
       {tab === "cortes" && (
         <div role="tabpanel" id="bcaja-panel-cortes" aria-labelledby="bcaja-tab-cortes">
           <CortesTab dict={dict} tz={tz} locale={locale} currentPeriod={currentPeriod} />
+        </div>
+      )}
+      {tab === "regalo" && regaloDict && (
+        <div role="tabpanel" id="bcaja-panel-regalo" aria-labelledby="bcaja-tab-regalo">
+          <RegaloTab dict={regaloDict} cajaDict={dict} tz={tz} hasOpenSession={Boolean(open)} canCharge={canManage} onChanged={refresh} />
         </div>
       )}
       {tab === "gastos" && ready && (

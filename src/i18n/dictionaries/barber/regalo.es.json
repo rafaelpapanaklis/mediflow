@@ -1,0 +1,91 @@
+{
+  "tab": "Tarjetas de regalo",
+  "intro": "Véndelas en el mostrador y cóbralas al pagar un ticket. El dinero entra a la caja hoy, pero cuenta como venta cuando se usa la tarjeta.",
+  "sqlPending": "Las tarjetas de regalo todavía no están activadas en tu cuenta. Escríbenos a soporte y las dejamos listas.",
+  "loadError": "No pudimos cargar las tarjetas. Intenta de nuevo.",
+  "retry": "Reintentar",
+  "sell": "Vender tarjeta",
+  "settings": "Montos fijos",
+  "search": "Buscar por código o nombre",
+  "empty": "Todavía no has vendido tarjetas de regalo.",
+  "emptySearch": "Ninguna tarjeta coincide con la búsqueda.",
+  "col": {
+    "code": "Código",
+    "for": "Para",
+    "amount": "Valor",
+    "balance": "Saldo",
+    "state": "Estado",
+    "expires": "Vence",
+    "sold": "Vendida"
+  },
+  "state": {
+    "active": "Activa",
+    "spent": "Agotada",
+    "expired": "Vencida",
+    "cancelled": "Cancelada"
+  },
+  "noExpiry": "No vence",
+  "sellModal": {
+    "title": "Vender tarjeta de regalo",
+    "amount": "Valor de la tarjeta",
+    "custom": "Otro monto",
+    "fixedOnly": "En esta sucursal solo se venden los montos fijos.",
+    "amountInvalid": "El valor va de $1 a $50,000.",
+    "method": "¿Cómo la pagan?",
+    "recipientName": "Para quién es (opcional)",
+    "recipientPhone": "Su celular, para mandársela por WhatsApp (opcional)",
+    "message": "Mensaje (opcional)",
+    "expiresOn": "Vence el (opcional)",
+    "expiresHint": "Déjalo vacío para que no venza.",
+    "notRevenue": "El dinero entra a la caja de este turno, pero no cuenta como venta hasta que se use la tarjeta.",
+    "submit": "Cobrar {amount}",
+    "noSession": "Abre un turno de caja para vender la tarjeta.",
+    "cancel": "Cancelar"
+  },
+  "done": {
+    "title": "Tarjeta lista",
+    "body": "Cobrado {amount}. Entrégale el código o mándaselo por WhatsApp.",
+    "print": "Imprimir tarjeta",
+    "whatsapp": "Mandar por WhatsApp",
+    "whatsappHint": "Se abre tu WhatsApp con el mensaje escrito; tú decides si lo mandas. DaleControl no manda nada ni cobra el mensaje.",
+    "copy": "Copiar código",
+    "copied": "Copiado",
+    "close": "Listo"
+  },
+  "detail": {
+    "title": "Tarjeta {code}",
+    "soldBy": "Vendida el {date} por {name}",
+    "buyer": "La compró",
+    "history": "Usos",
+    "noMoves": "Todavía no se ha usado.",
+    "use": "Pagó un ticket",
+    "restore": "Volvió el saldo (ticket cancelado)",
+    "ticket": "Ver ticket",
+    "expiry": "Vencimiento",
+    "saveExpiry": "Guardar vencimiento",
+    "expirySaved": "Vencimiento guardado",
+    "cancelHint": "Para cancelar la venta, cancela su ticket en Caja → Hoy mientras su turno siga abierto. Solo se puede si la tarjeta no se ha usado.",
+    "close": "Cerrar"
+  },
+  "settingsModal": {
+    "title": "Montos fijos de la tarjeta",
+    "hint": "Salen como botones al vender (hasta 6). Sin montos fijos, se vende con cualquier monto.",
+    "add": "Agregar monto",
+    "allowCustom": "Permitir también otro monto",
+    "save": "Guardar",
+    "saved": "Montos guardados",
+    "invalid": "Revisa los montos: de $1 a $50,000 y hasta 6."
+  },
+  "report": {
+    "title": "Tarjetas de regalo",
+    "sold": "Vendidas",
+    "used": "Usadas",
+    "outstanding": "Saldo pendiente",
+    "expired": "Saldo vencido",
+    "count": { "one": "1 tarjeta", "other": "{count} tarjetas" },
+    "uses": { "one": "1 uso", "other": "{count} usos" },
+    "hint": "Vendidas y usadas son del periodo; el saldo pendiente es lo que se debe hoy en tarjetas activas.",
+    "soldHint": "Entró a la caja, no es venta.",
+    "usedHint": "Es venta del periodo."
+  }
+}

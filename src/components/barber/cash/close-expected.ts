@@ -44,6 +44,8 @@ export interface CloseExpectedView {
    * tercer sumando: 0 = no se enseña.
    */
   cashTipsIncluded: number;
+  /** Parte de `cashCharged` que son tarjetas de regalo vendidas (nota; 0 = no se enseña). */
+  cashGiftCardsIncluded: number;
   /** Entradas (+) y salidas (−) del cajón que no son tickets; solo las que no valen 0. */
   extras: Array<{ key: CloseExtraRow; sign: "+" | "−"; amount: number }>;
   /** El esperado que calculó el servidor. */
@@ -71,6 +73,7 @@ export function closeExpectedView(summary: SummaryForClose): CloseExpectedView {
     cashCharged: e ? e.cashCharged : summary.byMethod.CASH.total,
     cashTickets: e ? e.cashTickets : summary.byMethod.CASH.count,
     cashTipsIncluded: e ? e.cashTipsIncluded : summary.cashTips,
+    cashGiftCardsIncluded: e?.cashGiftCardsIncluded ?? 0,
     extras,
     expected: summary.expectedCash,
     outside: CLOSE_OUTSIDE_METHODS.map((method) => ({
