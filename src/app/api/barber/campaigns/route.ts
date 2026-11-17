@@ -45,6 +45,8 @@ export async function GET(req: Request) {
         audience,
         month: readInt(url.searchParams.get("month")),
         days: readInt(url.searchParams.get("days")),
+        // Público «por etiqueta» (idea 18); se valida contra la sede al armar la lista.
+        tagId: audience === "tagged" ? (url.searchParams.get("tagId") ?? "").slice(0, 64) || undefined : undefined,
       }),
       getBarberCampaignConfig(ctx),
       getBarberWaQuota(shopId),
@@ -66,6 +68,7 @@ export async function GET(req: Request) {
       audience: list.audience,
       days: list.days,
       month: list.month,
+      tagId: list.tagId ?? null,
       targets: list.targets,
       skipped: list.skipped,
       eligibleCount: eligible.length,

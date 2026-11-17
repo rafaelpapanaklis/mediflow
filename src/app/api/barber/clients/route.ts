@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 
 const FILTERS: BarberClientListFilter[] = ["all", "birthday", "inactive", "blocked", "reward"];
 
-/** GET /api/barber/clients?q=&filter=&page=&month= — lista de la barbería. */
+/** GET /api/barber/clients?q=&filter=&page=&month=&tagId= — lista de la barbería. */
 export async function GET(req: Request) {
   const gate = await gateBarberClients("clients.view");
   if ("response" in gate) return gate.response;
@@ -30,6 +30,8 @@ export async function GET(req: Request) {
       filter,
       page: Number.isFinite(page) ? page : 1,
       month: Number.isFinite(month) && month >= 1 && month <= 12 ? month : undefined,
+      // Etiqueta (idea 18): solo se usa si es de esta sede (lo comprueba listBarberClients).
+      tagId: (url.searchParams.get("tagId") ?? "").slice(0, 64) || undefined,
     });
     return NextResponse.json(result);
   } catch (e) {

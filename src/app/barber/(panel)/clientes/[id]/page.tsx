@@ -1,6 +1,7 @@
 import "@/components/barber/cash/money.css";
 // El diálogo «Vender membresía» de Membresías se abre también desde la ficha.
 import "@/components/barber/memberships/membresias.css";
+import { listTags, tagsForClients, tagsReady } from "@/lib/barber/etiquetas";
 import { notFound, redirect } from "next/navigation";
 import { getBarberContext, hasBarberPermission } from "@/lib/barber-auth";
 import { requireBarberPaidAccess } from "@/lib/barber/paid-access";
@@ -98,8 +99,19 @@ export default async function Page(props: { params: Promise<{ id: string }> }) {
     canSellMembership ? listMembershipPlans(ctx.barbershopId).catch(() => []) : Promise.resolve([]),
   ]);
 
+  // Etiquetas (idea 18): las de la sede y las del cliente. Sin el SQL, null (no se pinta nada).
+  const tagsInfo = (await tagsReady())
+    ? await Promise.all([listTags(ctx), tagsForClients(ctx.barbershopId, [params.id])])
+        .then(([all, mine]) => ({ all, mine: mine.get(params.id) ?? [] }))
+        .catch((e) => {
+          console.warn("[barber/clientes] no se pudieron leer las etiquetas:", (e as Error).message);
+          return null;
+        })
+    : null;
+
   return (
     <BarberClientDetailScreen
+      tagsInfo={tagsInfo}
       dict={dict}
       locale={locale}
       detail={detail}

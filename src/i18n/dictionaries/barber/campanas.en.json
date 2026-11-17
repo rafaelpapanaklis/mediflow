@@ -31,7 +31,15 @@
     "noShow": {
       "name": "Missed several times",
       "hint": "{count} no-shows or more. Decide if you want a deposit."
+    },
+    "tagged": {
+      "name": "By tag",
+      "hint": "Clients with the tag you choose (VIP, kid, beard…)."
     }
+  },
+  "tagged": {
+    "pick": "Tag:",
+    "none": "You don't have tags yet. Create them in Clients → Tags and add them to your clients."
   },
   "list": {
     "empty": "Nobody is on this list right now. That's good news.",

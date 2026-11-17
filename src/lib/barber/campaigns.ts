@@ -19,6 +19,7 @@ import {
   type BarberWaKind,
 } from "@/lib/barber/whatsapp-core";
 import { sendBarberCampaign, CAMPAIGN_BATCH_MAX } from "@/lib/barber/whatsapp";
+import { clientIdsWithTag } from "@/lib/barber/etiquetas";
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -87,7 +88,9 @@ export type BarberCampaignAudience =
   | "membershipExpiring"
   | "membershipExpired"
   | "loyaltyReward"
-  | "noShow";
+  | "noShow"
+  // Por etiqueta de cliente (ws6-t5 · idea 18): la barbería elige la etiqueta.
+  | "tagged";
 
 export interface BarberCampaignAudienceDef {
   id: BarberCampaignAudience;
@@ -113,6 +116,9 @@ export const BARBER_CAMPAIGN_AUDIENCES: readonly BarberCampaignAudienceDef[] = [
   { id: "membershipExpired", templateKind: "winback", repeatAfterDays: 60 },
   { id: "loyaltyReward", templateKind: "winback", repeatAfterDays: 45 },
   { id: "noShow", templateKind: "winback", repeatAfterDays: 90 },
+  // Por etiqueta (idea 18): 30 días entre dos envíos de esta campaña al mismo
+  // cliente, sea cual sea la etiqueta (y el descanso general sigue aplicando).
+  { id: "tagged", templateKind: "winback", repeatAfterDays: 30 },
 ] as const;
 
 export function barberCampaignAudienceDef(
@@ -162,6 +168,7 @@ export const CAMPAIGN_DEFAULT_PROMOS: Record<BarberCampaignAudience, string> = {
   membershipExpired: "Tu membresía ya venció; reactívala cuando quieras.",
   loyaltyReward: "Ya juntaste tus visitas: tienes {premio} esperándote.",
   noShow: "Te guardamos lugar; apártalo y llegas sin fila.",
+  tagged: "Tenemos algo especial para ti: aparta tu lugar cuando gustes.",
 };
 
 /**
@@ -550,6 +557,8 @@ export interface BarberCampaignAudienceResult {
   days: number | null;
   /** Mes 1-12 (solo "birthday"). */
   month: number | null;
+  /** Etiqueta usada (solo "tagged"). */
+  tagId?: string | null;
 }
 
 /** Tope por lectura: una campaña no puede salirse de un solo query. */
@@ -599,7 +608,7 @@ async function seedsForAudience(
   ctx: BarberContext,
   audience: BarberCampaignAudience,
   clientsConfig: BarberClientsConfig,
-  args: { month?: number; days?: number },
+  args: { month?: number; days?: number; tagId?: string },
 ): Promise<{ seeds: AudienceSeed[]; days: number | null; month: number | null }> {
   const barbershopId = ctx.barbershopId;
   const now = new Date();
@@ -706,6 +715,19 @@ async function seedsForAudience(
     };
   }
 
+  if (audience === "tagged") {
+    // Clientes de ESTA sede con la etiqueta (una etiqueta ajena o sin SQL = nadie).
+    const ids = args.tagId ? await clientIdsWithTag(barbershopId, args.tagId, CAMPAIGN_AUDIENCE_MAX) : null;
+    if (!ids || ids.length === 0) return { seeds: [], days: null, month: null };
+    const rows = await prisma.barberClient.findMany({
+      where: { barbershopId, id: { in: ids } },
+      select: { id: true },
+      orderBy: [{ lastVisitAt: { sort: "desc", nulls: "last" } }, { name: "asc" }],
+      take: CAMPAIGN_AUDIENCE_MAX,
+    });
+    return { seeds: rows.map((r, i) => ({ clientId: r.id, rank: i })), days: null, month: null };
+  }
+
   // noShow
   const floor = new Date(now.getTime() - RECENT_WINDOW_DAYS * DAY_MS);
   const grouped = await prisma.barberAppointment.groupBy({
@@ -734,7 +756,7 @@ async function seedsForAudience(
  */
 export async function listBarberCampaignAudience(
   ctx: BarberContext,
-  args: { audience: BarberCampaignAudience; month?: number; days?: number },
+  args: { audience: BarberCampaignAudience; month?: number; days?: number; tagId?: string },
 ): Promise<BarberCampaignAudienceResult> {
   const barbershopId = ctx.barbershopId;
   const def = barberCampaignAudienceDef(args.audience);
@@ -756,7 +778,7 @@ export async function listBarberCampaignAudience(
 
   const templateName = barberWaTemplate(def.templateKind).name;
   if (seeds.length === 0) {
-    return { audience: args.audience, templateName, targets: [], skipped, days, month };
+    return { audience: args.audience, templateName, targets: [], skipped, days, month, tagId: args.tagId ?? null };
   }
 
   const ids = seeds.map((s) => s.clientId);
@@ -818,7 +840,7 @@ export async function listBarberCampaignAudience(
     targets.sort((a, b) => b.spentMxn - a.spentMxn);
   }
 
-  return { audience: args.audience, templateName, targets, skipped, days, month };
+  return { audience: args.audience, templateName, targets, skipped, days, month, tagId: args.tagId ?? null };
 }
 
 function buildTarget(
@@ -922,6 +944,8 @@ export interface SendCampaignArgs {
   promo?: string;
   month?: number;
   days?: number;
+  /** Solo "tagged": la etiqueta del público. */
+  tagId?: string;
 }
 
 /**
@@ -953,6 +977,7 @@ export async function sendBarberCampaignRun(
       audience: args.audience,
       month: args.month,
       days: args.days,
+      tagId: args.tagId,
     }),
   ]);
 

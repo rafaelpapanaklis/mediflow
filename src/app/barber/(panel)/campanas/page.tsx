@@ -13,6 +13,7 @@ import {
   getBarberCampaignConfig,
 } from "@/lib/barber/campaigns";
 import { getBarberClientsConfig } from "@/lib/barber/clients";
+import { listTags, tagsReady } from "@/lib/barber/etiquetas";
 import { getBarberWaConnection } from "@/lib/barber/whatsapp";
 import { BARBER_WA_PRICE_USD } from "@/lib/barber/whatsapp-core";
 import { CampanasScreen } from "@/components/barber/campanas/campanas-screen";
@@ -54,17 +55,22 @@ export default async function Page() {
     return <Notice text={t("barber.campanas.errors.noPermission")} />;
   }
 
-  const [config, clientsConfig, connection] = await Promise.all([
+  const [config, clientsConfig, connection, etiquetasListas] = await Promise.all([
     getBarberCampaignConfig(ctx),
     getBarberClientsConfig(ctx),
     getBarberWaConnection(ctx.barbershopId),
+    tagsReady(),
   ]);
+  // Público «por etiqueta» (idea 18): solo con sql/barber_etiquetas.sql pegado y
+  // si quien entra puede ver clientes (las etiquetas son de Clientes).
+  const conEtiquetas = etiquetasListas && hasBarberPermission(permUser, "clients.view");
+  const tags = conEtiquetas ? await listTags(ctx) : null;
 
   return (
     <CampanasScreen
       dict={dict}
       locale={locale}
-      audiences={BARBER_CAMPAIGN_AUDIENCES.map((a) => ({
+      audiences={BARBER_CAMPAIGN_AUDIENCES.filter((a) => a.id !== "tagged" || tags !== null).map((a) => ({
         id: a.id,
         repeatAfterDays: a.repeatAfterDays,
       }))}
@@ -81,6 +87,7 @@ export default async function Page() {
         membershipExpiringDays: MEMBERSHIP_EXPIRING_DAYS,
         noShowMin: NO_SHOW_MIN,
         unitUsd: BARBER_WA_PRICE_USD.MARKETING,
+        ...(tags ? { tags } : {}),
       }}
       canSend={hasBarberPermission(permUser, "whatsapp.send")}
       canEditTemplates={hasBarberPermission(permUser, "settings.edit")}

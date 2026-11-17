@@ -52,11 +52,13 @@ export async function POST(req: Request) {
 
   const month = Number.isFinite(Number(body?.month)) ? Number(body!.month) : undefined;
   const days = Number.isFinite(Number(body?.days)) ? Number(body!.days) : undefined;
+  // Público «por etiqueta» (idea 18): la etiqueta se vuelve a validar contra la sede al armar la lista.
+  const tagId = audience === "tagged" ? (asString(body?.tagId) ?? "").slice(0, 64) || undefined : undefined;
 
   try {
     // Se recalcula el costo REAL antes de tocar Meta y se compara con el
     // que la barbería dice haber visto.
-    const list = await listBarberCampaignAudience(ctx, { audience, month, days });
+    const list = await listBarberCampaignAudience(ctx, { audience, month, days, tagId });
     const wanted = new Set(clientIds);
     const willSend = Math.min(
       list.targets.filter((t) => t.eligible && wanted.has(t.clientId)).length,
@@ -85,6 +87,7 @@ export async function POST(req: Request) {
       promo: asString(body?.promo) ?? "",
       month,
       days,
+      tagId,
     });
     return NextResponse.json({ ok: true, ...result });
   } catch (err) {
