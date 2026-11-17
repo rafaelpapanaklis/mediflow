@@ -20,5 +20,40 @@
   },
   "reserva": {
     "desde": "desde {price}"
+  },
+  "repetir": {
+    "menu": "Repetir cada…",
+    "titulo": "Repetir esta cita",
+    "cada": "Cada",
+    "semanas": {
+      "one": "{count} semana",
+      "other": "{count} semanas"
+    },
+    "veces": "¿Cuántas veces más?",
+    "ayuda": "Misma hora, mismo barbero y mismos servicios. Las fechas que choquen (bloqueo, día que no trabaja u otra cita) se saltan y te las enlistamos.",
+    "crear": {
+      "one": "Crear {count} cita",
+      "other": "Crear {count} citas"
+    },
+    "creando": "Creando…",
+    "hecho": {
+      "one": "Se creó {count} cita",
+      "other": "Se crearon {count} citas"
+    },
+    "saltadas": {
+      "one": "{count} fecha se saltó:",
+      "other": "{count} fechas se saltaron:"
+    },
+    "listo": "Listo",
+    "linea": "Se repite cada {weeks} sem. · {n} de {total}",
+    "cancelarTitulo": "¿Cuáles cancelas?",
+    "cancelar": {
+      "esta": "Solo esta",
+      "siguientes": "Esta y las siguientes"
+    },
+    "canceladas": {
+      "one": "Se canceló {count} cita",
+      "other": "Se cancelaron {count} citas"
+    }
   }
 }

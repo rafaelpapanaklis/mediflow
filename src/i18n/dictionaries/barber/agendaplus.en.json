@@ -20,5 +20,40 @@
   },
   "reserva": {
     "desde": "from {price}"
+  },
+  "repetir": {
+    "menu": "Repeat every…",
+    "titulo": "Repeat this appointment",
+    "cada": "Every",
+    "semanas": {
+      "one": "{count} week",
+      "other": "{count} weeks"
+    },
+    "veces": "How many more times?",
+    "ayuda": "Same time, same barber and same services. Dates that clash (a block, a day off or another appointment) are skipped and listed for you.",
+    "crear": {
+      "one": "Create {count} appointment",
+      "other": "Create {count} appointments"
+    },
+    "creando": "Creating…",
+    "hecho": {
+      "one": "{count} appointment created",
+      "other": "{count} appointments created"
+    },
+    "saltadas": {
+      "one": "{count} date was skipped:",
+      "other": "{count} dates were skipped:"
+    },
+    "listo": "Done",
+    "linea": "Repeats every {weeks} wk · {n} of {total}",
+    "cancelarTitulo": "Which ones do you cancel?",
+    "cancelar": {
+      "esta": "Only this one",
+      "siguientes": "This and the following"
+    },
+    "canceladas": {
+      "one": "{count} appointment cancelled",
+      "other": "{count} appointments cancelled"
+    }
   }
 }
