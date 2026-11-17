@@ -6,6 +6,7 @@
 // cada 5 min):
 //
 //   4 · Reseña en Google — 2 h después de una visita completada y cobrada.
+//   5 · «Ya te toca» — al pasar su intervalo de siempre + 7 días sin cita.
 //
 // Todo nace APAGADO. Se enciende por barbería y el estado vive en UNA columna
 // jsonb de barber_shops ("autoMessages", sql/barber_automaticos.sql); sin el
@@ -20,20 +21,21 @@
 // HORA: todo se calcula en la zona de la barbería (por defecto
 // America/Mexico_City), nunca en la del servidor.
 // ═══════════════════════════════════════════════════════════════════════
-import { getBarberTzParts } from "@/lib/barber/booking-core";
+import { addIsoDays, getBarberTzParts, isoDaysBetween } from "@/lib/barber/booking-core";
 
 // ── Marcas en BarberMessage.templateName ───────────────────────────────
 
 /** Prefijo común: una sola regla excluye a todos de «lo último que le dijimos». */
 export const AUTO_MSG_MARK_PREFIX = "auto:msg:" as const;
 
-export type AutoMsgKind = "resena";
+export type AutoMsgKind = "resena" | "yatetoca";
 
-export const AUTO_MSG_KINDS: readonly AutoMsgKind[] = ["resena"] as const;
+export const AUTO_MSG_KINDS: readonly AutoMsgKind[] = ["resena", "yatetoca"] as const;
 
 /** La plantilla del catálogo (whatsapp-core) con la que sale cada tipo fuera de la ventana de 24 h. */
-export const AUTO_TEMPLATE_KIND: Record<AutoMsgKind, "autoReview"> = {
+export const AUTO_TEMPLATE_KIND: Record<AutoMsgKind, "autoReview" | "autoRebook"> = {
   resena: "autoReview",
+  yatetoca: "autoRebook",
 };
 
 /** Marca de la fila: auto:msg:<tipo>:<llave>. La llave no lleva «:». */
@@ -66,12 +68,18 @@ export interface AutoReviewSettings {
   url: string | null;
 }
 
+export interface AutoRebookSettings {
+  enabled: boolean;
+}
+
 export interface AutoMessagesSettings {
   review: AutoReviewSettings;
+  rebook: AutoRebookSettings;
 }
 
 export const AUTO_DEFAULTS: AutoMessagesSettings = {
   review: { enabled: false, url: null },
+  rebook: { enabled: false },
 };
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -86,6 +94,7 @@ export function readAutoSettings(raw: unknown): AutoMessagesSettings {
   return {
     // Encendido SOLO si además hay liga: «no se puede encender sin la liga».
     review: { enabled: review.enabled === true && url !== null, url },
+    rebook: { enabled: asRecord(root.rebook).enabled === true },
   };
 }
 
@@ -259,6 +268,179 @@ export function reviewSendState(args: {
   // Se encola a partir de las 2 h: con 22 h más se cumplen las 24 h del cobro.
   if (args.now.getTime() - args.queuedAt.getTime() > REVIEW_MAX_DELAY_MS - REVIEW_DELAY_MS) {
     return { state: "stale", reason: "el pedido de reseña caducó antes de poder enviarse" };
+  }
+  if (inQuietHours(args.now, args.timezone)) return { state: "hold" };
+  return { state: "send" };
+}
+
+// ── 5 · «Ya te toca» ───────────────────────────────────────────────────
+
+/** Desde cuántas visitas se conoce el ritmo de un cliente. */
+export const REBOOK_MIN_VISITS = 3;
+/** Días de gracia después de su intervalo de siempre. */
+export const REBOOK_GRACE_DAYS = 7;
+/** El ritmo se mide con sus últimas N visitas (lo de hace años ya no cuenta). */
+export const REBOOK_RECENT_VISITS = 8;
+/** Intervalo mínimo: dos visitas el mismo fin de semana no hacen un ritmo de 1 día. */
+export const REBOOK_MIN_INTERVAL_DAYS = 7;
+/**
+ * Si ya pasó esto DESPUÉS de la fecha en que le tocaba, no se le escribe:
+ * ese cliente es de la campaña manual «inactivos». Sin este tope, encender
+ * «Ya te toca» le escribía de golpe a todos los que alguna vez dejaron de
+ * venir — un cobro de Meta que nadie esperaba.
+ */
+export const REBOOK_MAX_OVERDUE_DAYS = 30;
+/** Cuántos días hacia atrás se leen visitas. */
+export const REBOOK_LOOKBACK_DAYS = 730;
+/** La fila en cola caduca a los 2 días (cupo agotado, plantilla sin aprobar…). */
+export const REBOOK_QUEUE_TTL_MS = 2 * DAY_MS;
+
+/**
+ * Su intervalo de siempre, en días: el promedio entre sus últimas visitas
+ * (días DISTINTOS, hora de la barbería). null = menos de 3 visitas.
+ */
+export function visitIntervalDays(visitDays: string[]): number | null {
+  const days = Array.from(new Set(visitDays.filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))))
+    .sort()
+    .reverse()
+    .slice(0, REBOOK_RECENT_VISITS);
+  if (days.length < REBOOK_MIN_VISITS) return null;
+  const span = isoDaysBetween(days[days.length - 1], days[0]);
+  const avg = span / (days.length - 1);
+  return Math.max(REBOOK_MIN_INTERVAL_DAYS, Math.round(avg));
+}
+
+/** Último día de visita (el más reciente), o null. */
+export function lastVisitDay(visitDays: string[]): string | null {
+  const days = visitDays.filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+  return days.length ? days[days.length - 1] : null;
+}
+
+/** Desde qué día «ya le toca»: última visita + su intervalo + 7. */
+export function rebookDueDay(visitDays: string[]): string | null {
+  const interval = visitIntervalDays(visitDays);
+  const last = lastVisitDay(visitDays);
+  if (interval === null || !last) return null;
+  return addIsoDays(last, interval + REBOOK_GRACE_DAYS);
+}
+
+/** Llave del ciclo: un mensaje por cliente y por «última visita». */
+export function rebookCycleKey(clientId: string, lastDay: string): string {
+  return `${clientId}_${lastDay}`;
+}
+
+export interface RebookCandidate {
+  clientId: string;
+  /** Días de visita (YYYY-MM-DD, hora de la barbería), en cualquier orden. */
+  visitDays: string[];
+  /** Tiene una cita futura viva (pendiente, confirmada o en curso). */
+  hasFuture: boolean;
+  optedOut: boolean;
+  blocked: boolean;
+  phoneOk: boolean;
+  /** Ya existe la fila de ESTE ciclo (cualquier estado). */
+  alreadySent: boolean;
+}
+
+export type RebookSkip =
+  | "fewVisits"
+  | "notYet"
+  | "tooOld"
+  | "hasFuture"
+  | "optOut"
+  | "blocked"
+  | "noPhone"
+  | "alreadySent"
+  | "quietHours";
+
+export function rebookSkipReason(c: RebookCandidate, now: Date, timezone: string): RebookSkip | null {
+  const due = rebookDueDay(c.visitDays);
+  if (!due) return "fewVisits";
+  if (c.alreadySent) return "alreadySent";
+  if (c.optedOut) return "optOut";
+  if (c.blocked) return "blocked";
+  if (!c.phoneOk) return "noPhone";
+  if (c.hasFuture) return "hasFuture";
+  const today = localDayOf(now, timezone);
+  const overdue = isoDaysBetween(due, today);
+  if (overdue < 0) return "notYet";
+  if (overdue > REBOOK_MAX_OVERDUE_DAYS) return "tooOld";
+  if (inQuietHours(now, timezone)) return "quietHours";
+  return null;
+}
+
+/** Los que toca encolar en esta pasada, como mucho `room` (cupo del plan). */
+export function pickRebookSends(
+  candidates: RebookCandidate[],
+  now: Date,
+  timezone: string,
+  room: number,
+): RebookCandidate[] {
+  const out: RebookCandidate[] = [];
+  const seen = new Set<string>();
+  // Primero los que llevan menos días de retraso: son los más fáciles de recuperar.
+  const ordered = candidates
+    .map((c) => ({ c, due: rebookDueDay(c.visitDays) ?? "9999-12-31" }))
+    .sort((a, b) => (a.due < b.due ? 1 : a.due > b.due ? -1 : 0))
+    .map((x) => x.c);
+  for (const c of ordered) {
+    if (out.length >= room) break;
+    if (seen.has(c.clientId)) continue;
+    if (rebookSkipReason(c, now, timezone) !== null) continue;
+    seen.add(c.clientId);
+    out.push(c);
+  }
+  return out;
+}
+
+/** {{1}} cliente · {{2}} barbería · {{3}} días desde la última visita. */
+export function rebookParams(args: { firstName: string; shopName: string; daysSince: number }): string[] {
+  return [args.firstName || "👋", args.shopName, String(Math.max(0, Math.round(args.daysSince)))];
+}
+
+/** La liga de la reserva en línea de la barbería. */
+export function rebookUrl(origin: string, slug: string): string {
+  return `${origin.replace(/\/+$/, "")}/b/${encodeURIComponent(slug)}/reservar`;
+}
+
+/** Final de la liga para el botón de la plantilla (/b/{{1}}). */
+export function rebookUrlSuffix(slug: string): string {
+  return `${encodeURIComponent(slug)}/reservar`;
+}
+
+/**
+ * El texto con la ventana abierta (y en la bandeja): las mismas palabras que
+ * la plantilla dc_barber_ya_te_toca, pero con la liga escrita en vez de
+ * «con el botón de abajo».
+ */
+export function renderRebookText(params: string[], url: string): string {
+  const [cliente, shopName, dias] = params;
+  return (
+    `Hola ${cliente}, ya te toca: tu última visita a ${shopName} fue hace ${dias} días. ` +
+    `Aparta tu lugar aquí: ${url}`
+  );
+}
+
+export function rebookSendState(args: {
+  enabled: boolean;
+  optedOut: boolean;
+  blocked: boolean;
+  hasFuture: boolean;
+  /** La última visita de HOY ya no es la del ciclo encolado (volvió). */
+  cycleChanged: boolean;
+  hasOrigin: boolean;
+  queuedAt: Date;
+  now: Date;
+  timezone: string;
+}): { state: "send" } | { state: "hold" } | { state: "stale"; reason: string } {
+  if (!args.enabled) return { state: "stale", reason: "la barbería apagó «Ya te toca»" };
+  if (args.optedOut) return { state: "stale", reason: "el cliente pidió no recibir mensajes" };
+  if (args.blocked) return { state: "stale", reason: "el cliente está bloqueado" };
+  if (args.hasFuture) return { state: "stale", reason: "el cliente ya tiene cita" };
+  if (args.cycleChanged) return { state: "stale", reason: "el cliente ya volvió" };
+  if (!args.hasOrigin) return { state: "stale", reason: "falta el dominio de la app para la liga de reserva" };
+  if (args.now.getTime() - args.queuedAt.getTime() > REBOOK_QUEUE_TTL_MS) {
+    return { state: "stale", reason: "«Ya te toca» caducó antes de poder enviarse" };
   }
   if (inQuietHours(args.now, args.timezone)) return { state: "hold" };
   return { state: "send" };

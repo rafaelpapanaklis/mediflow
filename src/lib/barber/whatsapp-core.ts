@@ -262,7 +262,8 @@ export type BarberWaKind =
   | "winback"
   | "ownerOrder"
   | "starsCard"
-  | "autoReview";
+  | "autoReview"
+  | "autoRebook";
 
 export interface BarberWaTemplate {
   kind: BarberWaKind;
@@ -288,6 +289,14 @@ export interface BarberWaTemplate {
    * es lo que hace que el toque diga exactamente de qué visita se trata.
    */
   buttons?: string[];
+  /**
+   * UN botón de LIGA (ws6-t4, «Ya te toca» → «Reservar»). Meta exige que el
+   * dominio vaya fijo en la plantilla y solo deja variable el FINAL: `path`
+   * es lo que va después del dominio de la app (NEXT_PUBLIC_APP_URL, puesto
+   * al darla de alta) y termina en {{1}}; al mandar se pasa ese final (p. ej.
+   * «el-corte/reservar»). `sample` es un final de ejemplo (Meta lo exige).
+   */
+  urlButton?: { text: string; path: string; sample: string };
 }
 
 export const BARBER_WA_LANG = "es_MX" as const;
@@ -453,6 +462,24 @@ export const BARBER_WA_TEMPLATES: readonly BarberWaTemplate[] = [
     optional: true,
   },
   {
+    // «YA TE TOCA» (ws6-t4 automáticos, 17-nov): al cliente de 3 visitas o
+    // más que ya pasó su intervalo de siempre + 7 días sin cita futura. Lleva
+    // un BOTÓN de liga «Reservar» a su reserva en línea (/b/<slug>/reservar).
+    // Marketing (es invitar a volver), opcional, nace apagado. Con la ventana
+    // de 24 h abierta va como texto con la liga (renderRebookText).
+    kind: "autoRebook",
+    name: "dc_barber_ya_te_toca",
+    category: "MARKETING",
+    lang: BARBER_WA_LANG,
+    body:
+      "Hola {{1}}, ya te toca: tu última visita a {{2}} fue hace {{3}} días. " +
+      "Aparta tu lugar con el botón de abajo.",
+    variables: ["cliente", "barbería", "días desde la última visita"],
+    sample: ["Luis", "Barbería El Corte", "28"],
+    optional: true,
+    urlButton: { text: "Reservar", path: "/b/{{1}}", sample: "barberia-el-corte/reservar" },
+  },
+  {
     // AVISO AL DUEÑO (no al cliente): «entró un pedido a tu tienda». Sale del
     // número de la barbería al WhatsApp que el dueño escribió en
     // Configuración → Notificaciones, y SOLO si encendió ese interruptor (nace
@@ -522,6 +549,14 @@ export function checkBarberWaTemplate(tpl: BarberWaTemplate): string | null {
     if (!/^[\p{L}\p{N} ]+$/u.test(button)) return "Un botón de plantilla solo admite letras, números y espacios.";
   }
   if ((tpl.buttons?.length ?? 0) > 3) return "Como mucho tres botones de respuesta.";
+  if (tpl.urlButton) {
+    const { text, path, sample } = tpl.urlButton;
+    if (tpl.buttons?.length) return "Una plantilla no mezcla botones de respuesta con el de liga.";
+    if (!text.trim() || Array.from(text).length > 25) return "El texto del botón de liga admite 1 a 25 caracteres.";
+    if (!/^[\p{L}\p{N} ]+$/u.test(text)) return "Un botón de plantilla solo admite letras, números y espacios.";
+    if (!/^\/[A-Za-z0-9/_-]*\{\{1\}\}$/.test(path)) return "La liga del botón va como /ruta/{{1}} (variable solo al final).";
+    if (!sample.trim() || /\s/.test(sample)) return "Falta el ejemplo del final de la liga (Meta lo exige).";
+  }
   if (new Set(tpl.buttons ?? []).size !== (tpl.buttons?.length ?? 0)) return "Dos botones no pueden decir lo mismo.";
   return null;
 }

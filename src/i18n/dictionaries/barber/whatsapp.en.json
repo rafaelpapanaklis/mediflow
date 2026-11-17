@@ -87,7 +87,8 @@
       "winback": "We miss you",
       "ownerOrder": "Notice for you: new order in your shop",
       "starsCard": "Your stars card (after checkout)",
-      "autoReview": "Automatic: ask for your Google review"
+      "autoReview": "Automatic: ask for your Google review",
+      "autoRebook": "Automatic: \"Time for your cut\" with a Book button"
     },
     "created": "{count} registered. Meta reviews them, usually within minutes.",
     "noneNeeded": "None missing.",

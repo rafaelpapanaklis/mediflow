@@ -8,9 +8,24 @@ import { isInvalidatedReminder } from "@/lib/barber/agenda";
 import { NOT_CANCELLED } from "@/lib/barber/loyalty-core";
 import { barberClientOptedOut, BARBER_WA_PRICE_USD } from "@/lib/barber/whatsapp-core";
 import type { BarberContext } from "@/lib/barber-auth";
+import { addIsoDays, isoDaysBetween } from "@/lib/barber/booking-core";
 import {
   AUTO_MSG_KINDS,
   AUTO_MSG_MARK_PREFIX,
+  REBOOK_GRACE_DAYS,
+  REBOOK_LOOKBACK_DAYS,
+  REBOOK_MAX_OVERDUE_DAYS,
+  REBOOK_MIN_INTERVAL_DAYS,
+  lastVisitDay,
+  pickRebookSends,
+  rebookCycleKey,
+  rebookDueDay,
+  rebookParams,
+  rebookSendState,
+  rebookUrl,
+  rebookUrlSuffix,
+  renderRebookText,
+  type RebookCandidate,
   REVIEW_DELAY_MS,
   REVIEW_MAX_DELAY_MS,
   REVIEW_REPEAT_DAYS,
@@ -159,12 +174,30 @@ export async function saveAutoReview(
   }
 }
 
+/** Enciende o apaga «Ya te toca». */
+export async function saveAutoRebook(barbershopId: string, input: { enabled?: unknown }): Promise<SaveAutoResult> {
+  if (!barbershopId) throw new Error("barbershopId requerido");
+  if (!(await autoReady({ force: true }))) {
+    return { ok: false, reason: "sql_pendiente", view: { settings: readAutoSettings(null), persisted: false } };
+  }
+  const current = await readAutoMessages(barbershopId);
+  try {
+    await writeSection(barbershopId, "rebook", { enabled: input.enabled === true });
+    return { ok: true, view: await readAutoMessages(barbershopId) };
+  } catch (e) {
+    console.warn(`[barber/automaticos] no se pudo guardar «Ya te toca» (${barbershopId}):`, (e as Error).message);
+    return { ok: false, reason: "error", view: current };
+  }
+}
+
 // ── Programar (lo llama el cron por cada barbería) ─────────────────────
 
 export interface AutoShop {
   id: string;
   name: string;
   timezone: string;
+  /** Para la liga de reserva (/b/<slug>/reservar). */
+  slug: string;
 }
 
 const CANCELLED_MARK = "[CANCELADA]";
@@ -181,7 +214,7 @@ export const AUTO_PER_PASS_MAX = 40;
  */
 export async function scheduleAutoMessages(
   shop: AutoShop,
-  opts: { room: number; now?: Date },
+  opts: { room: number; now?: Date; origin?: string | null },
 ): Promise<{ queued: number }> {
   try {
     const view = await readAutoMessages(shop.id);
@@ -191,6 +224,14 @@ export async function scheduleAutoMessages(
     let queued = 0;
     if (room > 0 && view.settings.review.enabled && view.settings.review.url) {
       const n = await scheduleReviewAsks(shop, view.settings.review.url, now, room);
+      queued += n;
+      room -= n;
+    }
+    // «Ya te toca» lee el historial de visitas: una vez por hora basta (el
+    // día de «ya le toca» no cambia cada 5 min). Sin el dominio de la app no
+    // hay liga de reserva: no se encola.
+    if (room > 0 && view.settings.rebook.enabled && opts.origin && rebookPassDue(shop.id, now)) {
+      const n = await scheduleRebooks(shop, opts.origin, now, room);
       queued += n;
       room -= n;
     }
@@ -322,6 +363,186 @@ async function scheduleReviewAsks(shop: AutoShop, url: string, now: Date, room: 
   );
 }
 
+// «Ya te toca»: como mucho una lectura del historial por barbería y por hora.
+const REBOOK_EVERY_MS = 60 * 60 * 1000;
+const REBOOK_PASS_KEY = Symbol.for("dalecontrol.barber.automaticos.rebookPass");
+
+function rebookPassDue(barbershopId: string, now: Date): boolean {
+  const g = globalThis as Record<symbol, Map<string, number> | undefined>;
+  const map = (g[REBOOK_PASS_KEY] ??= new Map<string, number>());
+  const last = map.get(barbershopId) ?? 0;
+  if (now.getTime() - last < REBOOK_EVERY_MS) return false;
+  map.set(barbershopId, now.getTime());
+  return true;
+}
+
+/** Solo para pruebas: olvida cuándo se revisó cada barbería. */
+export function _reiniciarPasadasYaTeToca(): void {
+  delete (globalThis as Record<symbol, unknown>)[REBOOK_PASS_KEY];
+}
+
+/**
+ * Días de visita (hora de la barbería) por cliente: citas COMPLETADAS y
+ * tickets con servicio no cancelados, un día cuenta una vez (la cita y su
+ * ticket son la misma visita). Solo clientes con 3+ visitas cuya última cae
+ * en la ventana en la que «ya te toca» podría tocar.
+ */
+async function visitDaysByClient(args: {
+  barbershopId: string;
+  timezone: string;
+  since: Date;
+  lastFrom: string;
+  lastTo: string;
+  clientId?: string;
+  /** Mínimo de visitas en el periodo (3 al programar; 1 al revisar si volvió). */
+  minVisits?: number;
+}): Promise<Map<string, string[]>> {
+  const { barbershopId, timezone, since, lastFrom, lastTo } = args;
+  const onlyClient = args.clientId ?? null;
+  const minVisits = Math.max(1, Math.floor(args.minVisits ?? 3));
+  const rows = await prisma.$queryRaw<Array<{ clientId: string; days: string[] }>>`
+    WITH v AS (
+      SELECT a."clientId" AS cid,
+             to_char((a."startAt" AT TIME ZONE 'UTC') AT TIME ZONE ${timezone}, 'YYYY-MM-DD') AS d
+        FROM "barber_appointments" a
+       WHERE a."barbershopId" = ${barbershopId}
+         AND a."status" = 'DONE'
+         AND a."clientId" IS NOT NULL
+         AND a."startAt" >= ${since}
+         AND (${onlyClient}::text IS NULL OR a."clientId" = ${onlyClient}::text)
+      UNION
+      SELECT s."clientId" AS cid,
+             to_char((s."createdAt" AT TIME ZONE 'UTC') AT TIME ZONE ${timezone}, 'YYYY-MM-DD') AS d
+        FROM "barber_sales" s
+       WHERE s."barbershopId" = ${barbershopId}
+         AND s."clientId" IS NOT NULL
+         AND s."createdAt" >= ${since}
+         AND (${onlyClient}::text IS NULL OR s."clientId" = ${onlyClient}::text)
+         AND (s."notes" IS NULL OR s."notes" NOT LIKE '[CANCELADA]%')
+         AND EXISTS (SELECT 1 FROM "barber_sale_items" i WHERE i."saleId" = s."id" AND i."serviceId" IS NOT NULL)
+    ),
+    g AS (
+      SELECT cid, MAX(d) AS last_d, COUNT(*) AS n FROM v GROUP BY cid
+    )
+    SELECT v.cid AS "clientId", array_agg(v.d ORDER BY v.d DESC) AS "days"
+      FROM v JOIN g ON g.cid = v.cid
+     WHERE g.n >= ${minVisits} AND g.last_d >= ${lastFrom} AND g.last_d <= ${lastTo}
+     GROUP BY v.cid
+     LIMIT 3000
+  `;
+  return new Map(rows.map((r) => [r.clientId, Array.isArray(r.days) ? r.days.map(String) : []]));
+}
+
+async function scheduleRebooks(shop: AutoShop, origin: string, now: Date, room: number): Promise<number> {
+  const barbershopId = shop.id;
+  const today = localDayOf(now, shop.timezone);
+  const since = new Date(now.getTime() - REBOOK_LOOKBACK_DAYS * 24 * 60 * 60 * 1000);
+  // Le toca desde «última + intervalo (≥7) + 7»: la última visita fue hace
+  // 14 días o más. Y como mucho hace LOOKBACK (su ritmo ya no se conoce).
+  const visits = await visitDaysByClient({
+    barbershopId,
+    timezone: shop.timezone,
+    since,
+    lastFrom: addIsoDays(today, -REBOOK_LOOKBACK_DAYS),
+    lastTo: addIsoDays(today, -(REBOOK_MIN_INTERVAL_DAYS + REBOOK_GRACE_DAYS)),
+  });
+  // Primer filtro, puro y barato: solo quien está dentro de su ventana.
+  const inWindow: Array<{ clientId: string; days: string[]; last: string }> = [];
+  for (const [clientId, days] of Array.from(visits.entries())) {
+    const due = rebookDueDay(days);
+    const last = lastVisitDay(days);
+    if (!due || !last) continue;
+    const overdue = isoDaysBetween(due, today);
+    if (overdue < 0 || overdue > REBOOK_MAX_OVERDUE_DAYS) continue;
+    inWindow.push({ clientId, days, last });
+  }
+  if (inWindow.length === 0) return 0;
+  const slice = inWindow.slice(0, 300);
+  const ids = slice.map((x) => x.clientId);
+  const oldestLast = slice.reduce((min, x) => (x.last < min ? x.last : min), today);
+
+  const [clients, future] = await Promise.all([
+    prisma.barberClient.findMany({
+      where: { barbershopId, id: { in: ids } },
+      select: { id: true, name: true, phone: true, blockedAt: true, preferences: true },
+    }),
+    prisma.barberAppointment.findMany({
+      where: {
+        barbershopId,
+        clientId: { in: ids },
+        status: { in: ["PENDING", "CONFIRMED", "IN_PROGRESS"] },
+        startAt: { gte: new Date(now.getTime() - 2 * 60 * 60 * 1000) },
+      },
+      select: { clientId: true },
+    }),
+  ]);
+  const byId = new Map(clients.map((c) => [c.id, c]));
+  const withFuture = new Set(future.map((f) => f.clientId).filter((x): x is string => Boolean(x)));
+
+  const [lockA, lockB] = advisoryLockKey(`barber:wa:auto:${barbershopId}`);
+  return prisma.$transaction(
+    async (tx) => {
+      await tx.$executeRawUnsafe(`SELECT pg_advisory_xact_lock(${Math.trunc(lockA)}, ${Math.trunc(lockB)})`);
+      const marks = slice.map((x) => autoMsgMark("yatetoca", rebookCycleKey(x.clientId, x.last)));
+      const existing = await tx.barberMessage.findMany({
+        where: {
+          barbershopId,
+          // La fila de un ciclo nace después de su última visita.
+          createdAt: { gte: new Date(`${addIsoDays(oldestLast, -1)}T00:00:00Z`) },
+          templateName: { in: marks },
+        },
+        select: { templateName: true },
+      });
+      const already = new Set(existing.map((r) => r.templateName));
+
+      const candidates: RebookCandidate[] = [];
+      const lastById = new Map<string, string>();
+      for (const x of slice) {
+        const c = byId.get(x.clientId);
+        if (!c) continue;
+        lastById.set(c.id, x.last);
+        candidates.push({
+          clientId: c.id,
+          visitDays: x.days,
+          hasFuture: withFuture.has(c.id),
+          optedOut: barberClientOptedOut(c.preferences),
+          blocked: Boolean(c.blockedAt),
+          phoneOk: Boolean(mxTenDigits(c.phone)),
+          alreadySent: already.has(autoMsgMark("yatetoca", rebookCycleKey(c.id, x.last))),
+        });
+      }
+      const picked = pickRebookSends(candidates, now, shop.timezone, room);
+      if (picked.length === 0) return 0;
+
+      const url = rebookUrl(origin, shop.slug);
+      const data: Prisma.BarberMessageCreateManyInput[] = [];
+      for (const p of picked) {
+        const c = byId.get(p.clientId);
+        const last = lastById.get(p.clientId);
+        const phone = c ? mxTenDigits(c.phone) : null;
+        if (!c || !phone || !last) continue;
+        const params = rebookParams({
+          firstName: firstNameOf(c.name),
+          shopName: shop.name,
+          daysSince: isoDaysBetween(last, today),
+        });
+        data.push({
+          barbershopId,
+          direction: "OUTBOUND",
+          phone,
+          body: renderRebookText(params, url),
+          templateName: autoMsgMark("yatetoca", rebookCycleKey(c.id, last)),
+          status: "PENDING",
+          clientId: c.id,
+        });
+      }
+      if (data.length === 0) return 0;
+      return (await tx.barberMessage.createMany({ data })).count;
+    },
+    { maxWait: 10_000, timeout: 20_000 },
+  );
+}
+
 function firstNameOf(name: string | null | undefined): string {
   const clean = String(name ?? "").trim();
   return clean ? clean.split(/\s+/)[0] : "";
@@ -330,7 +551,16 @@ function firstNameOf(name: string | null | undefined): string {
 // ── Al mandar ───────────────────────────────────────────────────────────
 
 export type AutoSendPlan =
-  | { state: "send"; kind: AutoMsgKind; params: string[]; text: string }
+  | {
+      state: "send";
+      kind: AutoMsgKind;
+      params: string[];
+      text: string;
+      /** Final de la liga del botón de la plantilla (solo «Ya te toca»). */
+      urlSuffix?: string;
+      /** Botón de liga con la ventana abierta (solo «Ya te toca»). */
+      cta?: { label: string; url: string };
+    }
   | { state: "hold" }
   | { state: "stale"; reason: string };
 
@@ -343,6 +573,9 @@ export async function autoMessageForSend(args: {
   shop: AutoShop;
   templateName: string | null;
   queuedAt: Date;
+  // (shop.slug arma la liga de reserva de «Ya te toca».)
+  /** Dominio de la app (para la liga de reserva de «Ya te toca»). */
+  origin?: string | null;
   now?: Date;
 }): Promise<AutoSendPlan> {
   const now = args.now ?? new Date();
@@ -374,6 +607,67 @@ export async function autoMessageForSend(args: {
       });
       return { state: "send", kind: "resena", params, text: renderReviewText(params) };
     }
+    if (mark.kind === "yatetoca") {
+      // llave = <clientId>_<YYYY-MM-DD>; el id puede traer «_» (siembras).
+      const cut = mark.key.lastIndexOf("_");
+      const clientId = cut > 0 ? mark.key.slice(0, cut) : "";
+      const cycleDay = cut > 0 ? mark.key.slice(cut + 1) : "";
+      if (!clientId || !/^\d{4}-\d{2}-\d{2}$/.test(cycleDay)) return { state: "stale", reason: "aviso automático desconocido" };
+      const today = localDayOf(now, args.shop.timezone);
+      const [client, future, visits] = await Promise.all([
+        prisma.barberClient.findFirst({
+          where: { id: clientId, barbershopId: args.shop.id },
+          select: { name: true, blockedAt: true, preferences: true },
+        }),
+        prisma.barberAppointment.findFirst({
+          where: {
+            barbershopId: args.shop.id,
+            clientId,
+            status: { in: ["PENDING", "CONFIRMED", "IN_PROGRESS"] },
+            startAt: { gte: new Date(now.getTime() - 2 * 60 * 60 * 1000) },
+          },
+          select: { id: true },
+        }),
+        // Su última visita HOY: si ya no es la del ciclo, volvió.
+        visitDaysByClient({
+          barbershopId: args.shop.id,
+          timezone: args.shop.timezone,
+          since: new Date(`${cycleDay}T00:00:00Z`),
+          lastFrom: cycleDay,
+          lastTo: addIsoDays(today, 1),
+          clientId,
+          minVisits: 1,
+        }).catch(() => new Map<string, string[]>()),
+      ]);
+      if (!client) return { state: "stale", reason: "el cliente ya no existe" };
+      const latest = lastVisitDay(visits.get(clientId) ?? []);
+      const decision = rebookSendState({
+        enabled: view.settings.rebook.enabled,
+        optedOut: barberClientOptedOut(client.preferences),
+        blocked: Boolean(client.blockedAt),
+        hasFuture: Boolean(future),
+        cycleChanged: latest !== null && latest > cycleDay,
+        hasOrigin: Boolean(args.origin),
+        queuedAt: args.queuedAt,
+        now,
+        timezone: args.shop.timezone,
+      });
+      if (decision.state !== "send") return decision;
+      const url = rebookUrl(args.origin as string, args.shop.slug);
+      const params = rebookParams({
+        firstName: firstNameOf(client.name),
+        shopName: args.shop.name,
+        daysSince: isoDaysBetween(cycleDay, today),
+      });
+      return {
+        state: "send",
+        kind: "yatetoca",
+        params,
+        text: renderRebookText(params, url),
+        urlSuffix: rebookUrlSuffix(args.shop.slug),
+        cta: { label: "Reservar", url },
+      };
+    }
     return { state: "stale", reason: "aviso automático desconocido" };
   } catch (e) {
     console.error("[barber/automaticos] no se pudo preparar el envío:", e);
@@ -398,6 +692,8 @@ export interface AutoHistoryKindTotals {
   skipped: number;
   /** Lo que Meta le cobra a la barbería como máximo (USD, marketing). */
   costUsd: number;
+  /** De los enviados, cuántos clientes tuvieron una visita DESPUÉS (como Campañas → Resultados). */
+  returned: number;
 }
 
 export interface AutoHistoryRow {
@@ -431,6 +727,7 @@ export async function listAutoHistory(ctx: BarberContext): Promise<AutoHistory> 
       status: true,
       errorMessage: true,
       createdAt: true,
+      clientId: true,
       client: { select: { name: true } },
     },
     orderBy: { createdAt: "desc" },
@@ -439,8 +736,46 @@ export async function listAutoHistory(ctx: BarberContext): Promise<AutoHistory> 
 
   const unit = BARBER_WA_PRICE_USD.MARKETING;
   const totals = new Map<AutoMsgKind, AutoHistoryKindTotals>(
-    AUTO_MSG_KINDS.map((k) => [k, { kind: k, sent: 0, failed: 0, pending: 0, skipped: 0, costUsd: 0 }]),
+    AUTO_MSG_KINDS.map((k) => [k, { kind: k, sent: 0, failed: 0, pending: 0, skipped: 0, costUsd: 0, returned: 0 }]),
   );
+
+  // «Volvió» = visita (cita completada o ticket con servicio) DESPUÉS del
+  // mensaje. Dos lecturas para toda la tabla, igual que Campañas.
+  const sentClientIds = Array.from(
+    new Set(
+      rows
+        .filter((r) => r.status !== "PENDING" && r.status !== "FAILED")
+        .map((r) => r.clientId)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  );
+  const [appts, sales] = sentClientIds.length
+    ? await Promise.all([
+        prisma.barberAppointment.groupBy({
+          by: ["clientId"],
+          where: { barbershopId, clientId: { in: sentClientIds }, status: "DONE", startAt: { gte: since } },
+          _max: { startAt: true },
+        }),
+        prisma.barberSale.groupBy({
+          by: ["clientId"],
+          where: {
+            barbershopId,
+            clientId: { in: sentClientIds },
+            createdAt: { gte: since },
+            items: { some: { serviceId: { not: null } } },
+            ...NOT_CANCELLED,
+          },
+          _max: { createdAt: true },
+        }),
+      ])
+    : [[], []];
+  const lastVisit = new Map<string, number>();
+  const bump = (id: string | null, at: Date | null | undefined) => {
+    if (!id || !at) return;
+    if (at.getTime() > (lastVisit.get(id) ?? 0)) lastVisit.set(id, at.getTime());
+  };
+  for (const g of appts) bump(g.clientId, g._max.startAt);
+  for (const g of sales) bump(g.clientId, g._max.createdAt);
   const recent: AutoHistoryRow[] = [];
   for (const r of rows) {
     const mark = parseAutoMsgMark(r.templateName);
@@ -456,6 +791,7 @@ export async function listAutoHistory(ctx: BarberContext): Promise<AutoHistory> 
             : "failed"
           : "sent";
     t[status]++;
+    if (status === "sent" && r.clientId && (lastVisit.get(r.clientId) ?? 0) > r.createdAt.getTime()) t.returned++;
     if (recent.length < 40) {
       recent.push({
         id: r.id,

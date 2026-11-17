@@ -15,6 +15,7 @@ import {
   AUTO_UNIT_USD,
   listAutoHistory,
   readAutoMessages,
+  saveAutoRebook,
   saveAutoReview,
   type SaveAutoResult,
 } from "@/lib/barber/automaticos";
@@ -58,6 +59,8 @@ export async function PATCH(req: Request) {
     let result: SaveAutoResult;
     if (section === "review") {
       result = await saveAutoReview(ctx.barbershopId, { enabled: body?.enabled, url: body?.url });
+    } else if (section === "rebook") {
+      result = await saveAutoRebook(ctx.barbershopId, { enabled: body?.enabled });
     } else {
       return jsonError("Sección desconocida.", 400);
     }

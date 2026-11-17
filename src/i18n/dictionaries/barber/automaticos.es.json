@@ -37,6 +37,12 @@
     "save": "Guardar",
     "seeHistory": "Ver lo enviado en Campañas → Automáticas"
   },
+  "rebook": {
+    "name": "Ya te toca",
+    "what": "A cada cliente con 3 visitas o más le calculamos cada cuánto viene. Si pasa ese tiempo más 7 días y no tiene cita, le llega un WhatsApp con el botón «Reservar» a tu reserva en línea.",
+    "toggle": "Avisar «Ya te toca» por WhatsApp",
+    "limits": "Uno por ciclo (hasta que vuelva), nunca si ya tiene cita, y no a quien lleva más de 30 días de retraso: ese ya es de la campaña de inactivos."
+  },
   "history": {
     "title": "Lo que ha salido",
     "lead": "Últimos {days} días.",
@@ -45,6 +51,7 @@
     "pending": "En cola",
     "skipped": "No salieron",
     "cost": "Costo máximo",
+    "returned": "Volvieron",
     "empty": "Todavía no ha salido ningún mensaje automático.",
     "recent": "Últimos mensajes",
     "noName": "Cliente sin nombre",
@@ -55,7 +62,8 @@
       "skipped": "No salió"
     },
     "kind": {
-      "resena": "Reseña"
+      "resena": "Reseña",
+      "yatetoca": "Ya te toca"
     }
   }
 }

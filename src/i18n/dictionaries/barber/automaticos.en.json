@@ -37,6 +37,12 @@
     "save": "Save",
     "seeHistory": "See what was sent in Campaigns → Automatic"
   },
+  "rebook": {
+    "name": "Time for your cut",
+    "what": "For each client with 3 or more visits we work out how often they come. If that time plus 7 days goes by with no appointment, they get a WhatsApp with a \"Book\" button to your online booking.",
+    "toggle": "Send \"Time for your cut\" on WhatsApp",
+    "limits": "One per cycle (until they come back), never if they already have an appointment, and not to anyone more than 30 days late: that one belongs to the inactive-clients campaign."
+  },
   "history": {
     "title": "What has gone out",
     "lead": "Last {days} days.",
@@ -45,6 +51,7 @@
     "pending": "Queued",
     "skipped": "Didn't go out",
     "cost": "Max cost",
+    "returned": "Came back",
     "empty": "No automatic message has gone out yet.",
     "recent": "Latest messages",
     "noName": "Unnamed client",
@@ -55,7 +62,8 @@
       "skipped": "Didn't go out"
     },
     "kind": {
-      "resena": "Review"
+      "resena": "Review",
+      "yatetoca": "Time for your cut"
     }
   }
 }

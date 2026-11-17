@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import toast from "react-hot-toast";
-import { AlertTriangle, Star, Zap } from "lucide-react";
+import { AlertTriangle, CalendarClock, Star, Zap } from "lucide-react";
 import type { Dictionary, TVars } from "@/i18n/t";
 import { makeBarberT } from "@/lib/barber/i18n";
 import { Banner, Btn, EmptyState, Modal, Switch, apiCall } from "../team/admin-ui";
@@ -19,15 +19,25 @@ import a from "./automaticas.module.css";
 // se pinta lo que la API devuelve.
 // ═══════════════════════════════════════════════════════════════════════
 
-export type AutoKind = "resena";
+export type AutoKind = "resena" | "yatetoca";
+type Section = "review" | "rebook";
 
 export interface AutoPayload {
   settings: {
     review: { enabled: boolean; url: string | null };
+    rebook: { enabled: boolean };
   };
   persisted: boolean;
   history: {
-    totals: { kind: AutoKind; sent: number; failed: number; pending: number; skipped: number; costUsd: number }[];
+    totals: {
+      kind: AutoKind;
+      sent: number;
+      failed: number;
+      pending: number;
+      skipped: number;
+      costUsd: number;
+      returned: number;
+    }[];
     recent: {
       id: string;
       kind: AutoKind;
@@ -67,7 +77,7 @@ export function AutomaticasPanel({
   const [data, setData] = useState<AutoPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [confirm, setConfirm] = useState<{ section: "review"; name: string } | null>(null);
+  const [confirm, setConfirm] = useState<{ section: Section; name: string; template: string } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -82,7 +92,7 @@ export function AutomaticasPanel({
     void load();
   }, [load]);
 
-  async function save(section: "review", enabled: boolean) {
+  async function save(section: Section, enabled: boolean) {
     setBusy(true);
     try {
       const r = await apiCall<AutoPayload>("/api/barber/campaigns/automaticas", {
@@ -137,7 +147,11 @@ export function AutomaticasPanel({
           stateLabel={review.enabled ? k("on") : k("off")}
           toggleLabel={k("review.toggle")}
           disabled={locked || (!review.enabled && !review.url)}
-          onToggle={(next) => (next ? setConfirm({ section: "review", name: k("review.name") }) : void save("review", false))}
+          onToggle={(next) =>
+            next
+              ? setConfirm({ section: "review", name: k("review.name"), template: "dc_barber_resena_google" })
+              : void save("review", false)
+          }
         >
           {review.url ? (
             <p className={a.small}>
@@ -153,6 +167,29 @@ export function AutomaticasPanel({
           )}
           <p className={a.small}>
             {k("template", { name: "dc_barber_resena_google" })}{" "}
+            <a className={a.link} href="/barber/whatsapp">
+              {k("templateLink")}
+            </a>
+          </p>
+        </AutoCard>
+
+        <AutoCard
+          icon={<CalendarClock size={18} />}
+          name={k("rebook.name")}
+          what={k("rebook.what")}
+          on={data.settings.rebook.enabled}
+          stateLabel={data.settings.rebook.enabled ? k("on") : k("off")}
+          toggleLabel={k("rebook.toggle")}
+          disabled={locked}
+          onToggle={(next) =>
+            next
+              ? setConfirm({ section: "rebook", name: k("rebook.name"), template: "dc_barber_ya_te_toca" })
+              : void save("rebook", false)
+          }
+        >
+          <p className={a.small}>{k("rebook.limits")}</p>
+          <p className={a.small}>
+            {k("template", { name: "dc_barber_ya_te_toca" })}{" "}
             <a className={a.link} href="/barber/whatsapp">
               {k("templateLink")}
             </a>
@@ -179,6 +216,7 @@ export function AutomaticasPanel({
         >
           <p className={a.small}>{k("confirm.body")}</p>
           <p className={a.cost}>{k("cost", { price })}</p>
+          <p className={a.small}>{k("template", { name: confirm.template })}</p>
         </Modal>
       ) : null}
     </div>
@@ -245,6 +283,7 @@ function History({ data, k, locale }: { data: AutoPayload; k: K; locale: string 
                   <th scope="col" className={a.num}>{k("history.pending")}</th>
                   <th scope="col" className={a.num}>{k("history.skipped")}</th>
                   <th scope="col" className={a.num}>{k("history.cost")}</th>
+                  <th scope="col" className={a.num}>{k("history.returned")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -256,6 +295,7 @@ function History({ data, k, locale }: { data: AutoPayload; k: K; locale: string 
                     <td className={a.num}>{t.pending || ""}</td>
                     <td className={a.num}>{t.skipped || ""}</td>
                     <td className={a.num}>{formatUsd(t.costUsd)}</td>
+                    <td className={a.num}>{t.returned}</td>
                   </tr>
                 ))}
               </tbody>

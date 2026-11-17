@@ -11,8 +11,22 @@ import assert from "node:assert/strict";
 import {
   AUTO_MSG_MARK_PREFIX,
   AUTO_TEMPLATE_KIND,
+  REBOOK_GRACE_DAYS,
+  REBOOK_MAX_OVERDUE_DAYS,
+  REBOOK_MIN_VISITS,
   REVIEW_REPEAT_DAYS,
   autoMsgMark,
+  pickRebookSends,
+  rebookCycleKey,
+  rebookDueDay,
+  rebookParams,
+  rebookSendState,
+  rebookSkipReason,
+  rebookUrl,
+  rebookUrlSuffix,
+  renderRebookText,
+  visitIntervalDays,
+  type RebookCandidate,
   cleanGoogleReviewUrl,
   inQuietHours,
   isAutoMsgRow,
@@ -239,6 +253,151 @@ test("al mandar se vuelve a mirar: apagado, baja, ticket cancelado, caducado, de
   assert.deepEqual(reviewSendState({ ...base, queuedAt: mx("2026-11-17T20:50:00"), now: mx("2026-11-17T21:10:00") }), {
     state: "hold",
   });
+});
+
+/* ── 5 · «Ya te toca» ───────────────────────────────────────────────── */
+
+function reb(over: Partial<RebookCandidate> = {}): RebookCandidate {
+  return {
+    clientId: "cli1",
+    // Cada 21 días: 1 sep, 22 sep, 13 oct → le toca el 13 oct + 21 + 7 = 10 nov.
+    visitDays: ["2026-09-01", "2026-09-22", "2026-10-13"],
+    hasFuture: false,
+    optedOut: false,
+    blocked: false,
+    phoneOk: true,
+    alreadySent: false,
+    ...over,
+  };
+}
+
+test("su intervalo es el promedio entre visitas (días distintos, hasta las últimas 8)", () => {
+  assert.equal(visitIntervalDays(["2026-09-01", "2026-09-22", "2026-10-13"]), 21);
+  // Desordenadas y con un día repetido (la cita y su ticket): mismo resultado.
+  assert.equal(visitIntervalDays(["2026-10-13", "2026-09-01", "2026-10-13", "2026-09-22"]), 21);
+  // Menos de 3 visitas: no se conoce su ritmo.
+  assert.equal(visitIntervalDays(["2026-09-01", "2026-09-22"]), null);
+  assert.equal(REBOOK_MIN_VISITS, 3);
+  // Lo de hace años no cuenta: solo las últimas 8.
+  const viejas = ["2020-01-01", "2020-06-01"];
+  const recientes = Array.from({ length: 8 }, (_, i) => `2026-0${1 + Math.floor(i / 2)}-${i % 2 ? "20" : "05"}`);
+  assert.equal(visitIntervalDays([...viejas, ...recientes]), visitIntervalDays(recientes));
+  // Dos cortes en tres días no hacen un ritmo de 1 día: mínimo 7.
+  assert.equal(visitIntervalDays(["2026-11-01", "2026-11-02", "2026-11-03"]), 7);
+});
+
+test("le toca desde última visita + intervalo + 7 días (hora de México)", () => {
+  assert.equal(REBOOK_GRACE_DAYS, 7);
+  assert.equal(rebookDueDay(reb().visitDays), "2026-11-10");
+  // El 9 de nov todavía no; el 10 (a las 9:00 de México) sí.
+  assert.equal(rebookSkipReason(reb(), mx("2026-11-09T12:00:00"), TZ), "notYet");
+  assert.equal(rebookSkipReason(reb(), mx("2026-11-10T09:00:00"), TZ), null);
+  // A las 23:30 del 9 en México ya es 10 en UTC: no por eso le toca.
+  assert.equal(rebookSkipReason(reb(), mx("2026-11-09T23:30:00"), TZ), "notYet");
+});
+
+test("nunca si ya tiene cita; uno por ciclo; bajas y bloqueados fuera", () => {
+  const now = mx("2026-11-12T11:00:00");
+  assert.equal(rebookSkipReason(reb({ hasFuture: true }), now, TZ), "hasFuture");
+  assert.equal(rebookSkipReason(reb({ alreadySent: true }), now, TZ), "alreadySent");
+  assert.equal(rebookSkipReason(reb({ optedOut: true }), now, TZ), "optOut");
+  assert.equal(rebookSkipReason(reb({ blocked: true }), now, TZ), "blocked");
+  assert.equal(rebookSkipReason(reb({ phoneOk: false }), now, TZ), "noPhone");
+  assert.equal(rebookSkipReason(reb({ visitDays: ["2026-10-13"] }), now, TZ), "fewVisits");
+  // De noche espera.
+  assert.equal(rebookSkipReason(reb(), mx("2026-11-12T22:00:00"), TZ), "quietHours");
+});
+
+test("el ciclo es la última visita: si vuelve, empieza otro (otra llave)", () => {
+  assert.equal(rebookCycleKey("cli1", "2026-10-13"), "cli1_2026-10-13");
+  assert.notEqual(rebookCycleKey("cli1", "2026-10-13"), rebookCycleKey("cli1", "2026-11-20"));
+  // Y la marca entera se parsea con un id que trae «_» (siembras).
+  const m = autoMsgMark("yatetoca", rebookCycleKey("seed_cli_9", "2026-10-13"));
+  assert.deepEqual(parseAutoMsgMark(m), { kind: "yatetoca", key: "seed_cli_9_2026-10-13" });
+});
+
+test("más de 30 días tarde ya no (encenderlo no le escribe de golpe a todos los que se fueron)", () => {
+  assert.equal(REBOOK_MAX_OVERDUE_DAYS, 30);
+  assert.equal(rebookSkipReason(reb(), mx("2026-12-10T12:00:00"), TZ), null);
+  assert.equal(rebookSkipReason(reb(), mx("2026-12-11T12:00:00"), TZ), "tooOld");
+});
+
+test("se encola como mucho el cupo, primero los de menos retraso, sin repetir cliente", () => {
+  const now = mx("2026-11-20T12:00:00");
+  const a = reb({ clientId: "a" }); // le tocó el 10 nov
+  const b = reb({ clientId: "b", visitDays: ["2026-09-10", "2026-10-01", "2026-10-22"] }); // 19 nov
+  const c = reb({ clientId: "c", hasFuture: true });
+  assert.deepEqual(pickRebookSends([a, b, c], now, TZ, 10).map((x) => x.clientId), ["b", "a"]);
+  assert.deepEqual(pickRebookSends([a, b, c], now, TZ, 1).map((x) => x.clientId), ["b"]);
+  assert.deepEqual(pickRebookSends([a, b, c], now, TZ, 0), []);
+});
+
+test("texto, liga y botón de «Ya te toca»", () => {
+  const params = rebookParams({ firstName: "Luis", shopName: "El Corte", daysSince: 28 });
+  assert.deepEqual(params, ["Luis", "El Corte", "28"]);
+  const url = rebookUrl("https://dalecontrol.com/", "el-corte");
+  assert.equal(url, "https://dalecontrol.com/b/el-corte/reservar");
+  assert.equal(rebookUrlSuffix("el-corte"), "el-corte/reservar");
+  const text = renderRebookText(params, url);
+  // Mismas palabras que la plantilla hasta «Aparta tu lugar», y con la liga.
+  const tpl = barberWaTemplate("autoRebook");
+  const fromTemplate = tpl.body.replace(/\{\{(\d+)\}\}/g, (_m, n) => params[Number(n) - 1]);
+  assert.equal(text.split("Aparta tu lugar")[0], fromTemplate.split("Aparta tu lugar")[0]);
+  assert.ok(text.endsWith(url));
+});
+
+test("al mandar se vuelve a mirar: apagado, ya tiene cita, ya volvió, sin dominio, caducó, de noche", () => {
+  const base = {
+    enabled: true,
+    optedOut: false,
+    blocked: false,
+    hasFuture: false,
+    cycleChanged: false,
+    hasOrigin: true,
+    queuedAt: mx("2026-11-12T11:00:00"),
+    now: mx("2026-11-12T11:05:00"),
+    timezone: TZ,
+  };
+  assert.deepEqual(rebookSendState(base), { state: "send" });
+  for (const over of [
+    { enabled: false },
+    { optedOut: true },
+    { blocked: true },
+    { hasFuture: true },
+    { cycleChanged: true },
+    { hasOrigin: false },
+    { now: mx("2026-11-14T11:06:00") },
+  ]) {
+    assert.equal(rebookSendState({ ...base, ...over }).state, "stale", JSON.stringify(over));
+  }
+  assert.deepEqual(rebookSendState({ ...base, now: mx("2026-11-12T21:30:00") }), { state: "hold" });
+});
+
+test("ajustes: «Ya te toca» nace apagado y no depende de la liga de Google", () => {
+  assert.equal(readAutoSettings(null).rebook.enabled, false);
+  assert.equal(readAutoSettings({ rebook: { enabled: true } }).rebook.enabled, true);
+  assert.equal(readAutoSettings({ rebook: { enabled: "yes" } }).rebook.enabled, false);
+});
+
+test("plantilla «Ya te toca»: marketing, botón de liga Reservar al final del dominio, pasa las reglas", () => {
+  const tpl = barberWaTemplate("autoRebook");
+  assert.equal(tpl.name, "dc_barber_ya_te_toca");
+  assert.equal(tpl.category, "MARKETING");
+  assert.equal(tpl.optional, true);
+  assert.deepEqual(tpl.urlButton, { text: "Reservar", path: "/b/{{1}}", sample: "barberia-el-corte/reservar" });
+  assert.equal(checkBarberWaTemplate(tpl), null);
+  assert.equal(AUTO_TEMPLATE_KIND.yatetoca, "autoRebook");
+});
+
+test("checkBarberWaTemplate delata un botón de liga mal armado", () => {
+  const tpl = barberWaTemplate("autoRebook");
+  const bad = (urlButton: NonNullable<typeof tpl.urlButton>) => checkBarberWaTemplate({ ...tpl, urlButton });
+  assert.match(String(bad({ ...tpl.urlButton!, path: "/b/{{1}}/reservar" })), /final/);
+  assert.match(String(bad({ ...tpl.urlButton!, path: "https://otro.com/{{1}}" })), /final/);
+  assert.match(String(bad({ ...tpl.urlButton!, text: "Reservar ✂️" })), /letras/);
+  assert.match(String(bad({ ...tpl.urlButton!, text: "x".repeat(26) })), /25/);
+  assert.match(String(bad({ ...tpl.urlButton!, sample: "" })), /ejemplo/);
+  assert.match(String(checkBarberWaTemplate({ ...tpl, buttons: ["Sí"] })), /mezcla/);
 });
 
 /* ── Plantilla y permisos ───────────────────────────────────────────── */

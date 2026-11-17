@@ -86,7 +86,8 @@
       "winback": "Te extrañamos",
       "ownerOrder": "Aviso para ti: pedido nuevo en tu tienda",
       "starsCard": "Tu tarjeta de estrellas (después de cobrar)",
-      "autoReview": "Automático: pide tu reseña en Google"
+      "autoReview": "Automático: pide tu reseña en Google",
+      "autoRebook": "Automático: «Ya te toca» con botón Reservar"
     },
     "created": "Se dieron de alta {count}. Meta las revisa y suelen aprobarse en minutos.",
     "noneNeeded": "No falta ninguna.",
