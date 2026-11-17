@@ -26,6 +26,8 @@ import {
 } from "@/lib/barber/cupones-core";
 import { countCouponUsesTx, couponOf, couponsReady, phone10 } from "@/lib/barber/cupones-tx";
 import { dayOfExpiry, expiresAtFromDay } from "@/lib/barber/regalo";
+import { cargarAjustes } from "@/lib/barber/precio-barbero";
+import { AJUSTES_VACIOS, precioConBarbero } from "@/lib/barber/precio-barbero-core";
 
 export { couponsReady };
 
@@ -206,13 +208,16 @@ export interface CouponPreview {
  */
 export async function previewCouponForBooking(
   barbershopId: string,
-  args: { code: unknown; serviceIds: string[]; phone?: string | null; now?: Date },
+  args: { code: unknown; serviceIds: string[]; phone?: string | null; barberId?: string | null; now?: Date },
 ): Promise<CouponPreview> {
   if (!(await couponsReady(prisma))) return { ok: false, error: "COUPON_NOT_FOUND", message: COUPON_MESSAGES.COUPON_NOT_FOUND };
   const code = normalizeCouponCode(args.code);
   if (!code) return { ok: false, error: "COUPON_NOT_FOUND", message: COUPON_MESSAGES.COUPON_NOT_FOUND };
   const ids = Array.from(new Set(args.serviceIds.filter((s) => typeof s === "string" && s))).slice(0, 20);
-  const [rows, services] = await Promise.all([
+  // Precio del barbero elegido (idea 9). cargarAjustes filtra por la sede: un
+  // id ajeno no trae nada y queda el precio del catálogo. Sin barbero, el catálogo.
+  const barberId = typeof args.barberId === "string" && args.barberId ? args.barberId.slice(0, 64) : null;
+  const [rows, services, ajustes] = await Promise.all([
     prisma.$queryRaw<Array<Parameters<typeof couponOf>[0]>>`
       SELECT "id", "code", "kind", "value", "startsAt", "endsAt", "maxUses", "onePerClient", "serviceIds", "isActive"
       FROM "barber_coupons" WHERE "barbershopId" = ${barbershopId} AND "code" = ${code}
@@ -220,11 +225,12 @@ export async function previewCouponForBooking(
     ids.length
       ? prisma.barberService.findMany({ where: { id: { in: ids }, barbershopId, isActive: true }, select: { id: true, price: true } })
       : Promise.resolve([] as Array<{ id: string; price: Prisma.Decimal }>),
+    barberId && ids.length ? cargarAjustes(prisma, barbershopId, { serviceIds: ids, barberIds: [barberId] }) : Promise.resolve(AJUSTES_VACIOS),
   ]);
   const c = rows[0] ? couponOf(rows[0]) : null;
   const phone = phone10(args.phone ?? null);
   const counts = c ? await countCouponUsesTx(prisma, { couponId: c.id, clientId: null, phone }) : { uses: 0, clientUses: 0 };
-  const lines = services.map((s) => ({ serviceId: s.id, cents: Math.round(toNum(s.price) * 100) }));
+  const lines = services.map((s) => ({ serviceId: s.id, cents: Math.round(toNum(precioConBarbero(s, barberId, ajustes)) * 100) }));
   const d = c ? couponDiscountCents(c, lines) : { eligibleCents: 0, discountCents: 0 };
   // Sin teléfono todavía, «1 por cliente» no se puede saber: no bloquea la vista previa.
   const why = couponBlocker({

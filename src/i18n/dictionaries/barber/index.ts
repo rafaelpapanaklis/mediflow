@@ -65,6 +65,8 @@ import regaloEs from "./regalo.es.json"; // tarjetas de regalo y cupones (ws6-t1
 import regaloEn from "./regalo.en.json";
 import esperaEs from "./espera.es.json"; // lista de espera + reagendar en «Mi cuenta» (ws6-t4)
 import esperaEn from "./espera.en.json";
+import agendaplusEs from "./agendaplus.es.json"; // precio por barbero, citas que se repiten y grupo (ws6-t8)
+import agendaplusEn from "./agendaplus.en.json";
 
 const ES: Dictionary = {
   barber: {
@@ -93,6 +95,7 @@ const ES: Dictionary = {
     tarjeta: tarjetaEs as unknown as Dictionary,
     regalo: regaloEs as unknown as Dictionary,
     espera: esperaEs as unknown as Dictionary,
+    agendaplus: agendaplusEs as unknown as Dictionary,
   },
 };
 
@@ -123,6 +126,7 @@ const EN: Dictionary = {
     tarjeta: tarjetaEn as unknown as Dictionary,
     regalo: regaloEn as unknown as Dictionary,
     espera: esperaEn as unknown as Dictionary,
+    agendaplus: agendaplusEn as unknown as Dictionary,
   },
 };
 

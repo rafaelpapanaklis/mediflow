@@ -33,6 +33,7 @@ import {
   getFreeBarbersByTime,
   getOpenDays,
   getPublicSlots,
+  loadBookingDurations,
 } from "@/lib/barber/booking";
 import {
   BARBER_BUSY_STATUSES,
@@ -1180,11 +1181,15 @@ async function toolBuscarHorarios(
   }
 
   const shop = { id: ctx.shop.id, timezone: ctx.shop.timezone };
+  // Minutos propios de cada barbero en estos servicios (idea 9): mismos
+  // huecos que la página de reservas.
+  const durationByBarber = await loadBookingDurations(prisma, ctx.shop.id, services);
   const slots = await getPublicSlots({
     shop,
     dateISO,
     durationMin,
     barberId,
+    durationByBarber,
     now: ctx.now,
   });
 
@@ -1207,6 +1212,7 @@ async function toolBuscarHorarios(
     days: Math.min(21, BARBER_MAX_DAYS_AHEAD),
     durationMin,
     barberId,
+    durationByBarber,
     now: ctx.now,
   });
   return {

@@ -13,6 +13,7 @@ import {
   Scissors,
   Sparkles,
   Trash2,
+  Users,
 } from "lucide-react";
 import type { Dictionary } from "@/i18n/t";
 import type { BarberServiceRow, ServiceCatalog, ServiceUpdateResult } from "@/lib/barber/services";
@@ -28,6 +29,7 @@ import {
   useSaving,
 } from "@/components/barber/team/admin-ui";
 import { ServiceFormModal, capitalizeCategory } from "./service-form-modal";
+import { PrecioBarberoModal } from "./precio-barbero-modal";
 import s from "./servicios.module.css";
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -53,21 +55,31 @@ type ModalState =
   | { kind: "none" }
   | { kind: "form"; service: BarberServiceRow | null }
   | { kind: "retire"; service: BarberServiceRow }
-  | { kind: "delete"; service: BarberServiceRow };
+  | { kind: "delete"; service: BarberServiceRow }
+  | { kind: "porBarbero"; service: BarberServiceRow };
 
 export function ServiciosScreen({
   dict,
   initial,
   seedPreview,
   categorySuggestions,
+  porBarbero = null,
 }: {
   dict: Dictionary;
   initial: ServiceCatalog;
   /** Los 9 sugeridos (BARBER_DEFAULT_SERVICES), para enseñarlos con el catálogo vacío. */
   seedPreview: SeedPreviewRow[];
   categorySuggestions: string[];
+  /**
+   * Precio y duración por barbero (idea 9). null = falta el SQL: el botón no
+   * aparece y todo se ve como antes. `conteo`: cuántos barberos tienen algo
+   * propio en cada servicio.
+   */
+  porBarbero?: { dict: Dictionary; conteo: Record<string, number> } | null;
 }) {
   const t = useBarberT(dict);
+  const tp = useBarberT(porBarbero?.dict ?? dict);
+  const [conteo, setConteo] = useState<Record<string, number>>(porBarbero?.conteo ?? {});
   const [services, setServices] = useState<BarberServiceRow[]>(initial.services);
   const [showInactive, setShowInactive] = useState(false);
   const [query, setQuery] = useState("");
@@ -305,6 +317,9 @@ export function ServiciosScreen({
                         <span className={s.nameText}>{sv.name}</span>
                         <Chip tone="brand">{capitalizeCategory(sv.category)}</Chip>
                         {!sv.isActive ? <Chip tone="muted">{t("servicios.inactive")}</Chip> : null}
+                        {porBarbero && (conteo[sv.id] ?? 0) > 0 ? (
+                          <Chip>{tp("porBarbero.chip", { count: conteo[sv.id] })}</Chip>
+                        ) : null}
                       </div>
                       {sv.description ? <p className={s.desc}>{sv.description}</p> : null}
                       <div className={s.usage}>
@@ -327,6 +342,12 @@ export function ServiciosScreen({
                         <Pencil size={13} />
                         {t("servicios.actions.edit")}
                       </Btn>
+                      {porBarbero && sv.isActive ? (
+                        <Btn size="sm" variant="ghost" onClick={() => setModal({ kind: "porBarbero", service: sv })} disabled={busy}>
+                          <Users size={13} />
+                          {tp("porBarbero.boton")}
+                        </Btn>
+                      ) : null}
                       {sv.isActive ? (
                         <Btn size="sm" variant="ghost" onClick={() => setModal({ kind: "retire", service: sv })} disabled={busy}>
                           <EyeOff size={13} />
@@ -360,6 +381,16 @@ export function ServiciosScreen({
           categories={categoryOptions}
           onClose={close}
           onDone={onFormDone}
+        />
+      ) : null}
+
+      {modal.kind === "porBarbero" && porBarbero ? (
+        <PrecioBarberoModal
+          dict={porBarbero.dict}
+          serviceId={modal.service.id}
+          labels={{ cancel: t("common.cancel"), save: t("common.save"), saving: t("common.saving") }}
+          onClose={close}
+          onSaved={(id, count) => setConteo((c) => ({ ...c, [id]: count }))}
         />
       ) : null}
 

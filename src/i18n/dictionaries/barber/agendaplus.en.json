@@ -1,0 +1,92 @@
+{
+  "porBarbero": {
+    "boton": "Per barber",
+    "chip": {
+      "one": "Varies for {count} barber",
+      "other": "Varies for {count} barbers"
+    },
+    "titulo": "{name}: per barber",
+    "sub": "Empty = the service's own ({price} · {min} min). Only fill in what changes for each barber.",
+    "colBarbero": "Barber",
+    "colPrecio": "Price",
+    "colDuracion": "Minutes",
+    "sinBarberos": "You don't have active barbers yet.",
+    "guardado": "Per-barber prices saved",
+    "faltaActivar": "Per-barber pricing isn't active yet: ask for sql/barber_precio_barbero.sql to be applied.",
+    "cargando": "Loading…",
+    "ayuda": "Online booking shows the chosen barber's price, and «from» with «anyone». Checkout charges the price of the barber who serves. Appointments already booked keep their price.",
+    "errorPrecio": "Check {name}'s price: from $0 to $99,999.99.",
+    "errorDuracion": "Check {name}'s minutes: steps of 5, between 5 and 480."
+  },
+  "reserva": {
+    "desde": "from {price}"
+  },
+  "repetir": {
+    "menu": "Repeat every…",
+    "titulo": "Repeat this appointment",
+    "cada": "Every",
+    "semanas": {
+      "one": "{count} week",
+      "other": "{count} weeks"
+    },
+    "veces": "How many more times?",
+    "ayuda": "Same time, same barber and same services. Dates that clash (a block, a day off or another appointment) are skipped and listed for you.",
+    "crear": {
+      "one": "Create {count} appointment",
+      "other": "Create {count} appointments"
+    },
+    "creando": "Creating…",
+    "hecho": {
+      "one": "{count} appointment created",
+      "other": "{count} appointments created"
+    },
+    "saltadas": {
+      "one": "{count} date was skipped:",
+      "other": "{count} dates were skipped:"
+    },
+    "listo": "Done",
+    "linea": "Repeats every {weeks} wk · {n} of {total}",
+    "cancelarTitulo": "Which ones do you cancel?",
+    "cancelar": {
+      "esta": "Only this one",
+      "siguientes": "This and the following"
+    },
+    "canceladas": {
+      "one": "{count} appointment cancelled",
+      "other": "{count} appointments cancelled"
+    }
+  },
+  "grupo": {
+    "cuantas": "How many people?",
+    "modo": {
+      "juntos": "At the same time",
+      "seguidas": "One after another"
+    },
+    "modoSub": {
+      "juntos": "Each person with a different barber, at the same time.",
+      "seguidas": "With the same barber, one appointment after the other."
+    },
+    "juntosNo": "{n} people at the same time need {n} barbers.",
+    "mismosServicios": "Everyone gets the services you chose; the shop can change them.",
+    "barbero": {
+      "juntos": "Pick who serves you; everyone else gets another free barber.",
+      "seguidas": "The same barber serves everyone, one after another."
+    },
+    "porPersonas": "{price} × {n}",
+    "resumen": "Group of {n}",
+    "acompanante": "Name of person {n}",
+    "telefonoTuyo": "Your WhatsApp covers the whole group: we only message you.",
+    "faltaNombre": "Write each person's name.",
+    "confirmacionPersona": "{name} · {barber} · {time}",
+    "lineaJuntos": "Group of {count} at the same time · booked by {name}",
+    "lineaSeguidas": "Group of {count} one after another · booked by {name}",
+    "persona": "{name} with {barber}, {time}",
+    "cancelarTitulo": "Cancel the whole group?",
+    "cancelar": {
+      "esta": "Only this one",
+      "grupo": "The whole group"
+    },
+    "solicitud": "Group of {count}:",
+    "solicitudPersona": "{name} ({barber}, {time})"
+  }
+}

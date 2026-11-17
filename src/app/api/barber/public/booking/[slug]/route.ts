@@ -87,6 +87,8 @@ const ERROR_UI: Record<BookingErrorCode, { status: number; message: string; code
   },
   // ws6-t1 regalo: el texto exacto (vencido, agotado, ya usado…) viaja en result.message.
   couponInvalid: { status: 409, message: "Ese cupón no se puede usar." },
+  badGroup: { status: 400, message: "Escribe el nombre de cada acompañante, solo con letras." },
+  groupOff: { status: 409, message: "Esta barbería todavía no recibe reservas en grupo. Reserva una por persona." },
 };
 
 /** El mensaje del tope lleva el teléfono de la barbería cuando lo hay. */
@@ -152,6 +154,8 @@ export async function POST(req: NextRequest, props: { params: Promise<{ slug: st
       humanVerified: captcha.verified,
       // Cupón que escribió el cliente (ws6-t1 regalo): se aparta para esta cita.
       couponCode: typeof body.couponCode === "string" && body.couponCode.trim() ? body.couponCode.trim().slice(0, 40) : null,
+      // Reserva en grupo (idea 12): { mode, companions }. Se valida adentro.
+      group: body.group,
     });
 
     if (isBookingError(result)) {
@@ -177,6 +181,8 @@ export async function POST(req: NextRequest, props: { params: Promise<{ slug: st
       total: result.total,
       duplicate: result.duplicate,
       coupon: result.coupon ?? null,
+      // Acompañantes: nombre, barbero, hora y total. Sin ids ni teléfonos.
+      group: result.group ?? null,
     });
   } catch (err) {
     console.error("[barber/public/booking] error:", err);

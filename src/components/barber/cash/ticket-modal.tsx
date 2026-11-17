@@ -19,6 +19,7 @@ import { formatBarberPhone } from "@/lib/barber/phone-format";
 import { TicketNewClient } from "./ticket-new-client";
 import { TicketGiftCard, giftCentsOf, type GiftPick } from "./ticket-regalo";
 import { TicketCoupon, couponCentsOf, type CouponPick } from "./ticket-cupon";
+import { indexarAjustes, precioConBarbero } from "@/lib/barber/precio-barbero-core";
 
 interface Line {
   key: string;
@@ -158,6 +159,21 @@ export function TicketModal({
           }),
         ],
   );
+  // Precio por barbero (idea 9): las líneas de servicio que NO vienen
+  // congeladas de la cita se cobran a lo que cobra el barbero elegido, igual
+  // que en createSale(). Cambiar de barbero las re-precia.
+  const ajustes = useMemo(() => indexarAjustes(checkout.barberPrices ?? []), [checkout.barberPrices]);
+  const precioDe = (s: { id: string; price: number }) => Number(precioConBarbero(s, barberId || null, ajustes));
+  useEffect(() => {
+    if (ajustes.size === 0) return;
+    setLines((prev) =>
+      prev.map((l) => {
+        if (l.kind !== "service" || l.frozen) return l;
+        const svc = checkout.services.find((x) => x.id === l.id);
+        return svc ? { ...l, unitPrice: Number(precioConBarbero(svc, barberId || null, ajustes)) } : l;
+      }),
+    );
+  }, [barberId, ajustes, checkout.services]);
   const [addServiceId, setAddServiceId] = useState("");
   const [addProductId, setAddProductId] = useState("");
   const [discountText, setDiscountText] = useState(draft?.payload.discountPct ?? draft?.payload.discount ?? "");
@@ -287,7 +303,7 @@ export function TicketModal({
   function addService() {
     const s = checkout.services.find((x) => x.id === addServiceId);
     if (!s) return;
-    setLines((prev) => [...prev, { key: nextKey(), kind: "service", id: s.id, name: s.name, qty: 1, unitPrice: s.price, frozen: false, stock: null }]);
+    setLines((prev) => [...prev, { key: nextKey(), kind: "service", id: s.id, name: s.name, qty: 1, unitPrice: precioDe(s), frozen: false, stock: null }]);
     setAddServiceId("");
   }
   function addProduct() {
@@ -688,7 +704,7 @@ export function TicketModal({
               <select className="input-new" value={addServiceId} onChange={(e) => setAddServiceId(e.target.value)}>
                 <option value="">—</option>
                 {checkout.services.map((s) => (
-                  <option key={s.id} value={s.id}>{s.name} · {fmtMoney(s.price)}</option>
+                  <option key={s.id} value={s.id}>{s.name} · {fmtMoney(precioDe(s))}</option>
                 ))}
               </select>
               <button type="button" className="btn-new btn-new--secondary" onClick={addService} disabled={!addServiceId} aria-label={t("ticket.addServiceBtn")} title={t("ticket.addServiceBtn")}><Plus size={14} /></button>

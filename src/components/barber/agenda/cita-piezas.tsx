@@ -676,7 +676,7 @@ export function NextVisit(props: {
 
 
 // ═══ Paneles encima de la ventana ══════════════════════════════════════
-function SubPanel(props: { title: string; children: React.ReactNode; onBack: () => void; error?: string | null }) {
+export function SubPanel(props: { title: string; children: React.ReactNode; onBack: () => void; error?: string | null }) {
   return (
     <div
       className={css.subVelo}
@@ -706,12 +706,15 @@ export function CancelPanel(props: {
   onBack: () => void;
   onConfirm: (reason: string | null) => void;
   t: T;
+  /** Algo más que preguntar antes de confirmar (p. ej. «solo esta / y las siguientes»). */
+  extra?: React.ReactNode;
 }) {
   const { t } = props;
   const [picked, setPicked] = useState<string | null>(null);
   const [typed, setTyped] = useState("");
   return (
     <SubPanel title={t("barber.agenda.cita.cancel.title", { name: props.name })} onBack={props.onBack} error={props.error}>
+      {props.extra ?? null}
       {props.withReason ? (
         <div className={css.field}>
           {t("barber.agenda.cita.cancel.reason")}

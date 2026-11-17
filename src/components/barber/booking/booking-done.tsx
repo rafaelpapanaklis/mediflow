@@ -31,6 +31,11 @@ export interface BookingConfirmation {
   total: number;
   duplicate: boolean;
   clientName: string;
+  /**
+   * Reserva en grupo (idea 12): los acompañantes, con su barbero, su hora y lo
+   * que cuesta su visita. `total` ya los incluye.
+   */
+  group?: { people: { name: string; barberName: string | null; startAt: string; total: number }[] } | null;
 }
 
 export function BookingDone({
@@ -141,6 +146,22 @@ export function BookingDone({
             <li key={`${s.name}-${i}`}>
               <span>{s.name}</span>
               <b>{money.format(s.price)}</b>
+            </li>
+          ))}
+          {(confirmation.group?.people ?? []).map((p, i) => (
+            <li key={`g-${i}`}>
+              <span>
+                {t("barber.agendaplus.grupo.confirmacionPersona", {
+                  name: p.name,
+                  barber: p.barberName ?? "—",
+                  time: new Intl.DateTimeFormat(locale, {
+                    hour: "numeric",
+                    minute: "2-digit",
+                    timeZone: shop.timezone,
+                  }).format(new Date(p.startAt)),
+                })}
+              </span>
+              <b>{money.format(p.total)}</b>
             </li>
           ))}
           <li className="dcb-summary__total">

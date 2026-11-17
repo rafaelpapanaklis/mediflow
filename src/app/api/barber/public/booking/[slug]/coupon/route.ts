@@ -26,6 +26,8 @@ export async function GET(req: NextRequest, props: { params: Promise<{ slug: str
       code: sp.get("code") ?? "",
       serviceIds: (sp.get("services") ?? "").split(",").map((s) => s.trim()).filter(Boolean).slice(0, 20),
       phone: sp.get("phone"),
+      // Barbero elegido (idea 9: su precio). La sede la decide el slug: un id ajeno no cambia nada.
+      barberId: sp.get("barber"),
     });
     // Lo que sale: solo el cupón y los montos (nada de ids ni usos de nadie).
     return NextResponse.json(

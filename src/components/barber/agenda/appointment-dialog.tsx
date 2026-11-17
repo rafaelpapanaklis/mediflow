@@ -26,9 +26,15 @@ import {
   shopDateISO,
   shopLocalToUtc,
   shopMinuteOfDay,
-  totalServiceMinutes,
-  totalServicePrice,
 } from "@/lib/barber/agenda";
+import {
+  duracionConBarbero,
+  duracionTotalConBarbero,
+  indexarAjustes,
+  precioConBarbero,
+  totalConBarbero,
+  type AjusteBarbero,
+} from "@/lib/barber/precio-barbero-core";
 import { panelPhone, splitStoredPhone } from "@/lib/barber/telefono-panel";
 import { barberPhoneCountry } from "@/lib/barber/phone-countries";
 import { TelefonoConPais } from "@/components/barber/telefono-con-pais";
@@ -54,6 +60,8 @@ export interface AppointmentDialogProps {
   branchId: string;
   barbers: BarberDTO[];
   services: BarberServiceDTO[];
+  /** Precio y minutos por barbero (idea 9). Sin dato = los del catálogo. */
+  barberPrices?: AjusteBarbero[];
   canSearchClients: boolean;
   appointment?: BarberAppointmentDTO | null;
   initialBarberId?: string | null;
@@ -226,8 +234,11 @@ export function AppointmentDialog(props: AppointmentDialogProps) {
     () => activeServices.filter((s) => selected.includes(s.id)),
     [activeServices, selected],
   );
-  const catalogMinutes = chosenServices.length > 0 ? totalServiceMinutes(chosenServices) : 0;
-  const price = totalServicePrice(chosenServices);
+  // Precio y minutos del barbero elegido (idea 9); sin ajustes, los del catálogo.
+  const ajustes = useMemo(() => indexarAjustes(props.barberPrices ?? []), [props.barberPrices]);
+  const catalogMinutes =
+    chosenServices.length > 0 ? duracionTotalConBarbero(chosenServices, barberId, ajustes) : 0;
+  const price = totalConBarbero(chosenServices, barberId, ajustes);
 
   // Duración a mano. `null` = "sigue al catálogo". Al editar arranca a mano
   // solo si la visita guardada YA no coincide con lo que suma su catálogo:
@@ -479,7 +490,8 @@ export function AppointmentDialog(props: AppointmentDialogProps) {
                   {on ? <Check size={13} /> : null}
                   {service.name}
                   <span className={css.chipMeta}>
-                    {service.durationMin}′ · {formatMXN(service.price)}
+                    {duracionConBarbero(service, barberId, ajustes)}′ ·{" "}
+                    {formatMXN(Number(precioConBarbero(service, barberId, ajustes)))}
                   </span>
                 </button>
               );

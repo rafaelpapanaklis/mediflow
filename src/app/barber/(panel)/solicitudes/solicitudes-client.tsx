@@ -309,6 +309,21 @@ export function SolicitudesClient({
                     {r.services.length ? ` · ${money.format(r.total)}` : ""}
                     {showBranch ? ` · ${r.branchLabel}` : ""}
                   </p>
+                  {/* Reserva en grupo (idea 12): aceptar o rechazar ésta mueve a todo el grupo. */}
+                  {r.group && r.group.companions.length > 0 ? (
+                    <p style={{ fontSize: 13, color: "var(--text-2)", margin: "3px 0 0" }}>
+                      {t("barber.agendaplus.grupo.solicitud", { count: r.group.companions.length + 1 })}{" "}
+                      {r.group.companions
+                        .map((c) =>
+                          t("barber.agendaplus.grupo.solicitudPersona", {
+                            name: c.name,
+                            barber: c.barberName ?? "—",
+                            time: upperFirst(fmtWhen(c.startAt)),
+                          }),
+                        )
+                        .join(" · ")}
+                    </p>
+                  ) : null}
                   {r.notes ? (
                     <p
                       style={{

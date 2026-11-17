@@ -10,6 +10,8 @@ import {
   defaultServicesPreview,
   listServices,
 } from "@/lib/barber/services";
+import { prisma } from "@/lib/prisma";
+import { ajustesReady, listarAjustes } from "@/lib/barber/precio-barbero";
 import { BarberDenied } from "@/components/barber/cash/denied";
 import { ServiciosScreen } from "@/components/barber/servicios/servicios-screen";
 
@@ -45,7 +47,19 @@ export default async function Page() {
     );
   }
 
-  const catalog = await listServices(ctx);
+  const [catalog, ajustesListos] = await Promise.all([listServices(ctx), ajustesReady(prisma)]);
+  // Precio y duración por barbero (idea 9): sin el SQL el botón no aparece.
+  let porBarbero: { dict: Dictionary; conteo: Record<string, number> } | null = null;
+  if (ajustesListos) {
+    const conteo: Record<string, number> = {};
+    for (const a of await listarAjustes(prisma, ctx.barbershopId)) {
+      conteo[a.serviceId] = (conteo[a.serviceId] ?? 0) + 1;
+    }
+    porBarbero = {
+      dict: ((getBarberDict(locale).barber as Dictionary).agendaplus ?? {}) as Dictionary,
+      conteo,
+    };
+  }
 
   return (
     <ServiciosScreen
@@ -53,6 +67,7 @@ export default async function Page() {
       initial={catalog}
       seedPreview={defaultServicesPreview()}
       categorySuggestions={SERVICE_CATEGORY_SUGGESTIONS}
+      porBarbero={porBarbero}
     />
   );
 }

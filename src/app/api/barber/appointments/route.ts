@@ -7,8 +7,11 @@
 // así se valida contra getAccessibleBranchIds().
 // ═══════════════════════════════════════════════════════════════════════
 import { NextResponse } from "next/server";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { hasBarberPermission } from "@/lib/barber/permissions";
+import { cargarAjustes, listarAjustes } from "@/lib/barber/precio-barbero";
+import { duracionTotalConBarbero, precioConBarbero } from "@/lib/barber/precio-barbero-core";
 import {
   BARBER_NOT_LINKED_MESSAGE,
   agendaViewScope,
@@ -24,7 +27,6 @@ import {
   shopDateISO,
   shopLocalToUtc,
   toAppointmentDTO,
-  totalServiceMinutes,
 } from "@/lib/barber/agenda";
 import {
   APPOINTMENT_INCLUDE,
@@ -77,10 +79,16 @@ export async function GET(req: Request) {
   // Qué visitas del rango YA pasaron por caja. Va aparte del DTO a
   // propósito: BarberAppointmentDTO es contrato compartido de todo el
   // vertical (src/lib/barber/types.ts) y esta pantalla no le agrega campos.
-  const charged = await loadChargedSales(
-    shopId,
-    window.appointments.map((a) => a.id),
-  );
+  const [charged, barberPrices] = await Promise.all([
+    loadChargedSales(
+      shopId,
+      window.appointments.map((a) => a.id),
+    ),
+    // Precio y minutos por barbero (idea 9), para que el diálogo de la cita
+    // proponga lo mismo que guardará el servidor. Sin SQL: lista vacía. El
+    // rol Barbero solo recibe los suyos.
+    listarAjustes(prisma, shopId, scope.kind === "own" ? { barberIds: [scope.barberId] } : {}),
+  ]);
 
   return NextResponse.json({
     branchId: shopId,
@@ -91,6 +99,7 @@ export async function GET(req: Request) {
     to: toUtc.toISOString(),
     ...window,
     charged,
+    barberPrices,
     can: {
       edit: hasBarberPermission(permUser, "agenda.edit"),
       // Rol Barbero sin agenda.edit: puede marcar «En silla» y «Completada»
@@ -151,6 +160,11 @@ export async function POST(req: Request) {
     select: { id: true, durationMin: true, price: true },
   });
   if (services.length === 0) return jsonError("Los servicios elegidos ya no están disponibles.", 400);
+  // Precio y minutos de ESTE barbero (idea 9). Sin ajustes, los del catálogo.
+  const ajustes = await cargarAjustes(prisma, shopId, {
+    serviceIds: services.map((s) => s.id),
+    barberIds: [barberId],
+  });
 
   // La duración la proponen los servicios; el mostrador la puede pisar
   // (mismo helper que el PATCH y que la UI: escalón de 5 min y topes del
@@ -160,7 +174,7 @@ export async function POST(req: Request) {
   if (wantsDuration && askedDuration === null) {
     return jsonError("Esa duración no es válida.", 400, { code: "BAD_DURATION" });
   }
-  const durationMin = askedDuration ?? totalServiceMinutes(services);
+  const durationMin = askedDuration ?? duracionTotalConBarbero(services, barberId, ajustes);
   const endAt = new Date(startAt.getTime() + durationMin * 60_000);
 
   // Pre-chequeo en memoria (mensaje bonito). La palabra final la tiene la
@@ -203,13 +217,14 @@ export async function POST(req: Request) {
         },
         select: { id: true },
       });
-      // priceAtBooking CONGELA el precio vivo del catálogo: si mañana sube
-      // el corte, esta visita sigue valiendo lo de hoy.
+      // priceAtBooking CONGELA el precio vivo del catálogo (o el propio del
+      // barbero, idea 9): si mañana sube el corte, esta visita sigue valiendo
+      // lo de hoy.
       await tx.barberAppointmentService.createMany({
         data: services.map((s) => ({
           appointmentId: appt.id,
           serviceId: s.id,
-          priceAtBooking: s.price,
+          priceAtBooking: precioConBarbero(s, barberId, ajustes) as Prisma.Decimal | number,
         })),
       });
       return tx.barberAppointment.findUniqueOrThrow({

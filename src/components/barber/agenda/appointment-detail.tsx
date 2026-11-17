@@ -78,6 +78,8 @@ import {
   useClientInfo,
   type T,
 } from "./cita-piezas";
+import { AlcanceCancelar, RepetirPanel, SerieLinea, haySiguientes, useSerie } from "./serie-panel";
+import { AlcanceGrupo, GrupoLinea, hayOtrosVivos, useGrupo } from "./grupo-panel";
 import css from "./cita.module.css";
 
 
@@ -198,7 +200,16 @@ export function AppointmentDetail(props: AppointmentDetailProps) {
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<"visit" | "client">("visit");
   const [menuOpen, setMenuOpen] = useState(false);
-  const [sub, setSub] = useState<null | "cancel" | "deposit" | "product">(null);
+  const [sub, setSub] = useState<null | "cancel" | "deposit" | "product" | "repeat">(null);
+  // Citas que se repiten (idea 11): la serie de esta cita y, al cancelar,
+  // si es «solo esta» o «esta y las siguientes».
+  const serie = useSerie(appt.id, props.branchId);
+  const [alcance, setAlcance] = useState<"esta" | "siguientes">("esta");
+  const conSiguientes = haySiguientes(serie.serie, appt.id);
+  // Reserva en grupo (idea 12): las citas ligadas y «solo esta / todo el grupo».
+  const grupo = useGrupo(appt.id, props.branchId);
+  const [alcanceGrupo, setAlcanceGrupo] = useState<"esta" | "grupo">("esta");
+  const conGrupo = hayOtrosVivos(grupo.grupo, appt.id);
   const [showNext, setShowNext] = useState(appt.status === "IN_PROGRESS" || appt.status === "DONE");
   const nextRef = useRef<HTMLDivElement | null>(null);
 
@@ -311,6 +322,42 @@ export function AppointmentDetail(props: AppointmentDetailProps) {
       else await refresh(note);
       // Completar y cobrar son UN solo movimiento del mostrador.
       if (to === "DONE" && props.canCharge) props.onCharge();
+    } catch {
+      setError(generic);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  /** «Esta y las siguientes» (idea 11): cancela esta y las que vienen de la serie. */
+  const cancelSerie = (reason: string | null) => cancelVarias("serie", reason);
+  /** «Todo el grupo» (idea 12): cancela las citas vivas del grupo, esta incluida. */
+  const cancelGrupo = (reason: string | null) => cancelVarias("grupo", reason);
+
+  const cancelVarias = async (ruta: "serie" | "grupo", reason: string | null) => {
+    setBusy("CANCELLED");
+    setError(null);
+    try {
+      const res = await fetch(`/api/barber/appointments/${appt.id}/${ruta}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ accion: "cancelar", reason, branchId: props.branchId }),
+      });
+      const data = await readJson(res);
+      if (!res.ok) {
+        setError(errorOf(data, generic));
+        return;
+      }
+      const n = Array.isArray(data.cancelled) ? data.cancelled.length : 0;
+      const note = t("barber.agendaplus.repetir.canceladas", { count: n });
+      setSub(null);
+      void serie.reload();
+      void grupo.reload();
+      const fresh = await fetch(`/api/barber/appointments/${appt.id}`).then((r) => (r.ok ? readJson(r) : null));
+      const updated = (fresh?.appointment as BarberAppointmentDTO | undefined) ?? appt;
+      // onCreated recarga TODA la agenda: las siguientes también se ven canceladas.
+      if (props.onCreated) props.onCreated(updated, note);
+      else props.onChanged(updated, note);
     } catch {
       setError(generic);
     } finally {
@@ -498,6 +545,9 @@ export function AppointmentDetail(props: AppointmentDetailProps) {
   const menuVisit: { key: string; icon: React.ReactNode; label: string; onClick: () => void }[] = [];
   if (canRemind) menuVisit.push({ key: "remind", icon: <Bell size={16} />, label: t("barber.agenda.cita.actions.remind"), onClick: () => void remind() });
   if (props.canEdit && props.onRepeat) menuVisit.push({ key: "repeat", icon: <Repeat size={16} />, label: t("barber.agenda.cita.actions.repeat"), onClick: () => { setMenuOpen(false); props.onRepeat?.(); } });
+  if (props.canEdit && serie.ready && !serie.serie && appt.barberId && appt.status !== "CANCELLED" && appt.status !== "NO_SHOW") {
+    menuVisit.push({ key: "repeatEvery", icon: <Repeat size={16} />, label: t("barber.agendaplus.repetir.menu"), onClick: () => { setMenuOpen(false); setSub("repeat"); } });
+  }
   if (canNextVisit && !showNext) menuVisit.push({ key: "next", icon: <CalendarPlus size={16} />, label: t("barber.agenda.cita.actions.nextVisit"), onClick: openNext });
   if (canDeposit) menuVisit.push({ key: "deposit", icon: <Wallet size={16} />, label: t("barber.agenda.cita.actions.deposit"), onClick: () => { setMenuOpen(false); setSub("deposit"); } });
   if (canMarkArrived && appt.arrivedAt) menuVisit.push({ key: "arrivedUndo", icon: <UserX size={16} />, label: t("barber.agenda.cita.actions.arrivedUndo"), onClick: () => void toggleArrived() });
@@ -638,6 +688,10 @@ export function AppointmentDetail(props: AppointmentDetailProps) {
                 </Link>
               </span>
             </div>
+          ) : null}
+          {serie.serie ? <SerieLinea serie={serie.serie} appointmentId={appt.id} t={t} /> : null}
+          {grupo.grupo ? (
+            <GrupoLinea grupo={grupo.grupo} appointmentId={appt.id} timezone={timezone} t={t} />
           ) : null}
 
           <div className={css.tabs} role="tablist">
@@ -900,8 +954,39 @@ export function AppointmentDetail(props: AppointmentDetailProps) {
             withReason={routes.cancelReason}
             busy={busy !== null}
             onBack={() => setSub(null)}
-            onConfirm={(reason) => void move("CANCELLED", reason)}
+            onConfirm={(reason) =>
+              void (conGrupo && alcanceGrupo === "grupo"
+                ? cancelGrupo(reason)
+                : conSiguientes && alcance === "siguientes"
+                  ? cancelSerie(reason)
+                  : move("CANCELLED", reason))
+            }
+            extra={
+              conSiguientes || conGrupo ? (
+                <>
+                  {conGrupo ? <AlcanceGrupo value={alcanceGrupo} onChange={setAlcanceGrupo} t={t} /> : null}
+                  {conSiguientes ? <AlcanceCancelar value={alcance} onChange={setAlcance} t={t} /> : null}
+                </>
+              ) : undefined
+            }
             t={t}
+          />
+        ) : null}
+        {sub === "repeat" ? (
+          <RepetirPanel
+            appointment={appt}
+            timezone={timezone}
+            branchId={props.branchId}
+            locale={props.locale}
+            t={t}
+            onBack={() => setSub(null)}
+            onDone={(note) => {
+              setSub(null);
+              void serie.reload();
+              // Recarga la agenda para que aparezcan las nuevas.
+              if (props.onCreated) props.onCreated(appt, note);
+              else toast(note);
+            }}
           />
         ) : null}
         {sub === "deposit" ? (

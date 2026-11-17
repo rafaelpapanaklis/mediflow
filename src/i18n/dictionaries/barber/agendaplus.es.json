@@ -1,0 +1,92 @@
+{
+  "porBarbero": {
+    "boton": "Por barbero",
+    "chip": {
+      "one": "Varía con {count} barbero",
+      "other": "Varía con {count} barberos"
+    },
+    "titulo": "{name}: por barbero",
+    "sub": "Vacío = lo del servicio ({price} · {min} min). Pon solo lo que cambia con cada barbero.",
+    "colBarbero": "Barbero",
+    "colPrecio": "Precio",
+    "colDuracion": "Minutos",
+    "sinBarberos": "Todavía no tienes barberos activos.",
+    "guardado": "Precios por barbero guardados",
+    "faltaActivar": "Falta activar el precio por barbero: pide que apliquen sql/barber_precio_barbero.sql.",
+    "cargando": "Cargando…",
+    "ayuda": "La reserva en línea enseña el precio del barbero elegido y «desde» con «cualquiera». Caja cobra el del barbero que atiende. Las citas ya agendadas conservan su precio.",
+    "errorPrecio": "Revisa el precio de {name}: de $0 a $99,999.99.",
+    "errorDuracion": "Revisa los minutos de {name}: de 5 en 5, entre 5 y 480."
+  },
+  "reserva": {
+    "desde": "desde {price}"
+  },
+  "repetir": {
+    "menu": "Repetir cada…",
+    "titulo": "Repetir esta cita",
+    "cada": "Cada",
+    "semanas": {
+      "one": "{count} semana",
+      "other": "{count} semanas"
+    },
+    "veces": "¿Cuántas veces más?",
+    "ayuda": "Misma hora, mismo barbero y mismos servicios. Las fechas que choquen (bloqueo, día que no trabaja u otra cita) se saltan y te las enlistamos.",
+    "crear": {
+      "one": "Crear {count} cita",
+      "other": "Crear {count} citas"
+    },
+    "creando": "Creando…",
+    "hecho": {
+      "one": "Se creó {count} cita",
+      "other": "Se crearon {count} citas"
+    },
+    "saltadas": {
+      "one": "{count} fecha se saltó:",
+      "other": "{count} fechas se saltaron:"
+    },
+    "listo": "Listo",
+    "linea": "Se repite cada {weeks} sem. · {n} de {total}",
+    "cancelarTitulo": "¿Cuáles cancelas?",
+    "cancelar": {
+      "esta": "Solo esta",
+      "siguientes": "Esta y las siguientes"
+    },
+    "canceladas": {
+      "one": "Se canceló {count} cita",
+      "other": "Se cancelaron {count} citas"
+    }
+  },
+  "grupo": {
+    "cuantas": "¿Cuántas personas?",
+    "modo": {
+      "juntos": "Al mismo tiempo",
+      "seguidas": "Uno tras otro"
+    },
+    "modoSub": {
+      "juntos": "Cada quien con un barbero distinto, a la misma hora.",
+      "seguidas": "Con el mismo barbero, una cita después de la otra."
+    },
+    "juntosNo": "Para {n} al mismo tiempo hacen falta {n} barberos.",
+    "mismosServicios": "Todos con los servicios que elegiste; en la barbería lo pueden cambiar.",
+    "barbero": {
+      "juntos": "Elige con quién te atiendes tú; a los demás les toca otro barbero libre.",
+      "seguidas": "El mismo barbero los atiende a todos, uno tras otro."
+    },
+    "porPersonas": "{price} × {n}",
+    "resumen": "Grupo de {n}",
+    "acompanante": "Nombre de la persona {n}",
+    "telefonoTuyo": "Tu WhatsApp sirve para todo el grupo: te avisamos solo a ti.",
+    "faltaNombre": "Escribe el nombre de cada persona.",
+    "confirmacionPersona": "{name} · {barber} · {time}",
+    "lineaJuntos": "Grupo de {count} a la misma hora · reservó {name}",
+    "lineaSeguidas": "Grupo de {count} uno tras otro · reservó {name}",
+    "persona": "{name} con {barber}, {time}",
+    "cancelarTitulo": "¿Cancelas a todo el grupo?",
+    "cancelar": {
+      "esta": "Solo esta",
+      "grupo": "Todo el grupo"
+    },
+    "solicitud": "Grupo de {count}:",
+    "solicitudPersona": "{name} ({barber}, {time})"
+  }
+}

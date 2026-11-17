@@ -385,6 +385,12 @@ export function computeFreeBarbersForDay(
   durationMin: number,
   timezone: string,
   now: Date,
+  /**
+   * Duración PROPIA de algunos barberos para estos servicios (idea 9, precio y
+   * duración por barbero). El que no aparece tarda `durationMin`. Sin mapa,
+   * todo igual que antes.
+   */
+  durationByBarber?: ReadonlyMap<string, number> | null,
 ): Map<string, string[]> {
   const free = new Map<string, string[]>();
   if (data.barberIds.length === 0 || durationMin <= 0) return free;
@@ -399,7 +405,9 @@ export function computeFreeBarbersForDay(
   for (const s of data.schedules) {
     if (s.dayOfWeek !== dayOfWeek) continue;
     const busy = data.busyByBarber.get(s.barberId) ?? [];
-    const last = s.endMinute - durationMin;
+    const own = durationByBarber?.get(s.barberId);
+    const dur = own !== undefined && own > 0 ? own : durationMin;
+    const last = s.endMinute - dur;
     // La rejilla se ancla a la hora en punto (0, 15, 30, 45), no al inicio
     // del turno: un turno que abre a las 9:05 ofrece 9:15, no 9:05.
     const first = Math.ceil(s.startMinute / BARBER_SLOT_STEP_MIN) * BARBER_SLOT_STEP_MIN;
@@ -408,7 +416,7 @@ export function computeFreeBarbersForDay(
       const startMs = barberTzLocalToUtc(
         dateISO, Math.floor(m / 60), m % 60, timezone,
       ).getTime();
-      if (overlaps(startMs, startMs + durationMin * 60_000, busy)) continue;
+      if (overlaps(startMs, startMs + dur * 60_000, busy)) continue;
       const key = minutesToHhMm(m);
       const list = free.get(key);
       if (list) {
