@@ -52,6 +52,41 @@
       }
     }
   },
+  "reagendar": {
+    "abrir": "Change time",
+    "titulo": "Pick your new time",
+    "subMover": "Your booking moves as soon as you confirm, and your current time opens up.",
+    "subSolicitud": "The barbershop approves changes by hand: your booking stays at its time until they accept the new one.",
+    "sinDias": "No openings with your barber in the coming days. Please message the barbershop.",
+    "tarde": "It's too late to change it online (less than 2 hours left). Please message the barbershop.",
+    "mover": "Change to this time",
+    "pedir": "Request this time",
+    "guardando": "Saving…",
+    "cancelar": "Cancel",
+    "pendiente": "You asked to move it to {when}. The barbershop is reviewing it; meanwhile your booking stays at this time.",
+    "movida": "Done, your booking is now {when}.",
+    "pedida": "We asked the barbershop to move it to {when}. We'll let you know when they accept; meanwhile your booking stays at its time."
+  },
+  "cambios": {
+    "titulo": "Time changes",
+    "sub": "What your clients changed or asked to change from “My account”.",
+    "porAprobar": "{n} to approve",
+    "a": "to",
+    "cualquiera": "Any barber",
+    "aceptar": "Accept and move",
+    "rechazar": "Keep its time",
+    "verRecientes": "See the last 7 days ({n})",
+    "ocultarRecientes": "Hide the last days",
+    "error": "We couldn't save the change.",
+    "sinRed": "No connection. Check your internet.",
+    "estado": {
+      "PENDING": "To approve",
+      "ACCEPTED": "Accepted",
+      "REJECTED": "Kept its time",
+      "MOVED": "Moved by the client",
+      "CANCELLED": "No longer applies"
+    }
+  },
   "panel": {
     "titulo": "Waitlist",
     "sub": "People who want a spot on a day that's already full. When an opening fits them, they get a WhatsApp and the first one to book it gets it.",

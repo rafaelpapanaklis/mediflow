@@ -123,7 +123,7 @@
       "tomorrowPendingHint": "Confirm them today to avoid gaps.",
       "tomorrowPendingCta": "Open schedule",
       "publicRequests": { "one": "1 booking request to handle", "other": "{count} booking requests to handle" },
-      "publicRequestsHint": "They came in from your website or WhatsApp.",
+      "publicRequestsHint": "They came in from your website or WhatsApp, or they're time changes requested in “My account”.",
       "publicRequestsCta": "View requests"
     },
     "blocker": {

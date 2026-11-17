@@ -10,6 +10,8 @@ import { BARBER_FILES_BUCKET, canTransition } from "@/lib/barber/types";
 import { getLoyaltyRule, refreshLoyalty } from "@/lib/barber/loyalty-core";
 import { loadStarsView, type StarsView } from "@/lib/barber/stars-core";
 import { pickCurrentPeriod } from "@/lib/barber/memberships-core";
+import { canClientReschedule } from "@/lib/barber/reagendar-core";
+import { resolveBookingPolicy } from "@/lib/barber/booking";
 import {
   BARBER_CANCEL_WINDOW_HOURS,
   BARBER_PORTAL_COOKIE,
@@ -330,6 +332,13 @@ export interface PortalAppointmentDTO {
   total: number;
   /** Falso dentro de la ventana de cortesía o si el estado ya no lo permite. */
   canCancel: boolean;
+  /**
+   * ¿Puede elegir otro horario desde aquí? La MISMA regla que cancelar
+   * (ws6-t4): viva y a más de 2 h.
+   */
+  canReschedule: boolean;
+  /** Cambio pedido y por aprobar por la barbería (política manual): el horario nuevo. */
+  pendingReschedule: string | null;
   deposit: { amount: number; status: BarberDepositStatus } | null;
 }
 
@@ -377,7 +386,11 @@ export interface PortalPayload {
   payments: PortalPaymentDTO[];
   gallery: PortalPhotoDTO[];
   membership: PortalMembershipDTO | null;
-  policy: { cancelWindowHours: number };
+  /**
+   * `rescheduleNeedsApproval` (ws6-t4): la barbería aprueba sus citas a mano,
+   * así que un cambio de horario queda como solicitud.
+   */
+  policy: { cancelWindowHours: number; rescheduleNeedsApproval: boolean };
   /**
    * «Mis estrellas»: la tarjeta, el siguiente bono, los disponibles y el
    * historial (sin motivos ni nombres del personal). null si no se pudo leer:
@@ -508,6 +521,8 @@ export async function loadPortalData(args: {
         services,
         total,
         canCancel: canClientCancel(a.status as BarberAppointmentStatus, a.startAt, now),
+        canReschedule: canClientReschedule(a.status as BarberAppointmentStatus, a.startAt, now),
+        pendingReschedule: null,
         deposit:
           a.depositAmount !== null && a.depositStatus !== null
             ? { amount: Number(a.depositAmount), status: a.depositStatus as BarberDepositStatus }
@@ -536,6 +551,21 @@ export async function loadPortalData(args: {
   }
 
   upcoming.sort((a, b) => a.startAt.localeCompare(b.startAt));
+
+  // Cambios de horario por aprobar (ws6-t4). Import dinámico: reagendar.ts
+  // usa este módulo. Sin su SQL, o si falla, simplemente no se enseñan.
+  if (upcoming.length > 0) {
+    try {
+      const { pendingReschedulesFor } = await import("@/lib/barber/reagendar");
+      const pending = await pendingReschedulesFor(barbershopId, upcoming.map((u) => u.id));
+      for (const u of upcoming) {
+        const to = pending.get(u.id);
+        if (to) u.pendingReschedule = to.toISOString();
+      }
+    } catch (e) {
+      console.warn("[barber/portal] no se pudieron leer los cambios de horario:", (e as Error).message);
+    }
+  }
 
   // La galería suelta = las fotos visibles que NO cuelgan de una visita ya
   // mostrada. Se calcula sobre el historial RECORTADO para que ninguna foto
@@ -581,7 +611,10 @@ export async function loadPortalData(args: {
       })),
     })),
     gallery,
-    policy: { cancelWindowHours: BARBER_CANCEL_WINDOW_HOURS },
+    policy: {
+      cancelWindowHours: BARBER_CANCEL_WINDOW_HOURS,
+      rescheduleNeedsApproval: (await resolveBookingPolicy(barbershopId)) === "manual",
+    },
     stars,
     membership: membership
       ? {

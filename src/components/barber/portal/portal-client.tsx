@@ -7,6 +7,7 @@ import type { Dictionary } from "@/i18n/t";
 import { StarsCard, StarsDetails, starsT } from "@/components/barber/stars/stars-card";
 import type { PortalPayload, PortalShopDTO } from "@/lib/barber/client-portal";
 import { formatBarberPhone } from "@/lib/barber/phone-format";
+import { ReschedulePicker } from "./reschedule-picker";
 
 /* ═══════════════════════════════════════════════════════════════════════
    El portal del cliente ya identificado.
@@ -45,6 +46,8 @@ export function PortalClient({
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // La cita a la que se le está eligiendo otro horario (ws6-t4).
+  const [rescheduleId, setRescheduleId] = useState<string | null>(null);
 
   const money = useMemo(
     () =>
@@ -311,14 +314,22 @@ export function PortalClient({
                       <span className="dcb-help">{t("barber.reserva.portal.citas.noSePuedeCancelar")}</span>
                     )}
 
-                    <button
-                      type="button"
-                      className="dcb-btn dcb-btn--ghost dcb-btn--sm"
-                      disabled={busyId === a.id}
-                      onClick={() => void act(a.id, "reagendar")}
-                    >
-                      {t("barber.reserva.portal.citas.reagendar")}
-                    </button>
+                    {/* Cambiar horario de verdad (ws6-t4): misma regla que cancelar. */}
+                    {a.canReschedule && rescheduleId !== a.id ? (
+                      <button
+                        type="button"
+                        className="dcb-btn dcb-btn--ghost dcb-btn--sm"
+                        disabled={busyId === a.id}
+                        onClick={() => {
+                          setError(null);
+                          setNotice(null);
+                          setRescheduleId(a.id);
+                        }}
+                        data-reagendar-abrir
+                      >
+                        {t("barber.espera.reagendar.abrir")}
+                      </button>
+                    ) : null}
 
                     {waHref ? (
                       <a
@@ -331,6 +342,32 @@ export function PortalClient({
                       </a>
                     ) : null}
                   </div>
+                  {a.pendingReschedule ? (
+                    <p className="dcb-help" style={{ marginTop: 8 }} data-reagendar-pendiente>
+                      {t("barber.espera.reagendar.pendiente", { when: fmtWhen(a.pendingReschedule) })}
+                    </p>
+                  ) : null}
+                  {rescheduleId === a.id ? (
+                    <ReschedulePicker
+                      slug={slug}
+                      appointmentId={a.id}
+                      locale={shop.locale}
+                      timezone={shop.timezone}
+                      needsApproval={data.policy.rescheduleNeedsApproval === true}
+                      onCancel={() => setRescheduleId(null)}
+                      onDone={(mode, startAt) => {
+                        setRescheduleId(null);
+                        setNotice(
+                          mode === "moved"
+                            ? t("barber.espera.reagendar.movida", { when: fmtWhen(startAt) })
+                            : mode === "requested"
+                              ? t("barber.espera.reagendar.pedida", { when: fmtWhen(startAt) })
+                              : t("barber.reserva.portal.citas.reagendarEnviado"),
+                        );
+                        void refresh();
+                      }}
+                    />
+                  ) : null}
                 </article>
               ))}
               <a className="dcb-btn dcb-btn--primary" href={`/b/${slug}/reservar`} style={{ marginTop: 8 }}>

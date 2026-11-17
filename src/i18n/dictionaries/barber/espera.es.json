@@ -52,6 +52,41 @@
       }
     }
   },
+  "reagendar": {
+    "abrir": "Cambiar horario",
+    "titulo": "Elige tu nuevo horario",
+    "subMover": "Tu cita se mueve en cuanto confirmes, y tu horario de ahora queda libre.",
+    "subSolicitud": "La barbería aprueba los cambios a mano: tu cita sigue a su hora hasta que acepte el nuevo horario.",
+    "sinDias": "No hay lugar con tu barbero en los próximos días. Escríbele a la barbería, porfa.",
+    "tarde": "Ya es muy tarde para cambiarla en línea (faltan menos de 2 horas). Escríbele a la barbería, porfa.",
+    "mover": "Cambiar a este horario",
+    "pedir": "Pedir este horario",
+    "guardando": "Guardando…",
+    "cancelar": "Cancelar",
+    "pendiente": "Pediste cambiarla al {when}. La barbería lo está revisando; mientras, tu cita sigue a esta hora.",
+    "movida": "Listo, tu cita quedó el {when}.",
+    "pedida": "Le pedimos a la barbería cambiarla al {when}. Te avisamos cuando lo acepte; mientras, tu cita sigue a su hora."
+  },
+  "cambios": {
+    "titulo": "Cambios de horario",
+    "sub": "Lo que tus clientes cambiaron o pidieron cambiar desde «Mi cuenta».",
+    "porAprobar": "{n} por aprobar",
+    "a": "a",
+    "cualquiera": "Cualquier barbero",
+    "aceptar": "Aceptar y mover",
+    "rechazar": "Dejar a su hora",
+    "verRecientes": "Ver los últimos 7 días ({n})",
+    "ocultarRecientes": "Ocultar los últimos días",
+    "error": "No pudimos guardar el cambio.",
+    "sinRed": "No hay conexión. Revisa tu internet.",
+    "estado": {
+      "PENDING": "Por aprobar",
+      "ACCEPTED": "Aceptado",
+      "REJECTED": "Se quedó a su hora",
+      "MOVED": "La movió el cliente",
+      "CANCELLED": "Ya no aplica"
+    }
+  },
   "panel": {
     "titulo": "Lista de espera",
     "sub": "Gente que quiere lugar un día que ya está lleno. Cuando se libera un hueco que le sirve, le llega un WhatsApp y el primero que lo aparta se lo queda.",

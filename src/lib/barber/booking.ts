@@ -439,6 +439,12 @@ export interface AvailabilityInput {
   barberId: string | null;
   now?: Date;
   db?: Db;
+  /**
+   * Cita que NO cuenta como ocupada: la que el cliente está moviendo desde
+   * «Mi cuenta» (ws6-t4). Sin esto, moverla 15 min se vería «ocupado» por
+   * ella misma.
+   */
+  excludeAppointmentId?: string | null;
 }
 
 /**
@@ -463,6 +469,7 @@ export async function getFreeBarbersByTime(
     barberId,
     fromISO: dateISO,
     days: 1,
+    excludeAppointmentId: input.excludeAppointmentId ?? null,
   });
   return computeFreeBarbersForDay(data, dateISO, durationMin, shop.timezone, now);
 }
@@ -487,11 +494,20 @@ export async function getOpenDays(args: {
   durationMin: number;
   barberId: string | null;
   now?: Date;
+  /** Ver AvailabilityInput.excludeAppointmentId. */
+  excludeAppointmentId?: string | null;
 }): Promise<string[]> {
   const { shop, fromISO, days, durationMin, barberId } = args;
   const now = args.now ?? new Date();
   if (durationMin <= 0 || days <= 0) return [];
-  const data = await loadAvailabilityData({ db: prisma, shop, barberId, fromISO, days });
+  const data = await loadAvailabilityData({
+    db: prisma,
+    shop,
+    barberId,
+    fromISO,
+    days,
+    excludeAppointmentId: args.excludeAppointmentId ?? null,
+  });
   const out: string[] = [];
   for (let i = 0; i < days; i++) {
     const dateISO = addIsoDays(fromISO, i);
@@ -515,6 +531,7 @@ async function loadAvailabilityData(args: {
   barberId: string | null;
   fromISO: string;
   days: number;
+  excludeAppointmentId?: string | null;
 }): Promise<AvailabilityData> {
   const { db, shop, barberId, fromISO, days } = args;
 
@@ -556,6 +573,7 @@ async function loadAvailabilityData(args: {
         startAt: { lt: rangeEnd },
         endAt: { gt: rangeStart },
         status: { in: [...BARBER_BUSY_STATUSES] },
+        ...(args.excludeAppointmentId ? { id: { not: args.excludeAppointmentId } } : {}),
       },
       select: { barberId: true, startAt: true, endAt: true },
     }),

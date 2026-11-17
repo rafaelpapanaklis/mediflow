@@ -123,7 +123,7 @@
       "tomorrowPendingHint": "Confírmalas hoy para no dejar huecos.",
       "tomorrowPendingCta": "Abrir agenda",
       "publicRequests": { "one": "1 solicitud de reserva por atender", "other": "{count} solicitudes de reserva por atender" },
-      "publicRequestsHint": "Llegaron desde tu página o por WhatsApp.",
+      "publicRequestsHint": "Llegaron desde tu página o por WhatsApp, o son cambios de horario que pidieron en «Mi cuenta».",
       "publicRequestsCta": "Ver solicitudes"
     },
     "blocker": {

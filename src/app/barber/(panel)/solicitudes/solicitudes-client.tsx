@@ -9,6 +9,8 @@ import { ChatClienteLink } from "@/components/barber/wa-chat";
 import { getBarberT } from "@/i18n/dictionaries/barber";
 import { upperFirst } from "@/components/barber/upper-first";
 import type { BarberBookingRequestDTO } from "@/lib/barber/booking";
+import type { RescheduleRequestDTO } from "@/lib/barber/reagendar";
+import { CambiosHorario } from "./cambios-horario";
 
 /* ═══════════════════════════════════════════════════════════════════════
    Bandeja de solicitudes — la barbería acepta o rechaza lo que la gente
@@ -28,9 +30,14 @@ export function SolicitudesClient({
   pendientes,
   resueltas,
   showWaitlist = false,
+  cambiosPendientes = [],
+  cambiosRecientes = [],
 }: {
   /** Enlace a la lista de espera (ws6-t4), con waitlist.manage. */
   showWaitlist?: boolean;
+  /** Cambios de horario desde «Mi cuenta» (ws6-t4): por aprobar y recientes. */
+  cambiosPendientes?: RescheduleRequestDTO[];
+  cambiosRecientes?: RescheduleRequestDTO[];
   locale: string;
   timezone: string;
   policy: "auto" | "manual";
@@ -137,6 +144,14 @@ export function SolicitudesClient({
           </Link>
         </p>
       ) : null}
+
+      <CambiosHorario
+        locale={locale}
+        timezone={timezone}
+        showBranch={showBranch}
+        pending={cambiosPendientes}
+        recent={cambiosRecientes}
+      />
 
       {/* Liga pública + modo de confirmación */}
       <div style={CARD}>
