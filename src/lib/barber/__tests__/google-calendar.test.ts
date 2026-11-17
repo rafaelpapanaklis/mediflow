@@ -15,6 +15,8 @@
 import "./_sin-server-only";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 
 process.env.DATA_ENCRYPTION_KEY = "cd".repeat(32);
 
@@ -620,4 +622,56 @@ test("puerta: hace falta ficha de barbero activa; el barbero sale de la sesión;
   assert.deepEqual(puertaGoogle({ ...base, barber: { ...base.barber!, isActive: false } }), { ok: false, motivo: "sin_barbero" });
   assert.deepEqual(puertaGoogle({ ...base, role: "RECEPTION" }), { ok: false, motivo: "permiso" });
   assert.deepEqual(puertaGoogle({ ...base, verComo: { id: "v", adminEmail: "a@b", expiresAt: "" } }), { ok: false, motivo: "ver_como" });
+});
+
+/* ═══════════════ Unión push6: sitios de otras ramas ═══════════════ */
+
+test("unión push6 · grupo: la lista de citas va cada una al Google de SU barbero; cancelar el grupo las borra todas", async () => {
+  // Grupo «juntos» de 3: quien reservó con A, un acompañante con B, otro con A.
+  const base = baseFalsa({
+    cuentas: [cuenta("barb_A"), cuenta("barb_B")],
+    citas: [
+      cita({ id: "g_0", barberId: "barb_A", clientName: "Ana" }),
+      cita({ id: "g_1", barberId: "barb_B", clientName: "Luis" }),
+      cita({ id: "g_2", barberId: "barb_A", clientName: "Beto", startAt: new Date("2026-11-21T17:45:00Z"), endAt: new Date("2026-11-21T18:30:00Z") }),
+    ],
+  });
+  const g = googleFalso();
+  await sincronizarCitaGoogleEnSegundoPlano(SHOP, ["g_0", "g_1", "g_2"], { deps: deps(base, g), esperarMs: 1000 });
+  assert.deepEqual(g.llamadas.map((l) => `${l.method} ${l.token}`), ["POST access-barb_A", "POST access-barb_B", "POST access-barb_A"]);
+  assert.deepEqual([...base.eventos.keys()].sort(), ["g_0", "g_1", "g_2"]);
+
+  for (const id of ["g_0", "g_1", "g_2"]) base.citas.get(id)!.cita.status = "CANCELLED";
+  const g2 = googleFalso();
+  await sincronizarCitaGoogleEnSegundoPlano(SHOP, ["g_0", "g_1", "g_2"], { deps: deps(base, g2), esperarMs: 1000 });
+  assert.deepEqual(g2.llamadas.map((l) => `${l.method} ${l.token}`), ["DELETE access-barb_A", "DELETE access-barb_B", "DELETE access-barb_A"]);
+  assert.equal(base.eventos.size, 0);
+});
+
+test("unión push6 · cada sitio que crea, mueve o cancela citas desde otras ramas avisa a Google con TODOS sus ids", () => {
+  const raiz = path.join(__dirname, "..", "..", "..", "..");
+  const leer = (p: string) => readFileSync(path.join(raiz, p), "utf8");
+  const SYNC = "sincronizarCitaGoogleEnSegundoPlano";
+  const casos: Array<[string, RegExp]> = [
+    // Reserva pública (también la liga de la lista de espera y el bot, que pasan por aquí) con acompañantes (idea 12).
+    ["src/lib/barber/booking.ts", /sincronizarCitaGoogleEnSegundoPlano\(shop\.id, \[created\.id, \.\.\.created\.people\.map\(\(p\) => p\.id\)\]\)/],
+    // Aceptar / rechazar la solicitud: el grupo entero.
+    ["src/lib/barber/booking.ts", /sincronizarCitaGoogleEnSegundoPlano\(current\.barbershopId, \[current\.id, \.\.\.companions\]\)/],
+    // «Mi cuenta»: cancelar arrastra a los acompañantes.
+    ["src/lib/barber/client-portal.ts", /acompanantes = await cancelarAcompanantes\([\s\S]*sincronizarCitaGoogleEnSegundoPlano\(args\.barbershopId, \[appointment\.id, \.\.\.acompanantes\]\)/],
+    // Reagendar desde «Mi cuenta» y aceptar el cambio (idea 8): moveAppointment.
+    ["src/lib/barber/reagendar.ts", /if \(r\.moved\) await sincronizarCitaGoogleEnSegundoPlano\(shop\.id, appt\.id\)/],
+    // Citas que se repiten (idea 11): crear y «esta y las siguientes».
+    ["src/app/api/barber/appointments/[id]/serie/route.ts", /sincronizarCitaGoogleEnSegundoPlano\(shopId, created\.map\(\(c\) => c\.id\)\)/],
+    ["src/app/api/barber/appointments/[id]/serie/route.ts", /sincronizarCitaGoogleEnSegundoPlano\(shopId, cancelled\)/],
+    // Cancelar todo el grupo desde la agenda (idea 12).
+    ["src/app/api/barber/appointments/[id]/grupo/route.ts", /sincronizarCitaGoogleEnSegundoPlano\(shopId, cancelled\)/],
+  ];
+  for (const [archivo, patron] of casos) {
+    const src = leer(archivo);
+    assert.ok(src.includes(`import { ${SYNC} } from "@/lib/barber/google-calendar"`), `${archivo}: falta el import`);
+    assert.match(src, patron, archivo);
+  }
+  // La liga de la lista de espera (idea 7) reserva con createPublicBooking: hereda el aviso de arriba.
+  assert.match(leer("src/lib/barber/lista-espera.ts"), /await createPublicBooking\(/);
 });

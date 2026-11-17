@@ -17,6 +17,7 @@ import {
 } from "@/lib/barber/booking";
 import { isBarberOverlapError, pendingReminderInvalidationWhere, reminderInvalidationData } from "@/lib/barber/agenda";
 import { requestPortalReschedule } from "@/lib/barber/client-portal";
+import { sincronizarCitaGoogleEnSegundoPlano } from "@/lib/barber/google-calendar";
 import type { BarberAppointmentStatus } from "@/lib/barber/types";
 import { isBarberUnacceptedRequest } from "@/lib/barber/whatsapp-core";
 import {
@@ -201,7 +202,7 @@ async function moveAppointment(args: {
   const endAt = new Date(startAt.getTime() + durationMin * 60_000);
   const [lockA, lockB] = advisoryLockKey(`barber:booking:${shop.id}:${dateISO}`);
   try {
-    return await prisma.$transaction(
+    const r = await prisma.$transaction(
       async (tx) => {
         await tx.$executeRawUnsafe(`SELECT pg_advisory_xact_lock(${Math.trunc(lockA)}, ${Math.trunc(lockB)})`);
         const free = await getFreeBarbersByTime({
@@ -248,6 +249,10 @@ async function moveAppointment(args: {
       },
       { maxWait: 10_000, timeout: 15_000 },
     );
+    // Google Calendar del barbero (idea 14): la cita movida (desde «Mi cuenta»
+    // o al aceptar la solicitud) cambia de hora en su calendario. Nunca lanza.
+    if (r.moved) await sincronizarCitaGoogleEnSegundoPlano(shop.id, appt.id);
+    return r;
   } catch (err) {
     // La red de abajo: la constraint EXCLUDE de la agenda (23P01).
     if (isBarberOverlapError(err)) return { moved: false, reason: "taken" };

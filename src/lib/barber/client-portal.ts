@@ -736,14 +736,16 @@ export async function cancelPortalAppointment(args: {
   // Reserva en grupo (idea 12): si era la cita de quien reservó, las de sus
   // acompañantes (sin cuenta ni teléfono) se cancelan con ella. Nunca tumba
   // la cancelación del cliente, que ya quedó.
+  let acompanantes: string[] = [];
   try {
     const { cancelarAcompanantes } = await import("@/lib/barber/grupo");
-    await cancelarAcompanantes(prisma, args.barbershopId, appointment.id);
+    acompanantes = await cancelarAcompanantes(prisma, args.barbershopId, appointment.id);
   } catch (err) {
     console.error(`[barber/portal] acompañantes sin cancelar (${appointment.id}):`, err);
   }
-  // Google Calendar del barbero (idea 14): la cita cancelada sale de su calendario.
-  await sincronizarCitaGoogleEnSegundoPlano(args.barbershopId, appointment.id);
+  // Google Calendar del barbero (idea 14): la cita cancelada (y las de sus
+  // acompañantes, en el calendario de su barbero) salen de su calendario.
+  await sincronizarCitaGoogleEnSegundoPlano(args.barbershopId, [appointment.id, ...acompanantes]);
   return { ok: true };
 }
 

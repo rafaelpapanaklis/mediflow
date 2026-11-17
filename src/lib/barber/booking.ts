@@ -1210,7 +1210,8 @@ export async function createPublicBooking(
       // y así la confirmación y el recordatorio salen UNA vez (a él), no uno
       // por persona. Mismo estado y mismo origen que la de quien reservó: la
       // barbería acepta o rechaza el grupo entero (resolveBookingRequest).
-      const people: { name: string; barberId: string; startAt: Date; endAt: Date }[] = [];
+      // `id` es interno (Google Calendar, idea 14): la respuesta pública no lo saca.
+      const people: { id: string; name: string; barberId: string; startAt: Date; endAt: Date }[] = [];
       if (grupo && companionPlan.length > 0) {
         const ids: string[] = [appointment.id];
         for (let i = 0; i < companionPlan.length; i++) {
@@ -1237,7 +1238,7 @@ export async function createPublicBooking(
             select: { id: true },
           });
           ids.push(a.id);
-          people.push({ name: grupo.companions[i], ...c });
+          people.push({ id: a.id, name: grupo.companions[i], ...c });
         }
         await crearGrupoTx(tx, { barbershopId: shop.id, mode: grupo.modo, appointmentIds: ids });
       }
@@ -1259,6 +1260,7 @@ export async function createPublicBooking(
         hasHistory,
         coupon,
         people: people.map((p) => ({
+          id: p.id,
           name: p.name,
           barberId: p.barberId,
           barberName: nombres.get(p.barberId) ?? null,
@@ -1317,8 +1319,9 @@ export async function createPublicBooking(
       };
     });
     const totalConGrupo = sumMoneyBy([...priced, ...people.map((p) => ({ price: p.total }))], (s) => s.price);
-    // Google Calendar del barbero (idea 14). Nunca tumba la reserva.
-    await sincronizarCitaGoogleEnSegundoPlano(shop.id, created.id);
+    // Google Calendar del barbero (idea 14). Nunca tumba la reserva. Con
+    // grupo (idea 12), cada acompañante al calendario de SU barbero.
+    await sincronizarCitaGoogleEnSegundoPlano(shop.id, [created.id, ...created.people.map((p) => p.id)]);
 
     return {
       ok: true,
@@ -1633,7 +1636,8 @@ export async function resolveBookingRequest(args: {
     });
   }
   // Google Calendar (idea 14): aprobada = sin «por confirmar»; rechazada = se borra.
-  await sincronizarCitaGoogleEnSegundoPlano(current.barbershopId, current.id);
+  // Reserva en grupo (idea 12): los acompañantes van detrás, cada uno al calendario de su barbero.
+  await sincronizarCitaGoogleEnSegundoPlano(current.barbershopId, [current.id, ...companions]);
   return { ok: true, status: target, notified };
 }
 

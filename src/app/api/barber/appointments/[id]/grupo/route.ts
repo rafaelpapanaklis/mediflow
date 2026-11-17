@@ -19,6 +19,7 @@ import {
   saveCancelReason,
 } from "@/lib/barber/appointment-extras";
 import { grupoDeCita, gruposReady } from "@/lib/barber/grupo";
+import { sincronizarCitaGoogleEnSegundoPlano } from "@/lib/barber/google-calendar";
 import {
   asString,
   invalidateAppointmentReminders,
@@ -92,5 +93,7 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
     await invalidateAppointmentReminders(shopId, p.appointmentId, "CANCELLED");
     if (reason) await saveCancelReason(prisma, { barbershopId: shopId, appointmentId: p.appointmentId, reason });
   }
+  // Google Calendar de cada barbero (idea 14): las canceladas salen de su calendario. Nunca lanza.
+  await sincronizarCitaGoogleEnSegundoPlano(shopId, cancelled);
   return NextResponse.json({ cancelled });
 }

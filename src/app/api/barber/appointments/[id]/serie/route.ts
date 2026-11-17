@@ -35,6 +35,7 @@ import {
   planRepeticiones,
 } from "@/lib/barber/repetir-core";
 import { anotarPiezaTx, crearSerieTx, serieDeCita, seriesReady } from "@/lib/barber/repetir";
+import { sincronizarCitaGoogleEnSegundoPlano } from "@/lib/barber/google-calendar";
 import {
   asString,
   invalidateAppointmentReminders,
@@ -208,6 +209,8 @@ async function crear(
   }
 
   skipped.sort((a, b) => a.startAt.localeCompare(b.startAt));
+  // Google Calendar del barbero (idea 14): las repeticiones creadas van a su calendario. Nunca lanza.
+  await sincronizarCitaGoogleEnSegundoPlano(shopId, created.map((c) => c.id));
   return NextResponse.json({ seriesId, everyWeeks: entrada.everyWeeks, created, skipped }, { status: 201 });
 }
 
@@ -242,5 +245,7 @@ async function cancelar(appointmentId: string, body: Record<string, unknown>, sh
     await invalidateAppointmentReminders(shopId, id, "CANCELLED");
     if (reason) await saveCancelReason(prisma, { barbershopId: shopId, appointmentId: id, reason });
   }
+  // Google Calendar (idea 14): las canceladas salen del calendario del barbero. Nunca lanza.
+  await sincronizarCitaGoogleEnSegundoPlano(shopId, cancelled);
   return NextResponse.json({ cancelled });
 }
