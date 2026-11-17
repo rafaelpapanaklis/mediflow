@@ -261,7 +261,8 @@ export type BarberWaKind =
   | "birthday"
   | "winback"
   | "ownerOrder"
-  | "starsCard";
+  | "starsCard"
+  | "autoReview";
 
 export interface BarberWaTemplate {
   kind: BarberWaKind;
@@ -429,6 +430,26 @@ export const BARBER_WA_TEMPLATES: readonly BarberWaTemplate[] = [
     body: "Hola {{1}}, hace rato que no te vemos en {{2}}. {{3}} Aquí te esperamos.",
     variables: ["cliente", "barbería", "promoción"],
     sample: ["Luis", "Barbería El Corte", "Aparta tu lugar cuando gustes."],
+    optional: true,
+  },
+  {
+    // RESEÑA EN GOOGLE (ws6-t4 automáticos, 17-nov): sale sola 2 h después
+    // de una visita completada y cobrada, si el dueño la encendió (nace
+    // apagada) y puso la liga de reseñas de Google de su barbería
+    // (automaticos-core.ts). Se da de alta como MARKETING: pedir una reseña
+    // no es un aviso de la cita, y así lo que se le enseña a la barbería es
+    // el precio más alto posible, nunca uno menor que la factura de Meta.
+    // Con la ventana de 24 h abierta va como texto con las MISMAS palabras
+    // (renderReviewText). Va ANTES del aviso al dueño, que se queda al final.
+    kind: "autoReview",
+    name: "dc_barber_resena_google",
+    category: "MARKETING",
+    lang: BARBER_WA_LANG,
+    body:
+      "Hola {{1}}, gracias por tu visita a {{2}}. ¿Nos ayudas con una reseña en Google? Es un minuto: {{3}}\n\n" +
+      "¡Gracias por tu confianza!",
+    variables: ["cliente", "barbería", "liga de reseñas"],
+    sample: ["Luis", "Barbería El Corte", "https://g.page/r/CbarberiaElCorte/review"],
     optional: true,
   },
   {
@@ -721,7 +742,15 @@ export const BARBER_WALKIN_NOTICE_TTL_MS = 30 * 60 * 1000;
 /** Un «pedido nuevo» al dueño que no salió en este rato ya no es noticia: el correo y el panel ya avisaron. */
 export const BARBER_OWNER_NOTICE_TTL_MS = 2 * 60 * 60 * 1000;
 
-export type BarberOutboxKind = "reminder" | "bookingConfirmed" | "walkinTurn" | "ownerOrder" | "starsCard" | "other";
+export type BarberOutboxKind =
+  | "reminder"
+  | "bookingConfirmed"
+  | "walkinTurn"
+  | "ownerOrder"
+  | "starsCard"
+  /** Reseña en Google y demás automáticos (marca auto:msg:…, automaticos-core.ts). */
+  | "autoMessage"
+  | "other";
 
 /** La tarjeta de estrellas tras el cobro caduca a las 12 h (STARS_CARD_TTL_MS en tarjeta-cobro-core). */
 export const BARBER_STARS_CARD_TTL_MS = 12 * 60 * 60 * 1000;

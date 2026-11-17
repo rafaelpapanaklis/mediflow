@@ -42,6 +42,7 @@ import {
   starsCardRowMayUseTemplate,
   starsCardTotal,
 } from "@/lib/barber/tarjeta-cobro-core";
+import { AUTO_MSG_MARK_PREFIX, AUTO_TEMPLATE_KIND, isAutoMsgRow } from "@/lib/barber/automaticos-core";
 import { getBarberPlan } from "@/lib/barber/plans";
 import { isBarbershopSubscriptionActive, barberPlanHasFeature } from "@/lib/barber/plan-shared";
 import {
@@ -1192,8 +1193,13 @@ function outboxKindOf(templateName: string | null): BarberOutboxKind {
   if (templateName === barberWaTemplate("ownerOrder").name) return "ownerOrder";
   // La tarjeta de estrellas tras el cobro (ws6-t1): marca auto:tarjeta:<ticket>.
   if (isStarsCardRow(templateName)) return "starsCard";
+  // Reseña en Google y demás automáticos (ws6-t4 automáticos): auto:msg:…
+  if (isAutoMsgRow(templateName)) return "autoMessage";
   return "other";
 }
+
+/** Lo que el envío de un automático necesita, ya releído (automaticos.ts). */
+type AutoForSend = { kind: BarberWaKind; params: string[]; text: string };
 
 /**
  * De la fila de la cola a lo que se manda: el TEXTO (para la ventana
@@ -1211,6 +1217,7 @@ function planDelivery(
   kind: BarberOutboxKind,
   appt: ApptForMessage | null,
   stars: SaleStarsOutcome | null = null,
+  auto: AutoForSend | null = null,
 ): {
   text: string | null;
   template: { tpl: BarberWaTemplate; params: string[] } | null;
@@ -1267,6 +1274,10 @@ function planDelivery(
         template: starsCardRowMayUseTemplate(row.templateName) ? { tpl: barberWaTemplate("starsCard"), params } : null,
       };
     }
+  }
+  if (kind === "autoMessage" && auto) {
+    // Releído al mandar (autoMessageForSend): mismas palabras que la plantilla.
+    return { text: auto.text, template: { tpl: barberWaTemplate(auto.kind), params: auto.params } };
   }
   if (kind === "bookingConfirmed" && appt) {
     const params = bookingParamsFrom(shop, appt);
@@ -1354,9 +1365,33 @@ async function processOutboxRow(
     const stars = starsSaleId
       ? await saleStarsOutcome(prisma, { barbershopId: shop.id, slug: shop.slug, saleId: starsSaleId }).catch(() => null)
       : null;
+    // Automáticos (reseña en Google…): ¿sigue encendido, el cliente no se dio
+    // de baja, no es de noche? Se relee TODO al mandar (automaticos.ts).
+    const autoPlan =
+      kind === "autoMessage"
+        ? await import("@/lib/barber/automaticos")
+            .then((m) =>
+              m.autoMessageForSend({
+                shop: { id: shop.id, name: shop.name, timezone: shop.timezone },
+                templateName: row.templateName,
+                queuedAt: row.createdAt,
+                now,
+              }),
+            )
+            .catch(() => ({ state: "hold" as const }))
+        : null;
+    // Horas de silencio (o una duda al leer): se queda en cola, sin reclamarla
+    // ni gastar cupo, y la toma una pasada siguiente.
+    if (autoPlan?.state === "hold") return { outcome: "busy", error: null };
+    const auto: AutoForSend | null =
+      autoPlan?.state === "send"
+        ? { kind: AUTO_TEMPLATE_KIND[autoPlan.kind], params: autoPlan.params, text: autoPlan.text }
+        : null;
     const stale =
       kind === "starsCard" && !stars
         ? "la tarjeta de estrellas de ese ticket ya no aplica"
+        : autoPlan?.state === "stale"
+        ? autoPlan.reason
         : barberOutboxStaleReason({
             kind,
             createdAt: row.createdAt,
@@ -1402,7 +1437,7 @@ async function processOutboxRow(
 
     let wamid: string | null;
     try {
-      const plan = planDelivery(shop, row, kind, appt, stars);
+      const plan = planDelivery(shop, row, kind, appt, stars, auto);
       const windowOpen = barberWaWindowOpen(await lastInboundAt(shop.id, row.phone), now);
       if (windowOpen && plan.text) {
         // Ventana abierta: texto libre (gratis). El recordatorio lleva además
@@ -2336,6 +2371,9 @@ export async function runBarberWaDispatch(
     }
     try {
       queued += (await scheduleBarberReminders(shop.id)).queued;
+      // Automáticos (reseña en Google…, ws6-t4): nacen apagados; sin el SQL
+      // no hacen nada. Un fallo aquí no frena la cola.
+      queued += await scheduleAutoMessagesFor(shop.id);
       const drained = await drainBarberOutbox(shop.id, { deadline });
       sent += drained.sent;
       failed += drained.failed;
@@ -2345,6 +2383,37 @@ export async function runBarberWaDispatch(
     }
   }
   return { shops: shops.length, queued, sent, failed, partial };
+}
+
+/**
+ * Pasada de los mensajes AUTOMÁTICOS de una barbería (automaticos.ts). La
+ * puerta es la misma que la de los recordatorios —barbería activa,
+ * suscripción al día, número conectado— más la del plan de las CAMPAÑAS
+ * (`whatsappInbox`: Avanzado y Profesional), porque son mensajes de
+ * marketing. Solo encola lo que cabe en el cupo del plan. Nunca lanza.
+ */
+async function scheduleAutoMessagesFor(barbershopId: string): Promise<number> {
+  try {
+    const shop = await loadShop(barbershopId);
+    if (!shop || !shop.isActive) return 0;
+    const rootId = rootIdOf(shop);
+    const root = rootId === shop.id ? shop : ((await loadShop(rootId)) ?? shop);
+    if (!isBarbershopSubscriptionActive(root)) return 0;
+    const plan = await getBarberPlan(root.plan);
+    if (!barberPlanHasFeature(plan, "whatsappInbox")) return 0;
+    if (!resolveSenderCredentials(shop)) return 0;
+    const room = quotaRoom(await getBarberWaQuota(barbershopId));
+    if (room <= 0) return 0;
+    const { scheduleAutoMessages } = await import("@/lib/barber/automaticos");
+    const r = await scheduleAutoMessages(
+      { id: shop.id, name: shop.name, timezone: shop.timezone },
+      { room: Number.isFinite(room) ? room : Number.MAX_SAFE_INTEGER },
+    );
+    return r.queued;
+  } catch (e) {
+    console.error(`[barber/wa] automáticos de ${barbershopId} no revisados:`, e);
+    return 0;
+  }
 }
 
 /* ─────────────────── envíos que otras terminales piden ───────────────── */
@@ -3495,6 +3564,8 @@ function deliveredOutboundWhere(barbershopId: string, phone: string) {
           { NOT: { templateName: BARBER_WA_ACK_MARK } },
           // Ni la tarjeta de estrellas tras el cobro (ws6-t1).
           { NOT: { templateName: { startsWith: STARS_CARD_MARK_PREFIX } } },
+          // Ni los automáticos: reseña en Google… (ws6-t4 automáticos).
+          { NOT: { templateName: { startsWith: AUTO_MSG_MARK_PREFIX } } },
         ],
       },
     ],
@@ -4058,7 +4129,8 @@ function toMessageDTO(row: {
       isBarberWaSysRow(row.templateName) ||
       isBarberWaAskRow(row.templateName) ||
       isBarberWaAckRow(row.templateName) ||
-      isStarsCardRow(row.templateName)
+      isStarsCardRow(row.templateName) ||
+      isAutoMsgRow(row.templateName)
         ? null
         : row.templateName,
     attachment,

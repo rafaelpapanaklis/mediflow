@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { MessageCircleOff, Send, SlidersHorizontal, TrendingUp } from "lucide-react";
+import { MessageCircleOff, Send, SlidersHorizontal, TrendingUp, Zap } from "lucide-react";
 import type { Dictionary } from "@/i18n/t";
 import { Banner } from "../team/admin-ui";
 import { CampI18n, useCampT } from "./ui";
@@ -9,6 +9,7 @@ import { ListsPanel } from "./lists-panel";
 import { TemplatesPanel } from "./templates-panel";
 import { ResultsPanel } from "./results-panel";
 import { OptOutsPanel } from "./optouts-panel";
+import { AutomaticasPanel, useAutoT } from "./automaticas-panel";
 import type { AudienceDef, CampaignConfigView, CampaignLimits } from "./types";
 import s from "./campanas.module.css";
 
@@ -23,7 +24,9 @@ import s from "./campanas.module.css";
 // permiso). Este componente solo pinta y pide: no puede ampliar su alcance.
 // ═══════════════════════════════════════════════════════════════════════
 
-type Tab = "lists" | "templates" | "results" | "optouts";
+// «Automáticas» (ws6-t4, 17-nov) va al final: no se usa a diario, se
+// enciende una vez y se revisa de vez en cuando.
+type Tab = "lists" | "templates" | "results" | "optouts" | "auto";
 
 export function CampanasScreen(props: {
   dict: Dictionary;
@@ -46,6 +49,7 @@ export function CampanasScreen(props: {
 }
 
 function Screen({
+  dict,
   locale,
   audiences,
   config,
@@ -56,6 +60,7 @@ function Screen({
   waConnected,
   shopName,
 }: {
+  dict: Dictionary;
   locale: string;
   audiences: AudienceDef[];
   config: CampaignConfigView;
@@ -67,6 +72,7 @@ function Screen({
   shopName?: string;
 }) {
   const t = useCampT();
+  const autoT = useAutoT(dict);
   const [tab, setTab] = useState<Tab>("lists");
 
   const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
@@ -74,6 +80,7 @@ function Screen({
     { id: "templates", label: t("tabs.templates"), icon: <SlidersHorizontal size={15} /> },
     { id: "results", label: t("tabs.results"), icon: <TrendingUp size={15} /> },
     { id: "optouts", label: t("tabs.optouts"), icon: <MessageCircleOff size={15} /> },
+    { id: "auto", label: autoT("tab"), icon: <Zap size={15} /> },
   ];
 
   return (
@@ -132,6 +139,7 @@ function Screen({
       {tab === "optouts" ? (
         <OptOutsPanel locale={locale} canEdit={canEditClients} />
       ) : null}
+      {tab === "auto" ? <AutomaticasPanel dict={dict} locale={locale} waConnected={waConnected} /> : null}
     </div>
   );
 }

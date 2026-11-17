@@ -1,0 +1,61 @@
+{
+  "tab": "Automáticas",
+  "title": "Mensajes automáticos",
+  "lead": "Salen solos del WhatsApp de tu barbería. Todos vienen apagados: tú decides cuáles encender.",
+  "loading": "Cargando…",
+  "sqlPending": "Falta activar los mensajes automáticos en la base ({file}). Mientras tanto no sale ninguno.",
+  "noEdit": "Solo el dueño o el encargado pueden encender o cambiar los mensajes automáticos.",
+  "noPlan": "Los mensajes automáticos vienen en los planes Avanzado y Profesional.",
+  "noWhatsapp": "Conecta el WhatsApp de tu barbería para que puedan salir.",
+  "connect": "Conectar WhatsApp",
+  "on": "Encendido",
+  "off": "Apagado",
+  "saved": "Guardado",
+  "error": "No se pudo guardar. Intenta de nuevo.",
+  "cost": "Cada mensaje lo paga tu barbería a Meta: hasta {price} USD cada uno (son de marketing). Si el cliente te escribió en las últimas 24 h, sale como texto y es gratis. Cuenta contra los mensajes de tu plan y a quien se dio de baja no le llega nada.",
+  "template": "Cuando no es gratis sale con la plantilla «{name}»: dala de alta en WhatsApp → Plantillas (es de marketing y se activa a mano).",
+  "templateLink": "Ir a Plantillas",
+  "quiet": "Nunca de noche: entre las 21:00 y las 9:00 (hora de tu barbería) se espera a la mañana.",
+  "confirm": {
+    "title": "¿Encender «{name}»?",
+    "body": "A partir de ahora este mensaje sale solo, sin que nadie apriete nada.",
+    "ok": "Sí, encender",
+    "cancel": "Cancelar"
+  },
+  "review": {
+    "name": "Reseña en Google",
+    "what": "2 horas después de una visita terminada y cobrada, le pedimos al cliente su reseña con tu liga de Google. Máximo una vez cada 90 días por cliente, y nunca a quien ese día no llegó o canceló.",
+    "toggle": "Pedir reseña por WhatsApp",
+    "url": "Liga de reseñas de Google",
+    "urlHint": "En tu Perfil de Negocio de Google: «Pedir reseñas» → copiar liga. Ejemplo: https://g.page/r/…/review",
+    "urlBad": "Esa liga no es de Google. Copia la de «Pedir reseñas».",
+    "needUrl": "Pon tu liga de reseñas de Google para poder encenderlo.",
+    "needUrlWhere": "La liga se pone en Configuración → Reseña en Google.",
+    "goConfig": "Ir a Configuración",
+    "card": "Reseña en Google",
+    "cardSub": "Tu liga para que los clientes te dejen reseña, y el mensaje que se la manda solo.",
+    "save": "Guardar",
+    "seeHistory": "Ver lo enviado en Campañas → Automáticas"
+  },
+  "history": {
+    "title": "Lo que ha salido",
+    "lead": "Últimos {days} días.",
+    "sent": "Enviados",
+    "failed": "Rechazados",
+    "pending": "En cola",
+    "skipped": "No salieron",
+    "cost": "Costo máximo",
+    "empty": "Todavía no ha salido ningún mensaje automático.",
+    "recent": "Últimos mensajes",
+    "noName": "Cliente sin nombre",
+    "status": {
+      "sent": "Enviado",
+      "failed": "Rechazado",
+      "pending": "En cola",
+      "skipped": "No salió"
+    },
+    "kind": {
+      "resena": "Reseña"
+    }
+  }
+}

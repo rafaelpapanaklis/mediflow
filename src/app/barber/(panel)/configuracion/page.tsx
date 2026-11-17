@@ -11,6 +11,7 @@ import { ConfiguracionScreen } from "@/components/barber/configuracion/configura
 import { MiCuentaScreen } from "@/components/barber/configuracion/mi-contrasena-card";
 import { estadoCuentaMp } from "@/lib/barber/mercadopago";
 import { matrizDelDueno } from "@/lib/barber/mercadopago-core";
+import { AUTO_SQL_FILE, AUTO_UNIT_USD, readAutoMessages } from "@/lib/barber/automaticos";
 
 /**
  * /barber/configuracion — datos de la barbería, dirección pública,
@@ -42,15 +43,28 @@ export default async function Page() {
   // Pagos en línea: solo el dueño de la cadena la ve; nunca truena (sin
   // tabla o sin llave de cifrado, la tarjeta lo explica).
   const mpRoot = matrizDelDueno(ctx);
-  const [settings, plan, mp] = await Promise.all([
+  const [settings, plan, mp, auto] = await Promise.all([
     getBarberSettings(ctx),
     getBarberPlan(ctx.barbershop.plan),
     mpRoot ? estadoCuentaMp(mpRoot).catch(() => null) : Promise.resolve(null),
+    // Reseña en Google (ws6-t4): nunca truena; sin SQL dice «falta activar».
+    readAutoMessages(ctx.barbershopId),
   ]);
 
   return (
     <ConfiguracionScreen
       dict={dict}
+      fullDict={getBarberDict(locale)}
+      resena={{
+        enabled: auto.settings.review.enabled,
+        url: auto.settings.review.url,
+        persisted: auto.persisted,
+        // Misma puerta que Campañas (la API de los automáticos vive ahí).
+        inPlan: plan.features.whatsappInbox === true,
+        canEdit: hasBarberPermission(permUser, "campaigns.auto"),
+        sqlFile: AUTO_SQL_FILE,
+        unitUsd: AUTO_UNIT_USD,
+      }}
       starsDict={((getBarberDict(locale).barber as Dictionary).estrellas ?? {}) as Dictionary}
       initial={settings}
       publicBookingInPlan={plan.features.publicBooking === true}

@@ -37,6 +37,7 @@ import { prepararFoto } from "@/components/barber/landing/imagen";
 import { MiContrasenaCard } from "./mi-contrasena-card";
 import { PagosEnLineaCard, type EstadoPagosEnLinea } from "./pagos-en-linea-card";
 import { NotificacionesCard } from "./notificaciones-card";
+import { ResenaGoogleCard, type ResenaGoogleInitial } from "./resena-google-card";
 import s from "./configuracion.module.css";
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -66,8 +67,14 @@ export function ConfiguracionScreen({
   publicBookingInPlan,
   starsDict,
   payments,
+  fullDict,
+  resena,
 }: {
   dict: Dictionary;
+  /** Diccionario COMPLETO: lo usa la tarjeta «Reseña en Google» (barber.automaticos). */
+  fullDict?: Dictionary;
+  /** Tarjeta «Reseña en Google» (ws6-t4 automáticos). */
+  resena?: ResenaGoogleInitial | null;
   /** Sub-árbol barber.estrellas: con él, el umbral y el premio pasan a «Estrellas y bonos». */
   starsDict?: Dictionary;
   initial: BarberSettingsView;
@@ -134,6 +141,7 @@ export function ConfiguracionScreen({
           value={settings.orderNotices}
           onSaved={(orderNotices) => setSettings((v) => ({ ...v, orderNotices }))}
         />
+        {resena && fullDict ? <ResenaGoogleCard dict={fullDict} initial={resena} /> : null}
         {payments ? (
           <PagosEnLineaCard t={t} initial={payments.initial} locale={payments.locale} timeZone={payments.timeZone} />
         ) : null}
