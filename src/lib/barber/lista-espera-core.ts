@@ -12,7 +12,21 @@
    demás la liga les dice «ya lo tomaron». Caduca al pasar el día.
    ═══════════════════════════════════════════════════════════════════════ */
 
+import { barberClientOptedOut } from "@/lib/barber/whatsapp-core";
+
 // ── Parámetros ──────────────────────────────────────────────────────────
+
+/**
+ * ¿Se le puede escribir a este teléfono? (ficha de cliente de la barbería, o
+ * null si no tiene). No a quien está bloqueado ni a quien se dio de baja
+ * (`__optout`, la misma llave de Campañas, recordatorios y automáticos). La
+ * usan el ENCOLADO y el ENVÍO (unión push6: el aviso puede esperar en cola
+ * por el cupo y el cliente darse de baja mientras tanto).
+ */
+export function waitlistMayMessage(client: { blockedAt: Date | null; preferences: unknown } | null | undefined): boolean {
+  if (!client) return true;
+  return !client.blockedAt && !barberClientOptedOut(client.preferences);
+}
 
 /** Cuántos avisos de «se liberó un lugar» puede recibir UNA entrada, en total. */
 export const WAITLIST_MAX_OFFERS_PER_ENTRY = 3;

@@ -2,7 +2,6 @@ import "server-only";
 import { randomBytes, randomUUID } from "crypto";
 import { prisma } from "@/lib/prisma";
 import { isMissingColumnError } from "@/lib/barber/db-errors";
-import { barberClientOptedOut } from "@/lib/barber/whatsapp-core";
 import {
   addIsoDays,
   barberTodayISO,
@@ -34,6 +33,7 @@ import {
   waitlistGroupKey,
   waitlistLinkState,
   waitlistLinkUrl,
+  waitlistMayMessage,
   waitlistOfferMark,
   waitlistOfferParams,
   waitlistWhenText,
@@ -724,9 +724,7 @@ export async function scheduleWaitlistOffers(
       WHERE "waitlistId" = ANY(${entries.map((e) => e.id)}::text[])
     `,
   ]);
-  const skipPhone = new Set(
-    clients.filter((c) => c.blockedAt || barberClientOptedOut(c.preferences)).map((c) => c.phone),
-  );
+  const skipPhone = new Set(clients.filter((c) => !waitlistMayMessage(c)).map((c) => c.phone));
   const busyDay = new Set(
     liveAppts.map((a) => {
       const p = getBarberTzParts(a.startAt, shop.timezone);
@@ -826,6 +824,14 @@ export async function waitlistOfferForSend(args: {
   });
   if (!shop) return null;
   if (row.date < barberTodayISO(shop.timezone, now)) return null;
+  // Bajas y bloqueados OTRA VEZ al mandar (unión push6): el aviso pudo esperar
+  // en cola (cupo, plantilla) y el cliente darse de baja mientras. Como los
+  // automáticos: «ya no aplica», sin costo.
+  const client = await prisma.barberClient.findFirst({
+    where: { barbershopId: args.barbershopId, phone: row.clientPhone },
+    select: { blockedAt: true, preferences: true },
+  });
+  if (!waitlistMayMessage(client)) return null;
   const origin = args.origin || publicOrigin();
   if (!origin) return null;
   const params = waitlistOfferParams({
