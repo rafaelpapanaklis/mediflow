@@ -74,6 +74,8 @@ import {
   type Money,
 } from "@/lib/barber/commissions";
 import { applyStockDelta, listProducts, type ProductRow } from "@/lib/barber/inventory";
+import { cargarAjustes, listarAjustes } from "@/lib/barber/precio-barbero";
+import { AJUSTES_VACIOS, precioConBarbero, type AjusteBarbero } from "@/lib/barber/precio-barbero-core";
 import {
   LOYALTY_DEFAULT_THRESHOLD,
   LOYALTY_SUFFIX,
@@ -410,6 +412,11 @@ export interface CheckoutContext {
   /** Existe la tabla de notas «Por cobrar» (sql/barber_por_cobrar.sql). */
   draftsReady: boolean;
   features: { products: boolean; tips: boolean; commissions: boolean };
+  /**
+   * Precio por barbero (idea 9): el ticket enseña lo que cobra el barbero
+   * elegido, que es lo mismo que cobra createSale(). Vacío = el del catálogo.
+   */
+  barberPrices?: AjusteBarbero[];
 }
 
 export interface CashState {
@@ -1209,6 +1216,7 @@ export async function getCheckoutContext(
     loyaltyReward: rule.reward,
     bonuses,
     draftsReady: await saleDraftsReady(prisma),
+    barberPrices: await listarAjustes(prisma, ctx.barbershopId),
     features: {
       products: features.products === true,
       tips: features.tips === true,
@@ -1628,6 +1636,13 @@ export async function createSale(
       ]);
       const serviceById = new Map(services.map((s) => [s.id, s]));
       const productById = new Map(products.map((p) => [p.id, p]));
+      // Precio por barbero (idea 9): un servicio que no viene congelado de la
+      // cita se cobra a lo que cobra el barbero que atiende. Sin barbero, sin
+      // ajustes o sin la tabla: el del catálogo, como siempre.
+      const ajustes =
+        barber && serviceIds.length
+          ? await cargarAjustes(tx, barbershopId, { serviceIds, barberIds: [barber.id] })
+          : AJUSTES_VACIOS;
 
       const built: BuiltLine[] = lines.map((l, i) => {
         if (l.kind === "service") {
@@ -1637,7 +1652,14 @@ export async function createSale(
           if (!price && !s.isActive) {
             throw new BarberCajaError(409, "SERVICE_INACTIVE", `"${s.name}" ya no está en el catálogo`);
           }
-          return { kind: "service", serviceId: s.id, productId: null, description: s.name, qty: l.qty, unitPrice: price ?? D(s.price) };
+          return {
+            kind: "service",
+            serviceId: s.id,
+            productId: null,
+            description: s.name,
+            qty: l.qty,
+            unitPrice: price ?? D(precioConBarbero(s, barber?.id ?? null, ajustes) as Money | number),
+          };
         }
         const p = productById.get(l.id);
         if (!p) throw new BarberCajaError(404, "PRODUCT_NOT_FOUND", `items[${i}]: producto no encontrado`);

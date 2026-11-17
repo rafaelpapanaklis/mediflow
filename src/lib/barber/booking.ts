@@ -42,6 +42,13 @@ import {
   type BusyInterval,
 } from "@/lib/barber/booking-core";
 import { barberiaTieneWhatsApp } from "@/lib/barber/wa-conectado";
+import { cargarAjustes, listarAjustes } from "@/lib/barber/precio-barbero";
+import {
+  duracionPorBarbero,
+  duracionTotalConBarbero,
+  precioConBarbero,
+  type AjusteBarbero,
+} from "@/lib/barber/precio-barbero-core";
 // Qué es una «solicitud»: PENDIENTE con origen web (PUBLIC) o bot (WHATSAPP).
 // Mismo criterio que los recordatorios y el «CONFIRMAR» del cliente.
 import { BARBER_REQUEST_SOURCES } from "@/lib/barber/whatsapp-core";
@@ -437,8 +444,41 @@ export interface AvailabilityInput {
   durationMin: number;
   /** null = "cualquier barbero disponible". */
   barberId: string | null;
+  /** Duración propia de algunos barberos (idea 9). Ver loadBookingDurations. */
+  durationByBarber?: ReadonlyMap<string, number> | null;
   now?: Date;
   db?: Db;
+}
+
+/**
+ * Duración de los servicios elegidos con cada barbero que tiene minutos
+ * PROPIOS en ellos (idea 9). Sin ajustes o sin la tabla: mapa vacío, y todos
+ * tardan lo del catálogo (como antes).
+ */
+export async function loadBookingDurations(
+  db: Db,
+  barbershopId: string,
+  services: { id: string; durationMin: number }[],
+): Promise<Map<string, number>> {
+  if (services.length === 0) return new Map();
+  const ajustes = await cargarAjustes(db, barbershopId, { serviceIds: services.map((s) => s.id) });
+  return duracionPorBarbero(services, ajustes);
+}
+
+/**
+ * Precio y minutos por barbero de la carta pública (idea 9), para que la
+ * reserva enseñe el precio del barbero elegido y «desde» con «cualquiera».
+ * Es lo mismo que el cliente verá al reservar: no es un dato interno.
+ */
+export async function getPublicBarberPrices(barbershopId: string): Promise<AjusteBarbero[]> {
+  try {
+    return await listarAjustes(prisma, barbershopId);
+  } catch (err) {
+    // Que la carta de precios por barbero falle nunca tumba la reserva: se
+    // cae al precio del servicio (el servidor recalcula al crear la cita).
+    console.error("[barber/reserva] precios por barbero no disponibles:", err);
+    return [];
+  }
 }
 
 /**
@@ -464,7 +504,7 @@ export async function getFreeBarbersByTime(
     fromISO: dateISO,
     days: 1,
   });
-  return computeFreeBarbersForDay(data, dateISO, durationMin, shop.timezone, now);
+  return computeFreeBarbersForDay(data, dateISO, durationMin, shop.timezone, now, input.durationByBarber);
 }
 
 /** Los huecos del día tal como se publican: hora + cuántos barberos hay. */
@@ -486,6 +526,7 @@ export async function getOpenDays(args: {
   days: number;
   durationMin: number;
   barberId: string | null;
+  durationByBarber?: ReadonlyMap<string, number> | null;
   now?: Date;
 }): Promise<string[]> {
   const { shop, fromISO, days, durationMin, barberId } = args;
@@ -495,7 +536,7 @@ export async function getOpenDays(args: {
   const out: string[] = [];
   for (let i = 0; i < days; i++) {
     const dateISO = addIsoDays(fromISO, i);
-    const free = computeFreeBarbersForDay(data, dateISO, durationMin, shop.timezone, now);
+    const free = computeFreeBarbersForDay(data, dateISO, durationMin, shop.timezone, now, args.durationByBarber);
     if (free.size > 0) out.push(dateISO);
   }
   return out;
@@ -803,6 +844,14 @@ export async function createPublicBooking(
   if (services.length !== serviceIds.length) return { ok: false, code: "noServices" };
   const durationMin = services.reduce((acc, s) => acc + s.durationMin, 0);
   if (durationMin <= 0 || durationMin > 600) return { ok: false, code: "noServices" };
+  // Precio y duración por barbero (idea 9): el precio que se congela y los
+  // minutos que se apartan son los del barbero que ATIENDE, que con
+  // «cualquiera» se decide dentro del candado. Sin ajustes, los del catálogo.
+  const ajustes = await cargarAjustes(prisma, shop.id, { serviceIds });
+  const durationByBarber = duracionPorBarbero(services, ajustes);
+  const pricedFor = (barberId: string | null) =>
+    services.map((s) => ({ name: s.name, price: Number(precioConBarbero(s, barberId, ajustes)) }));
+  const minutesFor = (barberId: string | null) => duracionTotalConBarbero(services, barberId, ajustes);
   const total = sumMoneyBy(services, (s) => s.price);
 
   // ── Barbero pedido: tiene que ser de ESTA barbería y estar activo ────
@@ -821,7 +870,7 @@ export async function createPublicBooking(
   const startAt = barberTzLocalToUtc(
     dateISO, Math.floor(startMinute / 60), startMinute % 60, shop.timezone,
   );
-  const endAt = new Date(startAt.getTime() + durationMin * 60_000);
+  const endFor = (barberId: string | null) => new Date(startAt.getTime() + minutesFor(barberId) * 60_000);
 
   const policy = await resolveBookingPolicy(shop.id);
   const deposit = await resolveDepositForBooking({
@@ -892,7 +941,7 @@ export async function createPublicBooking(
           startAt,
           status: { in: ["PENDING", "CONFIRMED"] },
         },
-        select: { id: true, status: true, barberId: true, clientName: true },
+        select: { id: true, status: true, barberId: true, clientName: true, endAt: true },
       });
       if (already) {
         // Solo se le enseña la cita (folio, estado, barbero) a quien la hizo
@@ -909,6 +958,8 @@ export async function createPublicBooking(
             id: already.id,
             status: already.status === "CONFIRMED" ? ("CONFIRMED" as const) : ("PENDING" as const),
             barberName: b ? b.nickname || b.name : null,
+            barberId: already.barberId,
+            endAt: already.endAt,
           },
         };
       }
@@ -920,6 +971,7 @@ export async function createPublicBooking(
         dateISO,
         durationMin,
         barberId: requestedBarberId,
+        durationByBarber,
         now,
         db: tx,
       });
@@ -961,7 +1013,7 @@ export async function createPublicBooking(
           clientPhone: phone,
           barberId: assignedBarberId,
           startAt,
-          endAt,
+          endAt: endFor(assignedBarberId),
           status: policy === "auto" ? "CONFIRMED" : "PENDING",
           source,
           notes: input.notes,
@@ -969,11 +1021,12 @@ export async function createPublicBooking(
           services: {
             create: services.map((s) => ({
               serviceId: s.id,
-              priceAtBooking: s.price,
+              // El precio del barbero que atiende (idea 9); sin ajuste, el del catálogo.
+              priceAtBooking: precioConBarbero(s, assignedBarberId, ajustes) as Prisma.Decimal | number,
             })),
           },
         },
-        select: { id: true, barberId: true },
+        select: { id: true, barberId: true, endAt: true },
       });
 
       const barber = appointment.barberId
@@ -986,6 +1039,8 @@ export async function createPublicBooking(
       return {
         taken: false as const,
         id: appointment.id,
+        barberId: appointment.barberId,
+        endAt: appointment.endAt,
         barberName: barber ? barber.nickname || barber.name : null,
         hasHistory,
       };
@@ -1001,6 +1056,7 @@ export async function createPublicBooking(
     if ("conflict" in created) return { ok: false, code: "phoneConflict" };
     if ("duplicateOf" in created) {
       const d = created.duplicateOf;
+      const priced = pricedFor(d.barberId);
       return {
         ok: true,
         duplicate: true,
@@ -1008,10 +1064,10 @@ export async function createPublicBooking(
         status: d.status,
         policy: d.status === "CONFIRMED" ? "auto" : "manual",
         startAt: startAt.toISOString(),
-        endAt: endAt.toISOString(),
+        endAt: d.endAt.toISOString(),
         barberName: d.barberName,
-        services: services.map((s) => ({ name: s.name, price: Number(s.price) })),
-        total,
+        services: priced,
+        total: sumMoneyBy(priced, (s) => s.price),
       };
     }
     if ("blocked" in created) return { ok: false, code: "clientBlocked" };
@@ -1028,6 +1084,7 @@ export async function createPublicBooking(
       await notifyBookingCreated({ barbershopId: shop.id, appointmentId: created.id, policy });
     }
 
+    const priced = pricedFor(created.barberId);
     return {
       ok: true,
       duplicate: false,
@@ -1035,10 +1092,10 @@ export async function createPublicBooking(
       status: policy === "auto" ? "CONFIRMED" : "PENDING",
       policy,
       startAt: startAt.toISOString(),
-      endAt: endAt.toISOString(),
+      endAt: created.endAt.toISOString(),
       barberName: created.barberName,
-      services: services.map((s) => ({ name: s.name, price: Number(s.price) })),
-      total,
+      services: priced,
+      total: sumMoneyBy(priced, (s) => s.price),
     };
   } catch (err) {
     // LA ÚLTIMA PALABRA sobre dobles reservas la tiene Postgres: la

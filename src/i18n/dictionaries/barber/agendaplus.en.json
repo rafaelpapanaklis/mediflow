@@ -1,0 +1,24 @@
+{
+  "porBarbero": {
+    "boton": "Per barber",
+    "chip": {
+      "one": "Varies for {count} barber",
+      "other": "Varies for {count} barbers"
+    },
+    "titulo": "{name}: per barber",
+    "sub": "Empty = the service's own ({price} · {min} min). Only fill in what changes for each barber.",
+    "colBarbero": "Barber",
+    "colPrecio": "Price",
+    "colDuracion": "Minutes",
+    "sinBarberos": "You don't have active barbers yet.",
+    "guardado": "Per-barber prices saved",
+    "faltaActivar": "Per-barber pricing isn't active yet: ask for sql/barber_precio_barbero.sql to be applied.",
+    "cargando": "Loading…",
+    "ayuda": "Online booking shows the chosen barber's price, and «from» with «anyone». Checkout charges the price of the barber who serves. Appointments already booked keep their price.",
+    "errorPrecio": "Check {name}'s price: from $0 to $99,999.99.",
+    "errorDuracion": "Check {name}'s minutes: steps of 5, between 5 and 480."
+  },
+  "reserva": {
+    "desde": "from {price}"
+  }
+}

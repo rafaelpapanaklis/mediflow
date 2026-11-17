@@ -10,6 +10,7 @@ import {
   isValidIsoDate,
   isBookingGateOk,
   isoDaysBetween,
+  loadBookingDurations,
   resolveBookingGate,
 } from "@/lib/barber/booking";
 
@@ -59,12 +60,15 @@ export async function GET(req: NextRequest, props: { params: Promise<{ slug: str
     }
     const services = await prisma.barberService.findMany({
       where: { id: { in: serviceIds }, barbershopId: shop.id, isActive: true },
-      select: { durationMin: true },
+      select: { id: true, durationMin: true },
     });
     if (services.length !== serviceIds.length) {
       return NextResponse.json({ error: "Servicio no disponible" }, { status: 400 });
     }
     const durationMin = services.reduce((acc, s) => acc + s.durationMin, 0);
+    // Minutos PROPIOS de algunos barberos en estos servicios (idea 9): el
+    // hueco de cada barbero se mide con lo que él tarda.
+    const durationByBarber = await loadBookingDurations(prisma, shop.id, services);
 
     // ── Barbero: "any"/vacío = cualquiera disponible ────────────────────
     const rawBarber = q.get("barbero");
@@ -93,7 +97,7 @@ export async function GET(req: NextRequest, props: { params: Promise<{ slug: str
         // Nunca más allá del horizonte de reserva.
         BARBER_MAX_DAYS_AHEAD - isoDaysBetween(todayISO, desde) + 1,
       );
-      const open = await getOpenDays({ shop, fromISO: desde, days, durationMin, barberId });
+      const open = await getOpenDays({ shop, fromISO: desde, days, durationMin, barberId, durationByBarber });
       return NextResponse.json({
         days: open,
         from: desde,
@@ -110,8 +114,12 @@ export async function GET(req: NextRequest, props: { params: Promise<{ slug: str
       return NextResponse.json({ date: fecha, slots: [], durationMin });
     }
 
-    const slots = await getPublicSlots({ shop, dateISO: fecha, durationMin, barberId });
-    return NextResponse.json({ date: fecha, slots, durationMin });
+    const slots = await getPublicSlots({ shop, dateISO: fecha, durationMin, barberId, durationByBarber });
+    return NextResponse.json({
+      date: fecha,
+      slots,
+      durationMin: barberId ? durationByBarber.get(barberId) ?? durationMin : durationMin,
+    });
   } catch (err) {
     console.error("[barber/public/slots] error:", err);
     return NextResponse.json({ error: "No pudimos cargar los horarios" }, { status: 500 });

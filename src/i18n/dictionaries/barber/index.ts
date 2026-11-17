@@ -61,6 +61,8 @@ import tiendaEs from "./tienda.es.json"; // tienda pública de productos (ws6-t1
 import tiendaEn from "./tienda.en.json";
 import tarjetaEs from "./tarjeta.es.json"; // «Mi tarjeta» en la página web + agregar a inicio (ws6-t2)
 import tarjetaEn from "./tarjeta.en.json";
+import agendaplusEs from "./agendaplus.es.json"; // precio por barbero, citas que se repiten y grupo (ws6-t8)
+import agendaplusEn from "./agendaplus.en.json";
 
 const ES: Dictionary = {
   barber: {
@@ -87,6 +89,7 @@ const ES: Dictionary = {
     cobros: cobrosEs as unknown as Dictionary,
     tienda: tiendaEs as unknown as Dictionary,
     tarjeta: tarjetaEs as unknown as Dictionary,
+    agendaplus: agendaplusEs as unknown as Dictionary,
   },
 };
 
@@ -115,6 +118,7 @@ const EN: Dictionary = {
     cobros: cobrosEn as unknown as Dictionary,
     tienda: tiendaEn as unknown as Dictionary,
     tarjeta: tarjetaEn as unknown as Dictionary,
+    agendaplus: agendaplusEn as unknown as Dictionary,
   },
 };
 

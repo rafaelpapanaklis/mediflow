@@ -33,6 +33,7 @@ import {
   type BarberServiceDTO,
   type BarberTimeOffDTO,
 } from "@/lib/barber/types";
+import type { AjusteBarbero } from "@/lib/barber/precio-barbero-core";
 import {
   addDaysISO,
   formatMXN,
@@ -67,6 +68,8 @@ interface AgendaPayload {
   timeOff: BarberTimeOffDTO[];
   appointments: BarberAppointmentDTO[];
   charged: Record<string, { saleId: string; total: number }>;
+  /** Precio y minutos por barbero (idea 9). Ausente en respuestas viejas. */
+  barberPrices?: AjusteBarbero[];
   can: {
     edit: boolean;
     /** Rol Barbero: id del barbero cuyas visitas puede marcar En silla / Completada. */
@@ -937,6 +940,7 @@ export function AgendaClient(props: AgendaClientProps) {
           branchId={props.branchId}
           barbers={data.barbers}
           services={data.services}
+          barberPrices={data.barberPrices}
           canSearchClients={data.can.clients}
           initialBarberId={creating.barberId}
           roster={roster}
@@ -960,6 +964,7 @@ export function AgendaClient(props: AgendaClientProps) {
           branchId={props.branchId}
           barbers={data.barbers}
           services={data.services}
+          barberPrices={data.barberPrices}
           canSearchClients={data.can.clients}
           appointment={editing}
           roster={roster}

@@ -22,8 +22,14 @@ import {
   clampAppointmentMinutes,
   isBarberOverlapError,
   toAppointmentDTO,
-  totalServiceMinutes,
 } from "@/lib/barber/agenda";
+import { cargarAjustes } from "@/lib/barber/precio-barbero";
+import {
+  AJUSTES_VACIOS,
+  duracionTotalConBarbero,
+  precioConBarbero,
+  tienePrecioPropio,
+} from "@/lib/barber/precio-barbero-core";
 import { isTerminalAppointmentStatus } from "@/lib/barber/types";
 import { agendaViewScope, scopeAppointmentsWhere, scopeUserFromCtx } from "@/lib/barber/own-visits";
 import {
@@ -128,6 +134,15 @@ export async function PATCH(req: Request, props: { params: Promise<{ id: string 
   // ── Duración: la proponen los servicios, la puede pisar el mostrador ──
   let services: { id: string; durationMin: number; price: unknown }[] = [];
   let durationMin = currentDuration;
+  // Precio y minutos por barbero (idea 9), de los dos barberos en juego: el
+  // que tenía la visita y el que la va a atender.
+  const ajustes =
+    wantsServices || movedBarber
+      ? await cargarAjustes(prisma, shopId, {
+          serviceIds: Array.from(new Set([...nextServiceIds, ...current.services.map((s) => s.serviceId)])),
+          barberIds: [current.barberId, nextBarberId].filter((x): x is string => !!x),
+        })
+      : AJUSTES_VACIOS;
   if (wantsServices) {
     if (nextServiceIds.length === 0) return jsonError("Elige al menos un servicio.", 400);
     services = await prisma.barberService.findMany({
@@ -137,8 +152,22 @@ export async function PATCH(req: Request, props: { params: Promise<{ id: string 
     if (services.length === 0) {
       return jsonError("Los servicios elegidos ya no están disponibles.", 400);
     }
-    durationMin = totalServiceMinutes(services);
+    durationMin = duracionTotalConBarbero(services, nextBarberId, ajustes);
   }
+  // Cambiar de barbero NO cambia la duración (el arrastre deja la tarjeta del
+  // mismo tamaño), pero SÍ el precio cuando alguno de los dos tiene precio
+  // propio en ese servicio: Caja cobra lo del barbero que atiende. Sin ajustes
+  // en juego, el precio congelado se queda como estaba (igual que antes).
+  const repricing =
+    movedBarber && !isTerminalAppointmentStatus(current.status)
+      ? current.services
+          .filter(
+            (s) =>
+              tienePrecioPropio(s.serviceId, current.barberId, ajustes) ||
+              tienePrecioPropio(s.serviceId, nextBarberId, ajustes),
+          )
+          .map((s) => s.serviceId)
+      : [];
   // Va DESPUÉS del catálogo a propósito: cambiar servicios y duración en la
   // misma llamada tiene que respetar lo que escribió la persona.
   if (askedDuration !== null) durationMin = askedDuration;
@@ -210,8 +239,25 @@ export async function PATCH(req: Request, props: { params: Promise<{ id: string 
             data: toAdd.map((s) => ({
               appointmentId: current.id,
               serviceId: s.id,
-              priceAtBooking: s.price as never,
+              priceAtBooking: precioConBarbero(s, nextBarberId, ajustes) as never,
             })),
+          });
+        }
+      }
+
+      // Re-precio por cambio de barbero (idea 9), solo de los servicios que
+      // siguen en la visita y tienen precio propio con alguno de los dos.
+      const keepIds = new Set(nextServiceIds);
+      const toReprice = repricing.filter((id) => keepIds.has(id));
+      if (toReprice.length > 0) {
+        const catalog = await tx.barberService.findMany({
+          where: { id: { in: toReprice }, barbershopId: shopId },
+          select: { id: true, price: true },
+        });
+        for (const s of catalog) {
+          await tx.barberAppointmentService.updateMany({
+            where: { appointmentId: current.id, serviceId: s.id },
+            data: { priceAtBooking: precioConBarbero(s, nextBarberId, ajustes) as never },
           });
         }
       }

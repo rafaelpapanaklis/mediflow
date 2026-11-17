@@ -10,8 +10,15 @@ import type {
   PublicContactDTO,
   PublicServiceDTO,
 } from "@/lib/barber/booking";
-import { sumMoneyBy } from "@/lib/barber/money";
 import { formatoPrecioReserva } from "@/lib/barber/precio-reserva";
+import {
+  duracionTotalConBarbero,
+  indexarAjustes,
+  precioConBarbero,
+  rangoDePrecio,
+  totalConBarbero,
+  type AjusteBarbero,
+} from "@/lib/barber/precio-barbero-core";
 import { BookingDone, type BookingConfirmation } from "./booking-done";
 import { BarberCaptcha, type BarberCaptchaHandle } from "@/components/barber/captcha/barber-captcha";
 import { BARBER_CAPTCHA_ACTIONS } from "@/lib/barber/captcha-core";
@@ -45,6 +52,12 @@ export interface BookingFlowProps {
   shop: PublicBarbershopDTO;
   services: PublicServiceDTO[];
   barbers: PublicBarberDTO[];
+  /**
+   * Precio y minutos PROPIOS de algunos barberos (idea 9). Vacío o ausente =
+   * todos cobran lo del servicio. Solo pinta: el precio de verdad lo congela
+   * el servidor con el barbero que atiende.
+   */
+  barberPrices?: AjusteBarbero[];
   /** WhatsApp y teléfono de la barbería, para cuando aquí no se puede apartar. */
   contact: PublicContactDTO;
   /** ¿La barbería tiene WhatsApp conectado? Lo resuelve el servidor. Sin él no se
@@ -117,6 +130,7 @@ export function BookingFlow({
   shop,
   services,
   barbers,
+  barberPrices,
   contact,
   whatsappConnected = true,
   pinnedBarberId,
@@ -170,15 +184,28 @@ export function BookingFlow({
     () => services.filter((s) => selectedServices.indexOf(s.id) >= 0),
     [services, selectedServices],
   );
-  const totalPrice = sumMoneyBy(chosen, (s) => s.price);
-  const totalMin = chosen.reduce((acc, s) => acc + s.durationMin, 0);
-
   // ── Sin horarios cargados: decir la verdad, no "está llena" ────────────
   // Los días vacíos tienen dos causas que se leen distinto: de verdad no
   // hay hueco en el rango (raro) o nadie ha cargado horario todavía (una
   // barbería recién publicada). El servidor ya dice quién tiene horario.
   const anyBarberScheduled = barbers.some((b) => b.hasSchedule);
   const chosenBarber = barberId === ANY ? null : barbers.find((b) => b.id === barberId) ?? null;
+
+  // ── Precio y minutos por barbero (idea 9) ──────────────────────────────
+  // Con barbero elegido, lo suyo. Con «cualquiera», el rango entre quienes
+  // pueden atender (los que tienen horario): si no todos cobran igual se
+  // enseña «desde $X» y el precio final llega con la confirmación.
+  const ajustes = useMemo(() => indexarAjustes(barberPrices ?? []), [barberPrices]);
+  const elegibles = useMemo(() => {
+    const conHorario = barbers.filter((b) => b.hasSchedule).map((b) => b.id);
+    return conHorario.length > 0 ? conHorario : barbers.map((b) => b.id);
+  }, [barbers]);
+  const precioFijo = chosenBarber ? chosenBarber.id : null;
+  const variaEntreBarberos = rangoDePrecio(chosen, elegibles, ajustes).varia;
+  const totalPrice = precioFijo
+    ? totalConBarbero(chosen, precioFijo, ajustes)
+    : rangoDePrecio(chosen, elegibles, ajustes).min;
+  const totalMin = duracionTotalConBarbero(chosen, precioFijo, ajustes);
   const chosenBarberNoSchedule = chosenBarber !== null && !chosenBarber.hasSchedule;
   const waHref = contact.whatsapp
     ? `https://wa.me/${contact.whatsapp}?text=${encodeURIComponent(
@@ -193,6 +220,12 @@ export function BookingFlow({
   };
 
   const money = useMemo(() => formatoPrecioReserva(shop.locale === "en" ? "en-US" : "es-MX"), [shop.locale]);
+  /** Precio de una lista de servicios: el del barbero, o «desde» si varía. */
+  const precioDe = (list: PublicServiceDTO[]): string => {
+    if (precioFijo) return money.format(totalConBarbero(list, precioFijo, ajustes));
+    const r = rangoDePrecio(list, elegibles, ajustes);
+    return r.varia ? t("barber.agendaplus.reserva.desde", { price: money.format(r.min) }) : money.format(r.min);
+  };
 
   // ── Carga de días con lugar ────────────────────────────────────────────
   const loadDays = useCallback(async () => {
@@ -444,11 +477,11 @@ export function BookingFlow({
                     <span className="dcb-option__body">
                       <span className="dcb-option__name">{s.name}</span>
                       <span className="dcb-option__meta">
-                        {t("barber.reserva.servicio.minutos", { min: s.durationMin })}
+                        {t("barber.reserva.servicio.minutos", { min: duracionTotalConBarbero([s], precioFijo, ajustes) })}
                         {s.description ? ` · ${s.description}` : ""}
                       </span>
                     </span>
-                    <span className="dcb-option__price">{money.format(s.price)}</span>
+                    <span className="dcb-option__price">{precioDe([s])}</span>
                   </button>
                 );
               })}
@@ -508,6 +541,10 @@ export function BookingFlow({
                       <span className="dcb-option__meta">{t("barber.reserva.barbero.sinHorarioCorto")}</span>
                     ) : null}
                   </span>
+                  {/* Precio propio de este barbero por lo elegido (idea 9): solo si no todos cobran igual. */}
+                  {variaEntreBarberos ? (
+                    <span className="dcb-option__price">{money.format(totalConBarbero(chosen, b.id, ajustes))}</span>
+                  ) : null}
                   <span className="dcb-option__check" aria-hidden="true">
                     <Check size={14} strokeWidth={3} />
                   </span>
@@ -634,7 +671,7 @@ export function BookingFlow({
               {chosen.map((s) => (
                 <li key={s.id}>
                   <span>{s.name}</span>
-                  <b>{money.format(s.price)}</b>
+                  <b>{precioFijo ? money.format(Number(precioConBarbero(s, precioFijo, ajustes))) : precioDe([s])}</b>
                 </li>
               ))}
               <li>
@@ -643,7 +680,7 @@ export function BookingFlow({
               </li>
               <li className="dcb-summary__total">
                 <span>{whenLabel(dateISO, time, shop.locale)}</span>
-                <b>{money.format(totalPrice)}</b>
+                <b>{precioDe(chosen)}</b>
               </li>
             </ul>
           </div>
@@ -776,7 +813,7 @@ export function BookingFlow({
               </button>
             ) : null}
             <div className="dcb-bar__total">
-              <b>{chosen.length > 0 ? money.format(totalPrice) : "—"}</b>
+              <b>{chosen.length > 0 ? precioDe(chosen) : "—"}</b>
               <span>
                 {chosen.length > 0
                   ? t("barber.reserva.servicio.minutos", { min: totalMin })

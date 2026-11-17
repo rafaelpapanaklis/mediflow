@@ -1,0 +1,24 @@
+{
+  "porBarbero": {
+    "boton": "Por barbero",
+    "chip": {
+      "one": "Varía con {count} barbero",
+      "other": "Varía con {count} barberos"
+    },
+    "titulo": "{name}: por barbero",
+    "sub": "Vacío = lo del servicio ({price} · {min} min). Pon solo lo que cambia con cada barbero.",
+    "colBarbero": "Barbero",
+    "colPrecio": "Precio",
+    "colDuracion": "Minutos",
+    "sinBarberos": "Todavía no tienes barberos activos.",
+    "guardado": "Precios por barbero guardados",
+    "faltaActivar": "Falta activar el precio por barbero: pide que apliquen sql/barber_precio_barbero.sql.",
+    "cargando": "Cargando…",
+    "ayuda": "La reserva en línea enseña el precio del barbero elegido y «desde» con «cualquiera». Caja cobra el del barbero que atiende. Las citas ya agendadas conservan su precio.",
+    "errorPrecio": "Revisa el precio de {name}: de $0 a $99,999.99.",
+    "errorDuracion": "Revisa los minutos de {name}: de 5 en 5, entre 5 y 480."
+  },
+  "reserva": {
+    "desde": "desde {price}"
+  }
+}

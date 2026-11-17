@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import {
+  getPublicBarberPrices,
   getPublicBarbers,
   getPublicContact,
   getPublicServices,
@@ -95,12 +96,14 @@ export default async function BarberBookingPage(props: PageProps) {
   // El contacto viaja aparte de toPublicShop(): solo WhatsApp y teléfono,
   // para que la página pueda decir "escríbeles" cuando no hay horarios en
   // línea en vez de dar a entender que la barbería está llena.
-  const [services, barbers, contact, whatsappConnected] = await Promise.all([
+  const [services, barbers, contact, whatsappConnected, barberPrices] = await Promise.all([
     getPublicServices(shop.id),
     getPublicBarbers(shop.id),
     getPublicContact({ id: shop.id, phone: shop.phone }),
     // Sí/no resuelto aquí: sin WhatsApp conectado la reserva no promete mensajes.
     barberiaTieneWhatsApp(shop.id),
+    // Precio y minutos por barbero (idea 9). Sin SQL: lista vacía.
+    getPublicBarberPrices(shop.id),
   ]);
 
   // Liga directa por barbero (?barbero=<id>) para compartir en WhatsApp o en
@@ -140,6 +143,7 @@ export default async function BarberBookingPage(props: PageProps) {
         shop={shop}
         services={services}
         barbers={barbers}
+        barberPrices={barberPrices}
         contact={contact}
         whatsappConnected={whatsappConnected}
         pinnedBarberId={pinnedBarberId}
