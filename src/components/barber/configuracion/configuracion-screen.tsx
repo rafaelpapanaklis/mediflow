@@ -41,6 +41,7 @@ import { GoogleCalendarCard, type EstadoGoogleCalendar } from "./google-calendar
 
 /** Tarjeta «Tu Google Calendar» (idea 14): solo llega si la persona ES barbero y la plataforma está lista. */
 export type GoogleCalendarProp = { initial: EstadoGoogleCalendar; locale: string; timeZone: string } | null;
+import { ResenaGoogleCard, type ResenaGoogleInitial } from "./resena-google-card";
 import s from "./configuracion.module.css";
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -71,8 +72,14 @@ export function ConfiguracionScreen({
   starsDict,
   payments,
   google,
+  fullDict,
+  resena,
 }: {
   dict: Dictionary;
+  /** Diccionario COMPLETO: lo usa la tarjeta «Reseña en Google» (barber.automaticos). */
+  fullDict?: Dictionary;
+  /** Tarjeta «Reseña en Google» (ws6-t4 automáticos). */
+  resena?: ResenaGoogleInitial | null;
   /** Sub-árbol barber.estrellas: con él, el umbral y el premio pasan a «Estrellas y bonos». */
   starsDict?: Dictionary;
   initial: BarberSettingsView;
@@ -140,6 +147,7 @@ export function ConfiguracionScreen({
           value={settings.orderNotices}
           onSaved={(orderNotices) => setSettings((v) => ({ ...v, orderNotices }))}
         />
+        {resena && fullDict ? <ResenaGoogleCard dict={fullDict} initial={resena} /> : null}
         {payments ? (
           <PagosEnLineaCard t={t} initial={payments.initial} locale={payments.locale} timeZone={payments.timeZone} />
         ) : null}

@@ -1,0 +1,84 @@
+{
+  "tab": "Automatic",
+  "title": "Automatic messages",
+  "lead": "They go out on their own from your shop's WhatsApp. All of them start off: you decide which ones to turn on.",
+  "loading": "Loading…",
+  "sqlPending": "Automatic messages still need to be activated in the database ({file}). Until then none go out.",
+  "noEdit": "Only the owner or the manager can turn on or change automatic messages.",
+  "noPlan": "Automatic messages come with the Advanced and Professional plans.",
+  "noWhatsapp": "Connect your shop's WhatsApp so they can go out.",
+  "connect": "Connect WhatsApp",
+  "on": "On",
+  "off": "Off",
+  "saved": "Saved",
+  "error": "Couldn't save. Try again.",
+  "cost": "Your shop pays Meta for each message: up to {price} USD each (they are marketing). If the client wrote to you in the last 24 h it goes out as text and is free. It counts against your plan's messages, and anyone who opted out gets nothing.",
+  "template": "When it isn't free it goes out with the \"{name}\" template: add it in WhatsApp → Templates (it's marketing and is turned on by hand).",
+  "templateLink": "Go to Templates",
+  "quiet": "Never at night: between 9:00 pm and 9:00 am (your shop's time) it waits for the morning.",
+  "confirm": {
+    "title": "Turn on \"{name}\"?",
+    "body": "From now on this message goes out on its own, without anyone pressing anything.",
+    "ok": "Yes, turn on",
+    "cancel": "Cancel"
+  },
+  "review": {
+    "name": "Google review",
+    "what": "2 hours after a finished and paid visit, we ask the client for a review with your Google link. At most once every 90 days per client, and never to someone who didn't show up or cancelled that day.",
+    "toggle": "Ask for a review on WhatsApp",
+    "url": "Google review link",
+    "urlHint": "In your Google Business Profile: \"Ask for reviews\" → copy link. Example: https://g.page/r/…/review",
+    "urlBad": "That link isn't from Google. Copy the one from \"Ask for reviews\".",
+    "needUrl": "Add your Google review link to be able to turn it on.",
+    "needUrlWhere": "The link goes in Settings → Google review.",
+    "goConfig": "Go to Settings",
+    "card": "Google review",
+    "cardSub": "Your link so clients can leave you a review, and the message that sends it on its own.",
+    "save": "Save",
+    "seeHistory": "See what was sent in Campaigns → Automatic"
+  },
+  "rebook": {
+    "name": "Time for your cut",
+    "what": "For each client with 3 or more visits we work out how often they come. If that time plus 7 days goes by with no appointment, they get a WhatsApp with a \"Book\" button to your online booking.",
+    "toggle": "Send \"Time for your cut\" on WhatsApp",
+    "limits": "One per cycle (until they come back), never if they already have an appointment, and not to anyone more than 30 days late: that one belongs to the inactive-clients campaign."
+  },
+  "birthday": {
+    "name": "Birthday",
+    "what": "On their birthday, from 10:00 am (your shop's time), they get your greeting. Once a year. If you already sent them the manual birthday campaign in the last 25 days, they don't get another one.",
+    "toggle": "Greet on WhatsApp on their birthday",
+    "text": "Your message",
+    "textHint": "It goes after \"Happy birthday, Luis! 🎉 At your shop we want you looking sharp:\". You can use {nombre} and {premio}.",
+    "prize": "Gift (optional)",
+    "noPrize": "No gift",
+    "prizeHint": "It comes from your star bonuses. The message announces it; when they come in, apply it yourself at Checkout (it isn't taken from their stars).",
+    "noBonuses": "You have no active star bonuses. Create them in Clients → Stars and bonuses if you want to give one.",
+    "preview": "This is what they get",
+    "yourShop": "your shop",
+    "save": "Save message"
+  },
+  "history": {
+    "title": "What has gone out",
+    "lead": "Last {days} days.",
+    "sent": "Sent",
+    "failed": "Rejected",
+    "pending": "Queued",
+    "skipped": "Didn't go out",
+    "cost": "Max cost",
+    "returned": "Came back",
+    "empty": "No automatic message has gone out yet.",
+    "recent": "Latest messages",
+    "noName": "Unnamed client",
+    "status": {
+      "sent": "Sent",
+      "failed": "Rejected",
+      "pending": "Queued",
+      "skipped": "Didn't go out"
+    },
+    "kind": {
+      "resena": "Review",
+      "yatetoca": "Time for your cut",
+      "cumple": "Birthday"
+    }
+  }
+}

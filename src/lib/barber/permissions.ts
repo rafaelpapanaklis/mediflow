@@ -79,6 +79,10 @@ export const BARBER_PERMISSIONS = [
   { key: "web.edit", label: "Editar la mini-web" },
   { key: "whatsapp.view", label: "Ver WhatsApp" },
   { key: "whatsapp.send", label: "Enviar WhatsApp" },
+  // Mensajes automáticos (ws6-t4, 17-nov): encenderlos y editarlos es decidir
+  // que la barbería pague a Meta mensajes que salen solos. Solo Dueño y
+  // Encargado (llegan por ALL); Recepción y Barbero los ven, no los encienden.
+  { key: "campaigns.auto", label: "Encender y configurar mensajes automáticos" },
   { key: "support.view", label: "Ver tickets de soporte" },
   { key: "support.manage", label: "Abrir y responder tickets de soporte" },
   { key: "billing.manage", label: "Suscripción y pagos DaleControl" },

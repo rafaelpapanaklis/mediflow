@@ -67,6 +67,8 @@ import esperaEs from "./espera.es.json"; // lista de espera + reagendar en «Mi 
 import esperaEn from "./espera.en.json";
 import agendaplusEs from "./agendaplus.es.json"; // precio por barbero, citas que se repiten y grupo (ws6-t8)
 import agendaplusEn from "./agendaplus.en.json";
+import automaticosEs from "./automaticos.es.json"; // mensajes automáticos: reseña, ya te toca, cumpleaños (ws6-t4)
+import automaticosEn from "./automaticos.en.json";
 
 const ES: Dictionary = {
   barber: {
@@ -96,6 +98,7 @@ const ES: Dictionary = {
     regalo: regaloEs as unknown as Dictionary,
     espera: esperaEs as unknown as Dictionary,
     agendaplus: agendaplusEs as unknown as Dictionary,
+    automaticos: automaticosEs as unknown as Dictionary,
   },
 };
 
@@ -127,6 +130,7 @@ const EN: Dictionary = {
     regalo: regaloEn as unknown as Dictionary,
     espera: esperaEn as unknown as Dictionary,
     agendaplus: agendaplusEn as unknown as Dictionary,
+    automaticos: automaticosEn as unknown as Dictionary,
   },
 };
 

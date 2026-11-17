@@ -47,6 +47,7 @@ import {
   isWaitlistOfferRow,
   offerIdOfWaitlistRow,
 } from "@/lib/barber/lista-espera-core";
+import { AUTO_MSG_MARK_PREFIX, AUTO_TEMPLATE_KIND, isAutoMsgRow } from "@/lib/barber/automaticos-core";
 import { getBarberPlan } from "@/lib/barber/plans";
 import { isBarbershopSubscriptionActive, barberPlanHasFeature } from "@/lib/barber/plan-shared";
 import {
@@ -808,6 +809,8 @@ async function sendTemplate(
    * en src/lib/whatsapp/interactivo.ts).
    */
   buttonPayloads: string[] = [],
+  /** Final de la liga del botón de URL (tpl.urlButton), p. ej. «el-corte/reservar». */
+  urlSuffix?: string,
 ) {
   // 🔴 Un salto de línea, una tabulación o un parámetro vacío hacen que
   // Meta rechace el mensaje ENTERO (132018 / 131008). Se sanea aquí, en el
@@ -838,6 +841,14 @@ async function sendTemplate(
       parameters: [{ type: "payload", payload }],
     });
   });
+  if (tpl.urlButton && urlSuffix) {
+    components.push({
+      type: "button",
+      sub_type: "url",
+      index: "0",
+      parameters: [{ type: "text", text: urlSuffix }],
+    });
+  }
 
   return postGraph(creds, {
     messaging_product: "whatsapp",
@@ -914,7 +925,17 @@ async function fetchBarberTemplateRows(
  * Cuerpo con el que se da de alta cada plantilla. Las de AUTENTICACIÓN no
  * llevan texto propio: Meta lo redacta y añade el botón de copiar código.
  */
-function templateCreatePayload(tpl: BarberWaTemplate): Record<string, unknown> {
+/**
+ * Dominio público de la app (sin «/» final), o null. Lo necesitan los
+ * automáticos con liga y el alta de una plantilla con botón de liga: Meta
+ * exige el dominio fijo dentro de la plantilla.
+ */
+export function barberPublicOrigin(): string | null {
+  const raw = (process.env.NEXT_PUBLIC_APP_URL || process.env.NEXT_PUBLIC_SITE_URL || "").trim().replace(/\/+$/, "");
+  return /^https?:\/\/[^\s/]+$/i.test(raw) ? raw : null;
+}
+
+function templateCreatePayload(tpl: BarberWaTemplate, origin: string | null = barberPublicOrigin()): Record<string, unknown> {
   if (tpl.category === "AUTHENTICATION") {
     return {
       name: tpl.name,
@@ -942,6 +963,22 @@ function templateCreatePayload(tpl: BarberWaTemplate): Record<string, unknown> {
       // forma que la propuesta del dental (payloadAltaPlantillaConBotones).
       ...(tpl.buttons && tpl.buttons.length > 0
         ? [{ type: "BUTTONS", buttons: tpl.buttons.map((text) => ({ type: "QUICK_REPLY", text })) }]
+        : []),
+      // Botón de liga («Reservar» de «Ya te toca»): dominio fijo + final variable.
+      ...(tpl.urlButton && origin
+        ? [
+            {
+              type: "BUTTONS",
+              buttons: [
+                {
+                  type: "URL",
+                  text: tpl.urlButton.text,
+                  url: `${origin}${tpl.urlButton.path}`,
+                  example: [`${origin}${tpl.urlButton.path.replace("{{1}}", tpl.urlButton.sample)}`],
+                },
+              ],
+            },
+          ]
         : []),
     ],
   };
@@ -1065,6 +1102,17 @@ export async function provisionBarberTemplates(
   for (const tpl of BARBER_WA_TEMPLATES) {
     if (tpl.optional && !opts.includeMarketing) continue;
     if (existing.has(tpl.name)) continue;
+    // Sin el dominio de la app no se puede armar el botón de liga: se avisa
+    // en vez de dar de alta una plantilla sin botón (luego no serviría).
+    if (tpl.urlButton && !barberPublicOrigin()) {
+      failed.push({
+        name: tpl.name,
+        kind: tpl.kind,
+        category: tpl.category,
+        error: "Falta NEXT_PUBLIC_APP_URL: sin el dominio de la app no se puede armar el botón «Reservar».",
+      });
+      continue;
+    }
     try {
       const res = await fetch(`${GRAPH}/${encodeURIComponent(creds.wabaId)}/message_templates`, {
         method: "POST",
@@ -1200,8 +1248,21 @@ function outboxKindOf(templateName: string | null): BarberOutboxKind {
   if (isStarsCardRow(templateName)) return "starsCard";
   // Lista de espera (ws6-t4): marca auto:espera:<aviso>.
   if (isWaitlistOfferRow(templateName)) return "waitlistOffer";
+  // Reseña en Google y demás automáticos (ws6-t4 automáticos): auto:msg:…
+  if (isAutoMsgRow(templateName)) return "autoMessage";
   return "other";
 }
+
+/** Lo que el envío de un automático necesita, ya releído (automaticos.ts). */
+type AutoForSend = {
+  kind: BarberWaKind;
+  params: string[];
+  text: string;
+  /** Final de la liga del botón de la plantilla («Ya te toca» → Reservar). */
+  urlSuffix?: string;
+  /** Con la ventana abierta: botón de liga en un mensaje interactivo. */
+  cta?: { label: string; url: string };
+};
 
 /**
  * De la fila de la cola a lo que se manda: el TEXTO (para la ventana
@@ -1220,11 +1281,14 @@ function planDelivery(
   appt: ApptForMessage | null,
   stars: SaleStarsOutcome | null = null,
   waitlist: { params: string[]; text: string } | null = null,
+  auto: AutoForSend | null = null,
 ): {
   text: string | null;
-  template: { tpl: BarberWaTemplate; params: string[] } | null;
+  template: { tpl: BarberWaTemplate; params: string[]; urlSuffix?: string } | null;
   /** Botones de respuesta para cuando sale como texto (ventana abierta). */
   buttons?: BarberWaButton[];
+  /** Botón de LIGA para cuando sale como texto (ventana abierta). */
+  cta?: { label: string; url: string };
   /** Plantilla CON botones que se intenta antes que `template`. */
   buttonsTemplate?: { tpl: BarberWaTemplate; params: string[]; payloads: string[] };
 } {
@@ -1283,6 +1347,14 @@ function planDelivery(
     return {
       text: waitlist.text,
       template: { tpl: barberWaTemplate("waitlistOffer"), params: waitlist.params },
+    };
+  }
+  if (kind === "autoMessage" && auto) {
+    // Releído al mandar (autoMessageForSend): mismas palabras que la plantilla.
+    return {
+      text: auto.text,
+      template: { tpl: barberWaTemplate(auto.kind), params: auto.params, urlSuffix: auto.urlSuffix },
+      cta: auto.cta,
     };
   }
   if (kind === "bookingConfirmed" && appt) {
@@ -1385,11 +1457,42 @@ async function processOutboxRow(
           )
           .catch(() => null)
       : null;
+    // Automáticos (reseña en Google…): ¿sigue encendido, el cliente no se dio
+    // de baja, no es de noche? Se relee TODO al mandar (automaticos.ts).
+    const autoPlan =
+      kind === "autoMessage"
+        ? await import("@/lib/barber/automaticos")
+            .then((m) =>
+              m.autoMessageForSend({
+                shop: { id: shop.id, name: shop.name, timezone: shop.timezone, slug: shop.slug },
+                origin: barberPublicOrigin(),
+                templateName: row.templateName,
+                queuedAt: row.createdAt,
+                now,
+              }),
+            )
+            .catch(() => ({ state: "hold" as const }))
+        : null;
+    // Horas de silencio (o una duda al leer): se queda en cola, sin reclamarla
+    // ni gastar cupo, y la toma una pasada siguiente.
+    if (autoPlan?.state === "hold") return { outcome: "busy", error: null };
+    const auto: AutoForSend | null =
+      autoPlan?.state === "send"
+        ? {
+            kind: AUTO_TEMPLATE_KIND[autoPlan.kind],
+            params: autoPlan.params,
+            text: autoPlan.text,
+            urlSuffix: autoPlan.urlSuffix,
+            cta: autoPlan.cta,
+          }
+        : null;
     const stale =
       kind === "starsCard" && !stars
         ? "la tarjeta de estrellas de ese ticket ya no aplica"
         : kind === "waitlistOffer" && !waitlist
         ? "el aviso de lista de espera ya no aplica (reservó, la quitaron o el hueco pasó)"
+        : autoPlan?.state === "stale"
+        ? autoPlan.reason
         : barberOutboxStaleReason({
             kind,
             createdAt: row.createdAt,
@@ -1435,7 +1538,7 @@ async function processOutboxRow(
 
     let wamid: string | null;
     try {
-      const plan = planDelivery(shop, row, kind, appt, stars, waitlist);
+      const plan = planDelivery(shop, row, kind, appt, stars, waitlist, auto);
       const windowOpen = barberWaWindowOpen(await lastInboundAt(shop.id, row.phone), now);
       if (windowOpen && plan.text) {
         // Ventana abierta: texto libre (gratis). El recordatorio lleva además
@@ -1447,7 +1550,23 @@ async function processOutboxRow(
               plan.buttons.map((b) => ({ id: b.id, titulo: b.title })),
             )
           : null;
-        if (rich) {
+        // Botón de LIGA («Ya te toca» → Reservar): interactivo cta_url. Si Meta
+        // lo rechaza, el texto ya lleva la liga escrita.
+        const ctaInteractive = !rich && plan.cta
+          ? {
+              type: "cta_url",
+              body: { text: plan.text.slice(0, 1024) },
+              action: { name: "cta_url", parameters: { display_text: plan.cta.label.slice(0, 20), url: plan.cta.url } },
+            }
+          : null;
+        if (ctaInteractive) {
+          try {
+            wamid = (await sendInteractive(creds, row.phone, ctaInteractive)).wamid;
+          } catch (err) {
+            if (!(err instanceof WhatsAppApiError)) throw err;
+            wamid = (await sendText(creds, row.phone, plan.text)).wamid;
+          }
+        } else if (rich) {
           try {
             wamid = (await sendInteractive(creds, row.phone, rich.interactive)).wamid;
           } catch (err) {
@@ -1485,7 +1604,14 @@ async function processOutboxRow(
             return await waitForTemplate(plan.template.tpl.name);
           }
           try {
-            sent = await sendTemplate(creds, row.phone, plan.template.tpl, plan.template.params);
+            sent = await sendTemplate(
+              creds,
+              row.phone,
+              plan.template.tpl,
+              plan.template.params,
+              [],
+              plan.template.urlSuffix,
+            );
           } catch (err) {
             if (err instanceof WhatsAppApiError && err.code === WA_ERROR_CODE.TEMPLATE_NOT_FOUND) {
               return await waitForTemplate(plan.template.tpl.name);
@@ -2372,6 +2498,9 @@ export async function runBarberWaDispatch(
       // Lista de espera (ws6-t4): avisa los huecos que se liberaron. Nace
       // apagada; sin el SQL no hace nada. Un fallo aquí no frena la cola.
       queued += await scheduleWaitlistOffersFor(shop.id);
+      // Automáticos (reseña en Google…, ws6-t4): nacen apagados; sin el SQL
+      // no hacen nada. Un fallo aquí no frena la cola.
+      queued += await scheduleAutoMessagesFor(shop.id);
       const drained = await drainBarberOutbox(shop.id, { deadline });
       sent += drained.sent;
       failed += drained.failed;
@@ -2398,6 +2527,41 @@ async function scheduleWaitlistOffersFor(barbershopId: string): Promise<number> 
     return r.queued;
   } catch (e) {
     console.error(`[barber/wa] lista de espera de ${barbershopId} no revisada:`, e);
+    return 0;
+  }
+}
+
+/**
+ * Pasada de los mensajes AUTOMÁTICOS de una barbería (automaticos.ts). La
+ * puerta es la misma que la de los recordatorios —barbería activa,
+ * suscripción al día, número conectado— más la del plan de las CAMPAÑAS
+ * (`whatsappInbox`: Avanzado y Profesional), porque son mensajes de
+ * marketing. Solo encola lo que cabe en el cupo del plan. Nunca lanza.
+ */
+async function scheduleAutoMessagesFor(barbershopId: string): Promise<number> {
+  try {
+    const auto = await import("@/lib/barber/automaticos");
+    // Lo más barato primero: casi ninguna barbería tiene uno encendido, y a
+    // esas no se les pide ni plan ni cupo en cada pasada de 5 min.
+    const { settings, persisted } = await auto.readAutoMessages(barbershopId);
+    if (!persisted || !(settings.review.enabled || settings.rebook.enabled || settings.birthday.enabled)) return 0;
+    const shop = await loadShop(barbershopId);
+    if (!shop || !shop.isActive) return 0;
+    const rootId = rootIdOf(shop);
+    const root = rootId === shop.id ? shop : ((await loadShop(rootId)) ?? shop);
+    if (!isBarbershopSubscriptionActive(root)) return 0;
+    const plan = await getBarberPlan(root.plan);
+    if (!barberPlanHasFeature(plan, "whatsappInbox")) return 0;
+    if (!resolveSenderCredentials(shop)) return 0;
+    const room = quotaRoom(await getBarberWaQuota(barbershopId));
+    if (room <= 0) return 0;
+    const r = await auto.scheduleAutoMessages(
+      { id: shop.id, name: shop.name, timezone: shop.timezone, slug: shop.slug },
+      { room: Number.isFinite(room) ? room : Number.MAX_SAFE_INTEGER, origin: barberPublicOrigin() },
+    );
+    return r.queued;
+  } catch (e) {
+    console.error(`[barber/wa] automáticos de ${barbershopId} no revisados:`, e);
     return 0;
   }
 }
@@ -3552,6 +3716,8 @@ function deliveredOutboundWhere(barbershopId: string, phone: string) {
           { NOT: { templateName: { startsWith: STARS_CARD_MARK_PREFIX } } },
           // Ni el aviso de la lista de espera (ws6-t4).
           { NOT: { templateName: { startsWith: WAITLIST_MARK_PREFIX } } },
+          // Ni los automáticos: reseña en Google… (ws6-t4 automáticos).
+          { NOT: { templateName: { startsWith: AUTO_MSG_MARK_PREFIX } } },
         ],
       },
     ],
@@ -4120,7 +4286,8 @@ function toMessageDTO(row: {
       isBarberWaAskRow(row.templateName) ||
       isBarberWaAckRow(row.templateName) ||
       isStarsCardRow(row.templateName) ||
-      isWaitlistOfferRow(row.templateName)
+      isWaitlistOfferRow(row.templateName) ||
+      isAutoMsgRow(row.templateName)
         ? null
         : row.templateName,
     attachment,

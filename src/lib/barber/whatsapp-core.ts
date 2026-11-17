@@ -263,7 +263,9 @@ export type BarberWaKind =
   | "ownerOrder"
   | "starsCard"
   | "giftCard"
-  | "waitlistOffer";
+  | "waitlistOffer"
+  | "autoReview"
+  | "autoRebook";
 
 export interface BarberWaTemplate {
   kind: BarberWaKind;
@@ -289,6 +291,14 @@ export interface BarberWaTemplate {
    * es lo que hace que el toque diga exactamente de qué visita se trata.
    */
   buttons?: string[];
+  /**
+   * UN botón de LIGA (ws6-t4, «Ya te toca» → «Reservar»). Meta exige que el
+   * dominio vaya fijo en la plantilla y solo deja variable el FINAL: `path`
+   * es lo que va después del dominio de la app (NEXT_PUBLIC_APP_URL, puesto
+   * al darla de alta) y termina en {{1}}; al mandar se pasa ese final (p. ej.
+   * «el-corte/reservar»). `sample` es un final de ejemplo (Meta lo exige).
+   */
+  urlButton?: { text: string; path: string; sample: string };
 }
 
 export const BARBER_WA_LANG = "es_MX" as const;
@@ -478,6 +488,44 @@ export const BARBER_WA_TEMPLATES: readonly BarberWaTemplate[] = [
     optional: false,
   },
   {
+    // RESEÑA EN GOOGLE (ws6-t4 automáticos, 17-nov): sale sola 2 h después
+    // de una visita completada y cobrada, si el dueño la encendió (nace
+    // apagada) y puso la liga de reseñas de Google de su barbería
+    // (automaticos-core.ts). Se da de alta como MARKETING: pedir una reseña
+    // no es un aviso de la cita, y así lo que se le enseña a la barbería es
+    // el precio más alto posible, nunca uno menor que la factura de Meta.
+    // Con la ventana de 24 h abierta va como texto con las MISMAS palabras
+    // (renderReviewText). Va ANTES del aviso al dueño, que se queda al final.
+    kind: "autoReview",
+    name: "dc_barber_resena_google",
+    category: "MARKETING",
+    lang: BARBER_WA_LANG,
+    body:
+      "Hola {{1}}, gracias por tu visita a {{2}}. ¿Nos ayudas con una reseña en Google? Es un minuto: {{3}}\n\n" +
+      "¡Gracias por tu confianza!",
+    variables: ["cliente", "barbería", "liga de reseñas"],
+    sample: ["Luis", "Barbería El Corte", "https://g.page/r/CbarberiaElCorte/review"],
+    optional: true,
+  },
+  {
+    // «YA TE TOCA» (ws6-t4 automáticos, 17-nov): al cliente de 3 visitas o
+    // más que ya pasó su intervalo de siempre + 7 días sin cita futura. Lleva
+    // un BOTÓN de liga «Reservar» a su reserva en línea (/b/<slug>/reservar).
+    // Marketing (es invitar a volver), opcional, nace apagado. Con la ventana
+    // de 24 h abierta va como texto con la liga (renderRebookText).
+    kind: "autoRebook",
+    name: "dc_barber_ya_te_toca",
+    category: "MARKETING",
+    lang: BARBER_WA_LANG,
+    body:
+      "Hola {{1}}, ya te toca: tu última visita a {{2}} fue hace {{3}} días. " +
+      "Aparta tu lugar con el botón de abajo.",
+    variables: ["cliente", "barbería", "días desde la última visita"],
+    sample: ["Luis", "Barbería El Corte", "28"],
+    optional: true,
+    urlButton: { text: "Reservar", path: "/b/{{1}}", sample: "barberia-el-corte/reservar" },
+  },
+  {
     // AVISO AL DUEÑO (no al cliente): «entró un pedido a tu tienda». Sale del
     // número de la barbería al WhatsApp que el dueño escribió en
     // Configuración → Notificaciones, y SOLO si encendió ese interruptor (nace
@@ -547,6 +595,14 @@ export function checkBarberWaTemplate(tpl: BarberWaTemplate): string | null {
     if (!/^[\p{L}\p{N} ]+$/u.test(button)) return "Un botón de plantilla solo admite letras, números y espacios.";
   }
   if ((tpl.buttons?.length ?? 0) > 3) return "Como mucho tres botones de respuesta.";
+  if (tpl.urlButton) {
+    const { text, path, sample } = tpl.urlButton;
+    if (tpl.buttons?.length) return "Una plantilla no mezcla botones de respuesta con el de liga.";
+    if (!text.trim() || Array.from(text).length > 25) return "El texto del botón de liga admite 1 a 25 caracteres.";
+    if (!/^[\p{L}\p{N} ]+$/u.test(text)) return "Un botón de plantilla solo admite letras, números y espacios.";
+    if (!/^\/[A-Za-z0-9/_-]*\{\{1\}\}$/.test(path)) return "La liga del botón va como /ruta/{{1}} (variable solo al final).";
+    if (!sample.trim() || /\s/.test(sample)) return "Falta el ejemplo del final de la liga (Meta lo exige).";
+  }
   if (new Set(tpl.buttons ?? []).size !== (tpl.buttons?.length ?? 0)) return "Dos botones no pueden decir lo mismo.";
   return null;
 }
@@ -774,6 +830,8 @@ export type BarberOutboxKind =
   | "ownerOrder"
   | "starsCard"
   | "waitlistOffer"
+  /** Reseña en Google y demás automáticos (marca auto:msg:…, automaticos-core.ts). */
+  | "autoMessage"
   | "other";
 
 /** La tarjeta de estrellas tras el cobro caduca a las 12 h (STARS_CARD_TTL_MS en tarjeta-cobro-core). */
