@@ -314,6 +314,44 @@
         "ver_como": "No disponible en «Ver como barbería»: a dónde llegan los cobros lo decide el dueño.",
         "generic": "No se pudo conectar Mercado Pago. Vuelve a intentarlo."
       }
+    },
+    "google": {
+      "title": "Tu Google Calendar",
+      "sub": "Tus citas de DaleControl, también en el calendario de tu celular.",
+      "howItWorks": "Conecta tu cuenta de Google y cada cita tuya aparece sola en tu Google Calendar: cuando se agenda, cuando se mueve y cuando se cancela. Al conectar se suben también tus citas de los próximos 60 días.",
+      "privacyNote": "Solo va de DaleControl a Google: no leemos tu calendario. En cada evento va el nombre del cliente y los servicios, sin teléfono ni precios. Si mueves un evento en Google, no cambia la cita: muévela en DaleControl.",
+      "connect": "Conectar Google Calendar",
+      "reconnect": "Volver a conectar",
+      "disconnect": "Desconectar",
+      "disconnecting": "Desconectando…",
+      "accountFallback": "Tu cuenta de Google",
+      "chipConnected": "Conectado",
+      "chipReconnect": "Vuelve a conectar",
+      "connectedSince": "Conectado desde el {date}. Tus citas nuevas llegan solas a tu Google Calendar.",
+      "connectedNote": "Tus citas nuevas llegan solas a tu Google Calendar.",
+      "needsReconnect": "Google ya no acepta la conexión (se revocó el permiso o se venció). Vuelve a conectar; mientras tanto tus citas no llegan a tu calendario.",
+      "lastError": "La última cita no se pudo mandar a Google. Se vuelve a intentar sola en el siguiente cambio; si sigue pasando, desconecta y vuelve a conectar.",
+      "sqlPending": "Google Calendar todavía no se puede activar: falta aplicar {file} en la base de datos.",
+      "connectedToast": "Listo, tu Google Calendar quedó conectado.",
+      "disconnectedToast": "Google Calendar quedó desconectado.",
+      "disconnectError": "No pudimos desconectar Google Calendar. Intenta de nuevo.",
+      "cancelled": "No se conectó Google Calendar: cancelaste la autorización.",
+      "confirmTitle": "¿Desconectar Google Calendar?",
+      "confirmBody": "Tus citas dejarán de llegar a {account}. Las que ya están en tu calendario se quedan ahí. Puedes volver a conectar cuando quieras.",
+      "confirmYes": "Sí, desconectar",
+      "confirmCancel": "Cancelar",
+      "errors": {
+        "permiso": "Tu usuario no tiene permiso para conectar Google Calendar. Pídeselo al dueño.",
+        "sin_barbero": "Solo un barbero con su ficha en el equipo puede conectar su Google Calendar.",
+        "plataforma": "Google Calendar todavía no está disponible en DaleControl. Intenta más tarde.",
+        "estado": "La conexión tardó demasiado o se abrió en otro navegador. Vuelve a intentarlo.",
+        "sesion": "Tu sesión cambió mientras conectabas Google. Vuelve a intentarlo.",
+        "canje": "Google no confirmó la conexión. Vuelve a intentarlo.",
+        "alcance": "Para conectar hay que dejar marcado el permiso de Google Calendar. Vuelve a intentarlo y deja la casilla marcada.",
+        "guardar": "No pudimos guardar la conexión con Google. Vuelve a intentarlo más tarde.",
+        "ver_como": "No disponible en «Ver como barbería»: el Google Calendar lo conecta cada barbero.",
+        "generic": "No se pudo conectar Google Calendar. Vuelve a intentarlo."
+      }
     }
   }
 }

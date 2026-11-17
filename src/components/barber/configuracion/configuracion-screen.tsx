@@ -37,6 +37,10 @@ import { prepararFoto } from "@/components/barber/landing/imagen";
 import { MiContrasenaCard } from "./mi-contrasena-card";
 import { PagosEnLineaCard, type EstadoPagosEnLinea } from "./pagos-en-linea-card";
 import { NotificacionesCard } from "./notificaciones-card";
+import { GoogleCalendarCard, type EstadoGoogleCalendar } from "./google-calendar-card";
+
+/** Tarjeta «Tu Google Calendar» (idea 14): solo llega si la persona ES barbero y la plataforma está lista. */
+export type GoogleCalendarProp = { initial: EstadoGoogleCalendar; locale: string; timeZone: string } | null;
 import s from "./configuracion.module.css";
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -66,6 +70,7 @@ export function ConfiguracionScreen({
   publicBookingInPlan,
   starsDict,
   payments,
+  google,
 }: {
   dict: Dictionary;
   /** Sub-árbol barber.estrellas: con él, el umbral y el premio pasan a «Estrellas y bonos». */
@@ -75,6 +80,7 @@ export function ConfiguracionScreen({
   publicBookingInPlan: boolean;
   /** Tarjeta «Pagos en línea» (Mercado Pago): solo llega para el DUEÑO de la cadena. */
   payments?: { initial: EstadoPagosEnLinea; locale: string; timeZone: string } | null;
+  google?: GoogleCalendarProp;
 }) {
   const t = useBarberT(dict);
   const st = useBarberT(starsDict ?? {});
@@ -137,7 +143,10 @@ export function ConfiguracionScreen({
         {payments ? (
           <PagosEnLineaCard t={t} initial={payments.initial} locale={payments.locale} timeZone={payments.timeZone} />
         ) : null}
-        {/* Lo único de la pantalla que es de la PERSONA y no de la barbería. */}
+        {/* Lo de la PERSONA y no de la barbería: su Google Calendar y su contraseña. */}
+        {google ? (
+          <GoogleCalendarCard t={t} initial={google.initial} locale={google.locale} timeZone={google.timeZone} />
+        ) : null}
         <MiContrasenaCard dict={dict} />
       </div>
       </div>

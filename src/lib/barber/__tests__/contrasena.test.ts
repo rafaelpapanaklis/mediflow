@@ -296,7 +296,8 @@ describe("2 · cambiar mi contraseña dentro del panel", () => {
     const iConfig = layout.indexOf('if (item.key === "configuracion") return true;');
     assert.ok(iConfig > -1 && iConfig < layout.indexOf("item.permission &&"), "Configuración sigue filtrada por permiso");
     const pagina = sinComentarios(leer("src/app/barber/(panel)/configuracion/page.tsx"));
-    assert.match(pagina, /if \(!hasBarberPermission\(permUser, "settings\.edit"\)\) \{\s*return <MiCuentaScreen dict=\{dict\} \/>;/);
+    // ws6-t1 (idea 14): «Tu cuenta» puede llevar además SU Google Calendar (también es de la persona).
+    assert.match(pagina, /if \(!hasBarberPermission\(permUser, "settings\.edit"\)\) \{\s*return <MiCuentaScreen dict=\{dict\}(?: google=\{google\})? \/>;/);
     assert.match(leer("src/components/barber/configuracion/configuracion-screen.tsx"), /<MiContrasenaCard dict=\{dict\} \/>/);
   });
 

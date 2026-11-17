@@ -87,6 +87,10 @@ export const BARBER_PERMISSIONS = [
   // Crear/editar sedes y otorgar accesos (BarberUserBranchAccess). El
   // CAMBIO de sede no es permiso: lo resuelve getAccessibleBranchIds().
   { key: "branches.manage", label: "Administrar sucursales" },
+  // Google Calendar por barbero (ws6-t1, idea 14): la persona conecta SU
+  // Google y le llegan SUS citas. Solo sirve a quien tiene ficha de barbero
+  // ligada (sin ficha no hay «suyas»); no da acceso a nada de los demás.
+  { key: "google.own", label: "Conectar su Google Calendar" },
 ] as const;
 
 export type BarberPermissionKey = (typeof BARBER_PERMISSIONS)[number]["key"];
@@ -139,7 +143,7 @@ export const BARBER_ROLE_DEFAULT_PERMISSIONS: Record<BarberRole, BarberPermissio
     // Checador (idea 26): marca por el barbero que llega; no ve el reporte ni corrige.
     "timeclock.punch",
   ],
-  BARBER: ["agenda.view", "clients.view", "walkin.manage", "commissions.view", "timeoff.own", "timeclock.own"],
+  BARBER: ["agenda.view", "clients.view", "walkin.manage", "commissions.view", "timeoff.own", "timeclock.own", "google.own"],
 };
 
 /**

@@ -147,6 +147,7 @@ import {
   type BarberWaTemplate,
   type BarberWaThreadDTO,
 } from "@/lib/barber/whatsapp-core";
+import { sincronizarCitaGoogleEnSegundoPlano } from "@/lib/barber/google-calendar";
 
 /* ═══════════════════════════════════════════════════════════════════════
    DaleControl BARBER — WhatsApp (SERVIDOR).
@@ -3692,6 +3693,8 @@ async function applyReminderAction(
   if (action === "confirm") {
     if (canTransition(current, "CONFIRMED")) {
       await prisma.barberAppointment.update({ where: { id: appt.id }, data: { status: "CONFIRMED" } });
+      // Google Calendar del barbero (idea 14): se le quita «por confirmar».
+      await sincronizarCitaGoogleEnSegundoPlano(shop.id, appt.id);
       await replyInline(shop, creds, phone, `✅ ¡Listo! Tu visita del ${when} está confirmada. Te esperamos.`);
     } else {
       await replyInline(shop, creds, phone, `✅ Tu visita del ${when} ya estaba confirmada. Te esperamos.`);
@@ -3729,6 +3732,8 @@ async function applyReminderAction(
         data: reminderInvalidationData("CANCELLED"),
       });
     });
+    // Google Calendar del barbero (idea 14): sale de su calendario.
+    await sincronizarCitaGoogleEnSegundoPlano(shop.id, appt.id);
     await replyInline(
       shop,
       creds,

@@ -7,7 +7,8 @@ import type { Dictionary } from "@/i18n/t";
 import { useBarberT } from "@/components/barber/cash/use-barber-t";
 import { Btn, ErrorText, Field, TextInput } from "@/components/barber/team/admin-ui";
 import { BARBER_PASSWORD_API, problemaContrasenaNueva } from "@/lib/barber/contrasena";
-import { Card } from "./configuracion-screen";
+import { Card, type GoogleCalendarProp } from "./configuracion-screen";
+import { GoogleCalendarCard } from "./google-calendar-card";
 import s from "./configuracion.module.css";
 
 /** Los códigos que contesta /api/barber/auth/contrasena (más el 429 del freno). */
@@ -158,7 +159,7 @@ export function MiContrasenaCard({ dict }: { dict: Dictionary }) {
  * Configuración se queda solo con lo suyo (su contraseña) en vez de «sin
  * acceso».
  */
-export function MiCuentaScreen({ dict }: { dict: Dictionary }) {
+export function MiCuentaScreen({ dict, google }: { dict: Dictionary; google?: GoogleCalendarProp }) {
   const t = useBarberT(dict);
   return (
     <div className={s.page}>
@@ -168,6 +169,9 @@ export function MiCuentaScreen({ dict }: { dict: Dictionary }) {
       </header>
       <div className={s.gridWrap}>
         <div className={s.grid}>
+          {google ? (
+            <GoogleCalendarCard t={t} initial={google.initial} locale={google.locale} timeZone={google.timeZone} />
+          ) : null}
           <MiContrasenaCard dict={dict} />
         </div>
       </div>

@@ -20,6 +20,7 @@
 // visita que ya no va a pasar.
 // ═══════════════════════════════════════════════════════════════════════
 import { NextResponse } from "next/server";
+import { sincronizarCitaGoogleEnSegundoPlano } from "@/lib/barber/google-calendar";
 import { prisma } from "@/lib/prisma";
 import {
   canTransition,
@@ -156,6 +157,10 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
   if (to === "DONE" && updated.clientId) {
     await refreshLoyaltySafe(prisma, shopId, [updated.clientId]);
   }
+
+  // Google Calendar (idea 14): cancelada = se borra del Google del barbero;
+  // confirmada = se le quita «por confirmar» al título.
+  await sincronizarCitaGoogleEnSegundoPlano(shopId, current.id);
 
   return NextResponse.json({
     appointment: await enrichAppointmentDTO(shopId, toAppointmentDTO(updated)),

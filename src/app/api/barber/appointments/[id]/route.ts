@@ -16,6 +16,7 @@
 // visita, para que a nadie le llegue el aviso de la hora vieja.
 // ═══════════════════════════════════════════════════════════════════════
 import { NextResponse } from "next/server";
+import { sincronizarCitaGoogleEnSegundoPlano } from "@/lib/barber/google-calendar";
 import { prisma } from "@/lib/prisma";
 import {
   checkAppointmentSlot,
@@ -279,6 +280,10 @@ export async function PATCH(req: Request, props: { params: Promise<{ id: string 
         "SERVICES_CHANGED",
       );
     }
+
+    // Google Calendar (idea 14): hora, barbero o servicios nuevos. Si cambió de
+    // barbero, se borra del Google del primero y se crea en el del nuevo.
+    await sincronizarCitaGoogleEnSegundoPlano(shopId, current.id);
 
     return NextResponse.json({
       appointment: await enrichAppointmentDTO(shopId, toAppointmentDTO(updated)),

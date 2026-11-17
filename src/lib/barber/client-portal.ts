@@ -41,6 +41,7 @@ import type {
   BarberPaymentMethod,
   BarberPhotoKind,
 } from "@/lib/barber/types";
+import { sincronizarCitaGoogleEnSegundoPlano } from "@/lib/barber/google-calendar";
 
 /* ═══════════════════════════════════════════════════════════════════════
    DaleControl BARBER — PORTAL DEL CLIENTE (/b/[slug]/mi-cuenta).
@@ -741,6 +742,8 @@ export async function cancelPortalAppointment(args: {
   } catch (err) {
     console.error(`[barber/portal] acompañantes sin cancelar (${appointment.id}):`, err);
   }
+  // Google Calendar del barbero (idea 14): la cita cancelada sale de su calendario.
+  await sincronizarCitaGoogleEnSegundoPlano(args.barbershopId, appointment.id);
   return { ok: true };
 }
 

@@ -314,6 +314,44 @@
         "ver_como": "Not available while viewing as this barbershop: the owner decides where payments go.",
         "generic": "Mercado Pago couldn't be connected. Please try again."
       }
+    },
+    "google": {
+      "title": "Your Google Calendar",
+      "sub": "Your DaleControl appointments, also in your phone's calendar.",
+      "howItWorks": "Connect your Google account and each of your appointments shows up in your Google Calendar on its own: when it's booked, moved or cancelled. Your appointments for the next 60 days are added when you connect.",
+      "privacyNote": "It only goes from DaleControl to Google: we don't read your calendar. Each event has the client's name and the services, no phone or prices. Moving an event in Google doesn't change the appointment: move it in DaleControl.",
+      "connect": "Connect Google Calendar",
+      "reconnect": "Reconnect",
+      "disconnect": "Disconnect",
+      "disconnecting": "Disconnecting…",
+      "accountFallback": "Your Google account",
+      "chipConnected": "Connected",
+      "chipReconnect": "Reconnect needed",
+      "connectedSince": "Connected since {date}. New appointments reach your Google Calendar on their own.",
+      "connectedNote": "New appointments reach your Google Calendar on their own.",
+      "needsReconnect": "Google no longer accepts the connection (access was revoked or expired). Reconnect; until then your appointments won't reach your calendar.",
+      "lastError": "The last appointment couldn't be sent to Google. It retries on the next change; if it keeps happening, disconnect and connect again.",
+      "sqlPending": "Google Calendar can't be turned on yet: {file} still needs to be applied to the database.",
+      "connectedToast": "Done, your Google Calendar is connected.",
+      "disconnectedToast": "Google Calendar was disconnected.",
+      "disconnectError": "We couldn't disconnect Google Calendar. Please try again.",
+      "cancelled": "Google Calendar wasn't connected: you cancelled the authorization.",
+      "confirmTitle": "Disconnect Google Calendar?",
+      "confirmBody": "Your appointments will stop reaching {account}. The ones already in your calendar stay there. You can connect again anytime.",
+      "confirmYes": "Yes, disconnect",
+      "confirmCancel": "Cancel",
+      "errors": {
+        "permiso": "Your user isn't allowed to connect Google Calendar. Ask the owner.",
+        "sin_barbero": "Only a barber with a profile on the team can connect their Google Calendar.",
+        "plataforma": "Google Calendar isn't available in DaleControl yet. Please try later.",
+        "estado": "The connection took too long or was opened in another browser. Please try again.",
+        "sesion": "Your session changed while connecting Google. Please try again.",
+        "canje": "Google didn't confirm the connection. Please try again.",
+        "alcance": "To connect, leave the Google Calendar permission checked. Try again and keep the box checked.",
+        "guardar": "We couldn't save the Google connection. Please try again later.",
+        "ver_como": "Not available while viewing as this barbershop: each barber connects their own Google Calendar.",
+        "generic": "Google Calendar couldn't be connected. Please try again."
+      }
     }
   }
 }

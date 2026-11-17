@@ -8,6 +8,7 @@
 // ═══════════════════════════════════════════════════════════════════════
 import { NextResponse } from "next/server";
 import type { Prisma } from "@prisma/client";
+import { sincronizarCitaGoogleEnSegundoPlano } from "@/lib/barber/google-calendar";
 import { prisma } from "@/lib/prisma";
 import { hasBarberPermission } from "@/lib/barber/permissions";
 import { cargarAjustes, listarAjustes } from "@/lib/barber/precio-barbero";
@@ -233,6 +234,8 @@ export async function POST(req: Request) {
       });
     });
 
+    // Google Calendar del barbero (idea 14): tras guardar; nunca tumba el alta.
+    await sincronizarCitaGoogleEnSegundoPlano(shopId, created.id);
     return NextResponse.json({ appointment: toAppointmentDTO(created) }, { status: 201 });
   } catch (err) {
     if (isBarberOverlapError(err)) {
