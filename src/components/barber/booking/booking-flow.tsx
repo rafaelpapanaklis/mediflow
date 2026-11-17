@@ -13,6 +13,7 @@ import type {
 import { sumMoneyBy } from "@/lib/barber/money";
 import { formatoPrecioReserva } from "@/lib/barber/precio-reserva";
 import { BookingDone, type BookingConfirmation } from "./booking-done";
+import { WaitlistJoin } from "./waitlist-join";
 import { BarberCaptcha, type BarberCaptchaHandle } from "@/components/barber/captcha/barber-captcha";
 import { BARBER_CAPTCHA_ACTIONS } from "@/lib/barber/captcha-core";
 
@@ -61,6 +62,12 @@ export interface BookingFlowProps {
   captchaSiteKey?: string | null;
   /** La sede tiene algún cupón activo (ws6-t1 regalo): se pide el código al final. */
   couponsEnabled?: boolean;
+  /**
+   * ¿La barbería tiene encendida la lista de espera? (ws6-t4) Con ella, en el
+   * paso del día se ofrece «Apúntate» cuando no hay lugar. Lo decide el
+   * servidor; sin dato, apagada.
+   */
+  waitlistEnabled?: boolean;
 }
 
 const ANY = "any";
@@ -125,8 +132,11 @@ export function BookingFlow({
   pinnedServiceId = null,
   captchaSiteKey = null,
   couponsEnabled = false,
+  waitlistEnabled = false,
 }: BookingFlowProps) {
   const t = useMemo(() => getBarberT(shop.locale), [shop.locale]);
+  // «Apúntate en la lista de espera» abierto en el paso del día (ws6-t4).
+  const [waitlistOpen, setWaitlistOpen] = useState(false);
   const captcha = useRef<BarberCaptchaHandle>(null);
 
   // Con un solo barbero no hay nada que preguntar; con la liga directa,
@@ -289,6 +299,7 @@ export function BookingFlow({
     setDateISO(null);
     setTime(null);
     setSlots(null);
+    setWaitlistOpen(false);
     void loadDays();
   }, [step, loadDays]);
 
@@ -659,6 +670,34 @@ export function BookingFlow({
                 </div>
               )}
             </>
+          ) : null}
+
+          {/* Lista de espera (ws6-t4): solo con horarios cargados (si nadie
+              tiene horario, «apúntate» sería prometer algo que no llega). */}
+          {waitlistEnabled && anyBarberScheduled && !chosenBarberNoSchedule && !loadingDays && openDays ? (
+            waitlistOpen ? (
+              <WaitlistJoin
+                slug={slug}
+                locale={shop.locale}
+                timezone={shop.timezone}
+                serviceIds={selectedServices}
+                barberId={barberId}
+                barberLabel={
+                  chosenBarber ? chosenBarber.nickname || chosenBarber.name : t("barber.reserva.barbero.cualquiera")
+                }
+                initialDate={dateISO}
+                whatsappConnected={whatsappConnected}
+                captchaSiteKey={captchaSiteKey}
+                onClose={() => setWaitlistOpen(false)}
+              />
+            ) : (
+              <p className="dcb-help" style={{ marginTop: 16 }}>
+                {t("barber.espera.unirse.invitacion")}{" "}
+                <button type="button" className="dcb-link" onClick={() => setWaitlistOpen(true)} data-espera-abrir>
+                  {t("barber.espera.unirse.abrir")}
+                </button>
+              </p>
+            )
           ) : null}
         </section>
       ) : null}

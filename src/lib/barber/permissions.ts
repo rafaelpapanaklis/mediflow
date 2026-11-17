@@ -40,6 +40,10 @@ export const BARBER_PERMISSIONS = [
   { key: "timeclock.edit", label: "Corregir marcas del checador y la tolerancia" },
   { key: "walkin.manage", label: "Operar la fila virtual" },
   { key: "requests.manage", label: "Atender solicitudes de reserva" },
+  // Lista de espera (ws6-t4, 17-nov): ver a los apuntados, apuntar a alguien
+  // desde el mostrador y quitarlo. Encender o apagar la lista (y con ella el
+  // WhatsApp automático, que paga la barbería) pide settings.edit.
+  { key: "waitlist.manage", label: "Atender la lista de espera" },
   { key: "cash.view", label: "Ver caja" },
   { key: "cash.manage", label: "Cobrar y hacer cortes" },
   // Caja completa (ws6-t1, 16-nov): el dinero que entra o sale del cajón sin
@@ -113,6 +117,8 @@ export const BARBER_ROLE_DEFAULT_PERMISSIONS: Record<BarberRole, BarberPermissio
     "portal.manage",
     "walkin.manage",
     "requests.manage",
+    // La lista de espera es del mostrador, como las solicitudes (ws6-t4).
+    "waitlist.manage",
     "cash.view",
     "cash.manage",
     // Gastos y entradas sí; sacar efectivo y pagar a barberos no (ws6-t1).

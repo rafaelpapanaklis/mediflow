@@ -63,6 +63,8 @@ import tarjetaEs from "./tarjeta.es.json"; // «Mi tarjeta» en la página web +
 import tarjetaEn from "./tarjeta.en.json";
 import regaloEs from "./regalo.es.json"; // tarjetas de regalo y cupones (ws6-t1 regalo)
 import regaloEn from "./regalo.en.json";
+import esperaEs from "./espera.es.json"; // lista de espera + reagendar en «Mi cuenta» (ws6-t4)
+import esperaEn from "./espera.en.json";
 
 const ES: Dictionary = {
   barber: {
@@ -90,6 +92,7 @@ const ES: Dictionary = {
     tienda: tiendaEs as unknown as Dictionary,
     tarjeta: tarjetaEs as unknown as Dictionary,
     regalo: regaloEs as unknown as Dictionary,
+    espera: esperaEs as unknown as Dictionary,
   },
 };
 
@@ -119,6 +122,7 @@ const EN: Dictionary = {
     tienda: tiendaEn as unknown as Dictionary,
     tarjeta: tarjetaEn as unknown as Dictionary,
     regalo: regaloEn as unknown as Dictionary,
+    espera: esperaEn as unknown as Dictionary,
   },
 };
 

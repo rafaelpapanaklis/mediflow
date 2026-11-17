@@ -1,13 +1,16 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Copy, Link2, MessageCircle, Phone, X } from "lucide-react";
+import { Check, Copy, Link2, ListOrdered, MessageCircle, Phone, X } from "lucide-react";
 import { formatBarberPhone } from "@/lib/barber/phone-format";
 import { ChatClienteLink } from "@/components/barber/wa-chat";
 import { getBarberT } from "@/i18n/dictionaries/barber";
 import { upperFirst } from "@/components/barber/upper-first";
 import type { BarberBookingRequestDTO } from "@/lib/barber/booking";
+import type { RescheduleRequestDTO } from "@/lib/barber/reagendar";
+import { CambiosHorario } from "./cambios-horario";
 
 /* ═══════════════════════════════════════════════════════════════════════
    Bandeja de solicitudes — la barbería acepta o rechaza lo que la gente
@@ -26,7 +29,15 @@ export function SolicitudesClient({
   showBranch,
   pendientes,
   resueltas,
+  showWaitlist = false,
+  cambiosPendientes = [],
+  cambiosRecientes = [],
 }: {
+  /** Enlace a la lista de espera (ws6-t4), con waitlist.manage. */
+  showWaitlist?: boolean;
+  /** Cambios de horario desde «Mi cuenta» (ws6-t4): por aprobar y recientes. */
+  cambiosPendientes?: RescheduleRequestDTO[];
+  cambiosRecientes?: RescheduleRequestDTO[];
   locale: string;
   timezone: string;
   policy: "auto" | "manual";
@@ -126,6 +137,21 @@ export function SolicitudesClient({
       <p style={{ fontSize: 14, color: "var(--text-3)", margin: "6px 0 18px" }}>
         {t("barber.reserva.solicitudes.sub")}
       </p>
+      {showWaitlist ? (
+        <p style={{ margin: "-8px 0 16px" }}>
+          <Link href="/barber/solicitudes/espera" style={{ ...SMALL_BTN, ...GHOST_BTN }} data-ir-lista-espera>
+            <ListOrdered size={14} /> {t("barber.espera.panel.titulo")}
+          </Link>
+        </p>
+      ) : null}
+
+      <CambiosHorario
+        locale={locale}
+        timezone={timezone}
+        showBranch={showBranch}
+        pending={cambiosPendientes}
+        recent={cambiosRecientes}
+      />
 
       {/* Liga pública + modo de confirmación */}
       <div style={CARD}>

@@ -41,6 +41,8 @@ export const TURNSTILE_TOKEN_MAX = 2048;
  */
 export const BARBER_CAPTCHA_ACTIONS = {
   booking: "barber-booking",
+  /** Apuntarse en la lista de espera desde la reserva (ws6-t4). */
+  waitlist: "barber-waitlist",
   walkin: "barber-walkin",
   portalCode: "barber-portal-code",
   register: "barber-register",

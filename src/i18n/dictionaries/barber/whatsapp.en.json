@@ -87,7 +87,8 @@
       "winback": "We miss you",
       "ownerOrder": "Notice for you: new order in your shop",
       "starsCard": "Your stars card (after checkout)",
-      "giftCard": "Gift card (link from the Register)"
+      "giftCard": "Gift card (link from the Register)",
+      "waitlistOffer": "Waitlist: a spot opened up"
     },
     "created": "{count} registered. Meta reviews them, usually within minutes.",
     "noneNeeded": "None missing.",

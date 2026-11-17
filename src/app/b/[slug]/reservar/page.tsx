@@ -12,6 +12,7 @@ import { hasActiveCoupons } from "@/lib/barber/cupones";
 import { getBarberT } from "@/i18n/dictionaries/barber";
 import { BookingFlow } from "@/components/barber/booking/booking-flow";
 import { barberCaptchaSiteKey } from "@/lib/barber/captcha";
+import { readWaitlistSetting } from "@/lib/barber/lista-espera";
 import "@/app/barber/barber-theme.css";
 import "@/components/barber/booking/barber-public.css";
 
@@ -96,7 +97,7 @@ export default async function BarberBookingPage(props: PageProps) {
   // El contacto viaja aparte de toPublicShop(): solo WhatsApp y teléfono,
   // para que la página pueda decir "escríbeles" cuando no hay horarios en
   // línea en vez de dar a entender que la barbería está llena.
-  const [services, barbers, contact, whatsappConnected, couponsEnabled] = await Promise.all([
+  const [services, barbers, contact, whatsappConnected, couponsEnabled, waitlist] = await Promise.all([
     getPublicServices(shop.id),
     getPublicBarbers(shop.id),
     getPublicContact({ id: shop.id, phone: shop.phone }),
@@ -104,6 +105,8 @@ export default async function BarberBookingPage(props: PageProps) {
     barberiaTieneWhatsApp(shop.id),
     // Cupones (ws6-t1 regalo): el campo solo sale si la sede tiene alguno activo.
     hasActiveCoupons(shop.id).catch(() => false),
+    // Lista de espera (ws6-t4): nace apagada; sin el SQL, apagada.
+    readWaitlistSetting(shop.id),
   ]);
 
   // Liga directa por barbero (?barbero=<id>) para compartir en WhatsApp o en
@@ -149,6 +152,7 @@ export default async function BarberBookingPage(props: PageProps) {
         pinnedServiceId={pinnedServiceId}
         captchaSiteKey={barberCaptchaSiteKey()}
         couponsEnabled={couponsEnabled}
+        waitlistEnabled={waitlist.enabled}
       />
     </Shell>
   );

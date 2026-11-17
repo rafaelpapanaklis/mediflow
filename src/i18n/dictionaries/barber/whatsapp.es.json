@@ -86,7 +86,8 @@
       "winback": "Te extrañamos",
       "ownerOrder": "Aviso para ti: pedido nuevo en tu tienda",
       "starsCard": "Tu tarjeta de estrellas (después de cobrar)",
-      "giftCard": "Tarjeta de regalo (liga desde Caja)"
+      "giftCard": "Tarjeta de regalo (liga desde Caja)",
+      "waitlistOffer": "Lista de espera: se liberó un lugar"
     },
     "created": "Se dieron de alta {count}. Meta las revisa y suelen aprobarse en minutos.",
     "noneNeeded": "No falta ninguna.",

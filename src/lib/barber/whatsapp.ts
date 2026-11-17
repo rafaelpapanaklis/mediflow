@@ -42,6 +42,11 @@ import {
   starsCardRowMayUseTemplate,
   starsCardTotal,
 } from "@/lib/barber/tarjeta-cobro-core";
+import {
+  WAITLIST_MARK_PREFIX,
+  isWaitlistOfferRow,
+  offerIdOfWaitlistRow,
+} from "@/lib/barber/lista-espera-core";
 import { getBarberPlan } from "@/lib/barber/plans";
 import { isBarbershopSubscriptionActive, barberPlanHasFeature } from "@/lib/barber/plan-shared";
 import {
@@ -1192,6 +1197,8 @@ function outboxKindOf(templateName: string | null): BarberOutboxKind {
   if (templateName === barberWaTemplate("ownerOrder").name) return "ownerOrder";
   // La tarjeta de estrellas tras el cobro (ws6-t1): marca auto:tarjeta:<ticket>.
   if (isStarsCardRow(templateName)) return "starsCard";
+  // Lista de espera (ws6-t4): marca auto:espera:<aviso>.
+  if (isWaitlistOfferRow(templateName)) return "waitlistOffer";
   return "other";
 }
 
@@ -1211,6 +1218,7 @@ function planDelivery(
   kind: BarberOutboxKind,
   appt: ApptForMessage | null,
   stars: SaleStarsOutcome | null = null,
+  waitlist: { params: string[]; text: string } | null = null,
 ): {
   text: string | null;
   template: { tpl: BarberWaTemplate; params: string[] } | null;
@@ -1267,6 +1275,14 @@ function planDelivery(
         template: starsCardRowMayUseTemplate(row.templateName) ? { tpl: barberWaTemplate("starsCard"), params } : null,
       };
     }
+  }
+  if (kind === "waitlistOffer" && waitlist) {
+    // Releído al mandar (waitlistOfferForSend): misma hora y misma liga que
+    // al encolar, y solo si la entrada sigue esperando.
+    return {
+      text: waitlist.text,
+      template: { tpl: barberWaTemplate("waitlistOffer"), params: waitlist.params },
+    };
   }
   if (kind === "bookingConfirmed" && appt) {
     const params = bookingParamsFrom(shop, appt);
@@ -1354,9 +1370,25 @@ async function processOutboxRow(
     const stars = starsSaleId
       ? await saleStarsOutcome(prisma, { barbershopId: shop.id, slug: shop.slug, saleId: starsSaleId }).catch(() => null)
       : null;
+    // Lista de espera: ¿la entrada sigue esperando y el hueco no ha pasado?
+    const waitlistOfferId = kind === "waitlistOffer" ? offerIdOfWaitlistRow(row.templateName) : null;
+    const waitlist = waitlistOfferId
+      ? await import("@/lib/barber/lista-espera")
+          .then((m) =>
+            m.waitlistOfferForSend({
+              barbershopId: shop.id,
+              offerId: waitlistOfferId,
+              origin: originOfFirstLink(row.body),
+              now,
+            }),
+          )
+          .catch(() => null)
+      : null;
     const stale =
       kind === "starsCard" && !stars
         ? "la tarjeta de estrellas de ese ticket ya no aplica"
+        : kind === "waitlistOffer" && !waitlist
+        ? "el aviso de lista de espera ya no aplica (reservó, la quitaron o el hueco pasó)"
         : barberOutboxStaleReason({
             kind,
             createdAt: row.createdAt,
@@ -1402,7 +1434,7 @@ async function processOutboxRow(
 
     let wamid: string | null;
     try {
-      const plan = planDelivery(shop, row, kind, appt, stars);
+      const plan = planDelivery(shop, row, kind, appt, stars, waitlist);
       const windowOpen = barberWaWindowOpen(await lastInboundAt(shop.id, row.phone), now);
       if (windowOpen && plan.text) {
         // Ventana abierta: texto libre (gratis). El recordatorio lleva además
@@ -2336,6 +2368,9 @@ export async function runBarberWaDispatch(
     }
     try {
       queued += (await scheduleBarberReminders(shop.id)).queued;
+      // Lista de espera (ws6-t4): avisa los huecos que se liberaron. Nace
+      // apagada; sin el SQL no hace nada. Un fallo aquí no frena la cola.
+      queued += await scheduleWaitlistOffersFor(shop.id);
       const drained = await drainBarberOutbox(shop.id, { deadline });
       sent += drained.sent;
       failed += drained.failed;
@@ -2345,6 +2380,25 @@ export async function runBarberWaDispatch(
     }
   }
   return { shops: shops.length, queued, sent, failed, partial };
+}
+
+/**
+ * Pasada de la lista de espera para una barbería: encola un «se liberó un
+ * lugar» por cada entrada a la que le sirve un hueco (lista-espera.ts).
+ * Nunca lanza.
+ */
+async function scheduleWaitlistOffersFor(barbershopId: string): Promise<number> {
+  try {
+    const { scheduleWaitlistOffers } = await import("@/lib/barber/lista-espera");
+    const r = await scheduleWaitlistOffers(barbershopId, {
+      enqueue: (input) => enqueueBarberMessage(input),
+      quotaRoom: async () => quotaRoom(await getBarberWaQuota(barbershopId)),
+    });
+    return r.queued;
+  } catch (e) {
+    console.error(`[barber/wa] lista de espera de ${barbershopId} no revisada:`, e);
+    return 0;
+  }
 }
 
 /* ─────────────────── envíos que otras terminales piden ───────────────── */
@@ -3495,6 +3549,8 @@ function deliveredOutboundWhere(barbershopId: string, phone: string) {
           { NOT: { templateName: BARBER_WA_ACK_MARK } },
           // Ni la tarjeta de estrellas tras el cobro (ws6-t1).
           { NOT: { templateName: { startsWith: STARS_CARD_MARK_PREFIX } } },
+          // Ni el aviso de la lista de espera (ws6-t4).
+          { NOT: { templateName: { startsWith: WAITLIST_MARK_PREFIX } } },
         ],
       },
     ],
@@ -4058,7 +4114,8 @@ function toMessageDTO(row: {
       isBarberWaSysRow(row.templateName) ||
       isBarberWaAskRow(row.templateName) ||
       isBarberWaAckRow(row.templateName) ||
-      isStarsCardRow(row.templateName)
+      isStarsCardRow(row.templateName) ||
+      isWaitlistOfferRow(row.templateName)
         ? null
         : row.templateName,
     attachment,

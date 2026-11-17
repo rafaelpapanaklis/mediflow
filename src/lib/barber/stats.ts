@@ -831,6 +831,18 @@ export async function getInicioSummary(ctx: BarberContext, opts: InicioOptions =
   }
 
   const ar = alertsRows[0];
+  // Cambios de horario pedidos desde «Mi cuenta» y por aprobar (ws6-t4): se
+  // suman al aviso de solicitudes, que lleva a la misma pantalla. Tabla
+  // opcional (sql/barber_reagendar.sql): sin ella, 0 y sin consulta fallida.
+  let pendingReschedules = 0;
+  if (canRequests) {
+    try {
+      const { countPendingReschedules } = await import("@/lib/barber/reagendar");
+      pendingReschedules = await countPendingReschedules(branchIds, now);
+    } catch {
+      pendingReschedules = 0;
+    }
+  }
   const alerts: InicioAlerts = {
     barbersNoSchedule: canSchedule
       ? { count: intOf(ar?.barbers_no_schedule), names: splitNames(ar?.barbers_no_schedule_names ?? null) }
@@ -841,7 +853,7 @@ export async function getInicioSummary(ctx: BarberContext, opts: InicioOptions =
     membershipsSoon: canMemberships ? intOf(ar?.memberships_soon) : null,
     tomorrowPending: canAgenda ? intOf(ar?.tomorrow_pending) : null,
     tomorrowTotal: canAgenda ? intOf(ar?.tomorrow_total) : null,
-    publicRequests: canRequests ? intOf(ar?.public_requests) : null,
+    publicRequests: canRequests ? intOf(ar?.public_requests) + pendingReschedules : null,
   };
 
   const setup: InicioSetup = {

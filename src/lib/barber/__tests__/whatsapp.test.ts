@@ -109,6 +109,8 @@ test("todo lo transaccional es `utility` — nada se cuela como marketing", () =
     winback: "MARKETING",
     // El aviso de «pedido nuevo» al DUEÑO (ws6-t6): transaccional.
     ownerOrder: "UTILITY",
+    // «Se liberó un lugar» de la lista de espera (ws6-t4): el cliente lo pidió.
+    waitlistOffer: "UTILITY",
   };
   for (const tpl of BARBER_WA_TEMPLATES) {
     assert.equal(tpl.category, esperado[tpl.kind], `plantilla ${tpl.kind}`);
@@ -210,6 +212,9 @@ test("🔴 CONTRATO: la cantidad de variables es la que pasa el emisor (132000)"
     starsCard: 4,
     // giftCard → [para quién, barbería, monto, código] (ws6-t1 regalo; aún sin emisor: liga wa.me).
     giftCard: 4,
+    // waitlistOffer → waitlistOfferParams() (lista-espera-core) devuelve 4:
+    // cliente, barbería, fecha y hora, enlace.
+    waitlistOffer: 4,
   };
   for (const tpl of BARBER_WA_TEMPLATES) {
     assert.equal(tpl.variables.length, contrato[tpl.kind], `variables de ${tpl.kind}`);

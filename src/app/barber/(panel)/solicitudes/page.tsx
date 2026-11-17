@@ -4,6 +4,7 @@ import { requireBarberPaidAccess } from "@/lib/barber/paid-access";
 import { hasBarberPermission } from "@/lib/barber/permissions";
 import { getBarberPlan } from "@/lib/barber/plans";
 import { listBookingRequests, resolveBookingPolicy } from "@/lib/barber/booking";
+import { listRescheduleRequests } from "@/lib/barber/reagendar";
 import { getBarberT } from "@/i18n/dictionaries/barber";
 import { SolicitudesClient } from "./solicitudes-client";
 
@@ -40,10 +41,12 @@ export default async function SolicitudesPage() {
   }
 
   const barbershopIds = await getAccessibleBranchIds(ctx);
-  const [pendientes, resueltas, policy] = await Promise.all([
+  const [pendientes, resueltas, policy, cambios] = await Promise.all([
     listBookingRequests({ barbershopIds, scope: "pendientes" }),
     listBookingRequests({ barbershopIds, scope: "resueltas", limit: 40 }),
     resolveBookingPolicy(ctx.barbershopId),
+    // Cambios de horario desde «Mi cuenta» (ws6-t4). Sin su SQL, vacío.
+    listRescheduleRequests({ barbershopIds }).catch(() => ({ ready: false, pending: [], recent: [] })),
   ]);
 
   return (
@@ -55,6 +58,13 @@ export default async function SolicitudesPage() {
       showBranch={barbershopIds.length > 1}
       pendientes={pendientes}
       resueltas={resueltas}
+      cambiosPendientes={cambios.pending}
+      cambiosRecientes={cambios.recent}
+      // Lista de espera (ws6-t4): vive aquí al lado, sin entrada propia en el menú.
+      showWaitlist={hasBarberPermission(
+        { role: ctx.role, permissionsOverride: ctx.user.permissionsOverride },
+        "waitlist.manage",
+      )}
     />
   );
 }

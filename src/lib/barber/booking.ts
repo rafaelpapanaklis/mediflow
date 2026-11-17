@@ -443,6 +443,12 @@ export interface AvailabilityInput {
   barberId: string | null;
   now?: Date;
   db?: Db;
+  /**
+   * Cita que NO cuenta como ocupada: la que el cliente está moviendo desde
+   * «Mi cuenta» (ws6-t4). Sin esto, moverla 15 min se vería «ocupado» por
+   * ella misma.
+   */
+  excludeAppointmentId?: string | null;
 }
 
 /**
@@ -467,6 +473,7 @@ export async function getFreeBarbersByTime(
     barberId,
     fromISO: dateISO,
     days: 1,
+    excludeAppointmentId: input.excludeAppointmentId ?? null,
   });
   return computeFreeBarbersForDay(data, dateISO, durationMin, shop.timezone, now);
 }
@@ -491,11 +498,20 @@ export async function getOpenDays(args: {
   durationMin: number;
   barberId: string | null;
   now?: Date;
+  /** Ver AvailabilityInput.excludeAppointmentId. */
+  excludeAppointmentId?: string | null;
 }): Promise<string[]> {
   const { shop, fromISO, days, durationMin, barberId } = args;
   const now = args.now ?? new Date();
   if (durationMin <= 0 || days <= 0) return [];
-  const data = await loadAvailabilityData({ db: prisma, shop, barberId, fromISO, days });
+  const data = await loadAvailabilityData({
+    db: prisma,
+    shop,
+    barberId,
+    fromISO,
+    days,
+    excludeAppointmentId: args.excludeAppointmentId ?? null,
+  });
   const out: string[] = [];
   for (let i = 0; i < days; i++) {
     const dateISO = addIsoDays(fromISO, i);
@@ -519,6 +535,7 @@ async function loadAvailabilityData(args: {
   barberId: string | null;
   fromISO: string;
   days: number;
+  excludeAppointmentId?: string | null;
 }): Promise<AvailabilityData> {
   const { db, shop, barberId, fromISO, days } = args;
 
@@ -560,6 +577,7 @@ async function loadAvailabilityData(args: {
         startAt: { lt: rangeEnd },
         endAt: { gt: rangeStart },
         status: { in: [...BARBER_BUSY_STATUSES] },
+        ...(args.excludeAppointmentId ? { id: { not: args.excludeAppointmentId } } : {}),
       },
       select: { barberId: true, startAt: true, endAt: true },
     }),
@@ -650,6 +668,20 @@ async function clientHasHistory(db: Db, barbershopId: string, clientId: string):
 }
 
 /**
+ * ¿Este teléfono (ya normalizado) tiene historial en la barbería? La MISMA
+ * regla que la confirmación sin captcha. La usa la lista de espera (ws6-t4):
+ * sin captcha, solo se le escribe a quien ya es cliente de la barbería.
+ */
+export async function phoneHasHistory(barbershopId: string, phone: string): Promise<boolean> {
+  if (!barbershopId || !phone) return false;
+  const client = await prisma.barberClient.findUnique({
+    where: { barbershopId_phone: { barbershopId, phone } },
+    select: { id: true },
+  });
+  return client ? clientHasHistory(prisma, barbershopId, client.id) : false;
+}
+
+/**
  * Solicitudes de la página pública que nacieron HOY (día de la barbería),
  * siguen vivas y son de teléfonos sin historial. Con la política manual
  * vivas = PENDING; con la automática nacen CONFIRMED y cuentan las dos.
@@ -691,6 +723,11 @@ export interface BookingResultOk {
   duplicate: boolean;
   /** Cupón apartado para esta cita (se descuenta al cobrar en Caja). */
   coupon?: { code: string; discount: number; totalAfter: number } | null;
+  /**
+   * Id INTERNO de la cita (la lista de espera lo guarda en su entrada). NO
+   * sale al navegador: la ruta pública arma su respuesta campo por campo.
+   */
+  appointmentId: string;
 }
 
 export interface BookingResultErr {
@@ -1038,6 +1075,7 @@ export async function createPublicBooking(
       return {
         ok: true,
         duplicate: true,
+        appointmentId: d.id,
         reference: shortReference(d.id),
         status: d.status,
         policy: d.status === "CONFIRMED" ? "auto" : "manual",
@@ -1065,6 +1103,7 @@ export async function createPublicBooking(
     return {
       ok: true,
       duplicate: false,
+      appointmentId: created.id,
       reference: shortReference(created.id),
       status: policy === "auto" ? "CONFIRMED" : "PENDING",
       policy,
