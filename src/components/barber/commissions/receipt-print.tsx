@@ -36,7 +36,12 @@ export function ReceiptPrint({
   // Adelantos del periodo (pendientes de descontar + ya descontados).
   const advTotalCents = toCents(row.advances ?? 0) + toCents(row.advancesSettled ?? 0);
   const scheme =
-    row.commissionType === "COMMISSION" ? t("comisiones.schemeCOMMISSION", { pct: row.commissionPct ?? 0 }) : t(`comisiones.scheme${row.commissionType}`);
+    row.commissionType === "COMMISSION"
+      ? t("comisiones.schemeCOMMISSION", { pct: row.commissionPct ?? 0 }) +
+        (row.productCommissionPct != null ? ` · ${t("comisiones.schemeProducts", { pct: row.productCommissionPct })}` : "")
+      : t(`comisiones.scheme${row.commissionType}`);
+  // Comisión por producto (idea 25): la parte de productos YA va dentro de commissionTotal.
+  const productCents = toCents(row.productCommission ?? 0);
   const live = entries.filter((e) => !e.saleCancelled);
   // Hoja carta o impresora térmica de 80/58 mm (recordado en este navegador).
   const printSetup = usePrintSetup();
@@ -80,6 +85,15 @@ export function ReceiptPrint({
         <div className="bcaja-print__row"><span>{t("print.receiptBase")}</span><span>{fmtMoney(row.commissionBase)}</span></div>
         {live.some((e) => e.coveredCut) && <div className="bcaja-print__meta" style={{ padding: "4px 0" }}>{t("print.receiptCoveredNote")}</div>}
         <div className="bcaja-print__row"><span>{t("print.receiptCommission")}</span><span>{fmtMoney(row.commissionTotal)}</span></div>
+        {productCents > 0 && (
+          <>
+            <div className="bcaja-print__row" data-recibo-servicios><span>{t("print.receiptCommissionServices")}</span><span>{fmtMoney(fromCents(toCents(row.commissionTotal) - productCents))}</span></div>
+            <div className="bcaja-print__row" data-recibo-productos>
+              <span>{t("print.receiptCommissionProducts")}</span>
+              <span>{fmtMoney(row.productCommission ?? 0)}</span>
+            </div>
+          </>
+        )}
         <div className="bcaja-print__row"><span>{t("print.receiptTips")}</span><span>{fmtMoney(row.tips)}</span></div>
         {row.chairRent !== null && (
           <div className="bcaja-print__row" data-recibo-renta>
@@ -137,7 +151,7 @@ export function ReceiptPrint({
                   <td>{fmtDateTime(e.createdAt, tz)}</td>
                   <td>{e.itemsSummary ?? "—"}{e.clientName ? ` · ${e.clientName}` : ""}{e.coveredCut ? ` — ${t("comisiones.entryCovered")}` : ""}</td>
                   <td style={{ textAlign: "right" }}>{fmtMoney(e.base)}</td>
-                  <td style={{ textAlign: "right" }}>{fmtPct(e.pct)}</td>
+                  <td style={{ textAlign: "right" }}>{fmtPct(e.pct)}{e.productPct != null ? ` · ${t("comisiones.entryProductPct", { pct: fmtPct(e.productPct) })}` : ""}</td>
                   <td style={{ textAlign: "right" }}>{fmtMoney(e.amount)}</td>
                   <td style={{ textAlign: "right" }}>{fmtMoney(e.saleTip)}</td>
                   <td>{e.paidAt ? fmtDate(e.paidAt, tz) : t("comisiones.statusPENDING")}</td>

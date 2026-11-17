@@ -11,6 +11,7 @@ import { prepararFoto } from "@/components/barber/landing/imagen";
 import type { BarberProfileRow, BarberSeatLimit } from "@/lib/barber/team";
 import { BARBER_SALARY_PERIODS, parseSalaryInput, type BarberSalaryPeriod } from "@/lib/barber/sueldo-core";
 import { salaryLabel } from "@/lib/barber/sueldo-texto";
+import { parseProductPctInput } from "@/lib/barber/comision-productos-core";
 import type { AdminBranchOption } from "./admin-nav";
 import {
   adminStyles as s,
@@ -54,6 +55,8 @@ type FormState = {
   /** Sueldo opcional (ws6-t6): vacío = sin sueldo, como hasta hoy. */
   salaryAmount: string;
   salaryPeriod: BarberSalaryPeriod | "";
+  /** % de productos (idea 25): vacío = como hoy, los productos no dan comisión. */
+  productPct: string;
 };
 
 function emptyForm(barbershopId: string): FormState {
@@ -70,6 +73,7 @@ function emptyForm(barbershopId: string): FormState {
     barbershopId,
     salaryAmount: "",
     salaryPeriod: "",
+    productPct: "",
   };
 }
 
@@ -87,6 +91,7 @@ function toForm(b: BarberProfileRow): FormState {
     barbershopId: b.barbershopId,
     salaryAmount: b.salaryAmount === null ? "" : String(b.salaryAmount),
     salaryPeriod: b.salaryPeriod ?? "",
+    productPct: b.productCommissionPct == null ? "" : String(b.productCommissionPct),
   };
 }
 
@@ -97,6 +102,7 @@ export function BarbersClient({
   activeBranchId,
   isConsolidated,
   salaryReady = false,
+  productPctReady = false,
   canManageTeam = false,
 }: {
   initialBarbers: BarberProfileRow[];
@@ -106,6 +112,8 @@ export function BarbersClient({
   isConsolidated: boolean;
   /** ¿Ya se pegó sql/barber_sueldo.sql? Si no, «Sueldo» se ve como hoy. */
   salaryReady?: boolean;
+  /** ¿Ya se pegó sql/barber_comision_productos.sql? Si no, no hay % de productos (idea 25). */
+  productPctReady?: boolean;
   /** ¿Puede dar de alta cuentas (team.manage)? Enseña «Darle acceso al panel». */
   canManageTeam?: boolean;
 }) {
@@ -209,6 +217,9 @@ export function BarbersClient({
       ...(salaryReady && form.commissionType === "SALARY"
         ? { salaryAmount: form.salaryAmount, salaryPeriod: form.salaryPeriod || null }
         : {}),
+      // % de productos (idea 25): solo cobrando por Comisión; en Renta o
+      // Sueldo no se toca y se conserva.
+      ...(productPctReady && form.commissionType === "COMMISSION" ? { productCommissionPct: form.productPct } : {}),
     };
     const ok = await run(async () => {
       let saved: BarberProfileRow;
@@ -287,10 +298,15 @@ export function BarbersClient({
       ? parseSalaryInput(form.salaryAmount, form.salaryPeriod || null)
       : null;
   const salaryError = salaryCheck && !salaryCheck.ok ? t(`barbers.salaryErr_${salaryCheck.error}`) : null;
+  // % de productos (idea 25): mismo aviso junto al campo y «Guardar» apagado.
+  const productCheck =
+    form && productPctReady && form.commissionType === "COMMISSION" ? parseProductPctInput(form.productPct) : null;
+  const productError = productCheck && !productCheck.ok ? t(`barbers.productPctErr_${productCheck.error}`) : null;
 
   function payChip(b: BarberProfileRow) {
     if (b.commissionType === "COMMISSION") {
-      return `${t("barbers.payCommission")} · ${b.commissionPct ?? 0}%`;
+      const base = `${t("barbers.payCommission")} · ${b.commissionPct ?? 0}%`;
+      return b.productCommissionPct != null ? `${base} · ${t("barbers.payChipProducts", { pct: b.productCommissionPct })}` : base;
     }
     if (b.commissionType === "CHAIR_RENT") {
       return `${t("barbers.payChairRent")} · $${b.chairRent ?? 0} ${t("barbers.perMonth")}`;
@@ -474,7 +490,7 @@ export function BarbersClient({
               <Btn variant="ghost" onClick={() => openForm(null)} disabled={saving}>
                 {t("common.cancel")}
               </Btn>
-              <Btn variant="primary" onClick={save} disabled={saving || Boolean(salaryError)}>
+              <Btn variant="primary" onClick={save} disabled={saving || Boolean(salaryError) || Boolean(productError)}>
                 {saving ? t("common.saving") : t("common.save")}
               </Btn>
             </>
@@ -580,7 +596,7 @@ export function BarbersClient({
           </div>
 
           {form.commissionType === "COMMISSION" ? (
-            <Field label={t("barbers.commissionPct")}>
+            <Field label={productPctReady ? t("barbers.commissionPctServices") : t("barbers.commissionPct")}>
               {(id) => (
                 <TextInput
                   id={id}
@@ -590,6 +606,38 @@ export function BarbersClient({
                 />
               )}
             </Field>
+          ) : null}
+
+          {/* % de productos (idea 25). Vacío = como hoy: los productos no le dan comisión. */}
+          {form.commissionType === "COMMISSION" && productPctReady ? (
+            <div className={s.field} data-pct-productos>
+              <Field label={t("barbers.productPct")}>
+                {(id) => (
+                  <TextInput
+                    id={id}
+                    value={form.productPct}
+                    inputMode="decimal"
+                    placeholder={t("barbers.productPctPlaceholder")}
+                    aria-invalid={productError ? true : undefined}
+                    onChange={(e) => patch({ productPct: e.target.value })}
+                  />
+                )}
+              </Field>
+              {form.commissionPct.trim() !== "" && form.productPct.trim() !== form.commissionPct.trim() ? (
+                <div>
+                  <Btn size="sm" variant="ghost" onClick={() => patch({ productPct: form.commissionPct.trim() })}>
+                    {t("barbers.productPctSameAsServices", { pct: form.commissionPct.trim() })}
+                  </Btn>
+                </div>
+              ) : null}
+              {productError ? (
+                <p className={s.hint} role="alert" style={{ color: "var(--danger)" }}>
+                  {productError}
+                </p>
+              ) : (
+                <p className={s.hint}>{t("barbers.productPctHint")}</p>
+              )}
+            </div>
           ) : null}
 
           {form.commissionType === "CHAIR_RENT" ? (

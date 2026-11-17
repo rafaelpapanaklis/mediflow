@@ -66,6 +66,8 @@ import {
 import { insertSalaryPayment, loadSalaries, loadSalaryPaid, salaryReady } from "@/lib/barber/sueldo";
 import { cashMovementsReady, insertMovement, loadAdvances, lockOpenSessionShared, retryIfCajaSqlGone, settleAdvances, unsettleAdvances, type AdvanceRow } from "@/lib/barber/cash-movements";
 import { isCashMovementMethod, type CashMovementMethod } from "@/lib/barber/caja-movimientos-core";
+// Comisión por producto (ws6-t5 · idea 25): SQL crudo que degrada; no importa este archivo.
+import { loadEntryProductPcts, loadProductPcts, productCommissionReady, sumProductCommission } from "@/lib/barber/comision-productos";
 import { randomUUID } from "node:crypto";
 
 // ── Dinero ──────────────────────────────────────────────────────────────
@@ -380,6 +382,74 @@ export function computeCommission(barber: CommissionBarberShape, base: Money): C
   }
 }
 
+/** Parte de productos de una comisión (idea 25): base y % propios. */
+export interface ProductCommissionPart {
+  base: Money;
+  pct: Money;
+  amount: Money;
+}
+
+export interface CommissionSplitResult extends CommissionResult {
+  /**
+   * null = el ticket comisionó COMO HOY (sin % de productos, o el barbero no
+   * cobra por Comisión). Con valor: base/amount de arriba son el TOTAL
+   * (servicios + productos) y esto es la parte de productos.
+   */
+  product: ProductCommissionPart | null;
+}
+
+/**
+ * Comisión de un ticket con % de productos aparte (ws6-t5 · idea 25).
+ *
+ * Sin % de productos (null), o si el barbero no cobra por COMMISSION, es
+ * EXACTAMENTE lo de hoy: commissionBaseFor(policy) + computeCommission.
+ *
+ * Con % de productos (COMMISSION):
+ *   · servicios = Σ líneas de servicio + líneas libres positivas;
+ *   · productos = Σ líneas de producto;
+ *   · el descuento del ticket (líneas libres negativas) se reparte entre las
+ *     dos bases en proporción a lo que pesa cada una (un descuento de un
+ *     ticket de puro producto ya no se come la base de servicios);
+ *   · cada base, nunca negativa; cada parte se redondea UNA vez;
+ *   · amount = parte de servicios + parte de productos; base = las dos bases;
+ *     pct = el % de servicios (el que ya se guardaba).
+ * La propina no es una línea: jamás entra.
+ */
+export function computeCommissionSplit(
+  barber: CommissionBarberShape & { productCommissionPct?: Prisma.Decimal | number | string | null },
+  lines: CommissionLine[],
+  policy: CommissionPolicy,
+): CommissionSplitResult {
+  const productPct = barber.productCommissionPct;
+  if (barber.commissionType !== "COMMISSION" || productPct === null || productPct === undefined) {
+    return { ...computeCommission(barber, commissionBaseFor(lines, policy)), product: null };
+  }
+  let services = ZERO;
+  let products = ZERO;
+  let discounts = ZERO;
+  for (const line of lines) {
+    const t = lineTotal(line);
+    if (line.kind === "product") products = products.plus(t);
+    else if (line.kind === "adjustment" && t.isNegative()) discounts = discounts.plus(t);
+    else services = services.plus(t);
+  }
+  const gross = services.plus(products);
+  const discountProducts = gross.gt(0) ? money(discounts.times(products).div(gross)) : ZERO;
+  const discountServices = discounts.minus(discountProducts);
+  const serviceBase = services.plus(discountServices);
+  const productBaseRaw = products.plus(discountProducts);
+  const productBase = money(productBaseRaw.isNegative() ? ZERO : productBaseRaw);
+  const svc = computeCommission(barber, serviceBase);
+  const pPct = money(productPct);
+  const pAmount = money(productBase.times(pPct).div(100));
+  return {
+    base: money(svc.base.plus(productBase)),
+    pct: svc.pct,
+    amount: money(svc.amount.plus(pAmount)),
+    product: { base: productBase, pct: pPct, amount: pAmount },
+  };
+}
+
 /**
  * Total a pagar al barbero en el periodo (lo que la caja le debe).
  *   COMMISSION → Σ comisión + propinas.
@@ -555,6 +625,13 @@ export interface CommissionSummaryRow {
   advancesSettled?: number;
   /** «A pagar» ANTES de restar los adelantos (comisión + propinas [+ sueldo] − renta). */
   grossToPay?: number;
+  /**
+   * % de comisión en productos (idea 25). null/ausente = vacío: los productos
+   * no le dan comisión, como hoy. Ausente también si el SQL no está pegado.
+   */
+  productCommissionPct?: number | null;
+  /** De commissionTotal, lo ganado por PRODUCTOS (ya está DENTRO del total). */
+  productCommission?: number;
 }
 
 export interface CommissionSummary {
@@ -891,6 +968,20 @@ function ledgerRowFor(
   return { row, pendingEntryIds, salaryDue, pendingAdvanceIds };
 }
 
+/** % de productos y Σ comisión de productos por barbero. null = SQL de la idea 25 sin pegar. */
+async function productCommissionInfo(
+  barbershopId: string,
+  periodKey: string,
+  barberIds: string[],
+): Promise<{ pcts: Map<string, number | null>; amounts: Map<string, Money> } | null> {
+  if (barberIds.length === 0 || !(await productCommissionReady(prisma))) return null;
+  const [pcts, amounts] = await Promise.all([
+    loadProductPcts(prisma, barberIds),
+    sumProductCommission(prisma, { barbershopId, periodKey, barberIds }),
+  ]);
+  return { pcts, amounts };
+}
+
 export async function getCommissionSummary(
   ctx: BarberContext,
   periodKey: string,
@@ -920,7 +1011,18 @@ async function getCommissionSummaryOnce(
     periodKey,
     tz,
   });
-  const rows = barbers.map((b) => ledgerRowFor(b, sales, entries, { salaries, periodKey, advances, tz }).row);
+  // Comisión por producto (idea 25): el % y lo ganado por productos, solo para
+  // enseñarlo. commissionTotal ya lo incluye (Σ amount).
+  const productos = await productCommissionInfo(barbershopId, periodKey, barbers.map((b) => b.id));
+  const rows = barbers.map((b) => {
+    const row = ledgerRowFor(b, sales, entries, { salaries, periodKey, advances, tz }).row;
+    if (!productos) return row;
+    return {
+      ...row,
+      productCommissionPct: productos.pcts.get(b.id) ?? null,
+      productCommission: toNum(productos.amounts.get(b.id) ?? ZERO),
+    };
+  });
 
   const totals = rows.reduce(
     (t, r) => ({
@@ -965,6 +1067,11 @@ export interface CommissionEntryRow extends BarberCommissionEntryDTO {
    * la base puede ser mayor que el total del ticket).
    */
   coveredCut: boolean;
+  /**
+   * % de productos con que comisionó este ticket (idea 25); null/ausente =
+   * comisionó como hoy (pct de servicios, productos sin comisión).
+   */
+  productPct?: number | null;
 }
 
 export function toCommissionEntryDTO(e: {
@@ -1019,8 +1126,14 @@ export async function getCommissionEntries(
       },
     },
   });
+  // Idea 25: el % de productos de cada ticket (para que base × % cuadre a la vista).
+  const productPcts =
+    entries.length > 0 && (await productCommissionReady(prisma))
+      ? await loadEntryProductPcts(prisma, entries.map((e) => e.id))
+      : new Map<string, number>();
   return entries.map((e) => ({
     ...toCommissionEntryDTO(e),
+    productPct: productPcts.get(e.id) ?? null,
     createdAt: e.createdAt.toISOString(),
     saleTotal: e.sale ? toNum(e.sale.total) : null,
     saleTip: e.sale ? toNum(e.sale.tip) : null,

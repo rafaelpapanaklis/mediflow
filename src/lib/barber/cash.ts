@@ -57,8 +57,7 @@ import {
   D,
   DEFAULT_BARBER_TZ,
   ZERO,
-  commissionBaseFor,
-  computeCommission,
+  computeCommissionSplit,
   getCommissionPolicy,
   isSaleCancelled,
   lineTotal,
@@ -130,6 +129,7 @@ import {
   type BarberSaleTag,
 } from "@/lib/barber/memberships-core";
 
+import { loadProductPcts, productCommissionReady, saveEntryProductPart } from "@/lib/barber/comision-productos";
 import { cajaResumen, discountFromItems, esperadoEnEfectivo, type CajaResumen, type ResumenTicket } from "@/lib/barber/caja-resumen";
 import { parseCashCount, type CashCount } from "@/lib/barber/caja-movimientos-core";
 import {
@@ -1846,9 +1846,14 @@ export async function createSale(
           // servicio. Solo cambia la base de comisión; la línea del ticket y
           // el ingreso de la barbería siguen en $0.
           .map((b) => ({ kind: b.kind, qty: b.qty, unitPrice: b.commissionUnitPrice ?? b.unitPrice }));
-        const base = commissionBaseFor(commissionLines, policy);
-        const result = computeCommission(barber, base);
-        await tx.barberCommissionEntry.create({
+        // % de productos aparte (ws6-t5 · idea 25): solo con su SQL pegado y
+        // cobrando por Comisión. Vacío (null) = como hoy.
+        const productCommissionPct =
+          barber.commissionType === "COMMISSION" && (await productCommissionReady(tx))
+            ? (await loadProductPcts(tx, [barber.id])).get(barber.id) ?? null
+            : null;
+        const result = computeCommissionSplit({ ...barber, productCommissionPct }, commissionLines, policy);
+        const entry = await tx.barberCommissionEntry.create({
           data: {
             barbershopId,
             barberId: barber.id,
@@ -1860,7 +1865,10 @@ export async function createSale(
             periodKey: periodKeyFor(now, tz),
             createdAt: now,
           },
+          select: { id: true },
         });
+        // amount ya es el TOTAL; esto solo guarda el desglose para enseñarlo.
+        if (result.product) await saveEntryProductPart(tx, entry.id, result.product);
       }
 
       // 11. Canjes: cupo de la membresía.
