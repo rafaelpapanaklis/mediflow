@@ -86,7 +86,8 @@
       "birthday": "Birthday message",
       "winback": "We miss you",
       "ownerOrder": "Notice for you: new order in your shop",
-      "starsCard": "Your stars card (after checkout)"
+      "starsCard": "Your stars card (after checkout)",
+      "waitlistOffer": "Waitlist: a spot opened up"
     },
     "created": "{count} registered. Meta reviews them, usually within minutes.",
     "noneNeeded": "None missing.",

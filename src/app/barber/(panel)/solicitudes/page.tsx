@@ -55,6 +55,11 @@ export default async function SolicitudesPage() {
       showBranch={barbershopIds.length > 1}
       pendientes={pendientes}
       resueltas={resueltas}
+      // Lista de espera (ws6-t4): vive aquí al lado, sin entrada propia en el menú.
+      showWaitlist={hasBarberPermission(
+        { role: ctx.role, permissionsOverride: ctx.user.permissionsOverride },
+        "waitlist.manage",
+      )}
     />
   );
 }

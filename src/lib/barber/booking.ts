@@ -644,6 +644,20 @@ async function clientHasHistory(db: Db, barbershopId: string, clientId: string):
 }
 
 /**
+ * ¿Este teléfono (ya normalizado) tiene historial en la barbería? La MISMA
+ * regla que la confirmación sin captcha. La usa la lista de espera (ws6-t4):
+ * sin captcha, solo se le escribe a quien ya es cliente de la barbería.
+ */
+export async function phoneHasHistory(barbershopId: string, phone: string): Promise<boolean> {
+  if (!barbershopId || !phone) return false;
+  const client = await prisma.barberClient.findUnique({
+    where: { barbershopId_phone: { barbershopId, phone } },
+    select: { id: true },
+  });
+  return client ? clientHasHistory(prisma, barbershopId, client.id) : false;
+}
+
+/**
  * Solicitudes de la página pública que nacieron HOY (día de la barbería),
  * siguen vivas y son de teléfonos sin historial. Con la política manual
  * vivas = PENDING; con la automática nacen CONFIRMED y cuentan las dos.
@@ -683,6 +697,11 @@ export interface BookingResultOk {
   total: number;
   /** true si esta llamada NO creó nada (doble envío del mismo formulario). */
   duplicate: boolean;
+  /**
+   * Id INTERNO de la cita (la lista de espera lo guarda en su entrada). NO
+   * sale al navegador: la ruta pública arma su respuesta campo por campo.
+   */
+  appointmentId: string;
 }
 
 export interface BookingResultErr {
@@ -1004,6 +1023,7 @@ export async function createPublicBooking(
       return {
         ok: true,
         duplicate: true,
+        appointmentId: d.id,
         reference: shortReference(d.id),
         status: d.status,
         policy: d.status === "CONFIRMED" ? "auto" : "manual",
@@ -1031,6 +1051,7 @@ export async function createPublicBooking(
     return {
       ok: true,
       duplicate: false,
+      appointmentId: created.id,
       reference: shortReference(created.id),
       status: policy === "auto" ? "CONFIRMED" : "PENDING",
       policy,

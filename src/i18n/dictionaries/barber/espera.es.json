@@ -1,0 +1,105 @@
+{
+  "unirse": {
+    "invitacion": "¿No hay lugar el día que quieres?",
+    "abrir": "Apúntate en la lista de espera",
+    "titulo": "Lista de espera",
+    "sub": "Te apuntamos para el día que elijas, con {barber}. Si se libera un lugar, te avisamos.",
+    "dia": "¿Qué día quieres?",
+    "telefonoAyuda": "Ahí te llega el aviso por WhatsApp cuando se libere un lugar.",
+    "telefonoAyudaSinWa": "La barbería te llama a este número si se libera un lugar.",
+    "enviar": "Apuntarme",
+    "cancelar": "Cancelar",
+    "nota": "Le avisamos a todos los de la lista: el primero que lo aparte se lo queda. Si nada se libera, la lista se cierra sola al terminar ese día.",
+    "sinDia": "Elige un día.",
+    "listoTitulo": "Listo, quedaste en la lista del {day}.",
+    "listoCuerpo": "Si se libera un lugar, te llega un WhatsApp con la liga para apartarlo. Apártalo rápido: le avisamos a todos los de la lista.",
+    "listoCuerpoSinWa": "Si se libera un lugar, la barbería te llama.",
+    "volver": "Ver otros horarios"
+  },
+  "liga": {
+    "metaTitle": "Lista de espera · {shop}",
+    "titulo": "Hola {name}",
+    "sub": "Tu lista de espera del {day}",
+    "con": "con {barber}",
+    "servicioPorDefecto": "Se aparta como «{service}». Si querías otro servicio, díselo a la barbería al llegar.",
+    "elige": "Horarios libres",
+    "primero": "Le avisamos a todos los de la lista: el primero que lo aparte se lo queda.",
+    "apartar": "Apartar este horario",
+    "apartando": "Apartando…",
+    "yaLoTomaron": "Ya lo tomaron: alguien de la lista lo apartó primero.",
+    "listoTitulo": "¡Listo! Tu lugar quedó apartado",
+    "solicitudTitulo": "Tu lugar quedó apartado como solicitud",
+    "solicitudCuerpo": "La barbería confirma sus citas a mano: en cuanto la acepte, te avisamos.",
+    "folio": "Folio",
+    "verMisCitas": "Ver mis citas",
+    "otroDia": "Buscar otro horario",
+    "estado": {
+      "taken": {
+        "titulo": "Ya lo tomaron",
+        "cuerpo": "Alguien de la lista apartó ese lugar primero. Sigues apuntado: si se libera otro, te avisamos."
+      },
+      "waiting": {
+        "titulo": "Todavía no se libera nada",
+        "cuerpo": "Sigues en la lista. Si se libera un lugar ese día, te avisamos."
+      },
+      "booked": {
+        "titulo": "Ya apartaste tu lugar",
+        "cuerpo": "Esta lista de espera ya terminó: tu cita está en «Mis citas»."
+      },
+      "closed": {
+        "titulo": "Esta lista de espera ya cerró",
+        "cuerpo": "El día ya pasó o la barbería te quitó de la lista. Puedes buscar otro horario."
+      }
+    }
+  },
+  "panel": {
+    "titulo": "Lista de espera",
+    "sub": "Gente que quiere lugar un día que ya está lleno. Cuando se libera un hueco que le sirve, le llega un WhatsApp y el primero que lo aparta se lo queda.",
+    "volver": "Solicitudes",
+    "sinPermiso": "No tienes permiso para ver la lista de espera. Pídeselo al dueño de la barbería.",
+    "sqlPendiente": "Falta activar la lista de espera: hay que correr {file} en la base. Mientras tanto no se puede apuntar a nadie.",
+    "encendida": "Lista de espera encendida",
+    "apagada": "Lista de espera apagada",
+    "encendidaCuerpo": "Tu página de reservas ofrece «Apúntate» cuando no hay lugar, y a los apuntados les llega un WhatsApp cuando se libera uno.",
+    "apagadaCuerpo": "Tu página de reservas no ofrece apuntarse y no sale ningún aviso. Desde aquí puedes apuntar a alguien a mano.",
+    "encender": "Encender",
+    "apagar": "Apagar",
+    "soloDueno": "Solo el dueño o el encargado la enciende.",
+    "costoTitulo": "Cada aviso lo paga tu barbería a Meta",
+    "costoCuerpo": "Cuando se libera un lugar, a cada apuntado que le sirve le llega un WhatsApp desde tu número. Si el cliente no te escribió en las últimas 24 h, Meta te cobra ese aviso (plantilla de utilidad, unos US${price} cada uno, a tu cuenta de WhatsApp Business), y cuenta contra los mensajes de tu plan. Quien se dio de baja de tus mensajes no recibe nada.",
+    "costoCorto": "Meta te cobra cada aviso que sale fuera de las 24 h (unos US${price}).",
+    "sinWhatsapp": "Tu WhatsApp no está conectado: no sale ningún aviso. Verás aquí quién espera y a quién le sirve un lugar, para llamarle.",
+    "encenderSi": "Sí, encender",
+    "cancelar": "Cancelar",
+    "errorGuardar": "No pudimos guardar el cambio.",
+    "sinRed": "No hay conexión. Revisa tu internet.",
+    "apuntar": "Apuntar a alguien",
+    "apuntarSi": "Apuntar",
+    "guardando": "Guardando…",
+    "dia": "Día",
+    "nombre": "Nombre",
+    "telefono": "WhatsApp (10 dígitos)",
+    "barbero": "Barbero",
+    "cualquiera": "Cualquier barbero",
+    "servicio": "Servicio",
+    "sinServicio": "Sin servicio",
+    "nota": "Nota (opcional)",
+    "esperando": "Esperando",
+    "recientes": "Últimos días",
+    "vacio": "Nadie está esperando. Cuando alguien se apunte, aparece aquí.",
+    "vacioRecientes": "Nada en los últimos 14 días.",
+    "origenPanel": "Desde el mostrador",
+    "origenWeb": "Desde tu página",
+    "avisos": "{n} aviso(s) enviado(s)",
+    "hayLugar": "Hay lugar a las {time}",
+    "sinLugar": "Sin lugar todavía",
+    "sinAvisoLlamale": "Se apuntó sin verificación: no le llega WhatsApp. Llámale si hay lugar.",
+    "quitar": "Quitar",
+    "estado": {
+      "WAITING": "Esperando",
+      "BOOKED": "Apartó su lugar",
+      "CANCELLED": "Quitado",
+      "EXPIRED": "Pasó el día"
+    }
+  }
+}

@@ -1,0 +1,105 @@
+{
+  "unirse": {
+    "invitacion": "No openings on the day you want?",
+    "abrir": "Join the waitlist",
+    "titulo": "Waitlist",
+    "sub": "We'll add you for the day you choose, with {barber}. If a spot opens up, we'll let you know.",
+    "dia": "Which day?",
+    "telefonoAyuda": "We'll send the WhatsApp here when a spot opens up.",
+    "telefonoAyudaSinWa": "The barbershop will call this number if a spot opens up.",
+    "enviar": "Add me",
+    "cancelar": "Cancel",
+    "nota": "We notify everyone on the list: the first one to book it gets it. If nothing opens up, the list closes on its own at the end of that day.",
+    "sinDia": "Pick a day.",
+    "listoTitulo": "Done, you're on the list for {day}.",
+    "listoCuerpo": "If a spot opens up, you'll get a WhatsApp with the link to book it. Be quick: we notify everyone on the list.",
+    "listoCuerpoSinWa": "If a spot opens up, the barbershop will call you.",
+    "volver": "See other times"
+  },
+  "liga": {
+    "metaTitle": "Waitlist · {shop}",
+    "titulo": "Hi {name}",
+    "sub": "Your waitlist for {day}",
+    "con": "with {barber}",
+    "servicioPorDefecto": "It's booked as “{service}”. If you wanted another service, tell the barbershop when you arrive.",
+    "elige": "Open times",
+    "primero": "We notify everyone on the list: the first one to book it gets it.",
+    "apartar": "Book this time",
+    "apartando": "Booking…",
+    "yaLoTomaron": "Already taken: someone on the list booked it first.",
+    "listoTitulo": "Done! Your spot is booked",
+    "solicitudTitulo": "Your spot is held as a request",
+    "solicitudCuerpo": "The barbershop confirms bookings by hand: we'll let you know as soon as they accept it.",
+    "folio": "Reference",
+    "verMisCitas": "See my bookings",
+    "otroDia": "Find another time",
+    "estado": {
+      "taken": {
+        "titulo": "Already taken",
+        "cuerpo": "Someone on the list booked that spot first. You're still on the list: if another opens up, we'll let you know."
+      },
+      "waiting": {
+        "titulo": "Nothing has opened up yet",
+        "cuerpo": "You're still on the list. If a spot opens up that day, we'll let you know."
+      },
+      "booked": {
+        "titulo": "You already booked your spot",
+        "cuerpo": "This waitlist is done: your booking is in “My bookings”."
+      },
+      "closed": {
+        "titulo": "This waitlist is closed",
+        "cuerpo": "The day has passed or the barbershop removed you from the list. You can look for another time."
+      }
+    }
+  },
+  "panel": {
+    "titulo": "Waitlist",
+    "sub": "People who want a spot on a day that's already full. When an opening fits them, they get a WhatsApp and the first one to book it gets it.",
+    "volver": "Requests",
+    "sinPermiso": "You don't have permission to see the waitlist. Ask the barbershop owner.",
+    "sqlPendiente": "The waitlist isn't activated yet: {file} has to be run on the database. Until then nobody can be added.",
+    "encendida": "Waitlist on",
+    "apagada": "Waitlist off",
+    "encendidaCuerpo": "Your booking page offers “Join the waitlist” when it's full, and people on the list get a WhatsApp when a spot opens up.",
+    "apagadaCuerpo": "Your booking page doesn't offer the waitlist and no notices go out. You can still add someone by hand here.",
+    "encender": "Turn on",
+    "apagar": "Turn off",
+    "soloDueno": "Only the owner or the manager can turn it on.",
+    "costoTitulo": "Your barbershop pays Meta for each notice",
+    "costoCuerpo": "When a spot opens up, everyone on the list it fits gets a WhatsApp from your number. If the client hasn't written to you in the last 24 h, Meta charges you for that notice (utility template, about US${price} each, billed to your WhatsApp Business account), and it counts against your plan's messages. People who unsubscribed from your messages get nothing.",
+    "costoCorto": "Meta charges you for each notice sent outside the 24 h window (about US${price}).",
+    "sinWhatsapp": "Your WhatsApp isn't connected: no notices go out. You'll see here who's waiting and who a spot fits, so you can call them.",
+    "encenderSi": "Yes, turn on",
+    "cancelar": "Cancel",
+    "errorGuardar": "We couldn't save the change.",
+    "sinRed": "No connection. Check your internet.",
+    "apuntar": "Add someone",
+    "apuntarSi": "Add",
+    "guardando": "Saving…",
+    "dia": "Day",
+    "nombre": "Name",
+    "telefono": "WhatsApp (10 digits)",
+    "barbero": "Barber",
+    "cualquiera": "Any barber",
+    "servicio": "Service",
+    "sinServicio": "No service",
+    "nota": "Note (optional)",
+    "esperando": "Waiting",
+    "recientes": "Last days",
+    "vacio": "Nobody is waiting. When someone joins, they show up here.",
+    "vacioRecientes": "Nothing in the last 14 days.",
+    "origenPanel": "From the front desk",
+    "origenWeb": "From your page",
+    "avisos": "{n} notice(s) sent",
+    "hayLugar": "Open at {time}",
+    "sinLugar": "No opening yet",
+    "sinAvisoLlamale": "Joined without verification: no WhatsApp goes out. Call them if there's a spot.",
+    "quitar": "Remove",
+    "estado": {
+      "WAITING": "Waiting",
+      "BOOKED": "Booked their spot",
+      "CANCELLED": "Removed",
+      "EXPIRED": "Day passed"
+    }
+  }
+}

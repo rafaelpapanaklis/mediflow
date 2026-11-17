@@ -261,7 +261,8 @@ export type BarberWaKind =
   | "birthday"
   | "winback"
   | "ownerOrder"
-  | "starsCard";
+  | "starsCard"
+  | "waitlistOffer";
 
 export interface BarberWaTemplate {
   kind: BarberWaKind;
@@ -430,6 +431,32 @@ export const BARBER_WA_TEMPLATES: readonly BarberWaTemplate[] = [
     variables: ["cliente", "barbería", "promoción"],
     sample: ["Luis", "Barbería El Corte", "Aparta tu lugar cuando gustes."],
     optional: true,
+  },
+  {
+    // LISTA DE ESPERA (ws6-t4, 17-nov): «se liberó un lugar». Le llega a
+    // TODOS los apuntados a los que les sirve el hueco; el primero que lo
+    // aparta desde su liga se lo queda (lista-espera.ts). Es la respuesta a
+    // algo que el cliente PIDIÓ (apuntarse), por eso es de utilidad. Solo
+    // sale si el dueño encendió la lista de espera (nace apagada). Con la
+    // ventana de 24 h abierta va como texto con las MISMAS palabras
+    // (renderWaitlistOfferText en lista-espera-core.ts). Va ANTES del aviso
+    // al dueño, que se queda al final (así lo pide la pantalla de Plantillas).
+    kind: "waitlistOffer",
+    name: "dc_barber_lista_espera",
+    category: "UTILITY",
+    lang: BARBER_WA_LANG,
+    body:
+      "Hola {{1}}, se liberó un lugar en {{2}} el {{3}}.\n\n" +
+      "Apártalo aquí: {{4}}\n\n" +
+      "Le avisamos a todos los de la lista de espera: el primero que lo aparte se lo queda.",
+    variables: ["cliente", "barbería", "fecha y hora", "enlace"],
+    sample: [
+      "Luis",
+      "Barbería El Corte",
+      "martes 26 de agosto a las 5:00 p.m.",
+      "https://dalecontrol.com/b/el-corte/espera/abc123",
+    ],
+    optional: false,
   },
   {
     // AVISO AL DUEÑO (no al cliente): «entró un pedido a tu tienda». Sale del
@@ -721,7 +748,14 @@ export const BARBER_WALKIN_NOTICE_TTL_MS = 30 * 60 * 1000;
 /** Un «pedido nuevo» al dueño que no salió en este rato ya no es noticia: el correo y el panel ya avisaron. */
 export const BARBER_OWNER_NOTICE_TTL_MS = 2 * 60 * 60 * 1000;
 
-export type BarberOutboxKind = "reminder" | "bookingConfirmed" | "walkinTurn" | "ownerOrder" | "starsCard" | "other";
+export type BarberOutboxKind =
+  | "reminder"
+  | "bookingConfirmed"
+  | "walkinTurn"
+  | "ownerOrder"
+  | "starsCard"
+  | "waitlistOffer"
+  | "other";
 
 /** La tarjeta de estrellas tras el cobro caduca a las 12 h (STARS_CARD_TTL_MS en tarjeta-cobro-core). */
 export const BARBER_STARS_CARD_TTL_MS = 12 * 60 * 60 * 1000;
