@@ -14,7 +14,9 @@ import {
   AUTO_SQL_FILE,
   AUTO_UNIT_USD,
   listAutoHistory,
+  listBirthdayBonuses,
   readAutoMessages,
+  saveAutoBirthday,
   saveAutoRebook,
   saveAutoReview,
   type SaveAutoResult,
@@ -28,10 +30,16 @@ export async function GET() {
   if (gate.response) return gate.response;
   const { ctx } = gate.gate;
   try {
-    const [view, history] = await Promise.all([readAutoMessages(ctx.barbershopId), listAutoHistory(ctx)]);
+    const [view, history, bonuses] = await Promise.all([
+      readAutoMessages(ctx.barbershopId),
+      listAutoHistory(ctx),
+      listBirthdayBonuses(ctx.barbershopId),
+    ]);
     return NextResponse.json({
       ...view,
       history,
+      // Bonos de estrellas ACTIVOS: el premio opcional del cumpleaños.
+      bonuses,
       unitUsd: AUTO_UNIT_USD,
       sqlFile: AUTO_SQL_FILE,
       canEdit: hasBarberPermission({ role: ctx.role, permissionsOverride: ctx.user.permissionsOverride }, "campaigns.auto"),
@@ -46,6 +54,7 @@ const ERROR_TEXT: Record<NonNullable<SaveAutoResult["reason"]>, { status: number
   sql_pendiente: { status: 409, text: "Falta activar los mensajes automáticos en la base." },
   liga_invalida: { status: 400, text: "Esa liga no es de Google. Copia la de «Pedir reseñas» de tu Perfil de Negocio." },
   sin_liga: { status: 400, text: "Pon primero la liga de reseñas de Google." },
+  bono_invalido: { status: 400, text: "Ese bono ya no existe o está apagado." },
   error: { status: 500, text: "No se pudo guardar." },
 };
 
@@ -61,6 +70,12 @@ export async function PATCH(req: Request) {
       result = await saveAutoReview(ctx.barbershopId, { enabled: body?.enabled, url: body?.url });
     } else if (section === "rebook") {
       result = await saveAutoRebook(ctx.barbershopId, { enabled: body?.enabled });
+    } else if (section === "birthday") {
+      result = await saveAutoBirthday(ctx.barbershopId, {
+        enabled: body?.enabled,
+        text: body?.text,
+        bonusId: body?.bonusId === null ? "" : body?.bonusId,
+      });
     } else {
       return jsonError("Sección desconocida.", 400);
     }

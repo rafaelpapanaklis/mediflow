@@ -8,7 +8,26 @@ import { isInvalidatedReminder } from "@/lib/barber/agenda";
 import { NOT_CANCELLED } from "@/lib/barber/loyalty-core";
 import { barberClientOptedOut, BARBER_WA_PRICE_USD } from "@/lib/barber/whatsapp-core";
 import type { BarberContext } from "@/lib/barber-auth";
-import { addIsoDays, isoDaysBetween } from "@/lib/barber/booking-core";
+import { addIsoDays, getBarberTzParts, isoDaysBetween } from "@/lib/barber/booking-core";
+import { activeBonuses, loadBonusCatalog } from "@/lib/barber/stars-core";
+// De Campañas se REUSA (no se copia): la bitácora de la campaña manual de
+// cumpleaños (para no felicitar dos veces) y el relleno de fichas {nombre}…
+import { readCampaignLedger, renderCampaignPromo } from "@/lib/barber/campaigns";
+import {
+  birthdayDaysFor,
+  birthdayParams,
+  birthdaySendState,
+  birthdayYearKey,
+  cleanBirthdayText,
+  composeBirthdayPromo,
+  pickBirthdaySends,
+  renderBirthdayText,
+  inQuietHours,
+  BIRTHDAY_DEFAULT_TEXT,
+  BIRTHDAY_HOUR,
+  type AutoBirthdaySettings,
+  type BirthdayCandidate,
+} from "@/lib/barber/automaticos-core";
 import {
   AUTO_MSG_KINDS,
   AUTO_MSG_MARK_PREFIX,
@@ -119,7 +138,7 @@ export async function readAutoMessages(barbershopId: string): Promise<AutoMessag
   }
 }
 
-export type SaveAutoError = "sql_pendiente" | "liga_invalida" | "sin_liga" | "error";
+export type SaveAutoError = "sql_pendiente" | "liga_invalida" | "sin_liga" | "bono_invalido" | "error";
 
 export interface SaveAutoResult {
   ok: boolean;
@@ -190,6 +209,61 @@ export async function saveAutoRebook(barbershopId: string, input: { enabled?: un
   }
 }
 
+/** Bonos de estrellas ACTIVOS que se pueden regalar de cumpleaños. Nunca lanza. */
+export async function listBirthdayBonuses(barbershopId: string): Promise<Array<{ id: string; name: string }>> {
+  if (!barbershopId) return [];
+  try {
+    const catalog = await loadBonusCatalog(prisma, barbershopId);
+    return activeBonuses(catalog.bonuses).map((b) => ({ id: b.id, name: b.name }));
+  } catch (e) {
+    console.warn(`[barber/automaticos] no se pudieron leer los bonos (${barbershopId}):`, (e as Error).message);
+    return [];
+  }
+}
+
+/** Nombre del bono si sigue activo; null si no hay o ya no existe. */
+async function bonusNameOf(barbershopId: string, bonusId: string | null): Promise<string | null> {
+  if (!bonusId) return null;
+  const list = await listBirthdayBonuses(barbershopId);
+  return list.find((b) => b.id === bonusId)?.name ?? null;
+}
+
+/**
+ * Felicitación automática: interruptor, texto y premio. `undefined` = no se
+ * toca; bonusId "" o null = sin premio. El bono tiene que ser un bono ACTIVO
+ * de ESTA barbería.
+ */
+export async function saveAutoBirthday(
+  barbershopId: string,
+  input: { enabled?: unknown; text?: unknown; bonusId?: unknown },
+): Promise<SaveAutoResult> {
+  if (!barbershopId) throw new Error("barbershopId requerido");
+  if (!(await autoReady({ force: true }))) {
+    return { ok: false, reason: "sql_pendiente", view: { settings: readAutoSettings(null), persisted: false } };
+  }
+  const current = await readAutoMessages(barbershopId);
+  const now = current.settings.birthday;
+  const text = input.text === undefined ? now.text : cleanBirthdayText(input.text) || BIRTHDAY_DEFAULT_TEXT;
+  let bonusId = now.bonusId;
+  if (input.bonusId !== undefined) {
+    const raw = typeof input.bonusId === "string" ? input.bonusId.trim() : "";
+    if (!raw) bonusId = null;
+    else {
+      const ok = (await listBirthdayBonuses(barbershopId)).some((b) => b.id === raw);
+      if (!ok) return { ok: false, reason: "bono_invalido", view: current };
+      bonusId = raw;
+    }
+  }
+  const enabled = input.enabled === undefined ? now.enabled : input.enabled === true;
+  try {
+    await writeSection(barbershopId, "birthday", { enabled, text, bonusId });
+    return { ok: true, view: await readAutoMessages(barbershopId) };
+  } catch (e) {
+    console.warn(`[barber/automaticos] no se pudo guardar el cumpleaños (${barbershopId}):`, (e as Error).message);
+    return { ok: false, reason: "error", view: current };
+  }
+}
+
 // ── Programar (lo llama el cron por cada barbería) ─────────────────────
 
 export interface AutoShop {
@@ -232,6 +306,11 @@ export async function scheduleAutoMessages(
     // hay liga de reserva: no se encola.
     if (room > 0 && view.settings.rebook.enabled && opts.origin && rebookPassDue(shop.id, now)) {
       const n = await scheduleRebooks(shop, opts.origin, now, room);
+      queued += n;
+      room -= n;
+    }
+    if (room > 0 && view.settings.birthday.enabled) {
+      const n = await scheduleBirthdays(shop, view.settings.birthday, now, room);
       queued += n;
       room -= n;
     }
@@ -543,6 +622,127 @@ async function scheduleRebooks(shop: AutoShop, origin: string, now: Date, room: 
   );
 }
 
+/** La promoción ya lista para {{3}}: fichas {nombre} {barberia} {premio} sustituidas. */
+function birthdayPromoFor(args: { text: string; prize: string | null; firstName: string; shopName: string }): string {
+  return (
+    renderCampaignPromo(composeBirthdayPromo(args.text, args.prize), {
+      nombre: args.firstName,
+      barberia: args.shopName,
+      premio: args.prize ?? "",
+    }) || BIRTHDAY_DEFAULT_TEXT
+  );
+}
+
+/** Cada cuánto se mira la lista de cumpleaños de una barbería (es el mismo día entero). */
+const BIRTHDAY_EVERY_MS = 30 * 60 * 1000;
+const BIRTHDAY_PASS_KEY = Symbol.for("dalecontrol.barber.automaticos.birthdayPass");
+
+function birthdayPassDue(barbershopId: string, now: Date): boolean {
+  const g = globalThis as Record<symbol, Map<string, number> | undefined>;
+  const map = (g[BIRTHDAY_PASS_KEY] ??= new Map<string, number>());
+  if (now.getTime() - (map.get(barbershopId) ?? 0) < BIRTHDAY_EVERY_MS) return false;
+  map.set(barbershopId, now.getTime());
+  return true;
+}
+
+async function scheduleBirthdays(
+  shop: AutoShop,
+  settings: AutoBirthdaySettings,
+  now: Date,
+  room: number,
+): Promise<number> {
+  const barbershopId = shop.id;
+  const { hour } = getBarberTzParts(now, shop.timezone || "America/Mexico_City");
+  // Antes de las 10:00 o de noche no hay nada que hacer (ni que leer).
+  if (hour < BIRTHDAY_HOUR || inQuietHours(now, shop.timezone)) return 0;
+  if (!birthdayPassDue(barbershopId, now)) return 0;
+
+  const today = localDayOf(now, shop.timezone);
+  const { month, days } = birthdayDaysFor(today);
+  const dayA = days[0];
+  const dayB = days[days.length - 1];
+  // Mismo filtro que la lista de cumpleaños de Clientes (EXTRACT sobre la
+  // fecha guardada, índice de sql/barber_clientes.sql).
+  const idRows = await prisma.$queryRaw<Array<{ id: string }>>`
+    SELECT "id" FROM "barber_clients"
+     WHERE "barbershopId" = ${barbershopId}
+       AND "birthday" IS NOT NULL
+       AND EXTRACT(MONTH FROM "birthday") = ${month}
+       AND EXTRACT(DAY FROM "birthday") IN (${dayA}, ${dayB})
+     LIMIT 500
+  `;
+  if (idRows.length === 0) return 0;
+  const ids = idRows.map((r) => r.id);
+  const [clients, prize] = await Promise.all([
+    prisma.barberClient.findMany({
+      where: { barbershopId, id: { in: ids } },
+      select: { id: true, name: true, phone: true, birthday: true, blockedAt: true, preferences: true },
+    }),
+    bonusNameOf(barbershopId, settings.bonusId),
+  ]);
+  const byId = new Map(clients.map((c) => [c.id, c]));
+
+  const [lockA, lockB] = advisoryLockKey(`barber:wa:auto:${barbershopId}`);
+  return prisma.$transaction(
+    async (tx) => {
+      await tx.$executeRawUnsafe(`SELECT pg_advisory_xact_lock(${Math.trunc(lockA)}, ${Math.trunc(lockB)})`);
+      const marks = clients.map((c) => autoMsgMark("cumple", birthdayYearKey(c.id, today)));
+      const existing = await tx.barberMessage.findMany({
+        where: {
+          barbershopId,
+          // «Uno al año»: la fila de este año nació este año.
+          createdAt: { gte: new Date(`${today.slice(0, 4)}-01-01T00:00:00Z`) },
+          templateName: { in: marks },
+        },
+        select: { templateName: true },
+      });
+      const already = new Set(existing.map((r) => r.templateName));
+
+      const candidates: BirthdayCandidate[] = [];
+      for (const c of clients) {
+        if (!c.birthday) continue;
+        const manual = readCampaignLedger(c.preferences).last.birthday;
+        candidates.push({
+          clientId: c.id,
+          birthday: c.birthday,
+          optedOut: barberClientOptedOut(c.preferences),
+          blocked: Boolean(c.blockedAt),
+          phoneOk: Boolean(mxTenDigits(c.phone)),
+          alreadySent: already.has(autoMsgMark("cumple", birthdayYearKey(c.id, today))),
+          manualSentAt: manual ? new Date(manual) : null,
+        });
+      }
+      const picked = pickBirthdaySends(candidates, now, shop.timezone, room);
+      if (picked.length === 0) return 0;
+
+      const data: Prisma.BarberMessageCreateManyInput[] = [];
+      for (const p of picked) {
+        const c = byId.get(p.clientId);
+        const phone = c ? mxTenDigits(c.phone) : null;
+        if (!c || !phone) continue;
+        const firstName = firstNameOf(c.name);
+        const params = birthdayParams({
+          firstName,
+          shopName: shop.name,
+          promo: birthdayPromoFor({ text: settings.text, prize, firstName, shopName: shop.name }),
+        });
+        data.push({
+          barbershopId,
+          direction: "OUTBOUND",
+          phone,
+          body: renderBirthdayText(params),
+          templateName: autoMsgMark("cumple", birthdayYearKey(c.id, today)),
+          status: "PENDING",
+          clientId: c.id,
+        });
+      }
+      if (data.length === 0) return 0;
+      return (await tx.barberMessage.createMany({ data })).count;
+    },
+    { maxWait: 10_000, timeout: 20_000 },
+  );
+}
+
 function firstNameOf(name: string | null | undefined): string {
   const clean = String(name ?? "").trim();
   return clean ? clean.split(/\s+/)[0] : "";
@@ -667,6 +867,35 @@ export async function autoMessageForSend(args: {
         urlSuffix: rebookUrlSuffix(args.shop.slug),
         cta: { label: "Reservar", url },
       };
+    }
+    if (mark.kind === "cumple") {
+      const cut = mark.key.lastIndexOf("_");
+      const clientId = cut > 0 ? mark.key.slice(0, cut) : "";
+      if (!clientId) return { state: "stale", reason: "aviso automático desconocido" };
+      const client = await prisma.barberClient.findFirst({
+        where: { id: clientId, barbershopId: args.shop.id },
+        select: { name: true, blockedAt: true, preferences: true },
+      });
+      if (!client) return { state: "stale", reason: "el cliente ya no existe" };
+      const settings = view.settings.birthday;
+      const decision = birthdaySendState({
+        enabled: settings.enabled,
+        optedOut: barberClientOptedOut(client.preferences),
+        blocked: Boolean(client.blockedAt),
+        queuedAt: args.queuedAt,
+        now,
+        timezone: args.shop.timezone,
+      });
+      if (decision.state !== "send") return decision;
+      // El texto y el premio se releen: si el dueño los cambió, sale lo nuevo.
+      const firstName = firstNameOf(client.name);
+      const prize = await bonusNameOf(args.shop.id, settings.bonusId);
+      const params = birthdayParams({
+        firstName,
+        shopName: args.shop.name,
+        promo: birthdayPromoFor({ text: settings.text, prize, firstName, shopName: args.shop.name }),
+      });
+      return { state: "send", kind: "cumple", params, text: renderBirthdayText(params) };
     }
     return { state: "stale", reason: "aviso automático desconocido" };
   } catch (e) {

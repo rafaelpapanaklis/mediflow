@@ -43,6 +43,20 @@
     "toggle": "Send \"Time for your cut\" on WhatsApp",
     "limits": "One per cycle (until they come back), never if they already have an appointment, and not to anyone more than 30 days late: that one belongs to the inactive-clients campaign."
   },
+  "birthday": {
+    "name": "Birthday",
+    "what": "On their birthday, from 10:00 am (your shop's time), they get your greeting. Once a year. If you already sent them the manual birthday campaign in the last 25 days, they don't get another one.",
+    "toggle": "Greet on WhatsApp on their birthday",
+    "text": "Your message",
+    "textHint": "It goes after \"Happy birthday, Luis! 🎉 At your shop we want you looking sharp:\". You can use {nombre} and {premio}.",
+    "prize": "Gift (optional)",
+    "noPrize": "No gift",
+    "prizeHint": "It comes from your star bonuses. The message announces it; when they come in, apply it yourself at Checkout (it isn't taken from their stars).",
+    "noBonuses": "You have no active star bonuses. Create them in Clients → Stars and bonuses if you want to give one.",
+    "preview": "This is what they get",
+    "yourShop": "your shop",
+    "save": "Save message"
+  },
   "history": {
     "title": "What has gone out",
     "lead": "Last {days} days.",
@@ -63,7 +77,8 @@
     },
     "kind": {
       "resena": "Review",
-      "yatetoca": "Time for your cut"
+      "yatetoca": "Time for your cut",
+      "cumple": "Birthday"
     }
   }
 }

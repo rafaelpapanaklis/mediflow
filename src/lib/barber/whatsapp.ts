@@ -2485,6 +2485,11 @@ export async function runBarberWaDispatch(
  */
 async function scheduleAutoMessagesFor(barbershopId: string): Promise<number> {
   try {
+    const auto = await import("@/lib/barber/automaticos");
+    // Lo más barato primero: casi ninguna barbería tiene uno encendido, y a
+    // esas no se les pide ni plan ni cupo en cada pasada de 5 min.
+    const { settings, persisted } = await auto.readAutoMessages(barbershopId);
+    if (!persisted || !(settings.review.enabled || settings.rebook.enabled || settings.birthday.enabled)) return 0;
     const shop = await loadShop(barbershopId);
     if (!shop || !shop.isActive) return 0;
     const rootId = rootIdOf(shop);
@@ -2495,8 +2500,7 @@ async function scheduleAutoMessagesFor(barbershopId: string): Promise<number> {
     if (!resolveSenderCredentials(shop)) return 0;
     const room = quotaRoom(await getBarberWaQuota(barbershopId));
     if (room <= 0) return 0;
-    const { scheduleAutoMessages } = await import("@/lib/barber/automaticos");
-    const r = await scheduleAutoMessages(
+    const r = await auto.scheduleAutoMessages(
       { id: shop.id, name: shop.name, timezone: shop.timezone, slug: shop.slug },
       { room: Number.isFinite(room) ? room : Number.MAX_SAFE_INTEGER, origin: barberPublicOrigin() },
     );

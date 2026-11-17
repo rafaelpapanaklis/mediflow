@@ -1,11 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import toast from "react-hot-toast";
-import { AlertTriangle, CalendarClock, Star, Zap } from "lucide-react";
+import { AlertTriangle, Cake, CalendarClock, Star, Zap } from "lucide-react";
 import type { Dictionary, TVars } from "@/i18n/t";
 import { makeBarberT } from "@/lib/barber/i18n";
-import { Banner, Btn, EmptyState, Modal, Switch, apiCall } from "../team/admin-ui";
+import {
+  BIRTHDAY_TEXT_MAX,
+  birthdayParams,
+  cleanBirthdayText,
+  composeBirthdayPromo,
+  renderBirthdayText,
+} from "@/lib/barber/automaticos-core";
+import { Banner, Btn, EmptyState, Modal, Select, Switch, TextArea, apiCall } from "../team/admin-ui";
 import { formatDay, formatUsd } from "./ui";
 import a from "./automaticas.module.css";
 
@@ -19,14 +26,17 @@ import a from "./automaticas.module.css";
 // se pinta lo que la API devuelve.
 // ═══════════════════════════════════════════════════════════════════════
 
-export type AutoKind = "resena" | "yatetoca";
-type Section = "review" | "rebook";
+export type AutoKind = "resena" | "yatetoca" | "cumple";
+type Section = "review" | "rebook" | "birthday";
 
 export interface AutoPayload {
   settings: {
     review: { enabled: boolean; url: string | null };
     rebook: { enabled: boolean };
+    birthday: { enabled: boolean; text: string; bonusId: string | null };
   };
+  /** Bonos de estrellas activos (premio opcional del cumpleaños). */
+  bonuses: { id: string; name: string }[];
   persisted: boolean;
   history: {
     totals: {
@@ -195,6 +205,35 @@ export function AutomaticasPanel({
             </a>
           </p>
         </AutoCard>
+
+        <AutoCard
+          icon={<Cake size={18} />}
+          name={k("birthday.name")}
+          what={k("birthday.what")}
+          on={data.settings.birthday.enabled}
+          stateLabel={data.settings.birthday.enabled ? k("on") : k("off")}
+          toggleLabel={k("birthday.toggle")}
+          disabled={locked}
+          onToggle={(next) =>
+            next
+              ? setConfirm({ section: "birthday", name: k("birthday.name"), template: "dc_barber_cumpleanos" })
+              : void save("birthday", false)
+          }
+        >
+          <BirthdayForm
+            k={k}
+            initial={data.settings.birthday}
+            bonuses={data.bonuses}
+            locked={locked}
+            onSaved={(settings) => setData((d) => (d ? { ...d, settings } : d))}
+          />
+          <p className={a.small}>
+            {k("template", { name: "dc_barber_cumpleanos" })}{" "}
+            <a className={a.link} href="/barber/whatsapp">
+              {k("templateLink")}
+            </a>
+          </p>
+        </AutoCard>
       </div>
 
       <History data={data} k={k} locale={locale} />
@@ -257,6 +296,101 @@ function AutoCard({
       <p className={a.what}>{what}</p>
       {children}
     </section>
+  );
+}
+
+/** Texto + premio del cumpleaños, con vista previa. Se guarda con su botón. */
+function BirthdayForm({
+  k,
+  initial,
+  bonuses,
+  locked,
+  onSaved,
+}: {
+  k: K;
+  initial: AutoPayload["settings"]["birthday"];
+  bonuses: AutoPayload["bonuses"];
+  locked: boolean;
+  onSaved: (settings: AutoPayload["settings"]) => void;
+}) {
+  const [text, setText] = useState(initial.text);
+  const [bonusId, setBonusId] = useState(initial.bonusId ?? "");
+  const [saving, setSaving] = useState(false);
+  const textId = useId();
+  const bonusSelectId = useId();
+  // Un bono guardado que ya se apagó no está en la lista: se ofrece «sin premio».
+  const bonusKnown = bonusId === "" || bonuses.some((b) => b.id === bonusId);
+  const dirty = cleanBirthdayText(text) !== initial.text || (bonusId || null) !== initial.bonusId;
+  const prize = bonuses.find((b) => b.id === bonusId)?.name ?? null;
+  const promo = composeBirthdayPromo(text, prize)
+    .replace(/\{nombre\}/g, "Luis")
+    .replace(/\{premio\}/g, prize ?? "")
+    .replace(/\{\w+\}/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const preview = renderBirthdayText(birthdayParams({ firstName: "Luis", shopName: k("birthday.yourShop"), promo }));
+
+  async function saveForm() {
+    setSaving(true);
+    try {
+      const r = await apiCall<AutoPayload>("/api/barber/campaigns/automaticas", {
+        method: "PATCH",
+        json: { section: "birthday", text, bonusId: bonusId || null },
+      });
+      onSaved(r.settings);
+      setText(r.settings.birthday.text);
+      setBonusId(r.settings.birthday.bonusId ?? "");
+      toast.success(k("saved"));
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : k("error"));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className={a.form}>
+      <label className={a.label} htmlFor={textId}>
+        {k("birthday.text")}
+      </label>
+      <TextArea
+        id={textId}
+        rows={2}
+        maxLength={BIRTHDAY_TEXT_MAX}
+        value={text}
+        disabled={locked || saving}
+        onChange={(e) => setText(e.target.value)}
+        data-cumple-texto
+      />
+      <p className={a.small}>{k("birthday.textHint")}</p>
+      <label className={a.label} htmlFor={bonusSelectId}>
+        {k("birthday.prize")}
+      </label>
+      <Select
+        id={bonusSelectId}
+        value={bonusKnown ? bonusId : ""}
+        disabled={locked || saving}
+        onChange={(e) => setBonusId(e.target.value)}
+        data-cumple-premio
+      >
+        <option value="">{k("birthday.noPrize")}</option>
+        {bonuses.map((b) => (
+          <option key={b.id} value={b.id}>
+            {b.name}
+          </option>
+        ))}
+      </Select>
+      <p className={a.small}>{bonuses.length ? k("birthday.prizeHint") : k("birthday.noBonuses")}</p>
+      <div className={a.preview}>
+        <span className={a.label}>{k("birthday.preview")}</span>
+        <p className={a.previewText}>{preview}</p>
+      </div>
+      <div className={a.row}>
+        <Btn variant="primary" size="sm" onClick={() => void saveForm()} disabled={locked || saving || !dirty}>
+          {k("birthday.save")}
+        </Btn>
+      </div>
+    </div>
   );
 }
 

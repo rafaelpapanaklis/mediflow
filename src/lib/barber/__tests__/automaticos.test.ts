@@ -6,9 +6,26 @@
 // Las horas van en America/Mexico_City (UTC-6 todo el año desde 2022): las
 // 15:00Z son las 9:00 de México.
 // ═══════════════════════════════════════════════════════════════════════
+import "./_sin-server-only";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { renderCampaignPromo } from "@/lib/barber/campaigns";
 import {
+  BIRTHDAY_DEFAULT_TEXT,
+  BIRTHDAY_HOUR,
+  BIRTHDAY_MANUAL_GUARD_DAYS,
+  BIRTHDAY_TEXT_MAX,
+  birthdayDaysFor,
+  birthdayParams,
+  birthdaySendState,
+  birthdaySkipReason,
+  birthdayYearKey,
+  cleanBirthdayText,
+  composeBirthdayPromo,
+  isBirthdayToday,
+  pickBirthdaySends,
+  renderBirthdayText,
+  type BirthdayCandidate,
   AUTO_MSG_MARK_PREFIX,
   AUTO_TEMPLATE_KIND,
   REBOOK_GRACE_DAYS,
@@ -398,6 +415,123 @@ test("checkBarberWaTemplate delata un botón de liga mal armado", () => {
   assert.match(String(bad({ ...tpl.urlButton!, text: "x".repeat(26) })), /25/);
   assert.match(String(bad({ ...tpl.urlButton!, sample: "" })), /ejemplo/);
   assert.match(String(checkBarberWaTemplate({ ...tpl, buttons: ["Sí"] })), /mezcla/);
+});
+
+/* ── 6 · Cumpleaños ─────────────────────────────────────────────────── */
+
+/** Fecha de nacimiento como la guarda la ficha: medianoche UTC. */
+function nacio(iso: string): Date {
+  return new Date(`${iso}T00:00:00.000Z`);
+}
+
+function cum(over: Partial<BirthdayCandidate> = {}): BirthdayCandidate {
+  return {
+    clientId: "cli1",
+    birthday: nacio("1990-11-17"),
+    optedOut: false,
+    blocked: false,
+    phoneOk: true,
+    alreadySent: false,
+    manualSentAt: null,
+    ...over,
+  };
+}
+
+test("sale el día del cumpleaños a partir de las 10:00 de MÉXICO", () => {
+  assert.equal(BIRTHDAY_HOUR, 10);
+  assert.equal(birthdaySkipReason(cum(), mx("2026-11-17T09:59:00"), TZ), "tooEarly");
+  assert.equal(birthdaySkipReason(cum(), mx("2026-11-17T10:00:00"), TZ), null);
+  assert.equal(birthdaySkipReason(cum(), mx("2026-11-17T21:00:00"), TZ), "quietHours");
+  // El 16 a las 23:00 de México ya es 17 en UTC: todavía NO es su día.
+  assert.equal(birthdaySkipReason(cum(), mx("2026-11-16T23:00:00"), TZ), "notToday");
+  // Y el 17 a las 19:00 de México (18 en UTC) todavía SÍ.
+  assert.equal(birthdaySkipReason(cum(), mx("2026-11-17T19:00:00"), TZ), null);
+  assert.equal(birthdaySkipReason(cum(), mx("2026-11-18T12:00:00"), TZ), "notToday");
+});
+
+test("quien nació un 29 de febrero lo celebra el 28 en años no bisiestos", () => {
+  const b = nacio("2000-02-29");
+  assert.equal(isBirthdayToday(b, "2027-02-28"), true);
+  assert.equal(isBirthdayToday(b, "2028-02-28"), false);
+  assert.equal(isBirthdayToday(b, "2028-02-29"), true);
+  assert.deepEqual(birthdayDaysFor("2027-02-28"), { month: 2, days: [28, 29] });
+  assert.deepEqual(birthdayDaysFor("2028-02-28"), { month: 2, days: [28] });
+  assert.deepEqual(birthdayDaysFor("2026-11-17"), { month: 11, days: [17] });
+});
+
+test("uno al año; no a bajas ni bloqueados; no si la campaña manual ya lo felicitó", () => {
+  const now = mx("2026-11-17T11:00:00");
+  assert.equal(birthdayYearKey("cli1", "2026-11-17"), "cli1_2026");
+  assert.notEqual(birthdayYearKey("cli1", "2026-11-17"), birthdayYearKey("cli1", "2027-11-17"));
+  assert.equal(birthdaySkipReason(cum({ alreadySent: true }), now, TZ), "alreadySent");
+  assert.equal(birthdaySkipReason(cum({ optedOut: true }), now, TZ), "optOut");
+  assert.equal(birthdaySkipReason(cum({ blocked: true }), now, TZ), "blocked");
+  assert.equal(birthdaySkipReason(cum({ phoneOk: false }), now, TZ), "noPhone");
+  assert.equal(BIRTHDAY_MANUAL_GUARD_DAYS, 25);
+  assert.equal(birthdaySkipReason(cum({ manualSentAt: new Date(now.getTime() - 10 * D) }), now, TZ), "manualSent");
+  assert.equal(birthdaySkipReason(cum({ manualSentAt: new Date(now.getTime() - 40 * D) }), now, TZ), null);
+});
+
+test("cupo: nunca más que lo que le queda al plan", () => {
+  const now = mx("2026-11-17T11:00:00");
+  const list = [cum({ clientId: "a" }), cum({ clientId: "b" }), cum({ clientId: "c", optedOut: true })];
+  assert.deepEqual(pickBirthdaySends(list, now, TZ, 5).map((c) => c.clientId), ["a", "b"]);
+  assert.deepEqual(pickBirthdaySends(list, now, TZ, 1).map((c) => c.clientId), ["a"]);
+  assert.deepEqual(pickBirthdaySends(list, now, TZ, 0), []);
+});
+
+test("texto editable con premio opcional (bono de estrellas) y sus fichas", () => {
+  assert.equal(composeBirthdayPromo("Te esperamos.", null), "Te esperamos.");
+  assert.equal(composeBirthdayPromo("Te esperamos.", "Corte gratis"), "Te esperamos. Tu regalo: {premio}.");
+  // Si ya usa {premio}, no se repite.
+  assert.equal(composeBirthdayPromo("Tu regalo es {premio}.", "Barba"), "Tu regalo es {premio}.");
+  // Vacío o con saltos: el de siempre / un renglón (Meta rechaza saltos).
+  assert.equal(composeBirthdayPromo("   ", null), BIRTHDAY_DEFAULT_TEXT);
+  assert.equal(cleanBirthdayText("Hola\n\nmundo\t!"), "Hola mundo !");
+  assert.equal(cleanBirthdayText("x".repeat(400)).length, BIRTHDAY_TEXT_MAX);
+  // Con el relleno de fichas de Campañas (el mismo que la campaña manual).
+  const promo = renderCampaignPromo(composeBirthdayPromo("{nombre}, pásate esta semana.", "Corte gratis"), {
+    nombre: "Luis",
+    premio: "Corte gratis",
+  });
+  assert.equal(promo, "Luis, pásate esta semana. Tu regalo: Corte gratis.");
+  // Sin premio la ficha se borra: nunca llega un «{premio}» crudo.
+  assert.equal(renderCampaignPromo(composeBirthdayPromo("Tu regalo es {premio}", null), { premio: "" }), "Tu regalo es");
+});
+
+test("la felicitación dice lo mismo que la plantilla dc_barber_cumpleanos", () => {
+  const params = birthdayParams({ firstName: "Luis", shopName: "El Corte", promo: "te esperamos." });
+  const tpl = barberWaTemplate("birthday");
+  const fromTemplate = tpl.body.replace(/\{\{(\d+)\}\}/g, (_m, n) => params[Number(n) - 1]);
+  assert.equal(renderBirthdayText(params), fromTemplate);
+  assert.equal(AUTO_TEMPLATE_KIND.cumple, "birthday");
+});
+
+test("al mandar se vuelve a mirar: apagado, baja, otro día, de noche", () => {
+  const base = {
+    enabled: true,
+    optedOut: false,
+    blocked: false,
+    queuedAt: mx("2026-11-17T10:00:00"),
+    now: mx("2026-11-17T10:05:00"),
+    timezone: TZ,
+  };
+  assert.deepEqual(birthdaySendState(base), { state: "send" });
+  assert.equal(birthdaySendState({ ...base, enabled: false }).state, "stale");
+  assert.equal(birthdaySendState({ ...base, optedOut: true }).state, "stale");
+  assert.equal(birthdaySendState({ ...base, blocked: true }).state, "stale");
+  // Encolada el 17 y todavía en cola el 18 (cupo agotado): ya no sale.
+  assert.equal(birthdaySendState({ ...base, now: mx("2026-11-18T10:00:00") }).state, "stale");
+  assert.deepEqual(birthdaySendState({ ...base, now: mx("2026-11-17T21:30:00") }), { state: "hold" });
+});
+
+test("ajustes del cumpleaños: apagado, texto por defecto, sin premio", () => {
+  assert.deepEqual(readAutoSettings(null).birthday, { enabled: false, text: BIRTHDAY_DEFAULT_TEXT, bonusId: null });
+  assert.deepEqual(readAutoSettings({ birthday: { enabled: true, text: " Hola\n", bonusId: "b1" } }).birthday, {
+    enabled: true,
+    text: "Hola",
+    bonusId: "b1",
+  });
 });
 
 /* ── Plantilla y permisos ───────────────────────────────────────────── */

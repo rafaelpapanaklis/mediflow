@@ -7,6 +7,7 @@
 //
 //   4 · Reseña en Google — 2 h después de una visita completada y cobrada.
 //   5 · «Ya te toca» — al pasar su intervalo de siempre + 7 días sin cita.
+//   6 · Cumpleaños — el día del cumpleaños a las 10:00, uno al año.
 //
 // Todo nace APAGADO. Se enciende por barbería y el estado vive en UNA columna
 // jsonb de barber_shops ("autoMessages", sql/barber_automaticos.sql); sin el
@@ -28,14 +29,17 @@ import { addIsoDays, getBarberTzParts, isoDaysBetween } from "@/lib/barber/booki
 /** Prefijo común: una sola regla excluye a todos de «lo último que le dijimos». */
 export const AUTO_MSG_MARK_PREFIX = "auto:msg:" as const;
 
-export type AutoMsgKind = "resena" | "yatetoca";
+export type AutoMsgKind = "resena" | "yatetoca" | "cumple";
 
-export const AUTO_MSG_KINDS: readonly AutoMsgKind[] = ["resena", "yatetoca"] as const;
+export const AUTO_MSG_KINDS: readonly AutoMsgKind[] = ["resena", "yatetoca", "cumple"] as const;
 
 /** La plantilla del catálogo (whatsapp-core) con la que sale cada tipo fuera de la ventana de 24 h. */
-export const AUTO_TEMPLATE_KIND: Record<AutoMsgKind, "autoReview" | "autoRebook"> = {
+export const AUTO_TEMPLATE_KIND: Record<AutoMsgKind, "autoReview" | "autoRebook" | "birthday"> = {
   resena: "autoReview",
   yatetoca: "autoRebook",
+  // La felicitación de siempre (dc_barber_cumpleanos, la misma de la campaña
+  // manual): {{3}} es el texto que escribe la barbería.
+  cumple: "birthday",
 };
 
 /** Marca de la fila: auto:msg:<tipo>:<llave>. La llave no lleva «:». */
@@ -72,15 +76,34 @@ export interface AutoRebookSettings {
   enabled: boolean;
 }
 
+export interface AutoBirthdaySettings {
+  enabled: boolean;
+  /** Texto de la felicitación ({{3}} de la plantilla), con fichas {nombre} {premio}. */
+  text: string;
+  /** Bono de estrellas que se regala (id del catálogo), o null = sin premio. */
+  bonusId: string | null;
+}
+
 export interface AutoMessagesSettings {
   review: AutoReviewSettings;
   rebook: AutoRebookSettings;
+  birthday: AutoBirthdaySettings;
 }
+
+export const BIRTHDAY_TEXT_MAX = 300;
+export const BIRTHDAY_DEFAULT_TEXT = "hoy es tu día y te queremos ver.";
 
 export const AUTO_DEFAULTS: AutoMessagesSettings = {
   review: { enabled: false, url: null },
   rebook: { enabled: false },
+  birthday: { enabled: false, text: BIRTHDAY_DEFAULT_TEXT, bonusId: null },
 };
+
+/** Un renglón, sin saltos ni tabuladores (Meta rechaza un parámetro con ellos). */
+export function cleanBirthdayText(input: unknown): string {
+  if (typeof input !== "string") return "";
+  return input.replace(/\s+/g, " ").trim().slice(0, BIRTHDAY_TEXT_MAX);
+}
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
@@ -95,6 +118,11 @@ export function readAutoSettings(raw: unknown): AutoMessagesSettings {
     // Encendido SOLO si además hay liga: «no se puede encender sin la liga».
     review: { enabled: review.enabled === true && url !== null, url },
     rebook: { enabled: asRecord(root.rebook).enabled === true },
+    birthday: (() => {
+      const b = asRecord(root.birthday);
+      const bonusId = typeof b.bonusId === "string" && b.bonusId.trim() ? b.bonusId.trim().slice(0, 120) : null;
+      return { enabled: b.enabled === true, text: cleanBirthdayText(b.text) || BIRTHDAY_DEFAULT_TEXT, bonusId };
+    })(),
   };
 }
 
@@ -441,6 +469,141 @@ export function rebookSendState(args: {
   if (!args.hasOrigin) return { state: "stale", reason: "falta el dominio de la app para la liga de reserva" };
   if (args.now.getTime() - args.queuedAt.getTime() > REBOOK_QUEUE_TTL_MS) {
     return { state: "stale", reason: "«Ya te toca» caducó antes de poder enviarse" };
+  }
+  if (inQuietHours(args.now, args.timezone)) return { state: "hold" };
+  return { state: "send" };
+}
+
+// ── 6 · Cumpleaños ─────────────────────────────────────────────────────
+
+/** A partir de esta hora (de la barbería) sale la felicitación. */
+export const BIRTHDAY_HOUR = 10;
+/**
+ * Si la campaña MANUAL de cumpleaños ya le llegó en estos días, la automática
+ * no le escribe otra vez (mismo número que el candado de la campaña).
+ */
+export const BIRTHDAY_MANUAL_GUARD_DAYS = 25;
+
+function isLeap(year: number): boolean {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+
+/**
+ * ¿Hoy (día local de la barbería) es su cumpleaños? La fecha de nacimiento
+ * se guarda a medianoche UTC: se leen mes y día en UTC. Quien nació un 29 de
+ * febrero lo celebra el 28 en los años que no son bisiestos.
+ */
+export function isBirthdayToday(birthday: Date, todayIso: string): boolean {
+  const [y, m, d] = todayIso.split("-").map((n) => parseInt(n, 10));
+  const bm = birthday.getUTCMonth() + 1;
+  const bd = birthday.getUTCDate();
+  if (bm === m && bd === d) return true;
+  return bm === 2 && bd === 29 && m === 2 && d === 28 && !isLeap(y);
+}
+
+/** Días del mes que hoy cuentan como cumpleaños (para el filtro en SQL). */
+export function birthdayDaysFor(todayIso: string): { month: number; days: number[] } {
+  const [y, m, d] = todayIso.split("-").map((n) => parseInt(n, 10));
+  return { month: m, days: m === 2 && d === 28 && !isLeap(y) ? [28, 29] : [d] };
+}
+
+/** Llave de «uno al año». */
+export function birthdayYearKey(clientId: string, todayIso: string): string {
+  return `${clientId}_${todayIso.slice(0, 4)}`;
+}
+
+export interface BirthdayCandidate {
+  clientId: string;
+  birthday: Date;
+  optedOut: boolean;
+  blocked: boolean;
+  phoneOk: boolean;
+  /** Ya existe la fila de ESTE año (cualquier estado). */
+  alreadySent: boolean;
+  /** Cuándo le llegó la campaña MANUAL de cumpleaños (bitácora __campaigns), o null. */
+  manualSentAt: Date | null;
+}
+
+export type BirthdaySkip =
+  | "notToday"
+  | "tooEarly"
+  | "quietHours"
+  | "optOut"
+  | "blocked"
+  | "noPhone"
+  | "alreadySent"
+  | "manualSent";
+
+export function birthdaySkipReason(c: BirthdayCandidate, now: Date, timezone: string): BirthdaySkip | null {
+  const today = localDayOf(now, timezone);
+  if (!isBirthdayToday(c.birthday, today)) return "notToday";
+  if (c.alreadySent) return "alreadySent";
+  if (c.optedOut) return "optOut";
+  if (c.blocked) return "blocked";
+  if (!c.phoneOk) return "noPhone";
+  if (c.manualSentAt && now.getTime() - c.manualSentAt.getTime() < BIRTHDAY_MANUAL_GUARD_DAYS * DAY_MS) {
+    return "manualSent";
+  }
+  const { hour } = getBarberTzParts(now, timezone || "America/Mexico_City");
+  if (hour < BIRTHDAY_HOUR) return "tooEarly";
+  if (inQuietHours(now, timezone)) return "quietHours";
+  return null;
+}
+
+export function pickBirthdaySends(
+  candidates: BirthdayCandidate[],
+  now: Date,
+  timezone: string,
+  room: number,
+): BirthdayCandidate[] {
+  const out: BirthdayCandidate[] = [];
+  const seen = new Set<string>();
+  for (const c of candidates) {
+    if (out.length >= room) break;
+    if (seen.has(c.clientId)) continue;
+    if (birthdaySkipReason(c, now, timezone) !== null) continue;
+    seen.add(c.clientId);
+    out.push(c);
+  }
+  return out;
+}
+
+/**
+ * El texto de la barbería con el premio: si eligió un bono y su texto no usa
+ * {premio}, se le agrega «Tu regalo: {premio}.» al final; sin bono, la ficha
+ * {premio} se borra (renderCampaignPromo de campaigns.ts hace la sustitución).
+ */
+export function composeBirthdayPromo(text: string, prizeName: string | null): string {
+  const base = cleanBirthdayText(text) || BIRTHDAY_DEFAULT_TEXT;
+  if (!prizeName || base.includes("{premio}")) return base;
+  return `${base} Tu regalo: {premio}.`;
+}
+
+/** {{1}} cliente · {{2}} barbería · {{3}} el texto (ya con el premio). */
+export function birthdayParams(args: { firstName: string; shopName: string; promo: string }): string[] {
+  return [args.firstName || "👋", args.shopName, args.promo || BIRTHDAY_DEFAULT_TEXT];
+}
+
+/** Las mismas palabras que dc_barber_cumpleanos (y que renderCampaignText de whatsapp.ts). */
+export function renderBirthdayText(params: string[]): string {
+  const [cliente, shopName, promo] = params;
+  return `¡Feliz cumpleaños, ${cliente}! 🎉 En ${shopName} queremos dejarte impecable: ${promo} Pásate cuando gustes.`;
+}
+
+export function birthdaySendState(args: {
+  enabled: boolean;
+  optedOut: boolean;
+  blocked: boolean;
+  queuedAt: Date;
+  now: Date;
+  timezone: string;
+}): { state: "send" } | { state: "hold" } | { state: "stale"; reason: string } {
+  if (!args.enabled) return { state: "stale", reason: "la barbería apagó la felicitación automática" };
+  if (args.optedOut) return { state: "stale", reason: "el cliente pidió no recibir mensajes" };
+  if (args.blocked) return { state: "stale", reason: "el cliente está bloqueado" };
+  // Una felicitación que no salió ESE día ya no sale (llegaría tarde).
+  if (localDayOf(args.queuedAt, args.timezone) !== localDayOf(args.now, args.timezone)) {
+    return { state: "stale", reason: "la felicitación no salió el día del cumpleaños" };
   }
   if (inQuietHours(args.now, args.timezone)) return { state: "hold" };
   return { state: "send" };

@@ -43,6 +43,20 @@
     "toggle": "Avisar «Ya te toca» por WhatsApp",
     "limits": "Uno por ciclo (hasta que vuelva), nunca si ya tiene cita, y no a quien lleva más de 30 días de retraso: ese ya es de la campaña de inactivos."
   },
+  "birthday": {
+    "name": "Cumpleaños",
+    "what": "El día de su cumpleaños, a partir de las 10:00 (hora de tu barbería), le llega tu felicitación. Uno al año. Si ya le mandaste la campaña manual de cumpleaños en los últimos 25 días, no le llega otra.",
+    "toggle": "Felicitar por WhatsApp el día de su cumpleaños",
+    "text": "Tu mensaje",
+    "textHint": "Va después de «¡Feliz cumpleaños, Luis! 🎉 En tu barbería queremos dejarte impecable:». Puedes usar {nombre} y {premio}.",
+    "prize": "Regalo (opcional)",
+    "noPrize": "Sin regalo",
+    "prizeHint": "Sale de tus bonos de estrellas. El mensaje lo anuncia; cuando venga, aplícalo tú en Caja (no se descuenta de sus estrellas).",
+    "noBonuses": "No tienes bonos de estrellas activos. Créalos en Clientes → Estrellas y bonos si quieres regalar uno.",
+    "preview": "Así le llega",
+    "yourShop": "tu barbería",
+    "save": "Guardar mensaje"
+  },
   "history": {
     "title": "Lo que ha salido",
     "lead": "Últimos {days} días.",
@@ -63,7 +77,8 @@
     },
     "kind": {
       "resena": "Reseña",
-      "yatetoca": "Ya te toca"
+      "yatetoca": "Ya te toca",
+      "cumple": "Cumpleaños"
     }
   }
 }
