@@ -535,7 +535,7 @@ export function AppointmentDetail(props: AppointmentDetailProps) {
   const menuVisit: { key: string; icon: React.ReactNode; label: string; onClick: () => void }[] = [];
   if (canRemind) menuVisit.push({ key: "remind", icon: <Bell size={16} />, label: t("barber.agenda.cita.actions.remind"), onClick: () => void remind() });
   if (props.canEdit && props.onRepeat) menuVisit.push({ key: "repeat", icon: <Repeat size={16} />, label: t("barber.agenda.cita.actions.repeat"), onClick: () => { setMenuOpen(false); props.onRepeat?.(); } });
-  if (props.canEdit && serie.ready && !serie.serie && appt.barberId && !terminal) {
+  if (props.canEdit && serie.ready && !serie.serie && appt.barberId && appt.status !== "CANCELLED" && appt.status !== "NO_SHOW") {
     menuVisit.push({ key: "repeatEvery", icon: <Repeat size={16} />, label: t("barber.agendaplus.repetir.menu"), onClick: () => { setMenuOpen(false); setSub("repeat"); } });
   }
   if (canNextVisit && !showNext) menuVisit.push({ key: "next", icon: <CalendarPlus size={16} />, label: t("barber.agenda.cita.actions.nextVisit"), onClick: openNext });
