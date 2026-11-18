@@ -6,6 +6,7 @@ import { assertPatientVisible } from "@/lib/patient-visibility";
 import { decryptField } from "@/lib/crypto/envelope";
 import { getWhatsAppMediaMeta } from "@/lib/whatsapp";
 import { WhatsAppApiError } from "@/lib/whatsapp/errors";
+import { buildMediaHeaders, pickAttachment, resolveContentType, upstreamFailure } from "@/app/api/whatsapp/media/media-response";
 
 // Proxy para VER en el panel lo que el paciente mandó por WhatsApp (foto, nota
 // de voz, video, PDF), SIN guardar nada en Supabase: se lee de Meta y se
@@ -19,40 +20,20 @@ import { WhatsAppApiError } from "@/lib/whatsapp/errors";
 // cualquiera con un id ajeno sacaría el archivo de OTRA clínica usando nuestro
 // token; con el messageId el filtro por clinicId (de la sesión) lo impide de
 // raíz, y encima pasa por la visibilidad del paciente del hilo.
+//
+// Parámetros (ws1-t11, visor de archivos del Inbox):
+//   ?i=N      qué adjunto del mensaje (0 por defecto).
+//   ?dl=1     botón «Descargar»: fuerza la descarga aunque el tipo se pueda pintar.
+//   ?probe=1  no transmite nada: solo dice si el archivo sigue en Meta, de qué
+//             tipo es y cuánto pesa. El visor lo pide antes de abrir un PDF para
+//             poder decir «caducó» en vez de enseñar un recuadro en blanco.
+// Qué tipo se sirve, en línea o descarga y con qué nombre: ../media-response.ts.
 
 export const dynamic = "force-dynamic";
 // Se transmiten videos: 10 s no alcanzan.
 export const maxDuration = 60;
 
 interface Params { params: Promise<{ messageId: string }> }
-
-/** Cabeceras que se copian de Meta tal cual: son las que hacen funcionar el `Range`. */
-const PASS_THROUGH_HEADERS = ["content-type", "content-length", "content-range", "accept-ranges"] as const;
-
-/**
- * Tipos que el navegador puede pintar EN LÍNEA sin riesgo. Todo lo demás
- * (un .html o un .svg mandado "como documento") se sirve como descarga: si se
- * pintara como página, correría con las cookies de nuestro origen. SVG queda
- * fuera a propósito: como `<img>` es inofensivo, abierto en pestaña no.
- */
-function canInline(mime: string): boolean {
-  const m = mime.toLowerCase();
-  if (m === "application/pdf") return true;
-  if (m.startsWith("image/")) return !m.includes("svg");
-  return m.startsWith("video/") || m.startsWith("audio/");
-}
-
-/** Nombre de archivo seguro para Content-Disposition (sin comillas ni saltos, con la variante UTF-8). */
-function contentDisposition(kind: "inline" | "attachment", filename: string | null): string {
-  if (!filename) return kind;
-  const ascii = filename.replace(/[^\x20-\x7e]/g, "_").replace(/["\\;]/g, "_").slice(0, 150);
-  // RFC 5987: encodeURIComponent deja pasar ' ( ) * y ahí no valen.
-  const utf8 = encodeURIComponent(filename.slice(0, 150)).replace(
-    /['()*]/g,
-    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
-  );
-  return `${kind}; filename="${ascii}"; filename*=UTF-8''${utf8}`;
-}
 
 export async function GET(req: NextRequest, props: Params) {
   const params = await props.params;
@@ -93,16 +74,10 @@ export async function GET(req: NextRequest, props: Params) {
 
     // 5) El adjunto pedido (?i=, 0 por defecto). Sin mediaId no hay nada que
     //    servir: los adjuntos que manda el panel llevan `url`, no `mediaId`.
-    const rawIndex = req.nextUrl.searchParams.get("i");
-    const index = rawIndex === null || rawIndex === "" ? 0 : Number(rawIndex);
-    const list = Array.isArray(message.attachments) ? message.attachments : [];
-    const att = Number.isInteger(index) && index >= 0 ? list[index] : undefined;
-    const rec = att && typeof att === "object" && !Array.isArray(att)
-      ? (att as { mediaId?: unknown; filename?: unknown })
-      : null;
-    const mediaId = rec && typeof rec.mediaId === "string" && rec.mediaId.length > 0 ? rec.mediaId : null;
-    if (!mediaId) return NextResponse.json({ error: "not_found" }, { status: 404 });
-    const filename = rec && typeof rec.filename === "string" && rec.filename.trim() ? rec.filename.trim() : null;
+    const stored = pickAttachment(message.attachments, req.nextUrl.searchParams.get("i"));
+    if (!stored) return NextResponse.json({ error: "not_found" }, { status: 404 });
+    const mediaId = stored.mediaId;
+    const download = req.nextUrl.searchParams.get("dl") === "1";
 
     const accessToken = message.thread.clinic.waAccessToken;
     if (!accessToken) {
@@ -116,6 +91,24 @@ export async function GET(req: NextRequest, props: Params) {
     //    ícono roto.
     const meta = await getWhatsAppMediaMeta(accessToken, mediaId);
     if (!meta) return NextResponse.json({ error: "expired" }, { status: 410 });
+
+    // 6b) Solo preguntar: el archivo existe, es de este tipo y pesa esto. No se
+    //     descarga nada de Meta (la consulta de arriba ya es toda la respuesta).
+    if (req.nextUrl.searchParams.get("probe") === "1") {
+      return NextResponse.json(
+        {
+          ok: true,
+          mime: resolveContentType({
+            upstream: null,
+            metaMime: meta.mimeType,
+            storedMime: stored.mime,
+            filename: stored.filename,
+          }),
+          size: meta.fileSize > 0 ? meta.fileSize : null,
+        },
+        { headers: { "cache-control": "private, max-age=300" } },
+      );
+    }
 
     // 7) Descarga desde Meta con el token (descifrado igual que en lib/whatsapp)
     //    y REENVIANDO el `Range` del navegador. El Range no es opcional: un
@@ -140,32 +133,22 @@ export async function GET(req: NextRequest, props: Params) {
     if (!upstream.ok) {
       // La URL de descarga es efímera (~5 min) y el archivo puede haber caducado
       // entre el paso 6 y este: mismo 410 para la UI.
-      if (upstream.status === 404 || upstream.status === 410) {
-        return NextResponse.json({ error: "expired" }, { status: 410 });
+      const failure = upstreamFailure(upstream.status);
+      if (failure.status === 502) {
+        console.error(`[whatsapp/media] Meta respondió ${upstream.status} al descargar ${mediaId}`);
       }
-      console.error(`[whatsapp/media] Meta respondió ${upstream.status} al descargar ${mediaId}`);
-      return NextResponse.json({ error: "upstream" }, { status: 502 });
+      return NextResponse.json({ error: failure.error }, { status: failure.status });
     }
 
     // 8) Se propaga el status tal cual (200 o 206 con su Content-Range) y se
     //    copian solo las cabeceras que hacen falta. private: es PHI, nunca en
     //    cachés compartidas.
-    const headers = new Headers();
-    for (const name of PASS_THROUGH_HEADERS) {
-      const value = upstream.headers.get(name);
-      if (value) headers.set(name, value);
-    }
-    // undici ya descomprimió el cuerpo si venía con Content-Encoding: el
-    // Content-Length de Meta sería el del comprimido y cortaría la respuesta.
-    if (upstream.headers.get("content-encoding")) headers.delete("content-length");
-    const contentType = headers.get("content-type") ?? meta.mimeType;
-    headers.set("content-type", contentType);
-    headers.set(
-      "content-disposition",
-      contentDisposition(canInline(contentType) ? "inline" : "attachment", filename),
-    );
-    headers.set("x-content-type-options", "nosniff");
-    headers.set("cache-control", "private, max-age=3600");
+    const headers = buildMediaHeaders({
+      upstream: upstream.headers,
+      metaMime: meta.mimeType,
+      stored,
+      download,
+    });
 
     return new Response(upstream.body, { status: upstream.status, headers });
   } catch (err) {

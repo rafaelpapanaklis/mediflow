@@ -1,0 +1,246 @@
+/* Visor de archivos del Inbox (media-viewer.tsx).
+   Se monta en <body>, fuera de .page del Inbox: aquí no existen los --ib-*.
+   Usa los tokens globales del panel (--brand, --ring, --dur-1, --ease) y, para
+   el fondo oscuro del visor, los suyos propios declarados aquí arriba. */
+
+.root {
+  --mv-backdrop: rgba(14, 13, 20, 0.94);
+  --mv-bar: rgba(14, 13, 20, 0.72);
+  --mv-ink: #fff;
+  --mv-ink-soft: rgba(255, 255, 255, 0.72);
+  --mv-hover: rgba(255, 255, 255, 0.14);
+  --mv-line: rgba(255, 255, 255, 0.22);
+  --mv-ring: 0 0 0 2px #fff;
+
+  position: fixed;
+  inset: 0;
+  /* Por encima de cajones y modales del panel (100–101) y del lightbox clínico (1000). */
+  z-index: 1100;
+  display: flex;
+  flex-direction: column;
+  background: var(--mv-backdrop);
+  color: var(--mv-ink);
+  font-family: var(--font-sans, system-ui, sans-serif);
+  font-size: 14px;
+  animation: mvFade var(--dur-1, 150ms) ease-out;
+}
+
+@keyframes mvFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* ── Barra superior ── */
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+  min-height: 56px;
+  padding: 8px 12px 8px 20px;
+  padding-top: max(8px, env(safe-area-inset-top));
+  background: var(--mv-bar);
+}
+.barTitle {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+}
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.counter {
+  flex: none;
+  font-size: 12.5px;
+  color: var(--mv-ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+.barActions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.iconBtn,
+.textBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 40px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--mv-ink);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background var(--dur-1, 150ms) var(--ease, ease);
+}
+.iconBtn { width: 40px; }
+.textBtn { padding: 0 12px; }
+.iconBtn:hover,
+.textBtn:hover { background: var(--mv-hover); }
+.iconBtn:focus-visible,
+.textBtn:focus-visible,
+.nav:focus-visible,
+.solidBtn:focus-visible,
+.ghostBtn:focus-visible { outline: none; box-shadow: var(--mv-ring); }
+
+/* ── Escenario ── */
+.stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  min-height: 0;
+  padding: 16px 72px 24px;
+  overflow: hidden;
+}
+.image,
+.video {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 4px;
+  opacity: 0;
+  transition: opacity var(--dur-1, 150ms) ease-out;
+}
+.image { object-fit: contain; user-select: none; }
+.video { background: #000; }
+.shown { opacity: 1; }
+
+/* Foto a tamaño real: se recorre desplazando. */
+.stageZoomed {
+  display: block;
+  padding: 0;
+  overflow: auto;
+}
+.stageZoomed .image {
+  display: block;
+  max-width: none;
+  max-height: none;
+  margin: 0 auto;
+  border-radius: 0;
+}
+
+.pdf {
+  width: min(100%, 1040px);
+  height: 100%;
+  border: 0;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--mv-ink-soft);
+  font-size: 13px;
+  pointer-events: none;
+}
+.spin { animation: mvSpin 0.9s linear infinite; }
+@keyframes mvSpin {
+  to { transform: rotate(360deg); }
+}
+
+.noticeWrap {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  pointer-events: none;
+}
+.noticeWrap > * { pointer-events: auto; }
+
+/* PDF en un navegador que no lo pinta dentro de la página. */
+.pdfFallback {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: 340px;
+  text-align: center;
+  color: var(--mv-ink-soft);
+}
+.pdfFallback b {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  color: var(--mv-ink);
+  font-size: 15px;
+  font-weight: 600;
+}
+.pdfFallbackActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.solidBtn,
+.ghostBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 42px;
+  padding: 0 16px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.solidBtn { background: #fff; color: #18181b; }
+.ghostBtn { color: var(--mv-ink); box-shadow: inset 0 0 0 1px var(--mv-line); }
+.ghostBtn:hover { background: var(--mv-hover); }
+
+/* ── Flechas ── */
+.nav {
+  position: absolute;
+  top: 50%;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-top: -22px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--mv-ink);
+  cursor: pointer;
+  transition: background var(--dur-1, 150ms) var(--ease, ease);
+}
+.nav:hover:not(:disabled) { background: rgba(255, 255, 255, 0.22); }
+.nav:disabled { opacity: 0.28; cursor: default; }
+.navPrev { left: 14px; }
+.navNext { right: 14px; }
+
+/* ── Celular: todo el alto, barra compacta, flechas abajo (se desliza con el dedo) ── */
+@media (max-width: 720px) {
+  .bar { min-height: 52px; padding-left: 14px; padding-right: 6px; }
+  .textBtn { width: 40px; padding: 0; }
+  .textBtn span { display: none; }
+  .stage { padding: 0 0 max(12px, env(safe-area-inset-bottom)); }
+  .image, .video { border-radius: 0; }
+  .pdf { width: 100%; border-radius: 0; }
+  .pdfFallback { padding: 0 20px; }
+  .nav { top: auto; bottom: max(16px, env(safe-area-inset-bottom)); margin-top: 0; background: rgba(0, 0, 0, 0.45); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .root { animation: none; }
+  .image, .video { transition: none; }
+  .spin { animation-duration: 2.4s; }
+}
