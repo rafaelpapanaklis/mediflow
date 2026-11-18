@@ -63,8 +63,11 @@ import { runMotor, runMotorFlow, type MotorInput, type MotorOutput } from "@/lib
 import {
   barberIaDisponible,
   cobrarIaBarber,
+  liberarReservaIaBarber,
+  reservarIaBarber,
   tarifaNotaVozMxn,
   tarifaRespuestaMxn,
+  type ReservaIaBarber,
 } from "@/lib/barber/saldo-ia";
 
 export * from "@/lib/barber/bot-core";
@@ -1143,6 +1146,17 @@ async function callClaude(args: {
   }
 }
 
+/**
+ * Lo que COMO MUCHO puede costar una llamada, en pesos, con la tarifa del
+ * dental: la entrada a 2 caracteres por token (a lo prudente: el español ronda
+ * 3,5–4 y el JSON 3; contar de más solo reserva de más unos segundos) y TODA la
+ * salida permitida, más un centavo (como `costoEstimadoCents` del dental).
+ */
+export function techoDeLlamadaMxn(model: string, caracteresDeEntrada: number): number {
+  const entrada = Math.max(0, Math.ceil((Number(caracteresDeEntrada) || 0) / 2));
+  return tarifaRespuestaMxn({ model, entrada, salida: MAX_OUTPUT_TOKENS }) + 0.01;
+}
+
 /** ¿Vale la pena reintentar UNA vez? Solo saturación o caída del proveedor. */
 function isRetryableAiError(error: string | null): boolean {
   return /^claude_(429|500|502|503|529)\b/.test(error ?? "");
@@ -1623,6 +1637,29 @@ async function runTurnInner(input: BarberBotTurnInput): Promise<BarberBotTurnRes
   let reply: string | null = null;
   let aiFailed = false;
 
+  // RESERVA ANTES DE CADA LLAMADA (la «H6» del dental, reserva-core.ts): con
+  // la fila del monedero bloqueada se aparta el TECHO de la llamada (entrada a
+  // 2 caracteres por token, de más, y toda la salida permitida). Si no
+  // alcanza no se llama: 20 mensajes a la vez con saldo para 2 → 2 por IA y el
+  // resto a una persona. Se sueltan en el finally, DESPUÉS de cobrar (antes
+  // dejaría un hueco en que no cuenta nada). Sin el SQL la reserva es vacía.
+  const reservas: ReservaIaBarber[] = [];
+  let sinSaldo = false;
+  const reservar = async (): Promise<boolean> => {
+    const caracteres = system.length + JSON.stringify(messages).length + JSON.stringify(tools).length;
+    const reserva = await reservarIaBarber({
+      barbershopId: shop.id,
+      costoEstimadoMxn: techoDeLlamadaMxn(model, caracteres),
+      concepto: "bot_respuesta",
+    });
+    if (!reserva) {
+      sinSaldo = true;
+      return false;
+    }
+    reservas.push(reserva);
+    return true;
+  };
+
   const ask = async (mustAnswer: boolean): Promise<AiTurn> => {
     const left = deadline - Date.now();
     const controller = new AbortController();
@@ -1642,75 +1679,82 @@ async function runTurnInner(input: BarberBotTurnInput): Promise<BarberBotTurnRes
     }
   };
 
-  for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
-    if (deadline - Date.now() <= 1500) break;
+  try {
+    for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
+      if (deadline - Date.now() <= 1500) break;
+      // Sin reserva no hay llamada. (El reintento de abajo usa la misma: una
+      // llamada que falla no trae tokens y no se cobra.)
+      if (!(await reservar())) break;
 
-    // En la última vuelta el modelo tiene que cerrar con palabras, no pedir
-    // otra consulta que ya no cabe.
-    const mustAnswer = round === MAX_TOOL_ROUNDS;
-    let turn = await ask(mustAnswer);
-    if (turn.error && isRetryableAiError(turn.error) && deadline - Date.now() > 5000) {
-      // Saturación o caída momentánea del proveedor: UN reintento.
-      await new Promise((resolve) => setTimeout(resolve, 700));
-      turn = await ask(mustAnswer);
-    }
+      // En la última vuelta el modelo tiene que cerrar con palabras, no pedir
+      // otra consulta que ya no cabe.
+      const mustAnswer = round === MAX_TOOL_ROUNDS;
+      let turn = await ask(mustAnswer);
+      if (turn.error && isRetryableAiError(turn.error) && deadline - Date.now() > 5000) {
+        // Saturación o caída momentánea del proveedor: UN reintento.
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        turn = await ask(mustAnswer);
+      }
 
-    // Tope diario: micros con la tarifa propia de barber (sin cambio).
-    costMicros += botTurnCostMicros({
-      model,
-      inputTokens: turn.inputTokens,
-      outputTokens: turn.outputTokens,
-      usdMxn: usdMxn(),
-    });
-    // Monedero: la tarifa del dental, llamada por llamada.
-    walletMxn += tarifaRespuestaMxn({ model, entrada: turn.inputTokens, salida: turn.outputTokens });
-
-    if (turn.error) {
-      console.error(`[barber/bot] Claude no respondió (${shopId}):`, turn.error);
-      aiFailed = true;
-      break;
-    }
-
-    const textOut = turn.blocks
-      .filter((b) => b.type === "text")
-      .map((b) => (b.text ?? "").trim())
-      .filter(Boolean)
-      .join("\n")
-      .trim();
-
-    const toolUses = turn.blocks.filter((b) => b.type === "tool_use");
-
-    if (toolUses.length === 0 || turn.stopReason !== "tool_use") {
-      reply = textOut || null;
-      break;
-    }
-
-    // El bloque del asistente vuelve TAL CUAL (con sus tool_use y, si los
-    // hay, sus bloques de razonamiento) o la API rechaza el tool_result.
-    messages.push({ role: "assistant", content: turn.blocks });
-
-    const results: unknown[] = [];
-    for (const use of toolUses) {
-      const outcome = await runTool(ctx, use.name ?? "", (use.input ?? {}) as Record<string, unknown>);
-      results.push({
-        type: "tool_result",
-        tool_use_id: use.id,
-        content: JSON.stringify(outcome),
+      // Tope diario: micros con la tarifa propia de barber (sin cambio).
+      costMicros += botTurnCostMicros({
+        model,
+        inputTokens: turn.inputTokens,
+        outputTokens: turn.outputTokens,
+        usdMxn: usdMxn(),
       });
+      // Monedero: la tarifa del dental, llamada por llamada.
+      walletMxn += tarifaRespuestaMxn({ model, entrada: turn.inputTokens, salida: turn.outputTokens });
+
+      if (turn.error) {
+        console.error(`[barber/bot] Claude no respondió (${shopId}):`, turn.error);
+        aiFailed = true;
+        break;
+      }
+
+      const textOut = turn.blocks
+        .filter((b) => b.type === "text")
+        .map((b) => (b.text ?? "").trim())
+        .filter(Boolean)
+        .join("\n")
+        .trim();
+
+      const toolUses = turn.blocks.filter((b) => b.type === "tool_use");
+
+      if (toolUses.length === 0 || turn.stopReason !== "tool_use") {
+        reply = textOut || null;
+        break;
+      }
+
+      // El bloque del asistente vuelve TAL CUAL (con sus tool_use y, si los
+      // hay, sus bloques de razonamiento) o la API rechaza el tool_result.
+      messages.push({ role: "assistant", content: turn.blocks });
+
+      const results: unknown[] = [];
+      for (const use of toolUses) {
+        const outcome = await runTool(ctx, use.name ?? "", (use.input ?? {}) as Record<string, unknown>);
+        results.push({
+          type: "tool_result",
+          tool_use_id: use.id,
+          content: JSON.stringify(outcome),
+        });
+      }
+      // TODOS los tool_result en UN SOLO mensaje de usuario.
+      messages.push({ role: "user", content: results });
+
+      // iniciar_flujo CEDE el turno al motor: no se gasta otra llamada.
+      if (ctx.effects.flow) break;
     }
-    // TODOS los tool_result en UN SOLO mensaje de usuario.
-    messages.push({ role: "user", content: results });
 
-    // iniciar_flujo CEDE el turno al motor: no se gasta otra llamada.
-    if (ctx.effects.flow) break;
-  }
-
-  // ── 8. Cobrar el gasto: tope diario de hoy + saldo del monedero ───
-  if (costMicros > 0) await addSpend(shopId, todayISO, costMicros);
-  if (walletMxn > 0) {
-    // Centavos enteros: la suma de flotantes no debe dejar 0.30000000000000004.
-    const costo = Math.round(walletMxn * 100) / 100;
-    await chargeWallet(shop, costo, "bot_respuesta", input.inboundWamid || input.inboundId || "");
+    // ── 8. Cobrar el gasto: tope diario de hoy + saldo del monedero ───
+    if (costMicros > 0) await addSpend(shopId, todayISO, costMicros);
+    if (walletMxn > 0) {
+      // Centavos enteros: la suma de flotantes no debe dejar 0.30000000000000004.
+      const costo = Math.round(walletMxn * 100) / 100;
+      await chargeWallet(shop, costo, "bot_respuesta", input.inboundWamid || input.inboundId || "");
+    }
+  } finally {
+    for (const reserva of reservas) await liberarReservaIaBarber(reserva);
   }
 
   // El modelo detectó que quiere cita (o moverla, o cancelarla): lo demás
@@ -1731,8 +1775,12 @@ async function runTurnInner(input: BarberBotTurnInput): Promise<BarberBotTurnRes
       shopId,
       phone,
       abilities.handoff,
-      aiFailed ? "aiUnavailable" : "handoff",
-      aiFailed ? "El bot no pudo responder" : "El bot no supo qué contestar",
+      sinSaldo ? "sinSaldo" : aiFailed ? "aiUnavailable" : "handoff",
+      sinSaldo
+        ? "Se acabó el Saldo IA"
+        : aiFailed
+          ? "El bot no pudo responder"
+          : "El bot no supo qué contestar",
       ctx.effects,
     );
   }
