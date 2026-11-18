@@ -247,6 +247,8 @@ export function parseConfirmSummary(
 
 export function yesNo(text: string): "si" | "no" | null {
   const n = plain(text);
+  // Un «sí» de verdad es corto. «sí pero a las 6» es OTRA petición, no una confirmación.
+  if (!n || n.split(" ").length > 3) return null;
   if (/^(si+|sip|simon|sale|va|ok|okay|claro|dale|correcto|confirmo|confirmar|de acuerdo|por favor|porfa|esta bien|adelante|perfecto|aja)\b/.test(n)) return "si";
   if (/^(no+|nel|nop|nope|mejor no|cancela|cancelar|dejalo|olvidalo|nada)\b/.test(n)) return "no";
   return null;

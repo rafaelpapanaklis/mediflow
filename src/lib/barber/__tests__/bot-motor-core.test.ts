@@ -90,6 +90,9 @@ describe("intención", () => {
     assert.equal(yesNo("ok"), "si");
     assert.equal(yesNo("mejor no"), "no");
     assert.equal(yesNo("el jueves"), null);
+    assert.equal(yesNo("sí pero a las 6"), null, "una frase larga no confirma nada");
+    assert.equal(yesNo("no sé qué corte quiero"), null);
+    assert.equal(yesNo("claro que sí"), "si");
   });
 });
 
