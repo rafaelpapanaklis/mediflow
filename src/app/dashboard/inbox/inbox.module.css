@@ -35,10 +35,10 @@
   --ib-brand-border: #c4b5fd;
   --ib-brand-border-soft: #ddd6fe;
   --ib-brand-hover-bg: #f6f2ff;
-  --ib-selected: #f5f1fe;      /* fila seleccionada */
+  --ib-selected: #f0f0f2;      /* fila seleccionada: gris neutro (antes lila) */
   --ib-chip-hover-bg: #faf9ff;
   --ib-bubble-in-bg: #fff;
-  --ib-bubble-in-fg: #27272a;
+  --ib-bubble-in-fg: #111b21;
   --ib-bubble-bot-bg: #ede9fe;
   --ib-bubble-bot-fg: #3b0764;
   --ib-bubble-bot-meta: #8b7bb0;
@@ -69,23 +69,54 @@
   --ib-green-border: #dcfce7;
   --ib-green-dot: #22c55e;
   --ib-check: #60a5fa;         /* palomitas en burbujas suaves */
-  --ib-read: #1d4ed8;          /* leído: azul saturado, distinto de entregado */
+  --ib-read: #1f8fd6;          /* leído: palomitas azules, distintas de las grises de entregado */
   --ib-composer-border: #e6e4ec;
   --ib-shadow-card: 0 8px 24px rgba(24, 24, 27, 0.08);
   --ib-shadow-btn: 0 2px 8px rgba(124, 58, 237, 0.3);
   --ib-shadow-compose: 0 2px 10px rgba(124, 58, 237, 0.35);
   --ib-shadow-seg: 0 1px 2px rgba(24, 24, 27, 0.08);
-  --ib-shadow-bubble: 0 1px 1px rgba(24, 24, 27, 0.05);
+  --ib-shadow-bubble: 0 1px 0.5px rgba(11, 20, 26, 0.13);
   --ib-shadow-staff: 0 2px 6px rgba(124, 58, 237, 0.25);
   --ib-shadow-fab: 0 10px 24px rgba(124, 58, 237, 0.4);
   --ib-seg-active-bg: #fff;
   --ib-avatar-border: #fff;    /* aro del badge de canal */
+  /* ── Estilo WhatsApp (ws1-t9, mockup A que aprobó Rafael el 17-nov-2026) ──
+     Verde = la conversación (burbuja saliente, no leídos, enviar).
+     Violeta = lo del panel y lo automático (Componer, Resolver, DaleBot). */
+  --ib-side: #f8f8f9;               /* menú izquierdo, más ligero que la lista */
+  --ib-side-hover: #efeff1;
+  --ib-wall: #efe9df;               /* tapiz del chat */
+  --ib-wall-img: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240' viewBox='0 0 240 240'%3E%3Cg fill='none' stroke='rgb(122,100,62)' stroke-opacity='.1' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath transform='translate(16 14) rotate(-12 10 12)' d='M7 3c-2.2 0-4 1.8-4 4 0 2 .6 3.4 1 5 .5 2 .6 4.5 1 6.5.2 1 .6 1.5 1.2 1.5.8 0 1-.8 1.2-2 .3-1.8.6-4 2.6-4s2.3 2.2 2.6 4c.2 1.2.4 2 1.2 2 .6 0 1-.5 1.2-1.5.4-2 .5-4.5 1-6.5.4-1.6 1-3 1-5 0-2.2-1.8-4-4-4-1.6 0-2.4 1-3 1s-1.4-1-3-1z'/%3E%3Cpath transform='translate(146 124) rotate(14 10 12)' d='M7 3c-2.2 0-4 1.8-4 4 0 2 .6 3.4 1 5 .5 2 .6 4.5 1 6.5.2 1 .6 1.5 1.2 1.5.8 0 1-.8 1.2-2 .3-1.8.6-4 2.6-4s2.3 2.2 2.6 4c.2 1.2.4 2 1.2 2 .6 0 1-.5 1.2-1.5.4-2 .5-4.5 1-6.5.4-1.6 1-3 1-5 0-2.2-1.8-4-4-4-1.6 0-2.4 1-3 1s-1.4-1-3-1z'/%3E%3Ccircle cx='96' cy='30' r='5'/%3E%3Ccircle cx='212' cy='62' r='2.5'/%3E%3Cpath d='M190 14v12M184 20h12'/%3E%3Cpath d='M48 94q12 12 24 0'/%3E%3Cpath d='M110 82q6-6 12 0t12 0'/%3E%3Cg transform='translate(104 176) rotate(-28)'%3E%3Cpath d='M0 0h30'/%3E%3Crect x='30' y='-4' width='13' height='8' rx='2'/%3E%3C/g%3E%3Crect x='18' y='160' width='22' height='19' rx='3'/%3E%3Cpath d='M18 167h22M25 157v5M33 157v5'/%3E%3Cpath d='M196 176h20a4 4 0 0 1 4 4v9a4 4 0 0 1-4 4h-10l-6 5v-5h-4a4 4 0 0 1-4-4v-9a4 4 0 0 1 4-4z'/%3E%3Ccircle cx='70' cy='150' r='1.6'/%3E%3Ccircle cx='170' cy='96' r='1.6'/%3E%3Ccircle cx='30' cy='72' r='1.6'/%3E%3Cpath d='M226 126v10M221 131h10'/%3E%3Cpath d='M78 212q8-8 16 0'/%3E%3C/g%3E%3C/svg%3E");
+  --ib-bubble-out-bg: #d9f6cf;
+  --ib-bubble-out-fg: #111b21;
+  --ib-bubble-meta: rgba(17, 27, 33, 0.62);   /* hora dentro de la burbuja */
+  --ib-tick: #7d8a80;               /* palomita gris: enviado / entregado */
+  --ib-unsup-bg: rgba(255, 255, 255, 0.62);
+  --ib-unsup-border: #c9c1b2;
+  --ib-wa: #0c8551;                 /* globito de no leídos y botón de enviar */
+  --ib-wa-hover: #0a6b41;
+  --ib-wa-soft: #e2f4e8;
+  --ib-wa-ink: #0a6b41;
+  --ib-sys-bg: rgba(255, 255, 255, 0.95);     /* avisos de sistema sobre el tapiz */
+  --ib-sys-fg: #4b5157;
+  --ib-shadow-sys: 0 1px 1px rgba(11, 20, 26, 0.1);
+  --ib-note-bg: #fff7d6;            /* nota interna, sobre el tapiz */
+  --ib-bar: #f4f3f0;                /* barra de escribir */
+  --ib-bar-line: #e4e0d8;
+  --ib-bar-track: #e8e6e1;
+  --ib-capsule: #fff;
+  --ib-tone-0-bg: #e6e0f5; --ib-tone-0-fg: #4c3a85;
+  --ib-tone-1-bg: #dcebe3; --ib-tone-1-fg: #2f5d47;
+  --ib-tone-2-bg: #f3e3d3; --ib-tone-2-fg: #7a4a1e;
+  --ib-tone-3-bg: #dde7f3; --ib-tone-3-fg: #2f4f7a;
+  --ib-tone-4-bg: #f1dfe4; --ib-tone-4-fg: #7a3048;
+  --ib-tone-5-bg: #e5e5e8; --ib-tone-5-fg: #3f3f46;
 
   display: grid;
-  /* minmax(0, …) en las dos pistas fijas: 264+384 eran 648 px innegociables, así
+  /* minmax(0, …) en las dos pistas fijas: 232+392 (antes 264+384) eran px innegociables, así
      que con un contenedor por debajo de eso el grid pedía más de lo que había.
      Con el mínimo en 0 nadie pide de más y el reparto sigue igual cuando sobra. */
-  grid-template-columns: minmax(0, 264px) minmax(0, 384px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 232px) minmax(0, 392px) minmax(0, 1fr);
   /* Fallback 100vh para browsers viejos; 100dvh evita el bottom bar de
      iOS Safari que comía 80px del viewport en mobile. */
   height: calc(100vh - 64px);
@@ -124,7 +155,7 @@
   --ib-brand-border: rgba(124, 58, 237, 0.5);
   --ib-brand-border-soft: rgba(124, 58, 237, 0.4);
   --ib-brand-hover-bg: rgba(124, 58, 237, 0.12);
-  --ib-selected: rgba(124, 58, 237, 0.14);
+  --ib-selected: rgba(255, 255, 255, 0.07);
   --ib-chip-hover-bg: rgba(124, 58, 237, 0.08);
   --ib-bubble-in-bg: var(--bg-elev-2);
   --ib-bubble-in-fg: var(--text-1);
@@ -154,13 +185,36 @@
   --ib-green-2: #86efac;
   --ib-green-bg: rgba(34, 197, 94, 0.12);
   --ib-green-border: rgba(34, 197, 94, 0.35);
-  --ib-read: #93c5fd;          /* en oscuro el azul saturado se apaga */
+  --ib-read: #53bdeb;          /* en oscuro el azul saturado se apaga */
   --ib-composer-border: var(--border-soft);
   --ib-shadow-card: 0 8px 24px rgba(0, 0, 0, 0.35);
   --ib-shadow-seg: 0 1px 2px rgba(0, 0, 0, 0.4);
   --ib-shadow-bubble: none;
   --ib-seg-active-bg: var(--bg-elev);
   --ib-avatar-border: var(--bg-elev);
+  --ib-side: var(--bg);
+  --ib-side-hover: var(--bg-hover);
+  --ib-wall: var(--bg);
+  --ib-wall-img: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240' viewBox='0 0 240 240'%3E%3Cg fill='none' stroke='rgb(255,255,255)' stroke-opacity='.045' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath transform='translate(16 14) rotate(-12 10 12)' d='M7 3c-2.2 0-4 1.8-4 4 0 2 .6 3.4 1 5 .5 2 .6 4.5 1 6.5.2 1 .6 1.5 1.2 1.5.8 0 1-.8 1.2-2 .3-1.8.6-4 2.6-4s2.3 2.2 2.6 4c.2 1.2.4 2 1.2 2 .6 0 1-.5 1.2-1.5.4-2 .5-4.5 1-6.5.4-1.6 1-3 1-5 0-2.2-1.8-4-4-4-1.6 0-2.4 1-3 1s-1.4-1-3-1z'/%3E%3Cpath transform='translate(146 124) rotate(14 10 12)' d='M7 3c-2.2 0-4 1.8-4 4 0 2 .6 3.4 1 5 .5 2 .6 4.5 1 6.5.2 1 .6 1.5 1.2 1.5.8 0 1-.8 1.2-2 .3-1.8.6-4 2.6-4s2.3 2.2 2.6 4c.2 1.2.4 2 1.2 2 .6 0 1-.5 1.2-1.5.4-2 .5-4.5 1-6.5.4-1.6 1-3 1-5 0-2.2-1.8-4-4-4-1.6 0-2.4 1-3 1s-1.4-1-3-1z'/%3E%3Ccircle cx='96' cy='30' r='5'/%3E%3Ccircle cx='212' cy='62' r='2.5'/%3E%3Cpath d='M190 14v12M184 20h12'/%3E%3Cpath d='M48 94q12 12 24 0'/%3E%3Cpath d='M110 82q6-6 12 0t12 0'/%3E%3Cg transform='translate(104 176) rotate(-28)'%3E%3Cpath d='M0 0h30'/%3E%3Crect x='30' y='-4' width='13' height='8' rx='2'/%3E%3C/g%3E%3Crect x='18' y='160' width='22' height='19' rx='3'/%3E%3Cpath d='M18 167h22M25 157v5M33 157v5'/%3E%3Cpath d='M196 176h20a4 4 0 0 1 4 4v9a4 4 0 0 1-4 4h-10l-6 5v-5h-4a4 4 0 0 1-4-4v-9a4 4 0 0 1 4-4z'/%3E%3Ccircle cx='70' cy='150' r='1.6'/%3E%3Ccircle cx='170' cy='96' r='1.6'/%3E%3Ccircle cx='30' cy='72' r='1.6'/%3E%3Cpath d='M226 126v10M221 131h10'/%3E%3Cpath d='M78 212q8-8 16 0'/%3E%3C/g%3E%3C/svg%3E");
+  --ib-bubble-in-fg: var(--text-1);
+  --ib-bubble-out-bg: #134d37;
+  --ib-bubble-out-fg: #e9edef;
+  --ib-bubble-meta: rgba(233, 237, 239, 0.62);
+  --ib-tick: rgba(233, 237, 239, 0.55);
+  --ib-unsup-bg: transparent;
+  --ib-unsup-border: var(--border-soft);
+  --ib-wa: #15935c;
+  --ib-wa-hover: #1aa568;
+  --ib-wa-soft: rgba(34, 197, 94, 0.16);
+  --ib-wa-ink: #86efac;
+  --ib-sys-bg: var(--bg-elev-2);
+  --ib-sys-fg: var(--text-2);
+  --ib-shadow-sys: none;
+  --ib-note-bg: rgba(217, 119, 6, 0.14);
+  --ib-bar: var(--bg-elev);
+  --ib-bar-line: var(--border-soft);
+  --ib-bar-track: var(--bg-elev-2);
+  --ib-capsule: var(--bg-elev-2);
 }
 
 @keyframes ibPulse {
@@ -170,7 +224,7 @@
 
 /* ═══ Col 1: Sidebar del Inbox ═══ */
 .sidebar {
-  background: var(--ib-surface);
+  background: var(--ib-side);
   border-right: 1px solid var(--ib-border);
   display: flex;
   flex-direction: column;
@@ -179,7 +233,7 @@
   overflow: hidden;
 }
 .sidebarTop {
-  padding: 16px 14px 0;
+  padding: 18px 12px 0;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -187,93 +241,95 @@
 .brandRow {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 0 4px;
-  font-size: 15px;
-  font-weight: 700;
+  gap: 9px;
+  padding: 2px 10px 0;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 .brandIcon {
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
-  background: var(--ib-brand-soft-2);
   display: grid;
   place-items: center;
   color: var(--ib-brand);
   flex-shrink: 0;
 }
+/* «Componer» deja de ser el botón morado sólido: violeta suave, para que el
+   menú pese menos que la conversación (mockup A). */
 .composeBtn {
   display: flex;
   align-items: center;
-  justify-content: center;
   gap: 8px;
-  background: var(--ib-brand);
-  color: #fff;
+  height: 38px;
+  background: var(--ib-brand-soft);
+  color: var(--ib-brand-ink);
   border: none;
-  border-radius: 12px;
-  padding: 10px;
+  border-radius: 10px;
+  padding: 0 10px 0 12px;
   font-size: 13.5px;
   font-weight: 600;
   font-family: inherit;
   cursor: pointer;
-  box-shadow: var(--ib-shadow-compose);
-  transition: background var(--dur-1) var(--ease), transform var(--dur-1) var(--ease);
+  transition: background var(--dur-1) var(--ease);
 }
-.composeBtn:hover { background: var(--ib-brand-hover); }
-.composeBtn:active { transform: scale(0.98); }
+.composeBtn:hover { background: var(--ib-brand-soft-2); }
 .composeBtn:focus-visible { outline: none; box-shadow: var(--ring); }
 .composeBtn kbd {
-  background: rgba(255, 255, 255, 0.22);
-  border-radius: 6px;
-  padding: 1px 7px;
+  margin-left: auto;
+  min-width: 20px;
+  background: color-mix(in srgb, var(--ib-brand) 12%, transparent);
+  border-radius: 5px;
+  padding: 3px 6px;
   font-size: 11px;
   font-weight: 600;
+  line-height: 1;
+  text-align: center;
   font-family: inherit;
 }
 .sidebarScroll {
   flex: 1;
   overflow-y: auto;
-  padding: 6px 14px 12px;
+  padding: 4px 12px 12px;
   display: flex;
   flex-direction: column;
 }
 .groupLabel {
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  color: var(--ib-text-4);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ib-text-3);
   padding: 0 10px;
-  margin: 16px 0 6px;
+  margin: 18px 0 4px;
 }
-.navGroup { display: flex; flex-direction: column; gap: 2px; }
+.navGroup { display: flex; flex-direction: column; gap: 1px; }
 .navItem {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 10px;
-  border-radius: 10px;
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: 8px;
   border: none;
   background: transparent;
   color: var(--ib-text-2);
   font-size: 13.5px;
-  font-weight: 500;
+  font-weight: 400;
   font-family: inherit;
   cursor: pointer;
   width: 100%;
   text-align: left;
   transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
 }
-.navItem:hover { background: var(--ib-hover-2); }
-.navItem:focus-visible { outline: none; box-shadow: var(--ring); }
-.navItemActive {
-  background: var(--ib-brand-soft);
-  color: var(--ib-brand-ink);
+.navItem:hover { background: var(--ib-side-hover); }
+.navItemActive,
+.navItemActive:hover {
+  background: var(--ib-surface);
+  color: var(--ib-text-1);
   font-weight: 600;
+  box-shadow: 0 0 0 1px var(--ib-border);
 }
-.navItemActive:hover { background: var(--ib-brand-soft); }
-.navIcon { display: grid; place-items: center; flex-shrink: 0; color: inherit; }
-.navDot { width: 8px; height: 8px; border-radius: 999px; flex-shrink: 0; background: var(--mf-ch-color); }
+.navItem:focus-visible { outline: none; box-shadow: var(--ring); }
+.navIcon { display: grid; place-items: center; flex-shrink: 0; color: var(--ib-text-3); }
+.navItemActive .navIcon { color: var(--ib-brand); }
+.navDot { width: 7px; height: 7px; margin: 0 5px; border-radius: 999px; flex-shrink: 0; background: var(--mf-ch-color); }
 .navLabel {
   flex: 1;
   min-width: 0;
@@ -281,23 +337,10 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.navCount { font-size: 11.5px; font-weight: 600; color: var(--ib-text-3); }
-.navBadge {
-  background: var(--ib-brand);
-  color: #fff;
-  font-size: 11px;
-  font-weight: 700;
-  border-radius: 999px;
-  padding: 1px 8px;
-}
-.navBadgeAmber {
-  background: var(--ib-amber-bg-2);
-  color: var(--ib-amber);
-  font-size: 11px;
-  font-weight: 700;
-  border-radius: 999px;
-  padding: 1px 8px;
-}
+.navCount { font-size: 12px; font-weight: 500; color: var(--ib-text-3); }
+/* Sin leer: el número en verde, como en la lista (ya no es un globo morado). */
+.navBadge { font-size: 12px; font-weight: 600; color: var(--ib-wa-ink); }
+.navBadgeAmber { font-size: 12px; font-weight: 600; color: var(--ib-amber); }
 .userBlock {
   border-top: 1px solid var(--ib-border);
   padding: 12px 14px;
@@ -306,13 +349,11 @@
   gap: 10px;
 }
 .userAvatar {
-  width: 36px;
-  height: 36px;
+  width: 34px;
+  height: 34px;
   border-radius: 999px;
-  background: linear-gradient(135deg, #8b5cf6, #6d28d9);
-  color: #fff;
   font-size: 12.5px;
-  font-weight: 700;
+  font-weight: 600;
   display: grid;
   place-items: center;
   flex-shrink: 0;
@@ -327,6 +368,15 @@
 }
 .userRole { font-size: 11.5px; color: var(--ib-text-3); }
 
+/* Avatares: iniciales en tinta sobre un tinte suave (antes, blanco sobre
+   degradado). El tono lo elige inbox-client por nombre, siempre el mismo. */
+.tone0 { background: var(--ib-tone-0-bg); color: var(--ib-tone-0-fg); }
+.tone1 { background: var(--ib-tone-1-bg); color: var(--ib-tone-1-fg); }
+.tone2 { background: var(--ib-tone-2-bg); color: var(--ib-tone-2-fg); }
+.tone3 { background: var(--ib-tone-3-bg); color: var(--ib-tone-3-fg); }
+.tone4 { background: var(--ib-tone-4-bg); color: var(--ib-tone-4-fg); }
+.tone5 { background: var(--ib-tone-5-bg); color: var(--ib-tone-5-fg); }
+
 /* ═══ Col 2: Lista ═══ */
 .listCol {
   background: var(--ib-surface);
@@ -338,21 +388,21 @@
   overflow: hidden;
 }
 .listHeader {
-  padding: 16px 16px 0;
+  padding: 16px 12px 0;
   display: flex;
   flex-direction: column;
   gap: 10px;
   flex-shrink: 0;
 }
-.listTitleRow { display: flex; align-items: center; gap: 8px; }
-.listTitleBox { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
-.listTitle { font-size: 16.5px; font-weight: 700; letter-spacing: -0.01em; }
-.listSub { font-size: 11.5px; color: var(--ib-text-4); }
+.listTitleRow { display: flex; align-items: center; gap: 6px; padding-left: 4px; }
+.listTitleBox { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.listTitle { font-size: 20px; font-weight: 600; letter-spacing: -0.015em; line-height: 1.2; }
+.listSub { font-size: 12.5px; color: var(--ib-text-3); }
 .filterBtn {
-  width: 32px;
-  height: 32px;
-  border: 1px solid var(--ib-border-2);
-  border-radius: 9px;
+  width: 36px;
+  height: 36px;
+  border: none;
+  border-radius: 999px;
   background: transparent;
   display: grid;
   place-items: center;
@@ -361,11 +411,11 @@
   flex-shrink: 0;
   transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
 }
-.filterBtn:hover { background: var(--ib-hover-3); }
+.filterBtn:hover { background: var(--ib-hover-2); }
 .filterBtn:focus-visible { outline: none; box-shadow: var(--ring); }
-.filterBtnActive {
+.filterBtnActive,
+.filterBtnActive:hover {
   background: var(--ib-brand-soft);
-  border-color: var(--ib-brand-border);
   color: var(--ib-brand-ink);
 }
 
@@ -398,8 +448,8 @@
   background: var(--ib-surface);
   border: 1px solid var(--ib-red-border);
   color: var(--ib-red-deep);
-  border-radius: 8px;
-  padding: 5px 10px;
+  border-radius: 999px;
+  padding: 5px 11px;
   font-size: 11.5px;
   font-weight: 700;
   flex-shrink: 0;
@@ -408,57 +458,63 @@
 .searchWrap { position: relative; }
 .searchIcon {
   position: absolute;
-  left: 11px;
+  left: 14px;
   top: 50%;
   transform: translateY(-50%);
-  color: var(--ib-text-4);
+  color: var(--ib-text-3);
   pointer-events: none;
 }
 .searchInput {
   width: 100%;
+  height: 38px;
   border: none;
   outline: none;
   background: var(--ib-input);
-  border-radius: 10px;
-  padding: 8px 12px 8px 34px;
-  font-size: 12.5px;
+  border-radius: 999px;
+  padding: 0 14px 0 38px;
+  font-size: 13.5px;
   color: var(--ib-text-1);
   font-family: inherit;
-  transition: box-shadow var(--dur-1) var(--ease);
+  text-overflow: ellipsis;
+  transition: box-shadow var(--dur-1) var(--ease), background var(--dur-1) var(--ease);
 }
-.searchInput::placeholder { color: var(--ib-text-4); }
-.searchInput:focus { box-shadow: var(--ring); }
+.searchInput::placeholder { color: var(--ib-text-3); opacity: 1; }
+.searchInput:focus { background: var(--ib-surface); box-shadow: var(--ring); }
 
+/* Todos / Míos / Sin asignar: píldoras sueltas en vez del riel segmentado; la
+   elegida va en verde suave, como los filtros de una lista de chats. */
 .segmented {
   display: flex;
-  background: var(--ib-track);
-  border-radius: 10px;
-  padding: 3px;
-  gap: 2px;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 .segment {
-  flex: 1;
-  text-align: center;
-  padding: 5px 0;
-  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
   border: none;
-  background: transparent;
-  font-size: 12px;
-  font-weight: 600;
+  background: var(--ib-input);
+  font-size: 13px;
+  font-weight: 500;
   font-family: inherit;
-  color: var(--ib-text-3);
+  color: var(--ib-text-2b);
   cursor: pointer;
   white-space: nowrap;
   transition: color var(--dur-1) var(--ease), background var(--dur-1) var(--ease);
 }
-.segment:hover { color: var(--ib-text-2); }
+.segment:hover { color: var(--ib-text-1); }
 .segment:focus-visible { outline: none; box-shadow: var(--ring); }
-.segmentActive {
-  background: var(--ib-seg-active-bg);
-  box-shadow: var(--ib-shadow-seg);
-  color: var(--ib-text-1);
+.segmentCount { color: var(--ib-text-3); font-variant-numeric: tabular-nums; }
+.segmentActive,
+.segmentActive:hover {
+  background: var(--ib-wa-soft);
+  color: var(--ib-wa-ink);
+  font-weight: 600;
 }
-.segmentActive:hover { color: var(--ib-text-1); }
+.segmentActive .segmentCount { color: inherit; }
 
 .chipsRow {
   display: flex;
@@ -471,12 +527,13 @@
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  border: 1px solid var(--ib-border-3);
+  gap: 6px;
+  height: 26px;
+  border: 1px solid var(--ib-border-2);
   border-radius: 999px;
-  padding: 4px 11px;
-  font-size: 11.5px;
-  font-weight: 600;
+  padding: 0 10px 0 9px;
+  font-size: 12.5px;
+  font-weight: 400;
   font-family: inherit;
   background: transparent;
   color: var(--ib-text-2b);
@@ -485,12 +542,14 @@
   flex-shrink: 0;
   transition: border-color var(--dur-1) var(--ease), background var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
 }
-.chip:hover { border-color: var(--ib-brand-border); background: var(--ib-chip-hover-bg); }
+.chip:hover { color: var(--ib-text-1); border-color: var(--ib-text-4); }
 .chip:focus-visible { outline: none; box-shadow: var(--ring); }
-.chipActive {
-  background: var(--ib-brand-soft);
-  border-color: var(--ib-brand-border);
-  color: var(--ib-brand-ink);
+.chipActive,
+.chipActive:hover {
+  background: var(--ib-wa-soft);
+  border-color: transparent;
+  color: var(--ib-wa-ink);
+  font-weight: 600;
 }
 .chipDot { width: 7px; height: 7px; border-radius: 999px; flex-shrink: 0; }
 
@@ -505,14 +564,15 @@
   align-items: center;
 }
 
-/* Fila de conversación (div[role=button]: lleva la X de archivar dentro) */
+/* Fila de conversación (div[role=button]: lleva la X de archivar dentro).
+   Como una lista de chats: la raya separadora nace después del avatar. */
 .row {
   position: relative;
   display: flex;
+  align-items: center;
   gap: 12px;
-  padding: 11px 16px;
+  padding: 0 12px 0 14px;
   border: none;
-  border-bottom: 1px solid var(--ib-hairline);
   background: transparent;
   width: 100%;
   text-align: left;
@@ -529,13 +589,13 @@
 .rowRemove {
   position: absolute;
   top: 8px;
-  right: 12px;
+  right: 8px;
   width: 24px;
   height: 24px;
   display: grid;
   place-items: center;
   border: none;
-  border-radius: 6px;
+  border-radius: 999px;
   background: transparent;
   color: var(--ib-text-3);
   cursor: pointer;
@@ -549,20 +609,18 @@
 .rowRemove:focus-visible { outline: none; box-shadow: var(--ring); opacity: 1; pointer-events: auto; }
 .row:hover .rowTime,
 .row:hover .rowWait { opacity: 0; }
+/* Elegida: gris neutro, sin la barra morada de antes. */
 .rowSelected,
-.rowSelected:hover {
-  background: var(--ib-selected);
-  box-shadow: inset 3px 0 0 var(--ib-brand);
-}
+.rowSelected:hover { background: var(--ib-selected); }
 .rowSnoozed { opacity: 0.65; }
-.avatarWrap { position: relative; flex-shrink: 0; align-self: flex-start; }
+.avatarWrap { position: relative; flex-shrink: 0; }
 .avatar {
-  width: 44px;
-  height: 44px;
+  width: 46px;
+  height: 46px;
   border-radius: 999px;
-  color: #fff;
-  font-size: 14px;
-  font-weight: 700;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
   display: grid;
   place-items: center;
 }
@@ -585,57 +643,58 @@
   display: flex;
   flex-direction: column;
   gap: 3px;
+  padding: 11px 0 12px;
+  border-bottom: 1px solid var(--ib-hairline);
 }
-.rowTop { display: flex; align-items: center; gap: 8px; }
+.rowTop { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .rowName {
   flex: 1;
   min-width: 0;
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 14.5px;
+  font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.rowUnread .rowName { font-weight: 700; }
+.rowUnread .rowName { font-weight: 600; }
 .rowTime {
-  font-size: 11px;
-  color: var(--ib-text-4);
+  font-size: 12px;
+  color: var(--ib-text-3);
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   gap: 3px;
   transition: opacity var(--dur-1) var(--ease);
 }
+.rowUnread .rowTime { color: var(--ib-wa-ink); font-weight: 600; }
 .rowWait {
   display: inline-flex;
   align-items: center;
   gap: 3px;
   color: var(--ib-red);
-  font-size: 11px;
-  font-weight: 700;
+  font-size: 12px;
+  font-weight: 600;
   flex-shrink: 0;
   transition: opacity var(--dur-1) var(--ease);
 }
-.rowBottom { display: flex; align-items: center; gap: 8px; }
+.rowBottom { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 20px; }
 .rowPreview {
   flex: 1;
   min-width: 0;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--ib-text-3);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .rowUnread .rowPreview { color: var(--ib-text-2); }
-.rowCheck { display: inline-flex; flex-shrink: 0; color: var(--ib-green-2); }
+.rowCheck { display: inline-flex; flex-shrink: 0; margin-right: -4px; color: var(--ib-tick); }
 .tagPill {
-  background: var(--ib-brand-soft-2);
+  background: var(--ib-brand-soft);
   color: var(--ib-brand-ink);
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  border-radius: 6px;
   padding: 2px 7px;
   white-space: nowrap;
   flex-shrink: 0;
@@ -644,28 +703,34 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 10.5px;
-  font-weight: 700;
-  border-radius: 999px;
-  padding: 2px 7px;
+  height: 20px;
+  font-size: 11px;
+  font-weight: 500;
+  border-radius: 6px;
+  padding: 0 7px;
   white-space: nowrap;
   flex-shrink: 0;
 }
-.stateChipAmber { background: var(--ib-amber-bg-2); color: var(--ib-amber); }
-.stateChipTeal { background: var(--ib-teal-bg); color: var(--ib-teal-deep); }
-.stateChipViolet { background: var(--ib-brand-soft-2); color: var(--ib-brand-ink); }
-.unreadPill {
-  min-width: 18px;
-  height: 18px;
+.stateChipAmber { background: var(--ib-amber-bg-2); color: var(--ib-amber-deep); }
+/* Lo automático (el bot) es lo único que va en violeta. */
+.stateChipBot { background: var(--ib-brand-soft); color: var(--ib-brand-ink); }
+/* A quién está asignada: sus iniciales en chico (el nombre va en el title). */
+.rowAssignee {
+  width: 20px;
+  height: 20px;
   border-radius: 999px;
-  background: var(--ib-brand);
-  color: #fff;
-  font-size: 10.5px;
-  font-weight: 700;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0 5px;
+  font-size: 9.5px;
+  font-weight: 600;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+/* No leída: el globito verde. Sin número: la lista no trae cuántos faltan. */
+.unreadPill {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--ib-wa);
   flex-shrink: 0;
 }
 
@@ -702,89 +767,103 @@
   overflow: hidden;
 }
 .convHeader {
-  min-height: 64px;
+  min-height: 60px;
   min-width: 0;
   background: var(--ib-surface);
-  border-bottom: 1px solid var(--ib-border-conv);
+  border-bottom: 1px solid var(--ib-border);
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 0 20px;
+  padding: 0 10px 0 16px;
   flex-shrink: 0;
 }
 .convAvatar {
   width: 40px;
   height: 40px;
   border-radius: 999px;
-  color: #fff;
-  font-size: 13.5px;
-  font-weight: 700;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
   display: grid;
   place-items: center;
   flex-shrink: 0;
 }
-.convHeadInfo { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.convHeadInfo { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
 .convNameRow { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .convName {
   font-size: 15px;
-  font-weight: 700;
+  font-weight: 600;
+  line-height: 1.25;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   margin: 0;
 }
 .convTag {
-  background: var(--ib-brand-soft-2);
+  background: var(--ib-brand-soft);
   color: var(--ib-brand-ink);
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  border-radius: 999px;
-  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 500;
+  border-radius: 6px;
+  padding: 2px 7px;
   white-space: nowrap;
   flex-shrink: 0;
 }
 .convSub {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 12px;
+  gap: 5px;
+  font-size: 12.5px;
   color: var(--ib-text-3);
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;
 }
 .convSub svg { flex-shrink: 0; }
-.convActions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.convSub span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.convActions { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
+/* Posponer / Asignar / ⋯: sin caja. Llevan su palabra al lado solo cuando la
+   pantalla va holgada ([data-roomy], lo mide inbox-client): a 1440 con el menú
+   del panel abierto la conversación mide ~560 px y ahí van solo los íconos. */
 .iconBtn {
-  width: 34px;
-  height: 34px;
-  border: 1px solid var(--ib-border-2);
-  border-radius: 10px;
-  background: var(--ib-surface);
-  display: grid;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  min-width: 36px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
   color: var(--ib-text-2b);
+  font-size: 13px;
+  font-weight: 500;
+  font-family: inherit;
+  white-space: nowrap;
   cursor: pointer;
   transition: background var(--dur-1) var(--ease);
 }
-.iconBtn:hover { background: var(--ib-hover-3); }
+.iconBtn:hover { background: var(--ib-hover-2); }
 .iconBtn:focus-visible { outline: none; box-shadow: var(--ring); }
+.iconBtnLabel { display: none; }
+.page[data-roomy="true"] .iconBtn { padding: 0 9px; }
+.page[data-roomy="true"] .iconBtnLabel { display: inline; }
 .resolveBtn {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
+  height: 34px;
+  margin: 0 4px;
   background: var(--ib-brand);
   color: #fff;
   border: none;
-  border-radius: 10px;
-  padding: 8px 14px;
+  border-radius: 999px;
+  padding: 0 15px 0 11px;
   font-size: 13px;
   font-weight: 600;
   font-family: inherit;
   cursor: pointer;
-  box-shadow: var(--ib-shadow-btn);
   transition: background var(--dur-1) var(--ease), transform var(--dur-1) var(--ease);
 }
 .resolveBtn:hover { background: var(--ib-brand-hover); }
@@ -817,11 +896,9 @@
   gap: 1px;
 }
 .menuLabel {
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-  color: var(--ib-text-4);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ib-text-3);
   padding: 6px 10px 4px;
 }
 .menuItem {
@@ -833,7 +910,7 @@
   border-radius: 8px;
   background: transparent;
   color: var(--ib-text-2);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
   font-family: inherit;
   text-align: left;
@@ -850,62 +927,83 @@
   width: 24px;
   height: 24px;
   border-radius: 999px;
-  color: #fff;
   font-size: 9.5px;
-  font-weight: 700;
+  font-weight: 600;
   display: grid;
   place-items: center;
   flex-shrink: 0;
 }
+/* Quien tiene color propio en Equipo lo conserva: ahí la letra va en blanco. */
+.menuAvatarOwn { color: #fff; }
 .menuEmpty { padding: 10px; font-size: 12px; color: var(--ib-text-3); }
 
-/* Strip de estado del bot + ventana 24h */
+/* Avisos de sistema: el bot y la ventana de 24 h, juntos y centrados sobre el
+   tapiz, fijos arriba del chat (antes eran dos franjas: una bajo el encabezado
+   y otra verde encima de la caja de escribir). */
 .stateStrip {
-  background: var(--ib-surface);
-  border-bottom: 1px solid var(--ib-border-conv);
+  position: relative;
+  z-index: 2;
+  background: var(--ib-wall);
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 7px 20px;
-  flex-shrink: 0;
+  justify-content: center;
   flex-wrap: wrap;
+  gap: 6px;
+  padding: 9px 12px 3px;
+  flex-shrink: 0;
 }
-.stripSpacer { flex: 1; }
+/* Los mensajes se desvanecen al pasar por debajo en vez de cortarse en seco. */
+.stateStrip::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 10px;
+  background: linear-gradient(var(--ib-wall), transparent);
+  pointer-events: none;
+}
 .pill {
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  min-height: 28px;
+  max-width: 100%;
   border-radius: 999px;
-  padding: 4px 11px;
-  font-size: 11.5px;
-  font-weight: 600;
+  padding: 2px 12px;
+  background: var(--ib-sys-bg);
+  box-shadow: var(--ib-shadow-sys);
+  font-size: 12.5px;
+  color: var(--ib-sys-fg);
   white-space: nowrap;
 }
-.pillAmber { background: var(--ib-amber-bg-2); border: 1px solid var(--ib-amber-border); color: var(--ib-amber-deep); }
-.pillTeal { background: var(--ib-teal-bg); border: 1px solid var(--ib-teal-border); color: var(--ib-teal-deep); }
-.pillGreen { background: var(--ib-green-bg); border: 1px solid var(--ib-green-border); color: var(--ib-green); }
-.pillRed { background: var(--ib-red-bg); border: 1px solid var(--ib-red-border); color: var(--ib-red-deep); }
-.pillViolet { background: var(--ib-brand-soft-2); border: 1px solid var(--ib-brand-border-soft); color: var(--ib-brand-ink); }
+.pill strong { font-weight: 600; color: var(--ib-text-1); }
+.pill svg { flex-shrink: 0; }
+/* El aviso largo («ventana cerrada — solo plantillas») sí puede partir renglón. */
+.pillWrap { white-space: normal; border-radius: 14px; padding: 5px 12px; line-height: 1.35; }
+.pillWithBtn { padding-right: 3px; }
+.pillIconBot { color: var(--ib-brand); }
+.pillIconAmber { color: var(--ib-amber); }
 .pillBtn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  border: 1px solid var(--ib-border-2);
+  gap: 4px;
+  height: 24px;
+  margin-left: 3px;
+  border: none;
   border-radius: 999px;
-  padding: 4px 11px;
-  font-size: 11.5px;
+  padding: 0 10px 0 7px;
+  font-size: 12px;
   font-weight: 600;
   font-family: inherit;
-  color: var(--ib-brand-ink);
-  background: var(--ib-surface);
+  color: var(--ib-text-2);
+  background: var(--ib-input);
   cursor: pointer;
   white-space: nowrap;
   transition: background var(--dur-1) var(--ease);
 }
-.pillBtn:hover { background: var(--ib-brand-hover-bg); }
+.pillBtn:hover { background: var(--ib-border-2); }
 .pillBtn:focus-visible { outline: none; box-shadow: var(--ring); }
-.pillBtnNeutral { color: var(--ib-text-2b); }
-.pillBtnNeutral:hover { background: var(--ib-hover-3); }
 .pulseDot {
   width: 7px;
   height: 7px;
@@ -926,14 +1024,19 @@
   display: flex;
   flex-direction: column;
 }
+/* El tapiz: beige claro con dibujitos dentales muy tenues. Sin `gap`: la
+   separación la pone cada pieza, porque los mensajes seguidos de la misma voz
+   van casi pegados (2 px) y los cambios de voz respiran (10 px). */
 .messages {
   flex: 1;
   overflow-y: auto;
   min-height: 0;
-  padding: 18px 24px 8px;
+  padding: 4px clamp(16px, 5%, 64px) 16px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  background-color: var(--ib-wall);
+  background-image: var(--ib-wall-img);
+  background-size: 240px 240px;
 }
 /* Aviso "nuevos mensajes": aparece cuando llega algo y el usuario está leyendo
    historial más arriba. Al pulsarlo baja al final. */
@@ -959,78 +1062,118 @@
 }
 .newBelow:hover { background: var(--ib-brand-hover-bg); }
 .newBelow:focus-visible { outline: none; box-shadow: var(--ring); }
-.msgLoading { padding: 30px; color: var(--ib-text-3); text-align: center; font-size: 12.5px; }
-.dayWrap { display: flex; justify-content: center; }
+.msgLoading {
+  align-self: center;
+  margin-top: 28px;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: var(--ib-sys-bg);
+  box-shadow: var(--ib-shadow-sys);
+  color: var(--ib-sys-fg);
+  text-align: center;
+  font-size: 12.5px;
+}
+.dayWrap { display: flex; justify-content: center; margin: 12px 0 4px; }
 .dayChip {
-  background: var(--ib-day-bg);
-  color: var(--ib-day-fg);
-  font-size: 11px;
-  font-weight: 600;
+  background: var(--ib-sys-bg);
+  box-shadow: var(--ib-shadow-sys);
+  color: var(--ib-sys-fg);
+  font-size: 12px;
+  font-weight: 500;
   border-radius: 999px;
   padding: 4px 12px;
 }
-.msgGroup { display: flex; flex-direction: column; gap: 3px; }
+.dayChip::first-letter { text-transform: uppercase; }
+.msgGroup { display: flex; flex-direction: column; margin-top: 2px; }
+/* Primer mensaje de una voz: respira y lleva la colita. */
+.msgFirst { margin-top: 10px; }
 .msgGroupIn { align-items: flex-start; }
 .msgGroupOut { align-items: flex-end; }
-.msgLabel {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11px;
-  color: var(--ib-text-3);
-  font-weight: 600;
-}
-.msgLabelIconBot { color: var(--ib-teal); display: inline-flex; }
-.msgLabelIconStaff { color: var(--ib-brand-ink); display: inline-flex; }
 .bubble {
-  max-width: min(460px, 84%);
-  padding: 10px 13px;
-  font-size: 13.5px;
-  line-height: 1.45;
+  position: relative;
+  max-width: min(66%, 540px);
+  padding: 6px 9px 7px;
+  border-radius: 9px;
+  font-size: 14px;
+  line-height: 1.42;
   white-space: pre-wrap;
   overflow-wrap: break-word;
   word-break: break-word;
-}
-.bubbleIn {
-  background: var(--ib-bubble-in-bg);
-  color: var(--ib-bubble-in-fg);
-  border-radius: 4px 14px 14px 14px;
   box-shadow: var(--ib-shadow-bubble);
 }
-.bubbleBot {
-  background: var(--ib-bubble-bot-bg);
-  color: var(--ib-bubble-bot-fg);
-  border-radius: 14px 4px 14px 14px;
+/* Una nota de voz o un video solos no tienen texto que le dé ancho a la
+   burbuja: sin esto medía lo que la hora y el reproductor salía de 58 px. */
+.bubble:has(> audio, > video) { min-width: min(260px, 100%); }
+/* La hora flota a la derecha del último renglón: esto cierra el flotado. */
+.bubble::after { content: ""; display: table; clear: both; }
+.bubbleIn { background: var(--ib-bubble-in-bg); color: var(--ib-bubble-in-fg); }
+.bubbleOut { background: var(--ib-bubble-out-bg); color: var(--ib-bubble-out-fg); }
+.msgFirst .bubbleIn { border-top-left-radius: 0; }
+.msgFirst .bubbleOut { border-top-right-radius: 0; }
+.msgFirst .bubble::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  width: 9px;
+  height: 12px;
+  background: inherit;
 }
-.bubbleStaff {
-  background: var(--ib-brand);
-  color: #fff;
-  border-radius: 14px 4px 14px 14px;
-  box-shadow: var(--ib-shadow-staff);
-}
-.bubbleTime {
+.msgFirst .bubbleIn::before { left: -8px; clip-path: polygon(0 0, 100% 0, 100% 100%); }
+.msgFirst .bubbleOut::before { right: -8px; clip-path: polygon(0 0, 100% 0, 0 100%); }
+/* Quién habla, DENTRO de la burbuja y solo en la primera de cada tanda.
+   Violeta = automático (DaleBot, recordatorios); verde = una persona del equipo. */
+.msgLabel {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 4px;
-  font-size: 10.5px;
-  margin-top: 3px;
+  gap: 5px;
+  margin-bottom: 1px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--ib-brand-ink);
+  white-space: normal;
+}
+.msgLabel svg { flex-shrink: 0; }
+.msgLabelStaff { color: var(--ib-wa-ink); }
+.msgLabelPlain { color: var(--ib-bubble-meta); }
+/* Hora y palomitas dentro de la burbuja. */
+.bubbleTime {
+  float: right;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin: 7px 0 -3px 12px;
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--ib-bubble-meta);
   white-space: nowrap;
 }
-.bubbleIn .bubbleTime { color: var(--ib-text-4); }
-.bubbleBot .bubbleTime { color: var(--ib-bubble-bot-meta); }
-.bubbleStaff .bubbleTime { color: rgba(255, 255, 255, 0.75); }
-.checkSoft { color: var(--ib-check); display: inline-flex; }
-.checkSolid { color: #fff; display: inline-flex; }
 
-/* Entrega REAL (M-06). `checkRead` se AÑADE a checkSoft/checkSolid, no las
-   sustituye: así el estado normal de la burbuja queda intacto y solo se tiñe
-   el caso "leído". Sobre la burbuja de marca (fondo morado, texto blanco) el
-   azul saturado no se distinguiría, así que ahí se aclara. */
+/* Entrega REAL (M-06): una gris = salió; dos grises = entregado; dos azules =
+   leído; aspa roja = no llegó (el motivo va debajo de la burbuja). */
+.checkSoft { color: var(--ib-tick); display: inline-flex; }
 .checkRead { color: var(--ib-read); }
-.bubbleStaff .checkRead { color: #bfdbfe; }
 .checkFailed { color: var(--ib-red); display: inline-flex; }
-.bubbleStaff .checkFailed { color: #fecaca; }
+
+/* Mensaje que el panel todavía no sabe mostrar: se nota que es un hueco, no un
+   mensaje vacío. Punteado y translúcido, con título y qué hacer. */
+.bubbleUnsupported {
+  display: flex;
+  gap: 9px;
+  padding: 8px 10px 8px 9px;
+  background: var(--ib-unsup-bg);
+  border: 1px dashed var(--ib-unsup-border);
+  box-shadow: none;
+  white-space: normal;
+}
+.bubbleUnsupported::after { display: none; }
+.msgFirst .bubbleUnsupported::before { display: none; }
+.msgFirst .bubbleUnsupported { border-top-left-radius: 9px; }
+.unsupIcon { flex-shrink: 0; margin-top: 2px; color: var(--ib-text-3); }
+.unsupTitle { display: block; font-size: 13.5px; font-weight: 600; color: var(--ib-text-2); }
+.unsupText { font-size: 13px; color: var(--ib-text-2b); }
+.bubbleUnsupported .bubbleTime { margin-top: 5px; }
 
 /* ── Multimedia dentro de la burbuja (MediaBubble) ──
    La foto / video / audio / documento va encima del texto, que queda como pie
@@ -1117,136 +1260,181 @@
   gap: 4px;
   margin-top: 3px;
   max-width: min(78%, 520px);
-  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: var(--ib-sys-bg);
+  font-size: 11.5px;
   line-height: 1.35;
   color: var(--ib-red);
   text-align: right;
 }
 
-.sysEvent { display: flex; justify-content: center; }
+.sysEvent { display: flex; justify-content: center; margin-top: 10px; }
 .sysEventPill {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  background: var(--ib-amber-bg-2);
-  border: 1px solid var(--ib-amber-border);
-  color: var(--ib-amber-deep);
-  font-size: 11px;
-  font-weight: 600;
-  border-radius: 999px;
+  background: var(--ib-sys-bg);
+  box-shadow: var(--ib-shadow-sys);
+  color: var(--ib-sys-fg);
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: 14px;
   padding: 4px 12px;
   text-align: center;
 }
+.sysEventPill svg { flex-shrink: 0; color: var(--ib-amber); }
 
+/* Nota interna: centrada como un aviso, en ámbar y con línea punteada. La
+   frase «solo la ve el equipo» va arriba, junto al candado: es lo primero que
+   hay que leer. */
 .noteCard {
   align-self: center;
-  width: 82%;
-  background: var(--ib-amber-bg);
+  width: 100%;
+  max-width: 480px;
+  margin: 12px 0 2px;
+  background: var(--ib-note-bg);
   border: 1px dashed var(--ib-amber-dashed);
-  border-radius: 12px;
-  padding: 11px 14px;
+  border-radius: 10px;
+  padding: 9px 13px 10px;
   display: flex;
   flex-direction: column;
-  gap: 5px;
 }
-.noteHead { display: flex; align-items: center; gap: 6px; color: var(--ib-amber); }
-.noteTitle { font-size: 11.5px; font-weight: 700; color: var(--ib-amber); }
-.noteMeta { font-size: 11px; color: var(--ib-amber-meta); }
+.noteHead {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  margin-bottom: 3px;
+  font-size: 12px;
+  color: var(--ib-amber-meta);
+}
+.noteHead svg { flex-shrink: 0; }
+.noteTitle { font-weight: 600; }
 .noteBody {
-  font-size: 13px;
-  line-height: 1.45;
+  font-size: 13.5px;
+  line-height: 1.42;
   color: var(--ib-amber-ink);
   white-space: pre-wrap;
   overflow-wrap: break-word;
 }
-.noteFoot { font-size: 10.5px; font-style: italic; color: var(--ib-amber-meta); }
+.noteFoot { margin-top: 4px; font-size: 11.5px; color: var(--ib-amber-meta); }
 
-/* Composer */
+/* Caja de escribir: una barra con la cápsula y el botón redondo de enviar. */
 .composer {
-  margin: 10px 16px 16px;
-  background: var(--ib-surface);
-  border: 1px solid var(--ib-composer-border);
-  border-radius: 16px;
-  box-shadow: var(--ib-shadow-card);
   flex-shrink: 0;
-  overflow: hidden;
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  padding: 8px 14px 12px;
+  background: var(--ib-bar);
+  border-top: 1px solid var(--ib-bar-line);
 }
-.composerNote { background: var(--ib-amber-bg); }
-.winStrip {
+/* Respuesta / Nota interna + atajos: un renglón si cabe, dos si no. */
+.composerTop {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  background: var(--ib-green-bg);
-  border-bottom: 1px solid var(--ib-green-border);
-  padding: 7px 14px;
+  gap: 6px 14px;
+  min-width: 0;
+  margin-bottom: 8px;
 }
-.winStripClosed { background: var(--ib-red-bg); border-bottom-color: var(--ib-red-border); }
-.winText { font-size: 11.5px; font-weight: 600; color: var(--ib-green); flex: 1; min-width: 0; }
-.winStripClosed .winText { color: var(--ib-red-deep); }
-.winCountdown { font-size: 11px; color: var(--ib-green-2); white-space: nowrap; }
-.composerTabs { display: flex; align-items: center; gap: 4px; padding: 10px 14px 0; }
+.composerTabs {
+  display: inline-flex;
+  flex: none;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--ib-bar-track);
+}
 .composerTab {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  height: 26px;
   border: none;
   background: transparent;
-  color: var(--ib-text-3);
-  border-radius: 8px;
-  padding: 6px 12px;
+  color: var(--ib-text-2b);
+  border-radius: 999px;
+  padding: 0 12px 0 10px;
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: 500;
   font-family: inherit;
+  white-space: nowrap;
   cursor: pointer;
   transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
 }
-.composerTab:hover { background: var(--ib-hover-2); }
+.composerTab:hover { color: var(--ib-text-1); }
 .composerTab:focus-visible { outline: none; box-shadow: var(--ring); }
-.composerNote .composerTab:hover { background: var(--ib-amber-bg-2); }
-.composerTabActive { background: var(--ib-brand-soft); color: var(--ib-brand-ink); }
-.composerTabActive:hover { background: var(--ib-brand-soft); }
-.composerTabNoteActive { background: var(--ib-amber-bg-2); color: var(--ib-amber-deep); }
-.composerTabNoteActive:hover { background: var(--ib-amber-bg-2); }
-.noteHint { font-size: 11px; color: var(--ib-amber-meta); margin-left: 8px; }
+.composerTabActive,
+.composerTabNoteActive {
+  font-weight: 600;
+  box-shadow: var(--ib-shadow-seg);
+}
+.composerTabActive { background: var(--ib-capsule); color: var(--ib-text-1); }
+.composerTabNoteActive,
+.composerTabNoteActive:hover { background: var(--ib-note-bg); color: var(--ib-amber-deep); }
+.noteHint {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  color: var(--ib-amber-meta);
+}
 .tplRow {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 10px 14px 4px;
+  min-width: 0;
   flex-wrap: wrap;
 }
 .tplLabel {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  color: var(--ib-brand);
-  font-size: 11.5px;
-  font-weight: 700;
+  gap: 4px;
+  color: var(--ib-text-3);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
 }
+/* Los atajos de texto van en UN renglón: si no cabe junto a las pestañas baja
+   al siguiente, y si ni así cabe se desliza de lado (sin barra). El rótulo
+   «Atajos de texto» se queda en el rayo cuando la pantalla no va holgada. */
+.tplRowShortcuts {
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  /* El último atajo se desvanece en vez de cortarse en seco: avisa que hay más. */
+  padding-right: 20px;
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 20px), transparent);
+  mask-image: linear-gradient(90deg, #000 calc(100% - 20px), transparent);
+}
+.tplRowShortcuts::-webkit-scrollbar { display: none; }
+.tplLabelText { display: none; }
+.page[data-roomy="true"] .tplLabelText { display: inline; }
 .tplChip {
-  border: 1px solid var(--ib-border-3);
+  flex-shrink: 0;
+  height: 26px;
+  border: 1px solid var(--ib-bar-line);
   border-radius: 999px;
-  padding: 4px 11px;
-  font-size: 11.5px;
-  font-weight: 600;
+  padding: 0 11px;
+  font-size: 12.5px;
+  font-weight: 400;
   font-family: inherit;
-  background: transparent;
-  color: var(--ib-text-2b);
+  background: var(--ib-capsule);
+  color: var(--ib-text-2);
   cursor: pointer;
   white-space: nowrap;
   transition: border-color var(--dur-1) var(--ease), background var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
 }
 .tplChip:hover:not(:disabled) {
   border-color: var(--ib-brand-border);
-  background: var(--ib-chip-hover-bg);
   color: var(--ib-brand-ink);
 }
 .tplChip:disabled { opacity: 0.5; cursor: not-allowed; }
 .tplChip:focus-visible { outline: none; box-shadow: var(--ring); }
 .oowNotice {
-  margin: 6px 14px 0;
+  margin: 0 0 8px;
   background: var(--ib-red-bg);
   border-radius: 8px;
   padding: 6px 10px;
@@ -1254,49 +1442,59 @@
   color: var(--ib-red-deep);
 }
 .composerMain {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  grid-template-areas:
-    "ta ta ta"
-    "icons hint send";
-  align-items: center;
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  min-width: 0;
 }
-.textareaWrap { grid-area: ta; padding: 6px 14px 0; }
+.capsule {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-end;
+  min-height: 44px;
+  padding: 0 6px 0 5px;
+  border-radius: 22px;
+  border: 1px solid var(--ib-bar-line);
+  background: var(--ib-capsule);
+  transition: box-shadow var(--dur-1) var(--ease);
+}
+.capsule:focus-within { box-shadow: var(--ring); }
+/* Modo nota: la cápsula se vuelve ámbar y punteada, igual que la nota ya
+   guardada. Así se ve ANTES de escribir que eso no le llega al paciente. */
+.composerNote .capsule { background: var(--ib-note-bg); border: 1px dashed var(--ib-amber-dashed); }
+.textareaWrap { flex: 1; min-width: 0; display: flex; padding: 11px 8px 11px 6px; }
 .textarea {
   width: 100%;
   border: none;
   outline: none;
   resize: none;
+  padding: 0;
   font-family: inherit;
-  font-size: 13.5px;
-  line-height: 1.5;
+  font-size: 14px;
+  line-height: 20px;
   color: var(--ib-text-1);
   background: transparent;
-  min-height: 44px;
-  max-height: 180px;
+  min-height: 20px;
+  max-height: 140px;
   display: block;
 }
+/* El foco lo enseña la cápsula entera (.capsule:focus-within): sin esto el
+   estilo global de los <textarea> pintaba un segundo marco dentro. */
+.capsule .textarea,
+.textarea:focus,
+.textarea:focus-visible { outline: none; border: none; box-shadow: none; background: transparent; }
 .composerNote .textarea { color: var(--ib-amber-ink); }
-.textarea::placeholder { color: var(--ib-text-4); }
+/* El texto de ayuda en un solo renglón: partido en dos se saldría de la cápsula. */
+.textarea::placeholder { color: var(--ib-text-3); opacity: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .textarea:disabled { opacity: 0.55; cursor: not-allowed; }
-.composerIcons {
-  grid-area: icons;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 6px 0 12px 12px;
-  /* min-width:0 deja que la pista "icons" (auto) baje de su min-content cuando
-     el composer va justo; los botones no encogen, solo cede el texto de
-     .mentionBtn. Sin esto la rejilla pedía más ancho del que hay y .composer
-     (overflow:hidden) recortaba el botón de enviar. */
-  min-width: 0;
-}
 .composerIconBtn {
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
+  margin: 3px 0;
   flex-shrink: 0;
   border: none;
-  border-radius: 8px;
+  border-radius: 999px;
   background: transparent;
   display: grid;
   place-items: center;
@@ -1308,73 +1506,38 @@
 .composerIconBtn:disabled { cursor: not-allowed; opacity: 0.45; }
 .composerIconBtn:focus-visible { outline: none; box-shadow: var(--ring); }
 .composerNote .composerIconBtn { color: var(--ib-amber); }
-.composerNote .composerIconBtn:hover:not(:disabled) { background: var(--ib-amber-bg-2); color: var(--ib-amber); }
-.mentionBtn {
-  /* inline-block y no inline-flex: el rótulo es un único texto y así puede
-     elidir con "…" en vez de empujar al botón de enviar fuera del composer. */
-  display: inline-block;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  line-height: 32px;
-  border: none;
-  background: transparent;
-  color: var(--ib-amber);
-  font-size: 11.5px;
-  font-weight: 600;
-  font-family: inherit;
-  padding: 0 8px;
-  cursor: not-allowed;
-  opacity: 0.7;
-}
-.sendZone {
-  grid-area: send;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 12px 12px 0;
-  min-width: 0;
-}
-/* La pista cede por aquí: la pista se trunca, el botón nunca. */
-.sendHint {
-  font-size: 11px;
-  color: var(--ib-text-4);
-  white-space: nowrap;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
+/* Enviar: redondo y verde. En modo nota, ámbar con candado («Guardar nota»). */
 .sendBtn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
   flex-shrink: 0;
-  background: var(--ib-brand);
+  width: 44px;
+  height: 44px;
+  background: var(--ib-wa);
   color: #fff;
   border: none;
-  border-radius: 10px;
-  padding: 8px 16px;
-  font-size: 13px;
-  font-weight: 600;
+  border-radius: 999px;
+  padding: 0;
   font-family: inherit;
   cursor: pointer;
-  box-shadow: var(--ib-shadow-btn);
   transition: background var(--dur-1) var(--ease), transform var(--dur-1) var(--ease);
 }
-.sendBtn:hover:not(:disabled) { background: var(--ib-brand-hover); }
-.sendBtn:active:not(:disabled) { transform: scale(0.98); }
-.sendBtn:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
+.sendBtn:hover:not(:disabled) { background: var(--ib-wa-hover); }
+.sendBtn:active:not(:disabled) { transform: scale(0.96); }
+.sendBtn:disabled { opacity: 0.45; cursor: not-allowed; }
 .sendBtn:focus-visible { outline: none; box-shadow: var(--ring); }
-.sendBtnNote { background: var(--ib-amber-btn); box-shadow: 0 2px 8px rgba(217, 119, 6, 0.3); }
+.sendBtnNote { background: var(--ib-amber-btn); }
 .sendBtnNote:hover:not(:disabled) { background: var(--ib-amber-btn-hover); }
-.sendBtn kbd {
-  font-family: var(--font-mono, monospace);
-  font-size: 10px;
-  padding: 1px 4px;
-  background: rgba(255, 255, 255, 0.18);
-  border-radius: 4px;
+/* El rótulo («Enviar», «Guardar nota», «Enviando…») sigue ahí para el lector
+   de pantalla; a la vista queda solo el ícono. */
+.sendLabel {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* ═══ Panel derecho — estado vacío útil (1b) ═══ */
@@ -1521,7 +1684,7 @@
   justify-content: center;
   background: transparent;
   border: none;
-  border-radius: 9px;
+  border-radius: 999px;
   cursor: pointer;
   color: var(--ib-text-2);
   flex-shrink: 0;
@@ -1535,16 +1698,15 @@
   width: 32px;
   height: 32px;
   border: none;
-  border-radius: 9px;
-  background: var(--ib-brand);
-  color: #fff;
+  border-radius: 999px;
+  background: var(--ib-brand-soft);
+  color: var(--ib-brand-ink);
   place-items: center;
   cursor: pointer;
   flex-shrink: 0;
-  box-shadow: var(--ib-shadow-compose);
   transition: background var(--dur-1) var(--ease), transform var(--dur-1) var(--ease);
 }
-.composeHeaderBtn:hover { background: var(--ib-brand-hover); }
+.composeHeaderBtn:hover { background: var(--ib-brand-soft-2); }
 .composeHeaderBtn:active { transform: scale(0.96); }
 .composeHeaderBtn:focus-visible { outline: none; box-shadow: var(--ring); }
 .mobileMenuBtn:hover,
@@ -1569,13 +1731,13 @@
   bottom: 78px;
   width: 54px;
   height: 54px;
-  border-radius: 999px;
+  border-radius: 17px;
   background: var(--ib-brand);
   color: #fff;
   border: none;
   align-items: center;
   justify-content: center;
-  box-shadow: var(--ib-shadow-fab);
+  box-shadow: var(--ib-shadow-card);
   cursor: pointer;
   z-index: 40;
 }
@@ -1682,63 +1844,39 @@
   .page[data-narrow="true"] .composeHeaderBtn { display: none; }
   .page:not([data-mobile-detail-open="true"]) .fab { display: flex; }
 
-  .listHeader { padding: 12px 16px 0; }
-  .listTitle { font-size: 18px; }
+  .listHeader { padding: 12px 10px 0; }
+  .listTitleRow { padding-left: 0; gap: 4px; }
+  .listTitle { font-size: 19px; }
   .slaSub { display: none; }
   .chipsRow { padding-bottom: 8px; }
-  .row { gap: 11px; }
-  .avatar { width: 42px; height: 42px; font-size: 13px; }
-  .channelBadge { width: 17px; height: 17px; }
-  .rowName { font-size: 13.5px; }
-  .rowPreview { font-size: 12px; }
   /* Táctil: no hay hover → la X siempre visible, la hora no se desvanece y
      rowTop deja sitio a la derecha para que no se encimen. */
   .rowRemove { opacity: 1; pointer-events: auto; }
   .row:hover .rowTime,
   .row:hover .rowWait { opacity: 1; }
-  .rowTop { padding-right: 28px; }
+  .rowTop { padding-right: 24px; }
+  /* Que la última fila no quede debajo del botón flotante de Componer. */
+  .threadList { padding-bottom: 76px; }
 
-  .convHeader { padding: 0 14px; gap: 10px; min-height: 58px; }
-  .convAvatar { width: 36px; height: 36px; font-size: 12px; }
-  .convName { font-size: 14.5px; }
+  .convHeader { padding: 0 4px 0 2px; gap: 8px; min-height: 56px; }
+  .convAvatar { width: 36px; height: 36px; font-size: 13px; }
   .convTag { display: none; }
-  .resolveBtn { padding: 8px 10px; }
+  .convSubExtra { display: none; }
+  .convActions { gap: 0; }
+  .resolveBtn { justify-content: center; width: 36px; height: 36px; margin: 0 3px; padding: 0; }
   .resolveLabel { display: none; }
-  .stateStrip { padding: 6px 14px; gap: 7px; }
-  .messages { padding: 14px; gap: 9px; }
-  .bubble { max-width: 82%; font-size: 13px; padding: 9px 12px; }
-  .noteCard { width: 100%; }
+  .stateStrip { padding: 8px 10px 2px; }
+  .pill { font-size: 12px; padding-left: 10px; padding-right: 10px; }
+  .pillWithBtn { padding-right: 3px; }
+  .messages { padding-left: 12px; padding-right: 12px; }
+  .bubble { max-width: 84%; }
+  .noteCard { max-width: 92%; }
 
-  .composer { margin: 0; border-radius: 0; border-left: none; border-right: none; border-bottom: none; box-shadow: none; }
-  .winStrip { padding: 5px 14px; }
-  .winText { font-size: 10.5px; }
-  .winCountdown { display: none; }
-  .composerTabs { padding: 8px 12px 0; }
-  .composerTab { padding: 4px 10px; font-size: 11px; }
+  .composer { padding: 8px 10px 12px; }
   .noteHint { display: none; }
-  .tplRow { padding: 8px 12px 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-  .tplRow::-webkit-scrollbar { display: none; }
-  .composerMain {
-    grid-template-areas: "icons ta send";
-    align-items: flex-end;
-    gap: 8px;
-    padding: 10px 12px 14px;
-  }
-  .composerIcons { padding: 0; }
-  .composerIconBtn:not(:first-child) { display: none; }
-  .mentionBtn { display: none; }
-  .textareaWrap {
-    background: var(--ib-input);
-    border-radius: 21px;
-    padding: 9px 14px;
-  }
-  .composerNote .textareaWrap { background: var(--ib-amber-bg-2); }
-  .textarea { min-height: 20px; max-height: 96px; font-size: 12.5px; line-height: 1.4; }
-  .sendZone { padding: 0; }
-  .sendHint { display: none; }
-  .sendBtn { width: 42px; height: 42px; padding: 0; border-radius: 999px; box-shadow: 0 4px 12px rgba(124, 58, 237, 0.35); }
-  .sendLabel { display: none; }
-  .sendBtn kbd { display: none; }
+  .tplRowShortcuts { width: 100%; }
+  /* 16 px: por debajo de eso iOS hace zoom al enfocar la caja. */
+  .textarea { font-size: 16px; max-height: 110px; }
 
   .emptyPanel { padding: 24px 16px; }
   .statGrid { grid-template-columns: 1fr; }
@@ -1825,9 +1963,8 @@
 .tplMetaBlock {
   display: flex;
   flex-direction: column;
-  border-top: 1px solid var(--ib-hairline);
-  margin-top: 8px;
-  padding-bottom: 4px;
+  gap: 6px;
+  margin-bottom: 8px;
 }
 .tplMetaNote {
   font-size: 11.5px;
@@ -1855,8 +1992,7 @@
 }
 .tplManageLink:focus-visible { outline: none; box-shadow: var(--ring); border-radius: 4px; }
 .tplMetaHint {
-  padding: 0 14px 6px;
-  font-size: 11px;
+  font-size: 11.5px;
   line-height: 1.5;
   color: var(--ib-amber-meta);
 }
@@ -1876,8 +2012,7 @@
 
 /* Vista previa: el texto EXACTO que va a recibir el paciente. */
 .tplPreview {
-  margin: 4px 14px 6px;
-  background: var(--ib-chat);
+  background: var(--ib-capsule);
   border: 1px solid var(--ib-border-2);
   border-radius: 12px;
   padding: 10px 12px;
@@ -1915,7 +2050,6 @@
   font-weight: 700;
   font-family: inherit;
   cursor: pointer;
-  box-shadow: var(--ib-shadow-btn);
   transition: background var(--dur-1) var(--ease);
 }
 .tplSendBtn:hover:not(:disabled) { background: var(--ib-brand-hover); }
@@ -1941,8 +2075,6 @@
   /* En móvil .tplRow no envuelve (scroll horizontal): el motivo largo se
      saldría de la pantalla, así que aquí sí se deja envolver. */
   .tplMetaAlert { white-space: normal; flex: 1 1 auto; }
-  .tplMetaHint { padding: 0 12px 6px; }
-  .tplPreview { margin: 4px 12px 6px; }
   .patientFilterText { font-size: 12px; }
 }
 
@@ -1957,6 +2089,20 @@
 .page[data-pulido] {
   font-family: var(--font-menu), system-ui, sans-serif;
 }
+/* ws1-t9: con el menú de dos niveles la pantalla empieza a 80 px (barra de 56 +
+   24 de respiro) y el <main> deja 28 abajo; con el `100dvh - 64px` de siempre
+   sobraban 16 px y la caja de escribir quedaba cortada por debajo (el botón de
+   enviar asomaba a medias). Solo en escritorio: en tablet y celular el cálculo
+   de arriba se queda como está. */
+@media (min-width: 1024px) {
+  .page[data-pulido] { height: calc(100dvh - 108px); }
+}
+/* El botón flotante de Sabina vive fijo en la esquina inferior derecha, justo
+   encima de donde cae «Enviar»: se le deja su hueco para que no lo tape. */
+.page[data-pulido] .composerMain { padding-right: 58px; }
+@media (min-width: 768px) {
+  .page[data-pulido] .composerMain { padding-right: 46px; }
+}
 
 /* Título de pantalla — 20px/700, ls -.017em */
 .page[data-pulido] .listTitle,
@@ -1966,19 +2112,16 @@
   letter-spacing: -0.017em;
 }
 
-/* Título de tarjeta — 13px/600 MAYÚSCULAS, ls .055em */
-.page[data-pulido] .groupLabel {
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.055em;
-}
+/* Los rótulos del menú («Carpetas», «Canales», «Asignado a») ya no siguen la
+   regla de título de tarjeta (13px/600 MAYÚSCULAS): con el estilo WhatsApp van
+   en minúsculas y en gris, como en el mockup A. Ver .groupLabel arriba. */
 
 /* Texto — 13.5px/400 (el peso propio de cada elemento, p.ej. nombres en
-   negrita, no se toca aquí: solo se alinea el tamaño a la escala). */
+   negrita, no se toca aquí: solo se alinea el tamaño a la escala).
+   ws1-t9: el nombre en la fila y en el encabezado del chat salen de esta
+   regla (14.5 y 15 px en el mockup A): tienen que mandar sobre el último
+   mensaje, que se queda en 13 px. */
 .page[data-pulido] .navLabel,
-.page[data-pulido] .rowPreview,
-.page[data-pulido] .rowName,
-.page[data-pulido] .convName,
 .page[data-pulido] .needName,
 .page[data-pulido] .userName {
   font-size: 13.5px;
