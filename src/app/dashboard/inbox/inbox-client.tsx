@@ -38,7 +38,6 @@ import {
   Play,
   Lock,
   Zap,
-  Paperclip,
   SquarePen,
   MoreHorizontal,
   Filter,
@@ -70,6 +69,7 @@ import type { InboxTemplateOption } from "@/lib/inbox/composer-templates";
 import { StartConversationModal } from "@/components/dashboard/inbox/start-conversation-modal";
 import { MediaBubble } from "@/components/dashboard/inbox/media-bubble";
 import { bubbleLayoutOf, captionForBubble } from "@/components/dashboard/inbox/media-items";
+import { MediaAttach } from "@/components/dashboard/inbox/media-attach";
 import styles from "./inbox.module.css";
 
 type Channel = "WHATSAPP" | "EMAIL" | "PORTAL_FORM" | "VALIDATION" | "REMINDER" | "PORTAL";
@@ -1091,6 +1091,29 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
       setSending(false);
     }
   }, [activeThread, composerText, composerMode, sending, t, viewer.firstName, viewer.lastName, pushLiveEvent, setDraftFor]);
+
+  // ws1-t11 — el clip (MediaAttach) ya mandó un archivo: el mensaje entra al
+  // hilo igual que un texto enviado (se sigue al fondo, el bot queda en pausa)
+  // y, si el texto de la caja salió como pie del archivo, se limpia el borrador.
+  const onAttachmentSent = useCallback(
+    (message: unknown, info: { usedCaption: boolean }) => {
+      if (!activeThread) return;
+      const threadId = activeThread.id;
+      const pausedBot = activeThread.botActive;
+      followOwnSendRef.current = true;
+      setActiveThread((prev) =>
+        prev && prev.id === threadId
+          ? { ...prev, messages: [...prev.messages, message as (typeof prev.messages)[number]], botActive: false }
+          : prev,
+      );
+      if (pausedBot) {
+        setThreads((prev) => prev.map((th) => (th.id === threadId ? { ...th, botActive: false } : th)));
+        pushLiveEvent(threadId, t("inbox.client.eventTookOver", { name: `${viewer.firstName} ${viewer.lastName}`.trim() }));
+      }
+      if (info.usedCaption) setDraftFor(threadId, { text: "" });
+    },
+    [activeThread, t, viewer.firstName, viewer.lastName, pushLiveEvent, setDraftFor],
+  );
 
   // Pausa/reactiva el bot de WhatsApp en el hilo activo (PATCH botActive).
   const toggleBot = useCallback(async () => {
@@ -2619,7 +2642,12 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
                                 </div>
                                 <div className={styles.noteBody}>{m.body}</div>
                                 <div className={styles.noteFoot}>
-                                  {m.sentBy ? `${m.sentBy.firstName} ${m.sentBy.lastName}` : t("inbox.client.staff")}
+                                  {/* ws1-t11 — una nota que escribió el sistema (externalId `sys:`) la firma DaleControl, no «Equipo». */}
+                                  {m.sentBy
+                                    ? `${m.sentBy.firstName} ${m.sentBy.lastName}`
+                                    : m.externalId?.startsWith("sys:")
+                                    ? t("inbox.client.genericOutLabel")
+                                    : t("inbox.client.staff")}
                                   {" · "}
                                   {formatBubbleTime(m.sentAt)}
                                 </div>
@@ -2901,12 +2929,22 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
 
               <div className={styles.composerMain}>
                 <div className={styles.capsule}>
-                  {/* Adjuntar sigue como estaba: a la vista y apagado («Próximamente»).
-                      Los otros adornos apagados (emoji, audio, agendar, mencionar)
-                      se quitaron: no hacían nada. */}
-                  <button type="button" className={styles.composerIconBtn} disabled title={t("inbox.client.comingSoon")} aria-label={t("inbox.client.attachFile")}>
-                    <Paperclip size={19} strokeWidth={1.8} aria-hidden />
-                  </button>
+                  {/* ws1-t11 — el clip: elegir/arrastrar/pegar, vista previa y envío viven en
+                      MediaAttach; aquí solo se le da el sitio y la clase del botón de la
+                      cápsula. Apagado (ventana cerrada, nota interna, canal sin archivos,
+                      sin permiso) dice por qué al pasar el cursor. Los otros adornos
+                      apagados (emoji, audio, agendar, mencionar) se quitaron: no hacían nada. */}
+                  <MediaAttach
+                    threadId={activeThread.id}
+                    channel={activeThread.channel}
+                    windowOpen={!windowClosed}
+                    canSend={canSend}
+                    mode={composerMode === "internal" ? "internal" : "reply"}
+                    patientName={activePatient?.firstName}
+                    caption={composerText}
+                    className={styles.composerIconBtn}
+                    onSent={onAttachmentSent}
+                  />
                   <div className={styles.textareaWrap}>
                     <textarea
                       ref={composerRef}

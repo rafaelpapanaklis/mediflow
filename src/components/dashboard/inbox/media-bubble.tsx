@@ -57,7 +57,10 @@ import {
   type MediaItem,
   type ProbeResult,
 } from "./media-items";
+import { claseDeAdjunto, destinosPara } from "@/lib/inbox/guardar-en-expediente";
 import { MediaNotice } from "./media-notice";
+import { SaveToRecord } from "./media-save";
+import { markGone } from "./media-saved-store";
 import { MediaViewer, type ViewerItem } from "./media-viewer";
 import css from "./media-bubble.module.css";
 
@@ -215,7 +218,8 @@ function MediaPiece({ messageId, item }: { messageId: string; item: MediaItem })
     );
   }
 
-  // Vive en Meta: todo pasa por el proxy.
+  // Se sirve por el proxy: lo de Meta (lo mandó el paciente) y nuestra copia (lo mandó la clínica).
+  const guardable = destinosPara(claseDeAdjunto(item)).length > 0;
   const viewerItem = (mode: ViewerItem["mode"]): ViewerItem => ({
     key: `${messageId}:${item.index}`,
     mode,
@@ -223,6 +227,7 @@ function MediaPiece({ messageId, item }: { messageId: string; item: MediaItem })
     downloadHref: mediaSrc(messageId, item.index, { download: true }),
     probeHref: mediaSrc(messageId, item.index, { probe: true }),
     name: item.filename,
+    canSave: guardable,
   });
   const mode = viewerModeOf(item);
 
@@ -235,9 +240,28 @@ function MediaPiece({ messageId, item }: { messageId: string; item: MediaItem })
       />
     );
   }
-  if (mode === "image") return <PhotoPiece viewerItem={viewerItem("image")} sticker={item.kind === "sticker"} />;
-  if (mode === "video") return <VideoPiece viewerItem={viewerItem("video")} />;
-  return <MetaDocPiece messageId={messageId} item={item} viewerItem={mode === "pdf" ? viewerItem("pdf") : null} />;
+  const pieza =
+    mode === "image" ? (
+      <PhotoPiece viewerItem={viewerItem("image")} sticker={item.kind === "sticker"} />
+    ) : mode === "video" ? (
+      <VideoPiece viewerItem={viewerItem("video")} />
+    ) : (
+      <MetaDocPiece messageId={messageId} item={item} viewerItem={mode === "pdf" ? viewerItem("pdf") : null} />
+    );
+  return (
+    <>
+      {pieza}
+      {/* «Guardar en expediente» (o dónde quedó). No pinta nada si la ficha no acepta ese tipo. */}
+      <SaveToRecord
+        messageId={messageId}
+        index={item.index}
+        kind={item.kind}
+        filename={item.filename}
+        mime={item.mime}
+        saved={item.saved}
+      />
+    </>
+  );
 }
 
 // ── Foto ────────────────────────────────────────────────────────────────────
@@ -268,6 +292,7 @@ function PhotoPiece({ viewerItem, sticker = false }: { viewerItem: ViewerItem; s
   }, [failure]);
 
   const probeHref = viewerItem.probeHref;
+  const viewerKey = viewerItem.key;
   const onError = useCallback(async () => {
     if (!probeHref) {
       setFailure("error");
@@ -277,7 +302,9 @@ function PhotoPiece({ viewerItem, sticker = false }: { viewerItem: ViewerItem; s
     // corte de red ni ofrecer «reintentar» sobre algo que ya no existe.
     const result = await probeOnce(probeHref, true);
     setFailure(result.failure ?? "error");
-  }, [probeHref]);
+    // Lo que no tiene arreglo (caducó, desconectado) no se ofrece para guardar.
+    if (result.failure && result.failure !== "error") markGone(viewerKey);
+  }, [probeHref, viewerKey]);
   const onLoaded = useCallback(
     (img: HTMLImageElement) => {
       if (!sticker && img.naturalWidth > 0 && img.naturalHeight > 0) setRatio(img.naturalWidth / img.naturalHeight);
@@ -517,6 +544,10 @@ function MetaDocPiece({
   const t = useT();
   const [probe, ref, again] = useProbeWhenVisible(mediaSrc(messageId, item.index, { probe: true }));
   const [open, setOpen] = useState(false);
+  const perdido = !!probe?.failure && probe.failure !== "error";
+  useEffect(() => {
+    if (perdido) markGone(`${messageId}:${item.index}`);
+  }, [perdido, messageId, item.index]);
 
   if (probe?.failure) {
     return (
@@ -536,7 +567,7 @@ function MetaDocPiece({
       <DocCard
         flavor={flavor}
         name={name}
-        size={probe?.size ?? null}
+        size={probe?.size ?? item.size}
         action={
           viewerItem ? (
             <>

@@ -39,43 +39,77 @@ export type IncomingUnsupported = {
 /** Adjunto entrante tal y como se guarda en `InboxMessage.attachments` (Json). */
 export type IncomingAttachment = IncomingMedia | IncomingUnsupported;
 
-/** La frase de siempre para lo que de verdad no se sabe qué es. No cambiarla: la bandeja ya tiene mensajes guardados con ella. */
-export const UNSUPPORTED_BODY =
-  "Te mandaron un mensaje que el panel todavía no sabe mostrar. Ábrelo en el WhatsApp del consultorio.";
+/**
+ * Lo que de verdad no se sabe qué es. Hasta el 17-nov-2026 la frase terminaba
+ * en «Ábrelo en el WhatsApp del consultorio.» (así quedaron guardados los
+ * mensajes anteriores); ahora eso lo dice la nota interna, y aquí no se repite.
+ */
+export const UNSUPPORTED_BODY = "Te mandaron un mensaje que el panel todavía no sabe mostrar.";
 
 /** Meta no entregó el contenido porque es el primer mensaje a un número de la app WhatsApp Business. */
 export const WA_ERROR_FIRST_MESSAGE_UNAVAILABLE = 131060;
 
+// ── Nota interna para el equipo (decisión de Rafael, 17-nov-2026) ───────────
+// Cuando Meta avisa de un mensaje pero no lo entrega, al paciente NO se le
+// contesta nada (antes el bot decía «Recibí tu archivo…», aunque no fuera un
+// archivo) y en el hilo se deja una nota interna —que el paciente nunca
+// recibe— diciendo dónde verlo. El webhook es quien la escribe; aquí se decide
+// si toca y con qué texto.
+
+/** Texto de la nota interna cuando hay algo que ver en el celular. */
+export const NOTA_NO_VISIBLE = "Para ver este mensaje, ábrelo en el WhatsApp de tu celular.";
+/** Texto de la nota interna cuando el paciente editó un mensaje que ya había mandado. */
+export const NOTA_EDITADO = "El paciente editó un mensaje. Para ver el texto corregido, ábrelo en el WhatsApp de tu celular.";
+
+/**
+ * Acciones sobre el chat que no traen nada que ver (reaccionó, fijó o conservó
+ * un mensaje): ni respuesta al paciente ni nota para el equipo.
+ */
+const SIN_NADA_QUE_VER = new Set(["reaction", "pin", "keep_in_chat"]);
+
 /**
  * Frase por cada `unsupported.type` documentado por Meta. Son cosas que el
- * paciente SÍ hizo en su WhatsApp y que Cloud API no entrega: se dice qué fue
- * y dónde verlo, en vez del genérico «no sabe mostrar».
+ * paciente SÍ hizo en su WhatsApp y que Cloud API no entrega: se dice QUÉ fue.
+ * Dónde verlo lo dice la nota interna (NOTA_NO_VISIBLE), no la frase.
  */
 const UNSUPPORTED_PHRASES: Record<string, string> = {
-  edit: "✏️ Editó un mensaje que ya había mandado. WhatsApp no le pasa al panel el texto corregido: revísalo en el WhatsApp del consultorio.",
-  poll_creation: "📊 Te mandaron una encuesta. Solo se puede ver y contestar en el WhatsApp del consultorio.",
-  poll_update: "📊 Votó en una encuesta. El resultado solo se ve en el WhatsApp del consultorio.",
+  edit: "✏️ Editó un mensaje que ya había mandado. WhatsApp no le pasa al panel el texto corregido.",
+  poll_creation: "📊 Te mandaron una encuesta.",
+  poll_update: "📊 Votó en una encuesta.",
   pin: "📌 Fijó un mensaje en el chat.",
   keep_in_chat: "Conservó un mensaje temporal en el chat.",
-  group_invite: "Te mandaron una invitación a un grupo de WhatsApp. Solo se puede abrir en el WhatsApp del consultorio.",
+  group_invite: "Te mandaron una invitación a un grupo de WhatsApp.",
   media_placeholder:
-    "Te mandaron un archivo que WhatsApp no le entrega al panel (suele ser una foto o un video para ver una sola vez). Ábrelo en el WhatsApp del consultorio o pídele que lo mande como archivo normal.",
-  image: "📷 Te mandaron una imagen que WhatsApp no le entregó al panel. Ábrela en el WhatsApp del consultorio o pídele que la reenvíe.",
-  gif: "Te mandaron un GIF. Solo se ve en el WhatsApp del consultorio.",
-  link_preview: "🔗 Te mandaron un enlace que WhatsApp no le entregó al panel. Ábrelo en el WhatsApp del consultorio.",
-  location: "📍 Te compartieron una ubicación que WhatsApp no le entrega al panel (suele ser la ubicación en tiempo real). Ábrela en el WhatsApp del consultorio.",
-  order: "🛒 Te mandaron un pedido del catálogo de WhatsApp. Ábrelo en el WhatsApp del consultorio.",
-  product: "🛒 Te preguntaron por un producto del catálogo de WhatsApp. Ábrelo en el WhatsApp del consultorio.",
-  button: "Tocó un botón de un mensaje, pero WhatsApp no le pasó la respuesta al panel. Revísala en el WhatsApp del consultorio.",
-  interactive: "Contestó un mensaje con opciones, pero WhatsApp no le pasó la respuesta al panel. Revísala en el WhatsApp del consultorio.",
-  list: "Eligió una opción de una lista, pero WhatsApp no le pasó la respuesta al panel. Revísala en el WhatsApp del consultorio.",
-  hsm: "Contestó a una plantilla, pero WhatsApp no le pasó la respuesta al panel. Revísala en el WhatsApp del consultorio.",
+    "Te mandaron un archivo que WhatsApp no le entrega al panel (suele ser una foto o un video para ver una sola vez).",
+  image: "📷 Te mandaron una imagen que WhatsApp no le entregó al panel.",
+  gif: "Te mandaron un GIF.",
+  link_preview: "🔗 Te mandaron un enlace que WhatsApp no le entregó al panel.",
+  location: "📍 Te compartieron una ubicación que WhatsApp no le entrega al panel (suele ser la ubicación en tiempo real).",
+  order: "🛒 Te mandaron un pedido del catálogo de WhatsApp.",
+  product: "🛒 Te preguntaron por un producto del catálogo de WhatsApp.",
+  button: "Tocó un botón de un mensaje, pero WhatsApp no le pasó la respuesta al panel.",
+  interactive: "Contestó un mensaje con opciones, pero WhatsApp no le pasó la respuesta al panel.",
+  list: "Eligió una opción de una lista, pero WhatsApp no le pasó la respuesta al panel.",
+  hsm: "Contestó a una plantilla, pero WhatsApp no le pasó la respuesta al panel.",
   reaction: "Reaccionó a un mensaje.",
 };
 
 /** Primer mensaje a un número de la app WhatsApp Business: Meta avisa que llegó, pero no dice qué. */
 const FIRST_MESSAGE_BODY =
-  "Te escribieron, pero WhatsApp todavía no le entrega este mensaje al panel: pasa con el primer mensaje de un paciente nuevo. Ábrelo en el WhatsApp del consultorio; lo siguiente que mande ya se verá aquí.";
+  "Te escribieron, pero WhatsApp todavía no le entrega este mensaje al panel: pasa con el primer mensaje de un paciente nuevo. Lo siguiente que mande ya se verá aquí.";
+
+/** Lo que devuelve describeIncoming(). */
+export type IncomingDescription = {
+  body: string;
+  attachments: IncomingAttachment[] | null;
+  /**
+   * Solo en lo que Meta avisa pero NO entrega (y en los avisos del sistema):
+   *   · texto  → no se le contesta al paciente y se deja esa nota interna;
+   *   · null   → no se le contesta y tampoco hace falta nota (no hay nada que ver).
+   * Ausente = mensaje que sí llegó (foto, PDF, audio…): sigue como siempre.
+   */
+  notaInterna?: string | null;
+};
 
 const str = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 
@@ -92,7 +126,7 @@ const str = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
  * Ubicación, contacto y reacción NO llevan adjunto: dos números o un nombre
  * pesan cero y el texto sirve tal cual.
  */
-export function describeIncoming(msg: any): { body: string; attachments: IncomingAttachment[] | null } | null {
+export function describeIncoming(msg: any): IncomingDescription | null {
   if (!msg || msg.type === "text") return null;
 
   const media = (kind: IncomingMedia["kind"], obj: any): IncomingMedia[] | null => {
@@ -108,11 +142,14 @@ export function describeIncoming(msg: any): { body: string; attachments: Incomin
     const caption = typeof obj?.caption === "string" ? obj.caption.trim() : "";
     return caption ? `${body} — ${caption}` : body;
   };
-  /** Lo que no se puede mostrar: frase + la marca con el tipo real de Meta. */
-  const unsupported = (body: string, waType: string, code?: number): { body: string; attachments: IncomingAttachment[] } => {
+  /**
+   * Lo que no se puede mostrar: frase + la marca con el tipo real de Meta +
+   * la nota interna que le toca (o null si no hay nada que ver).
+   */
+  const unsupported = (body: string, waType: string, code?: number, nota: string | null = NOTA_NO_VISIBLE): IncomingDescription => {
     const mark: IncomingUnsupported = { kind: "unsupported", waType: waType.slice(0, 40) || "unknown" };
     if (typeof code === "number" && Number.isFinite(code)) mark.code = code;
-    return { body, attachments: [mark] };
+    return { body, attachments: [mark], notaInterna: nota };
   };
 
   switch (msg.type) {
@@ -176,7 +213,8 @@ export function describeIncoming(msg: any): { body: string; attachments: Incomin
         return unsupported(FIRST_MESSAGE_BODY, waType || "unavailable", code);
       }
       const phrase = waType ? UNSUPPORTED_PHRASES[waType] : undefined;
-      return unsupported(phrase ?? UNSUPPORTED_BODY, waType || "unsupported", Number.isFinite(code) ? code : undefined);
+      const nota = waType === "edit" ? NOTA_EDITADO : SIN_NADA_QUE_VER.has(waType) ? null : NOTA_NO_VISIBLE;
+      return unsupported(phrase ?? UNSUPPORTED_BODY, waType || "unsupported", Number.isFinite(code) ? code : undefined, nota);
     }
     case "order": {
       // Pedido armado desde el catálogo de WhatsApp Business.
@@ -186,7 +224,7 @@ export function describeIncoming(msg: any): { body: string; attachments: Incomin
       if (count > 0) body += ` (${count} ${count === 1 ? "producto" : "productos"})`;
       const note = str(msg.order?.text);
       if (note) body += ` — ${note}`;
-      return unsupported(`${body}. Ábrelo en el WhatsApp del consultorio.`, "order");
+      return unsupported(`${body}.`, "order");
     }
     case "system": {
       // Avisos de WhatsApp sobre el propio chat: el paciente cambió de número, etc.
@@ -194,6 +232,8 @@ export function describeIncoming(msg: any): { body: string; attachments: Incomin
       return {
         body: detail ? `ℹ️ Aviso de WhatsApp: ${detail}` : "ℹ️ WhatsApp mandó un aviso sobre este chat.",
         attachments: null,
+        // No lo escribió el paciente: no se le contesta. El aviso ya se lee entero aquí.
+        notaInterna: null,
       };
     }
     case "interactive": {
@@ -201,10 +241,7 @@ export function describeIncoming(msg: any): { body: string; attachments: Incomin
       // lo que cae en este caso es lo demás (p. ej. un formulario de WhatsApp).
       const sub = str(msg.interactive?.type).toLowerCase();
       if (sub === "nfm_reply") {
-        return unsupported(
-          "📝 Contestó un formulario de WhatsApp. Las respuestas se ven en el WhatsApp del consultorio.",
-          "interactive.nfm_reply",
-        );
+        return unsupported("📝 Contestó un formulario de WhatsApp.", "interactive.nfm_reply");
       }
       return unsupported(UNSUPPORTED_PHRASES.interactive, sub ? `interactive.${sub}` : "interactive");
     }

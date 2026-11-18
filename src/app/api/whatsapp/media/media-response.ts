@@ -7,19 +7,28 @@ export const PASS_THROUGH_HEADERS = ["content-type", "content-length", "content-
 
 /** Lo que el proxy necesita saber de un adjunto guardado en `InboxMessage.attachments`. */
 export type StoredMedia = {
-  mediaId: string;
+  /** Media id de Meta. null en un archivo que solo vive en nuestro Storage. */
+  mediaId: string | null;
+  /**
+   * Path de NUESTRA copia en el bucket privado (lo que la clínica mandó desde
+   * el panel). Si existe, se sirve esa: no caduca a los 30 días como la de Meta.
+   */
+  storageKey: string | null;
   filename: string | null;
-  /** MIME que declaró el WhatsApp del paciente al mandarlo (viene en el webhook). */
+  /** MIME que declaró el WhatsApp del paciente al mandarlo (viene en el webhook), o el ya validado de lo que mandó el panel. */
   mime: string | null;
   kind: string | null;
+  /** Peso en bytes, si se guardó (lo que manda el panel sí lo trae). */
+  size: number | null;
 };
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
 
 /**
  * El adjunto pedido con `?i=` (0 por defecto). null si el índice no vale o si
- * esa entrada no vive en Meta: los adjuntos que manda el panel llevan `url`, y
- * la marca de «no se puede mostrar» no lleva nada que servir.
+ * esa entrada no tiene archivo que servir (ni en Meta ni en nuestro Storage):
+ * los adjuntos legados llevan `url`, y la marca de «no se puede mostrar» no
+ * lleva nada.
  */
 export function pickAttachment(attachments: unknown, rawIndex: string | null): StoredMedia | null {
   const index = rawIndex === null || rawIndex === "" ? 0 : Number(rawIndex);
@@ -29,8 +38,17 @@ export function pickAttachment(attachments: unknown, rawIndex: string | null): S
   if (!att || typeof att !== "object" || Array.isArray(att)) return null;
   const rec = att as Record<string, unknown>;
   const mediaId = str(rec.mediaId);
-  if (!mediaId) return null;
-  return { mediaId, filename: str(rec.filename) ?? str(rec.name), mime: str(rec.mime), kind: str(rec.kind) };
+  const storageKey = str(rec.storageKey);
+  if (!mediaId && !storageKey) return null;
+  const size = typeof rec.size === "number" && Number.isFinite(rec.size) && rec.size > 0 ? rec.size : null;
+  return {
+    mediaId,
+    storageKey,
+    filename: str(rec.filename) ?? str(rec.name),
+    mime: str(rec.mime),
+    kind: str(rec.kind),
+    size,
+  };
 }
 
 /** `image/JPEG; charset=x` → `image/jpeg`. */
@@ -165,6 +183,11 @@ export function buildMediaHeaders(opts: {
   metaMime: string | null;
   stored: Pick<StoredMedia, "filename" | "mime">;
   download: boolean;
+  /**
+   * Para lo que sale de NUESTRO Storage: el tipo es el que se validó por los
+   * bytes al guardarlo, no el que el navegador declaró al subirlo.
+   */
+  forceType?: string | null;
 }): Headers {
   const headers = new Headers();
   for (const name of PASS_THROUGH_HEADERS) {
@@ -174,7 +197,7 @@ export function buildMediaHeaders(opts: {
   // undici ya descomprimió el cuerpo si venía con Content-Encoding: el
   // Content-Length de Meta sería el del comprimido y cortaría la respuesta.
   if (opts.upstream.get("content-encoding")) headers.delete("content-length");
-  const contentType = resolveContentType({
+  const contentType = opts.forceType || resolveContentType({
     upstream: headers.get("content-type"),
     metaMime: opts.metaMime,
     storedMime: opts.stored.mime,

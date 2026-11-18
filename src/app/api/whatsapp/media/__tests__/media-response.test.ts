@@ -14,11 +14,12 @@ import {
 } from "../media-response";
 
 const PDF = { mediaId: "D1", kind: "document", mime: "application/pdf", filename: "Reporte radiológico.pdf" };
+const FOTO = { mediaId: "M1", storageKey: null, filename: null, mime: "image/jpeg", kind: "image", size: null };
 
 test("pickAttachment: índice 0 por defecto, y solo sirve lo que vive en Meta", () => {
   const list = [{ kind: "image", mediaId: "M1", mime: "image/jpeg" }, PDF, { url: "https://x/y.pdf", name: "y.pdf" }];
-  assert.deepEqual(pickAttachment(list, null), { mediaId: "M1", filename: null, mime: "image/jpeg", kind: "image" });
-  assert.deepEqual(pickAttachment(list, ""), { mediaId: "M1", filename: null, mime: "image/jpeg", kind: "image" });
+  assert.deepEqual(pickAttachment(list, null), FOTO);
+  assert.deepEqual(pickAttachment(list, ""), FOTO);
   assert.equal(pickAttachment(list, "1")?.filename, "Reporte radiológico.pdf");
   // adjunto mandado por el panel (lleva url, no mediaId): no es del proxy
   assert.equal(pickAttachment(list, "2"), null);

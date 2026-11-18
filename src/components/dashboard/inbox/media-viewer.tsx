@@ -21,10 +21,11 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronLeft, ChevronRight, Download, ExternalLink, FileText, Loader2, X, ZoomIn, ZoomOut } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, ExternalLink, FileText, FolderPlus, Loader2, X, ZoomIn, ZoomOut } from "lucide-react";
 import { useT } from "@/i18n/i18n-provider";
 import { probeMedia, type MediaFailure, type ViewerMode } from "./media-items";
 import { MediaNotice } from "./media-notice";
+import { openSaveDialog } from "./media-saved-store";
 import css from "./media-viewer.module.css";
 
 export type ViewerItem = {
@@ -37,6 +38,8 @@ export type ViewerItem = {
   /** URL de `?probe=1`. null = no viene del proxy (una URL de fuera): no hay a quién preguntar. */
   probeHref: string | null;
   name: string | null;
+  /** La ficha acepta este archivo: se ofrece «Guardar en expediente» (lo abre la burbuja dueña del adjunto). */
+  canSave?: boolean;
 };
 
 type Phase = "loading" | "ready" | MediaFailure;
@@ -216,6 +219,22 @@ export function MediaViewer({
             >
               <ExternalLink size={18} aria-hidden />
             </a>
+          )}
+          {item.canSave && !failed && (
+            <button
+              type="button"
+              className={css.textBtn}
+              onClick={() => {
+                // El diálogo de guardar es del panel (por debajo del visor): se
+                // cierra el visor y lo abre la burbuja dueña de este adjunto.
+                const key = item.key;
+                onClose();
+                setTimeout(() => openSaveDialog(key), 0);
+              }}
+            >
+              <FolderPlus size={17} aria-hidden />
+              <span>{t("inbox.media.save")}</span>
+            </button>
           )}
           {phase !== "expired" && phase !== "unavailable" && phase !== "disconnected" && (
             <a className={css.textBtn} href={item.downloadHref} download={item.name ?? ""}>
