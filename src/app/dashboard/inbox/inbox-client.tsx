@@ -2675,38 +2675,53 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
                             : isBotReply && activeThread.channel === "WHATSAPP"
                               ? t("inbox.client.botLabel")
                               : t("inbox.client.genericOutLabel");
+                          // 👍/👎 de «El bot aprende»: solo en respuestas del bot y con permiso.
+                          const canRate = viewer.canTeachBot && activeThread.channel === "WHATSAPP" && isBotReply;
+                          const bubbleEl = (
+                            <div className={`${styles.bubble} ${styles.bubbleOut} ${frameCls}`}>
+                              {/* Quién habla va DENTRO de la burbuja y solo en la
+                                  primera de cada tanda (antes iba encima de cada una). */}
+                              {first && (
+                                fromStaff ? (
+                                  <span className={`${styles.msgLabel} ${styles.msgLabelStaff}`}>
+                                    <User size={13} strokeWidth={2} aria-hidden />
+                                    {t("inbox.client.staffFromPanel", { name: `${m.sentBy!.firstName} ${m.sentBy!.lastName}`.trim() })}
+                                  </span>
+                                ) : activeThread.channel === "WHATSAPP" && (autoKind || isBotReply) ? (
+                                  <span className={styles.msgLabel}>
+                                    {autoKind ? (
+                                      <Clock size={13} strokeWidth={2} aria-hidden />
+                                    ) : (
+                                      <Bot size={13} strokeWidth={2} aria-hidden />
+                                    )}
+                                    {autoLabel}
+                                  </span>
+                                ) : (
+                                  <span className={`${styles.msgLabel} ${styles.msgLabelPlain}`}>{autoLabel}</span>
+                                )
+                              )}
+                              <MediaBubble messageId={m.id} attachments={frame.attachments} />
+                              {textAndTime(
+                                <span className={styles.bubbleTime}>
+                                  {formatBubbleTime(m.sentAt)}
+                                  <DeliveryTick message={m} channel={activeThread.channel} t={t} />
+                                </span>,
+                              )}
+                            </div>
+                          );
                           return (
                             <div key={m.id} className={`${groupCls} ${styles.msgGroupOut}`}>
-                              <div className={`${styles.bubble} ${styles.bubbleOut} ${frameCls}`}>
-                                {/* Quién habla va DENTRO de la burbuja y solo en la
-                                    primera de cada tanda (antes iba encima de cada una). */}
-                                {first && (
-                                  fromStaff ? (
-                                    <span className={`${styles.msgLabel} ${styles.msgLabelStaff}`}>
-                                      <User size={13} strokeWidth={2} aria-hidden />
-                                      {t("inbox.client.staffFromPanel", { name: `${m.sentBy!.firstName} ${m.sentBy!.lastName}`.trim() })}
-                                    </span>
-                                  ) : activeThread.channel === "WHATSAPP" && (autoKind || isBotReply) ? (
-                                    <span className={styles.msgLabel}>
-                                      {autoKind ? (
-                                        <Clock size={13} strokeWidth={2} aria-hidden />
-                                      ) : (
-                                        <Bot size={13} strokeWidth={2} aria-hidden />
-                                      )}
-                                      {autoLabel}
-                                    </span>
-                                  ) : (
-                                    <span className={`${styles.msgLabel} ${styles.msgLabelPlain}`}>{autoLabel}</span>
-                                  )
-                                )}
-                                <MediaBubble messageId={m.id} attachments={frame.attachments} />
-                                {textAndTime(
-                                  <span className={styles.bubbleTime}>
-                                    {formatBubbleTime(m.sentAt)}
-                                    <DeliveryTick message={m} channel={activeThread.channel} t={t} />
-                                  </span>,
-                                )}
-                              </div>
+                              {/* ws1-t11: la clínica califica al bot (👎 = «así debió ser»).
+                                  ws1-t9: los pulgares ya no van en un renglón propio bajo
+                                  la burbuja (rompían la agrupación): ValorarRespuesta abraza
+                                  la burbuja y los pone en una pastilla pegada a ella. */}
+                              {canRate ? (
+                                <ValorarRespuesta messageId={m.id} puedeEditar variante="burbuja" className={styles.bubbleRate}>
+                                  {bubbleEl}
+                                </ValorarRespuesta>
+                              ) : (
+                                bubbleEl
+                              )}
                               {/* El motivo del fallo va FUERA de la burbuja: dentro
                                   competiría con el texto del mensaje y en un hilo
                                   largo se perdería. */}
@@ -2715,10 +2730,6 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
                                   <AlertCircle size={12} strokeWidth={2.2} aria-hidden />
                                   {describeDelivery(m, t)}
                                 </span>
-                              )}
-                              {/* ws1-t11: la clínica califica al bot (👎 = «así debió ser»). */}
-                              {viewer.canTeachBot && activeThread.channel === "WHATSAPP" && isBotReply && (
-                                <ValorarRespuesta messageId={m.id} puedeEditar />
                               )}
                             </div>
                           );

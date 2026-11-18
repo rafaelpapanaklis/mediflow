@@ -1121,6 +1121,16 @@
 }
 .msgFirst .bubbleIn::before { left: -8px; clip-path: polygon(0 0, 100% 0, 100% 100%); }
 .msgFirst .bubbleOut::before { right: -8px; clip-path: polygon(0 0, 100% 0, 0 100%); }
+/* Respuesta del bot que se puede calificar (👍/👎 de «El bot aprende»):
+   ValorarRespuesta (variante "burbuja") abraza la burbuja y le pega la
+   pastilla de los pulgares. Esta clase va en su contenedor y solo le pasa el
+   tope de ancho que tendría la burbuja suelta. */
+.bubbleRate { max-width: min(66%, 540px); }
+.bubbleRate .bubble { max-width: 100%; }
+/* La pastilla aparece al pasar el ratón por el mensaje (toda la franja, no
+   solo la burbuja) o al llegar con el teclado. */
+.msgGroup:hover [data-valorar="pulgares"],
+.msgGroup:focus-within [data-valorar="pulgares"] { opacity: 1; }
 /* Quién habla, DENTRO de la burbuja y solo en la primera de cada tanda.
    Violeta = automático (DaleBot, recordatorios); verde = una persona del equipo. */
 .msgLabel {
@@ -1898,6 +1908,7 @@
   .pillWithBtn { padding-right: 3px; }
   .messages { padding-left: 12px; padding-right: 12px; }
   .bubble { max-width: 84%; }
+  .bubbleRate { max-width: 84%; }
   .noteCard { max-width: 92%; }
 
   .composer { padding: 8px 10px 12px; }
@@ -1908,6 +1919,13 @@
 
   .emptyPanel { padding: 24px 16px; }
   .statGrid { grid-template-columns: 1fr; }
+}
+
+/* Celular táctil: los 👍/👎 del bot miden 36 px cada uno (tamaño de dedo del
+   panel) y van a la izquierda de la burbuja; la burbuja calificable les deja
+   ese hueco para que no se salgan de la pantalla. */
+@media (max-width: 767px) and (pointer: coarse) {
+  .bubbleRate { max-width: min(84%, calc(100% - 80px)); }
 }
 
 /* ─── Motion: respeta prefers-reduced-motion ─── */
