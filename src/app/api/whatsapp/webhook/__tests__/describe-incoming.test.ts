@@ -5,6 +5,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  NOTA_EDITADO,
+  NOTA_NO_VISIBLE,
   UNSUPPORTED_BODY,
   WA_ERROR_FIRST_MESSAGE_UNAVAILABLE,
   describeIncoming,
@@ -94,8 +96,8 @@ test("primer mensaje a un número de la app WhatsApp Business (131060): dice por
     errors: [{ code: WA_ERROR_FIRST_MESSAGE_UNAVAILABLE, title: "This message is currently unavailable." }],
   });
   assert.match(out!.body, /primer mensaje de un paciente nuevo/);
-  assert.match(out!.body, /WhatsApp del consultorio/);
   assert.notEqual(out!.body, UNSUPPORTED_BODY);
+  assert.equal(out!.notaInterna, NOTA_NO_VISIBLE);
   assert.deepEqual(out!.attachments, [{ kind: "unsupported", waType: "unavailable", code: 131060 }]);
 });
 
@@ -107,6 +109,7 @@ test("mensaje editado (el ejemplo de la referencia de Meta): 131051 + unsupporte
   });
   assert.match(out!.body, /^✏️ Editó un mensaje/);
   assert.deepEqual(out!.attachments, [{ kind: "unsupported", waType: "edit", code: 131051 }]);
+  assert.equal(out!.notaInterna, NOTA_EDITADO);
 });
 
 test("cada unsupported.type documentado tiene su frase propia (no la genérica)", () => {
@@ -130,22 +133,24 @@ test("unsupported sin detalle, o con un tipo que Meta todavía no documenta: la 
   assert.deepEqual(describeIncoming({ type: "unsupported", errors: [{ code: 131051 }] }), {
     body: UNSUPPORTED_BODY,
     attachments: [{ kind: "unsupported", waType: "unsupported", code: 131051 }],
+    notaInterna: NOTA_NO_VISIBLE,
   });
   assert.deepEqual(describeIncoming({ type: "unsupported", unsupported: { type: "Algo_Nuevo" } }), {
     body: UNSUPPORTED_BODY,
     attachments: [{ kind: "unsupported", waType: "algo_nuevo" }],
+    notaInterna: NOTA_NO_VISIBLE,
   });
   assert.deepEqual(describeIncoming({ type: "tipo_del_futuro" }), {
     body: UNSUPPORTED_BODY,
     attachments: [{ kind: "unsupported", waType: "tipo_del_futuro" }],
+    notaInterna: NOTA_NO_VISIBLE,
   });
 });
 
-test("la frase genérica no cambió: hay mensajes guardados con ella", () => {
-  assert.equal(
-    UNSUPPORTED_BODY,
-    "Te mandaron un mensaje que el panel todavía no sabe mostrar. Ábrelo en el WhatsApp del consultorio.",
-  );
+test("la frase genérica empieza igual que la de los mensajes ya guardados, y ya no repite lo que dice la nota", () => {
+  // Los mensajes anteriores al 17-nov terminan en «Ábrelo en el WhatsApp del consultorio.»
+  assert.equal(UNSUPPORTED_BODY, "Te mandaron un mensaje que el panel todavía no sabe mostrar.");
+  assert.ok("Te mandaron un mensaje que el panel todavía no sabe mostrar. Ábrelo en el WhatsApp del consultorio.".startsWith(UNSUPPORTED_BODY));
 });
 
 test("pedido del catálogo: cuenta los productos y lleva la nota del paciente", () => {
@@ -155,7 +160,7 @@ test("pedido del catálogo: cuenta los productos y lleva la nota del paciente", 
   });
   assert.equal(
     out!.body,
-    "🛒 Te mandaron un pedido del catálogo de WhatsApp (3 productos) — para el viernes. Ábrelo en el WhatsApp del consultorio.",
+    "🛒 Te mandaron un pedido del catálogo de WhatsApp (3 productos) — para el viernes.",
   );
   assert.deepEqual(out!.attachments, [{ kind: "unsupported", waType: "order" }]);
   assert.match(describeIncoming({ type: "order", order: { product_items: [{}] } })!.body, /\(1 producto\)/);
@@ -165,6 +170,8 @@ test("aviso del sistema (cambió de número): se muestra el texto de WhatsApp, s
   assert.deepEqual(describeIncoming({ type: "system", system: { body: "Ana cambió de 5215550001 a 5215550002" } }), {
     body: "ℹ️ Aviso de WhatsApp: Ana cambió de 5215550001 a 5215550002",
     attachments: null,
+    // no lo escribió el paciente: ni respuesta ni nota
+    notaInterna: null,
   });
   assert.equal(describeIncoming({ type: "system" })!.body, "ℹ️ WhatsApp mandó un aviso sobre este chat.");
 });
@@ -190,5 +197,51 @@ test("nunca devuelve un adjunto sin mediaId como si fuera un archivo", () => {
       assert.equal(att.kind, "unsupported");
       assert.equal("mediaId" in att, false);
     }
+  }
+});
+
+// ── Decisión de Rafael (17-nov-2026): sin respuesta al paciente + nota interna ──
+
+test("lo que Meta no entrega pide nota interna; la frase ya no repite «ábrelo en el WhatsApp…»", () => {
+  const casos: any[] = [
+    { type: "unsupported", errors: [{ code: 131060 }] },
+    { type: "unsupported", errors: [{ code: 131051 }] },
+    ...["poll_creation", "poll_update", "media_placeholder", "image", "gif", "link_preview", "location", "group_invite", "order", "product", "button", "interactive", "list", "hsm"].map((t) => ({
+      type: "unsupported", errors: [{ code: 131051 }], unsupported: { type: t },
+    })),
+    { type: "order", order: { product_items: [{}] } },
+    { type: "interactive", interactive: { type: "nfm_reply" } },
+    { type: "interactive", interactive: {} },
+    { type: "button", button: {} },
+    { type: "tipo_del_futuro" },
+  ];
+  for (const msg of casos) {
+    const out = describeIncoming(msg)!;
+    assert.equal(out.notaInterna, NOTA_NO_VISIBLE, JSON.stringify(msg));
+    assert.equal(/ábrel[oa]|revísal[oa]|WhatsApp del consultorio/i.test(out.body), false, out.body);
+  }
+  assert.equal(NOTA_NO_VISIBLE, "Para ver este mensaje, ábrelo en el WhatsApp de tu celular.");
+  assert.equal(NOTA_EDITADO, "El paciente editó un mensaje. Para ver el texto corregido, ábrelo en el WhatsApp de tu celular.");
+});
+
+test("reaccionó, fijó o conservó un mensaje: no hay nada que ver → sin respuesta y sin nota", () => {
+  for (const t of ["reaction", "pin", "keep_in_chat"]) {
+    const out = describeIncoming({ type: "unsupported", errors: [{ code: 131051 }], unsupported: { type: t } })!;
+    assert.equal(out.notaInterna, null, t);
+  }
+});
+
+test("lo que SÍ llega no trae `notaInterna`: el webhook lo trata como siempre («Recibí tu archivo»)", () => {
+  for (const msg of [
+    { type: "image", image: { id: "M1" } },
+    { type: "video", video: { id: "V1" } },
+    { type: "audio", audio: { id: "A1", voice: true } },
+    { type: "document", document: { id: "D1", filename: "a.pdf" } },
+    { type: "sticker", sticker: { id: "S1" } },
+    { type: "location", location: { latitude: 1, longitude: 2 } },
+    { type: "contacts", contacts: [] },
+    { type: "reaction", reaction: { emoji: "👍" } },
+  ]) {
+    assert.equal("notaInterna" in describeIncoming(msg)!, false, msg.type);
   }
 });

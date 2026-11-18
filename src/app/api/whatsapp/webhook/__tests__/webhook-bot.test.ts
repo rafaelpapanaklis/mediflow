@@ -690,3 +690,106 @@ describe("nº9 — la respuesta a un recordatorio cuenta solo desde el número a
     assert.equal(cancelo(), false);
   });
 });
+
+// ── ws1-t11 — lo que Meta avisa pero NO entrega ─────────────────────────────
+// Decisión de Rafael (17-nov-2026): al paciente no se le contesta nada, y en el
+// hilo queda una nota interna (que el paciente nunca recibe) diciendo dónde verlo.
+const RECIBI = "Recibí tu archivo, en un momento te atiende una persona.";
+const NOTA = "Para ver este mensaje, ábrelo en el WhatsApp de tu celular.";
+const NOTA_EDITADO = "El paciente editó un mensaje. Para ver el texto corregido, ábrelo en el WhatsApp de tu celular.";
+const entrante = (extra: Record<string, unknown>) => ({ from: TEL, id: `wamid.IN.${++wamidSeq}`, ...extra });
+const recibir = (msg: unknown) => POST(peticion({ entry: [{ id: "waba", changes: [cambio([msg])] }] }));
+const notas = () => e.mensajes.filter((m) => m.isInternal);
+const noSoportado = (tipo?: string, code = 131051) =>
+  entrante({ type: "unsupported", errors: [{ code, title: "Message type unknown" }], ...(tipo ? { unsupported: { type: tipo } } : {}) });
+
+describe("ws1-t11 — lo que Meta no entrega: sin respuesta del bot y con nota interna", () => {
+  it("primer mensaje a un número de la app WhatsApp Business (131060): 0 envíos a Meta + 1 nota interna", async () => {
+    await recibir(noSoportado(undefined, 131060));
+    assert.equal(e.enviados.length, 0);
+    assert.equal(e.turnos.length, 0);
+    const [entro] = e.mensajes.filter((m) => m.direction === "IN");
+    assert.match(entro.body, /primer mensaje de un paciente nuevo/);
+    assert.deepEqual(entro.attachments, [{ kind: "unsupported", waType: "unavailable", code: 131060 }]);
+    assert.equal(notas().length, 1);
+    const nota = notas()[0];
+    assert.equal(nota.body, NOTA);
+    assert.equal(nota.direction, "OUT");
+    assert.equal(nota.sentById, null);
+    // `sys:`: fuera del tope diario del bot; y con el wamid del mensaje, una sola por mensaje
+    assert.equal(nota.externalId, `sys:system:no-visible:wamid.IN.${wamidSeq}`);
+    assert.ok(nota.sentAt > entro.sentAt);
+  });
+
+  it("tipos que la API no soporta (131051: una sola vista, encuesta, sin detalle): 0 envíos + 1 nota cada uno", async () => {
+    for (const tipo of ["media_placeholder", "poll_creation", undefined]) {
+      e.mensajes = [];
+      e.enviados = [];
+      await recibir(noSoportado(tipo));
+      assert.equal(e.enviados.length, 0, String(tipo));
+      assert.deepEqual(notas().map((n) => n.body), [NOTA], String(tipo));
+    }
+  });
+
+  it("mensaje EDITADO: no se contesta (ya tenía el original) y la nota dice que lo editó", async () => {
+    await enviar("mañana a las 10");
+    const enviadosAntes = e.enviados.length; // la respuesta del bot al texto original
+    await recibir(noSoportado("edit"));
+    assert.equal(e.enviados.length, enviadosAntes);
+    assert.equal(e.turnos.length, 1);
+    assert.deepEqual(notas().map((n) => n.body), [NOTA_EDITADO]);
+    assert.equal(e.enviados.some((x) => x.body === RECIBI), false);
+  });
+
+  it("reintento de Meta del mismo mensaje: sigue habiendo UNA sola nota", async () => {
+    const msg = noSoportado(undefined, 131060);
+    await recibir(msg);
+    await recibir(msg);
+    assert.equal(e.mensajes.filter((m) => m.direction === "IN").length, 1);
+    assert.equal(notas().length, 1);
+    assert.equal(e.enviados.length, 0);
+  });
+
+  it("con el bot en pausa pasa lo mismo: nada al paciente y la nota para el equipo", async () => {
+    e.hilo.botActive = false;
+    await recibir(noSoportado("media_placeholder"));
+    assert.equal(e.enviados.length, 0);
+    assert.deepEqual(notas().map((n) => n.body), [NOTA]);
+  });
+
+  it("reaccionó o fijó un mensaje (vía «unsupported»): ni respuesta ni nota", async () => {
+    await recibir(noSoportado("reaction"));
+    await recibir(noSoportado("pin"));
+    assert.equal(e.enviados.length, 0);
+    assert.equal(notas().length, 0);
+    assert.equal(e.mensajes.filter((m) => m.direction === "IN").length, 2);
+  });
+
+  it("foto y PDF que SÍ llegan: «Recibí tu archivo…» igual que antes, y sin nota", async () => {
+    await recibir(entrante({ type: "image", image: { id: "MEDIA_FOTO", mime_type: "image/jpeg" } }));
+    assert.deepEqual(e.enviados.map((x) => x.body), [RECIBI]);
+    assert.equal(notas().length, 0);
+    assert.equal(e.turnos.length, 0);
+
+    e.mensajes = [];
+    e.enviados = [];
+    await recibir(entrante({ type: "document", document: { id: "MEDIA_PDF", mime_type: "application/pdf", filename: "Reporte.pdf" } }));
+    assert.deepEqual(e.enviados.map((x) => x.body), [RECIBI]);
+    assert.equal(notas().length, 0);
+  });
+
+  it("foto con el bot en pausa: no se contesta (como antes) y tampoco hay nota", async () => {
+    e.hilo.botActive = false;
+    await recibir(entrante({ type: "image", image: { id: "MEDIA_FOTO", mime_type: "image/jpeg" } }));
+    assert.equal(e.enviados.length, 0);
+    assert.equal(notas().length, 0);
+  });
+
+  it("un texto normal después de un mensaje no entregado lo contesta el bot como siempre", async () => {
+    await recibir(noSoportado(undefined, 131060));
+    await enviar("hola, quiero una cita");
+    assert.equal(e.turnos.length, 1);
+    assert.equal(e.turnos[0].incomingText, "hola, quiero una cita");
+    assert.equal(notas().length, 1);
+  });
+});

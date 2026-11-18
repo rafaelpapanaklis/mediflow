@@ -2508,7 +2508,12 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
                                 <Lock size={12} strokeWidth={2.2} aria-hidden />
                                 <span className={styles.noteTitle}>{t("inbox.client.internalNote")}</span>
                                 <span className={styles.noteMeta}>
-                                  {m.sentBy ? `${m.sentBy.firstName} ${m.sentBy.lastName}` : t("inbox.client.staff")}
+                                  {/* ws1-t11 — una nota que escribió el sistema (externalId `sys:`) la firma DaleControl, no «Equipo». */}
+                                  {m.sentBy
+                                    ? `${m.sentBy.firstName} ${m.sentBy.lastName}`
+                                    : m.externalId?.startsWith("sys:")
+                                    ? t("inbox.client.genericOutLabel")
+                                    : t("inbox.client.staff")}
                                   {" · "}
                                   {formatBubbleTime(m.sentAt)}
                                 </span>

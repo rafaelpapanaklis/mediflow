@@ -136,6 +136,34 @@ const PALABRA_DE_BOTON = { confirm: "confirmar", cancel: "cancelar", reschedule:
 // describeIncoming() (lo que se guarda cuando llega algo que no es texto) vive
 // en ./describe-incoming.ts: un route.ts no puede exportarla y hay que probarla.
 
+/**
+ * Nota interna «para ver este mensaje, ábrelo en el WhatsApp de tu celular».
+ * Es la nota interna de siempre del Inbox (`isInternal`): se guarda en el hilo
+ * y NUNCA sale a Meta, así que el paciente no la recibe. Una sola por mensaje:
+ * su externalId sale del wamid del mensaje que no se pudo ver, y el
+ * @@unique [threadId, externalId] descarta el reintento de Meta. El `sys:` la
+ * deja fuera del tope diario de respuestas del bot. Best-effort: una nota no
+ * puede tumbar el webhook.
+ */
+async function anotarNoEntregado(args: { threadId: string; wamid: string | undefined; nota: string; despuesDe: Date }): Promise<void> {
+  try {
+    await prisma.inboxMessage.create({
+      data: {
+        threadId: args.threadId,
+        direction: "OUT",
+        body: args.nota,
+        isInternal: true,
+        // Un instante después del mensaje, para que quede justo debajo de él.
+        sentAt: new Date(args.despuesDe.getTime() + 1),
+        externalId: buildSystemExternalId("system", args.wamid ? `no-visible:${args.wamid}` : null),
+      },
+    });
+  } catch (err) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") return;
+    console.error("[whatsapp/webhook] no se pudo dejar la nota de mensaje no entregado:", err);
+  }
+}
+
 // GET — webhook verification by Meta
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
@@ -430,6 +458,18 @@ async function procesarMensajeEntrante(value: any, msg: any): Promise<void> {
   }
 
   if (incoming && !transcrita) {
+    // ── Lo que Meta avisa pero NO entrega (ws1-t11, decisión de Rafael) ──
+    // Primer mensaje a un número de la app WhatsApp Business, mensaje editado,
+    // foto de una sola vista, encuesta…: al paciente no se le contesta NADA
+    // (antes salía «Recibí tu archivo…» aunque no fuera un archivo), y al
+    // equipo se le deja una nota interna diciendo dónde verlo. Da igual que el
+    // bot esté activo o en pausa: la nota es para quien abre la conversación.
+    if (incoming.notaInterna !== undefined) {
+      if (incoming.notaInterna) {
+        await anotarNoEntregado({ threadId: thread.id, wamid: msg.id, nota: incoming.notaInterna, despuesDe: now });
+      }
+      return;
+    }
     // Si el bot sigue activo nadie más va a contestar de inmediato: se le
     // dice a la paciente que su archivo llegó (máximo uno por hora por hilo;
     // el dedupe lo hace sendOnceToThread). Sin esto manda su radiografía y
