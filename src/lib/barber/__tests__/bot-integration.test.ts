@@ -6,10 +6,15 @@
 // transacción + la constraint EXCLUDE de T1). Por eso esto corre contra
 // Postgres de verdad.
 //
-// El MODELO sí va guionado: se intercepta fetch y se le contesta con turnos
-// preparados. Así la prueba es determinista y no gasta un peso de IA — pero
-// TODO lo que el "modelo" ve (precios, horarios, resultados) sale de la base
-// real, que es justo lo que hay que verificar.
+// Agendar, mover y cancelar ya NO los hace el modelo: los hace el MOTOR sin
+// IA (bot-motor.ts) con botones y listas, así que esas pruebas hablan con el
+// motor (texto + toques con el `id` de cada opción) y afirman que NO se
+// llamó al modelo. Lo que sigue siendo del modelo (lo que el motor no
+// reconoce: «me recomiendas algo para el cabello rizado») va guionado: se
+// intercepta fetch y se le contesta con turnos preparados. Así la prueba es
+// determinista y no gasta un peso de IA — pero TODO lo que el "modelo" ve
+// (precios, servicios, resultados) sale de la base real, que es justo lo que
+// hay que verificar.
 //
 //   docker run -d --name barber-bot-pg -e POSTGRES_USER=barber \
 //     -e POSTGRES_PASSWORD=barber -e POSTGRES_DB=barberbot \
@@ -35,7 +40,11 @@ import {
   saveBarberBotSettings,
 } from "../bot";
 import { getPublicSlots } from "../booking";
-import { barberTodayISO, addIsoDays, parseHhMm } from "../booking-core";
+import { barberTodayISO, addIsoDays, parseHhMm, barberTzLocalToUtc } from "../booking-core";
+import { dayRowTitle, decodeId } from "../bot-motor-core";
+
+/** Un mensaje que el motor sin IA NO reconoce: es lo que sí llega al modelo. */
+const PARA_LA_IA = "me recomiendas algo para el cabello rizado";
 
 const HAS_DB = Boolean(process.env.DATABASE_URL);
 const skip = HAS_DB ? false : "DATABASE_URL no definido: se salta la integración";
@@ -63,30 +72,6 @@ let requests: { system: string; messages: any[] }[] = [];
 let toolResults: any[] = [];
 let modelCalls = 0;
 
-/**
- * Guion POR CONVERSACIÓN. Cuando dos clientes hablan A LA VEZ, una sola
- * cola compartida hace que un turno se robe los pasos del otro y la
- * prueba acabe midiendo el guion en vez de la base de datos. La llave es
- * un texto que aparece en el hilo de ese cliente (p.ej. "soy Luis").
- */
-const scripts = new Map<string, { queue: Canned[]; results: any[] }>();
-
-function scriptFor(key: string) {
-  const found = scripts.get(key);
-  if (found) return found;
-  const fresh = { queue: [] as Canned[], results: [] as any[] };
-  scripts.set(key, fresh);
-  return fresh;
-}
-
-/** ¿A qué conversación pertenece esta petición? */
-function keyOf(messages: any[]): string | null {
-  const hilo = JSON.stringify(messages ?? []);
-  // Array.from: el target de TS del repo no itera un MapIterator directo.
-  for (const k of Array.from(scripts.keys())) if (hilo.includes(k)) return k;
-  return null;
-}
-
 const realFetch = globalThis.fetch;
 
 function installScriptedModel() {
@@ -98,31 +83,26 @@ function installScriptedModel() {
     const body = JSON.parse(String(init?.body ?? "{}"));
     requests.push({ system: body.system, messages: body.messages });
 
-    // Cada conversación tiene su cola y sus resultados; sin guion por
-    // llave se usa la cola global (los tests secuenciales).
-    const key = keyOf(body.messages);
-    const sink = key ? scriptFor(key) : { queue, results: toolResults };
-
     // Se guardan los tool_result que llegan, para poder afirmar sobre los
-    // datos REALES que el modelo vio (huecos, precios, errores).
+    // datos REALES que el modelo vio (servicios, precios, errores).
     for (const m of body.messages ?? []) {
       if (m.role !== "user" || !Array.isArray(m.content)) continue;
       for (const c of m.content) {
         if (c?.type === "tool_result") {
           try {
-            sink.results.push(JSON.parse(c.content));
+            toolResults.push(JSON.parse(c.content));
           } catch {
-            sink.results.push(c.content);
+            toolResults.push(c.content);
           }
         }
       }
     }
 
-    const next = sink.queue.shift();
+    const next = queue.shift();
     const blocks: CannedBlock[] = !next
       ? [{ type: "text", text: "Ahí te va." }]
       : typeof next === "function"
-        ? next(sink.results)
+        ? next(toolResults)
         : next;
 
     const usesTools = blocks.some((b) => b.type === "tool_use");
@@ -150,7 +130,6 @@ function resetScript() {
   requests = [];
   toolResults = [];
   modelCalls = 0;
-  scripts.clear();
 }
 
 /** El último resultado de la herramienta `name` que vio el modelo. */
@@ -299,10 +278,34 @@ async function clienteEscribe(shopId: string, phone: string, texto: string) {
   });
 }
 
+type Salida = Awaited<ReturnType<typeof runBarberBotTurn>>;
+type Toque = { id: string; title: string };
+
 /** Un turno completo: entra el mensaje, sale la respuesta (y se registra). */
-async function turno(shopId: string, phone: string, texto: string) {
+async function turno(
+  shopId: string,
+  phone: string,
+  texto: string,
+  extra: { tapped?: Toque; contactName?: string } = {},
+): Promise<Salida> {
   await clienteEscribe(shopId, phone, texto);
-  const out = await runBarberBotTurn({ barbershopId: shopId, phone, text: texto });
+  return responder(shopId, phone, texto, extra);
+}
+
+/** El turno ya con el mensaje del cliente guardado (para encimar dos a la vez). */
+async function responder(
+  shopId: string,
+  phone: string,
+  texto: string,
+  extra: { tapped?: Toque; contactName?: string } = {},
+): Promise<Salida> {
+  const out = await runBarberBotTurn({
+    barbershopId: shopId,
+    phone,
+    text: texto,
+    tapped: extra.tapped ?? null,
+    contactName: extra.contactName ?? null,
+  });
   if (out.reply) {
     await prisma.barberMessage.create({
       data: { barbershopId: shopId, direction: "OUTBOUND", phone, body: out.reply, status: "SENT" },
@@ -311,38 +314,92 @@ async function turno(shopId: string, phone: string, texto: string) {
   return out;
 }
 
+/** La opción de `salida` cuyo título contiene `parte` (como la tocaría el cliente). */
+function opcion(salida: Salida, parte: string): Toque {
+  const op = salida.options.find((o) => o.title.toLowerCase().includes(parte.toLowerCase()));
+  assert.ok(
+    op && op.id,
+    `no hay opción «${parte}» en: ${salida.options.map((o) => o.title).join(" | ")}\n${salida.reply}`,
+  );
+  return { id: op.id!, title: op.title };
+}
+
+/** Toca una opción: el cliente pulsa el botón o la fila y el motor sigue donde iba. */
+function toca(shopId: string, phone: string, salida: Salida, parte: string, contactName?: string) {
+  const t = opcion(salida, parte);
+  return turno(shopId, phone, t.title, { tapped: t, contactName });
+}
+
+/**
+ * Recorre el selector de horas del motor (periodos mañana/tarde/noche y «ver
+ * más horarios») y junta TODAS las horas que de verdad le ofrece al cliente,
+ * cada una con la opción que la elige. `hora`/`pagina` son los pasos del id:
+ * agendar = hr/dy · mover = rh/rd.
+ */
+async function horasQueOfrece(
+  shopId: string,
+  phone: string,
+  primera: Salida,
+  pasos: { hora: "hr" | "rh"; pagina: "dy" | "rd" } = { hora: "hr", pagina: "dy" },
+): Promise<Map<string, Toque>> {
+  const horas = new Map<string, Toque>();
+  const visitar = async (s: Salida): Promise<void> => {
+    for (const o of s.options) {
+      const dec = decodeId(o.id);
+      if (!dec) continue;
+      if (dec.step === pasos.hora && dec.ctx.t) horas.set(dec.ctx.t, { id: o.id!, title: o.title });
+    }
+    for (const o of s.options) {
+      const dec = decodeId(o.id);
+      // Periodos y «Ver más horarios»: mismo paso del día elegido con un desplazamiento.
+      if (dec && dec.step === pasos.pagina && dec.ctx.d && dec.ctx.o > 0) {
+        await visitar(await turno(shopId, phone, o.title, { tapped: { id: o.id!, title: o.title } }));
+      }
+    }
+  };
+  await visitar(primera);
+  return horas;
+}
+
+/** "HH:MM" de un instante, en la zona de la barbería. */
+function hhmmLocal(d: Date): string {
+  return new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hour12: false }).format(d);
+}
+
 /* ═══════════════ 1. Agendar de cero ═══════════════ */
 
-test("agenda una cita de cero, con precios y horarios REALES", { skip }, async () => {
+test("agenda una cita de cero con el motor (botones y listas), con precios y horarios REALES", { skip }, async () => {
   resetScript();
   const phone = "5511110001";
 
-  // Turno 1: el modelo pregunta el catálogo y luego los huecos del sábado.
-  queue.push(useTool("listar_servicios", {}));
-  queue.push(() => useTool("buscar_horarios", { fecha: SAT, servicioIds: [shops.A.corteId] }));
-  queue.push((seen) => {
-    const h = (seen[seen.length - 1] as any)?.horarios ?? [];
-    return say(
-      `Va. Para el sábado en la tarde tengo ${h
-        .slice(0, 3)
-        .map((x: any) => x.comoSeDice)
-        .join(", ")}. ¿Cuál te late?`,
-    );
-  });
+  log("Cliente", "quiero una cita");
+  let s = await turno(shops.A.id, phone, "quiero una cita", { contactName: "Rafa" });
+  log("Bot", s.reply ?? "(sin respuesta)");
+  assert.ok(s.reply, "el bot contestó");
 
-  log("Cliente", "hola, quiero corte el sábado en la tarde");
-  const r1 = await turno(shops.A.id, phone, "hola, quiero corte el sábado en la tarde");
-  log("Bot", r1.reply ?? "(sin respuesta)");
-  assert.ok(r1.reply, "el bot contestó");
+  // Los servicios que ve el cliente son los de la BASE, con su precio real.
+  const corte = s.options.find((o) => o.title === "Corte de caballero");
+  assert.ok(corte, "ofrece el servicio de la barbería");
+  assert.match(corte.description ?? "", /\$180/, "el precio sale de BarberService, no de un texto suelto");
+  assert.equal(decodeId(corte.id)?.ctx.s[0], shops.A.corteId, "y la opción lleva el id real del servicio");
+  const barba = s.options.find((o) => o.title === "Barba");
+  assert.match(barba?.description ?? "", /\$120/);
 
-  // Los servicios que vio el modelo son los de la BASE, con su precio real.
-  const catalogo = lastResultWith("servicios");
-  assert.ok(catalogo, "el modelo consultó el catálogo");
-  const corte = catalogo.servicios.find((s: any) => s.id === shops.A.corteId);
-  assert.equal(corte.precio, "$180", "el precio sale de BarberService, no del modelo");
+  // Un solo barbero → no se le pregunta con quién; sigue el día.
+  log("Cliente", "[toca] Corte de caballero");
+  s = await toca(shops.A.id, phone, s, "Corte de caballero", "Rafa");
+  log("Bot", s.reply ?? "(sin respuesta)");
+  assert.equal(
+    s.options.some((o) => decodeId(o.id)?.step === "dy"),
+    true,
+    "ofrece días",
+  );
+  log("Cliente", `[toca] ${dayRowTitle(SAT)}`);
+  s = await toca(shops.A.id, phone, s, dayRowTitle(SAT), "Rafa");
+  log("Bot", s.reply ?? "(sin respuesta)");
 
   // 🔴 Los huecos ofrecidos son EXACTAMENTE los que da el motor de agenda.
-  const huecos = lastResultWith("horarios");
+  const ofrecidas = await horasQueOfrece(shops.A.id, phone, s);
   const reales = await getPublicSlots({
     shop: { id: shops.A.id, timezone: TZ },
     dateISO: SAT,
@@ -350,35 +407,28 @@ test("agenda una cita de cero, con precios y horarios REALES", { skip }, async (
     barberId: null,
   });
   assert.deepEqual(
-    huecos.horarios.map((h: any) => h.hora),
-    reales.map((s) => s.time),
+    Array.from(ofrecidas.keys()).sort(),
+    reales.map((x) => x.time).sort(),
     "el bot ofrece los huecos del motor, ni uno más",
   );
-  assert.ok(huecos.horarios.length > 0, "el sábado tiene huecos");
+  assert.ok(ofrecidas.size > 0, "el sábado tiene huecos");
 
-  // Turno 2: el cliente elige y el modelo agenda.
-  const elegida = huecos.horarios[0].hora;
-  queue.push(
-    useTool("agendar", {
-      fecha: SAT,
-      hora: elegida,
-      servicioIds: [shops.A.corteId],
-      nombre: "Rafa",
-    }),
-  );
-  queue.push((seen) => {
-    const r = seen[seen.length - 1] as any;
-    return say(
-      `Listo Rafa. Quedas el ${r.fechaBonita} a las ${r.horaBonita} con ${r.barbero}. ` +
-        `${r.aclaracion} Tu folio es ${r.referencia}.`,
-    );
-  });
+  // El cliente elige y confirma.
+  const elegida = reales[0].time;
+  const toqueHora = ofrecidas.get(elegida)!;
+  log("Cliente", `[toca] ${toqueHora.title}`);
+  s = await turno(shops.A.id, phone, toqueHora.title, { tapped: toqueHora, contactName: "Rafa" });
+  log("Bot", s.reply ?? "(sin respuesta)");
+  assert.match(s.reply!, /Va tu cita así/);
+  assert.match(s.reply!, /Corte de caballero/);
+  assert.match(s.reply!, /\$180/, "la confirmación dice el precio real");
+  assert.equal(s.effects.booked.length, 0, "todavía no se agendó: falta que confirme");
 
-  log("Cliente", `${huecos.horarios[0].comoSeDice} está bien, soy Rafa`);
-  const r2 = await turno(shops.A.id, phone, `${huecos.horarios[0].comoSeDice} está bien, soy Rafa`);
-  log("Bot", r2.reply ?? "(sin respuesta)");
-
-  assert.equal(r2.effects.booked.length, 1, "se creó UNA cita");
+  log("Cliente", "[toca] Sí, agéndala");
+  s = await toca(shops.A.id, phone, s, "Sí, agéndala", "Rafa");
+  log("Bot", s.reply ?? "(sin respuesta)");
+  assert.equal(s.effects.booked.length, 1, "se creó UNA cita");
+  assert.equal(modelCalls, 0, "agendar no gasta ni una llamada al modelo");
 
   const cita = await prisma.barberAppointment.findFirst({
     where: { barbershopId: shops.A.id, clientPhone: phone },
@@ -387,6 +437,7 @@ test("agenda una cita de cero, con precios y horarios REALES", { skip }, async (
   assert.ok(cita, "la cita existe en la base");
   assert.equal(cita.source, "WHATSAPP", "queda marcada como del canal WhatsApp");
   assert.equal(cita.clientName, "Rafa");
+  assert.equal(hhmmLocal(cita.startAt), elegida, "a la hora que eligió");
   assert.equal(Number(cita.services[0].priceAtBooking), 180);
 
   // El historial del panel la ve.
@@ -419,33 +470,54 @@ test("no ofrece un hueco fuera del horario ni encimado", { skip }, async () => {
     where: { barbershopId: shops.A.id, source: "WHATSAPP" },
     select: { startAt: true },
   });
-  const tomadaHHMM = new Intl.DateTimeFormat("en-GB", {
-    timeZone: TZ,
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).format(tomada!.startAt);
+  const tomadaHHMM = hhmmLocal(tomada!.startAt);
   assert.ok(
     !slots.some((s) => s.time === tomadaHHMM),
     `el hueco ${tomadaHHMM} ya está ocupado y no se vuelve a ofrecer`,
   );
+
+  // Lo mismo, pero visto por el cliente: lo que el MOTOR le pone en la lista.
+  const s = await turno(shops.A.id, "5511110010", "quiero un corte de caballero el sábado");
+  const ofrecidas = Array.from((await horasQueOfrece(shops.A.id, "5511110010", s)).keys());
+  assert.ok(ofrecidas.length > 0, "el motor ofrece horas del sábado");
+  for (const h of ofrecidas) {
+    const min = parseHhMm(h)!;
+    assert.ok(min >= 16 * 60 && min + 30 <= 20 * 60, `el motor ofreció ${h}, fuera del horario de Beto`);
+  }
+  assert.ok(!ofrecidas.includes(tomadaHHMM), `el motor no le ofrece ${tomadaHHMM}, que ya está tomado`);
+  assert.deepEqual(
+    ofrecidas.sort(),
+    slots.map((x) => x.time).sort(),
+    "y son exactamente los huecos del motor de agenda",
+  );
+  assert.equal(modelCalls, 0);
 });
 
 /* ═══════════════ 3. Consultar precio ═══════════════ */
 
-test("el precio que dice es el de BarberService", { skip }, async () => {
+test("el precio que dice es el de BarberService (motor y modelo)", { skip }, async () => {
   resetScript();
-  const phone = "5511110002";
+
+  // «¿cuánto cuesta…?» lo contesta el motor, sin IA, con el precio de la base.
+  const r0 = await turno(shops.A.id, "5511110002", "cuánto cuesta la barba?");
+  log("Cliente", "cuánto cuesta la barba?");
+  log("Bot", r0.reply ?? "(sin respuesta)");
+  assert.match(r0.reply!, /Barba — \$120/, "dice el precio real de la base");
+  assert.ok(!/\$888/.test(r0.reply!), "y JAMÁS el de la otra barbería");
+  assert.equal(modelCalls, 0, "es gratis: no pasó por el modelo");
+
+  // Lo que el motor no reconoce llega al modelo, y su herramienta trae el mismo precio.
+  const phone = "5511110011";
   queue.push(useTool("listar_servicios", {}));
   queue.push((seen) => {
     const c = seen[seen.length - 1] as any;
     const barba = c.servicios.find((s: any) => s.nombre === "Barba");
     return say(`La barba te sale en ${barba.precio} y nos lleva ${barba.duracionMin} minutos.`);
   });
-
-  log("Cliente", "cuánto cuesta la barba?");
-  const r = await turno(shops.A.id, phone, "cuánto cuesta la barba?");
+  log("Cliente", PARA_LA_IA);
+  const r = await turno(shops.A.id, phone, PARA_LA_IA);
   log("Bot", r.reply ?? "(sin respuesta)");
+  assert.equal(modelCalls, 2, "una vuelta con herramienta y otra para contestar");
 
   assert.match(r.reply!, /\$120/, "dice el precio real de la base");
   assert.ok(!/\$888/.test(r.reply!), "y JAMÁS el de la otra barbería");
@@ -453,52 +525,63 @@ test("el precio que dice es el de BarberService", { skip }, async () => {
 
 /* ═══════════════ 4. Reagendar y cancelar ═══════════════ */
 
-test("mueve la cita del cliente a otro horario real", { skip }, async () => {
+test("mueve la cita del cliente a otro horario real, con el motor y sin IA", { skip }, async () => {
   resetScript();
   const phone = "5511110001";
-
-  queue.push(useTool("mis_citas", {}));
-  queue.push((seen) => {
-    const c = (seen[seen.length - 1] as any).citas[0];
-    return useTool("buscar_horarios", { fecha: SAT, servicioIds: [shops.A.corteId] });
+  const antes = await prisma.barberAppointment.findFirstOrThrow({
+    where: { barbershopId: shops.A.id, clientPhone: phone },
   });
-  queue.push((seen) => {
-    const h = (seen[seen.length - 1] as any).horarios;
-    const citas = lastResultWith("citas").citas;
-    return useTool("reagendar", { citaId: citas[0].citaId, fecha: SAT, hora: h[0].hora });
-  });
-  queue.push((seen) => {
-    const r = seen[seen.length - 1] as any;
-    return say(`Hecho, te movimos al ${r.fechaBonita} a las ${r.horaBonita}.`);
-  });
+  const horaActual = hhmmLocal(antes.startAt);
 
   log("Cliente", "puedo mover mi cita más tarde?");
-  const r = await turno(shops.A.id, phone, "puedo mover mi cita más tarde?");
+  let s = await turno(shops.A.id, phone, "puedo mover mi cita más tarde?");
+  log("Bot", s.reply ?? "(sin respuesta)");
+  assert.match(s.reply!, /¿A qué día/, "con una sola cita no pregunta cuál: va directo a los días");
+
+  s = await toca(shops.A.id, phone, s, dayRowTitle(SAT));
+  const ofrecidas = await horasQueOfrece(shops.A.id, phone, s, { hora: "rh", pagina: "rd" });
+  const masTarde = Array.from(ofrecidas.keys())
+    .filter((h) => h > horaActual)
+    .sort();
+  assert.ok(masTarde.length > 0, "hay horarios reales más tarde que la cita actual");
+  const nueva = masTarde[masTarde.length - 1];
+
+  const toque = ofrecidas.get(nueva)!;
+  log("Cliente", `[toca] ${toque.title}`);
+  const r = await turno(shops.A.id, phone, toque.title, { tapped: toque });
   log("Bot", r.reply ?? "(sin respuesta)");
 
   assert.equal(r.effects.rescheduled.length, 1, "se movió UNA cita");
+  assert.match(r.reply!, /se movió/, "una solicitud de reserva sin aceptar se mueve sin más");
+  assert.equal(modelCalls, 0, "mover una cita no gasta IA");
   const citas = await prisma.barberAppointment.findMany({
     where: { barbershopId: shops.A.id, clientPhone: phone },
   });
   assert.equal(citas.length, 1, "sigue siendo la MISMA cita, no se duplicó");
+  assert.equal(citas[0].id, antes.id);
+  assert.equal(
+    citas[0].startAt.getTime(),
+    barberTzLocalToUtc(SAT, Number(nueva.slice(0, 2)), Number(nueva.slice(3, 5)), TZ).getTime(),
+    "y quedó a la hora nueva",
+  );
 });
 
-test("cancela la cita del cliente", { skip }, async () => {
+test("cancela la cita del cliente, con el motor y sin IA", { skip }, async () => {
   resetScript();
   const phone = "5511110001";
 
-  queue.push(useTool("mis_citas", {}));
-  queue.push((seen) => {
-    const c = (seen[seen.length - 1] as any).citas[0];
-    return useTool("cancelar", { citaId: c.citaId });
-  });
-  queue.push(() => say("Listo, tu cita quedó cancelada. Cuando quieras te reagendamos."));
+  log("Cliente", "mejor cancela mi cita porfa");
+  let s = await turno(shops.A.id, phone, "mejor cancela mi cita porfa");
+  log("Bot", s.reply ?? "(sin respuesta)");
+  assert.match(s.reply!, /¿Cancelo tu cita/, "con una sola cita pregunta si la cancela");
+  assert.equal(s.effects.cancelled.length, 0, "no cancela hasta que el cliente confirme");
 
-  log("Cliente", "mejor cancélala porfa");
-  const r = await turno(shops.A.id, phone, "mejor cancélala porfa");
-  log("Bot", r.reply ?? "(sin respuesta)");
+  log("Cliente", "[toca] Sí, cancelar");
+  s = await toca(shops.A.id, phone, s, "Sí, cancelar");
+  log("Bot", s.reply ?? "(sin respuesta)");
 
-  assert.equal(r.effects.cancelled.length, 1);
+  assert.equal(s.effects.cancelled.length, 1);
+  assert.equal(modelCalls, 0);
   const cita = await prisma.barberAppointment.findFirst({
     where: { barbershopId: shops.A.id, clientPhone: phone },
   });
@@ -518,37 +601,25 @@ test("dos clientes a la vez: el segundo recibe alternativas, no una cita fantasm
   });
   const hueco = libres[0].time;
 
-  // Los dos piden EXACTAMENTE el mismo horario y hay UN solo barbero. Cada
-  // conversación lleva su propio guion (la llave es su nombre en el hilo),
-  // porque con una cola compartida un turno se roba los pasos del otro.
-  const guionar = (nombre: string) => {
-    const s = scriptFor(`soy ${nombre}`);
-    s.queue.push(
-      useTool("agendar", { fecha: SAT, hora: hueco, servicioIds: [shops.A.corteId], nombre }),
-    );
-    s.queue.push((seen) => {
-      const r = seen[seen.length - 1] as any;
-      return r?.ok
-        ? say(`Listo ${nombre}, quedas a las ${r.horaBonita}.`)
-        : say(
-            `Uy, ese horario se acaba de apartar. Te quedan ${(r?.alternativas ?? [])
-              .slice(0, 3)
-              .map((a: any) => a.comoSeDice)
-              .join(", ")}.`,
-          );
-    });
-  };
-  guionar("Luis");
-  guionar("Memo");
-
-  const textoLuis = `quiero corte el sábado a las ${hueco}, soy Luis`;
-  const textoMemo = `quiero corte el sábado a las ${hueco}, soy Memo`;
-  await clienteEscribe(shops.A.id, "5511110003", textoLuis);
-  await clienteEscribe(shops.A.id, "5511110004", textoMemo);
+  // Los dos piden EXACTAMENTE el mismo horario y hay UN solo barbero: cada
+  // uno llega a «Va tu cita así» con ese hueco libre, y luego confirman A LA VEZ.
+  const textoLuis = `quiero un corte de caballero el sábado a las ${hueco}`;
+  const luis = "5511110003";
+  const memo = "5511110004";
+  const [pLuis, pMemo] = [
+    await turno(shops.A.id, luis, textoLuis, { contactName: "Luis" }),
+    await turno(shops.A.id, memo, textoLuis, { contactName: "Memo" }),
+  ];
+  assert.match(pLuis.reply!, /Va tu cita así/, "a Luis le ofrece confirmar ese hueco");
+  assert.match(pMemo.reply!, /Va tu cita así/, "a Memo también: todavía está libre para los dos");
+  const okLuis = opcion(pLuis, "Sí, agéndala");
+  const okMemo = opcion(pMemo, "Sí, agéndala");
+  await clienteEscribe(shops.A.id, luis, okLuis.title);
+  await clienteEscribe(shops.A.id, memo, okMemo.title);
 
   const [a, b] = await Promise.all([
-    runBarberBotTurn({ barbershopId: shops.A.id, phone: "5511110003", text: textoLuis }),
-    runBarberBotTurn({ barbershopId: shops.A.id, phone: "5511110004", text: textoMemo }),
+    responder(shops.A.id, luis, okLuis.title, { tapped: okLuis, contactName: "Luis" }),
+    responder(shops.A.id, memo, okMemo.title, { tapped: okMemo, contactName: "Memo" }),
   ]);
 
   assert.equal(
@@ -563,30 +634,40 @@ test("dos clientes a la vez: el segundo recibe alternativas, no una cita fantasm
       barbershopId: shops.A.id,
       barberId: shops.A.barberId,
       status: { in: ["PENDING", "CONFIRMED"] },
-      clientPhone: { in: ["5511110003", "5511110004"] },
+      clientPhone: { in: [luis, memo] },
     },
   });
   assert.equal(enEseHueco, 1, "no quedó ninguna cita fantasma");
 
-  // El que perdió NO se queda en silencio: recibe alternativas REALES.
+  // El que perdió NO se queda en silencio: se le dice y recibe horas REALES.
   const gano = a.effects.booked.length === 1 ? a : b;
   const perdio = a.effects.booked.length === 1 ? b : a;
-  const perdedor = a.effects.booked.length === 1 ? "Memo" : "Luis";
+  const perdedor = a.effects.booked.length === 1 ? memo : luis;
   assert.ok(perdio.reply, "al segundo cliente SÍ se le contesta");
+  assert.match(perdio.reply!, /se acaba de ocupar/, "y se le dice la verdad: ese horario ya se ocupó");
 
-  const suyo = scriptFor(`soy ${perdedor}`).results;
-  const err = suyo.find((r: any) => r && typeof r === "object" && r.error);
-  assert.ok(err, "el modelo recibió el error como DATO, no un silencio");
-  assert.equal(err.error, "ocupado");
-  assert.ok(Array.isArray(err.alternativas), "y con alternativas del motor de agenda");
+  const alternativas = await horasQueOfrece(shops.A.id, perdedor, perdio);
+  assert.ok(alternativas.size > 0, "con alternativas del motor de agenda");
   // Las alternativas son huecos de verdad: ninguna es la que acaban de tomar.
   assert.ok(
-    !err.alternativas.some((x: any) => x.hora === hueco),
+    !alternativas.has(hueco),
     "no le vuelve a ofrecer el horario que ya se ocupó",
   );
+  const ahoraLibres = await getPublicSlots({
+    shop: { id: shops.A.id, timezone: TZ },
+    dateISO: SAT,
+    durationMin: 30,
+    barberId: null,
+  });
+  assert.deepEqual(
+    Array.from(alternativas.keys()).sort(),
+    ahoraLibres.map((x) => x.time).sort(),
+    "las alternativas son exactamente lo que sigue libre",
+  );
+  assert.equal(modelCalls, 0, "todo esto sin IA");
 
-  log("Cliente Luis", textoLuis);
-  log("Cliente Memo", `${textoMemo}  (al mismo tiempo)`);
+  log("Cliente Luis", `${textoLuis} → confirma`);
+  log("Cliente Memo", `${textoLuis} → confirma  (al mismo tiempo)`);
   log("Bot → quien ganó", gano.reply ?? "");
   log("Bot → quien perdió", perdio.reply ?? "");
 });
@@ -647,44 +728,67 @@ test("el bot de una barbería nunca ve datos de la otra", { skip }, async () => 
   resetScript();
   const phone = "5511110006";
 
+  // El motor: «qué servicios tienen?» y el selector de «quiero una cita».
+  const info = await turno(shops.A.id, phone, "qué servicios tienen?");
+  assert.match(info.reply!, /Corte de caballero — \$180/);
+  assert.match(info.reply!, /Barba — \$120/);
+  assert.ok(!/Corte B|\$999|\$888/.test(info.reply!), "ni un servicio ni un precio de la barbería B");
+  const lista = await turno(shops.A.id, phone, "quiero una cita");
+  const idsOfrecidos = lista.options.flatMap((o) => decodeId(o.id)?.ctx.s ?? []);
+  assert.ok(idsOfrecidos.includes(shops.A.corteId));
+  assert.ok(!idsOfrecidos.includes(shops.B.corteId), "ni un servicio de la barbería B");
+  assert.ok(!idsOfrecidos.includes(shops.B.barbaId));
+  assert.ok(!lista.options.some((o) => o.title === "Corte B" || /\$999|\$888/.test(o.description ?? "")));
+  assert.equal(modelCalls, 0);
+
+  // El modelo: lo que su herramienta le devuelve también es solo de A.
   queue.push(useTool("listar_servicios", {}));
   queue.push(() => say("Esos son."));
-  await turno(shops.A.id, phone, "qué servicios tienen?");
+  await turno(shops.A.id, "5511110012", PARA_LA_IA);
 
   const catalogo = lastResultWith("servicios");
-  const ids = catalogo.servicios.map((s: any) => s.id);
-  assert.ok(ids.includes(shops.A.corteId));
-  assert.ok(!ids.includes(shops.B.corteId), "ni un servicio de la barbería B");
+  assert.ok(catalogo, "el modelo consultó el catálogo");
+  const nombres = catalogo.servicios.map((s: any) => s.nombre);
+  assert.ok(nombres.includes("Corte de caballero"));
+  assert.ok(!nombres.includes("Corte B"), "ni un servicio de la barbería B");
   assert.ok(
-    !catalogo.servicios.some((s: any) => s.precio === "$999"),
+    !catalogo.servicios.some((s: any) => s.precio === "$999" || s.precio === "$888"),
     "ni un precio de la barbería B",
   );
-  const barberos = catalogo.barberos.map((b: any) => b.id);
-  assert.ok(!barberos.includes(shops.B.barberId), "ni un barbero de la barbería B");
-
-  // Intentar agendar un servicio AJENO no crea nada.
-  resetScript();
-  queue.push(
-    useTool("agendar", {
-      fecha: SAT,
-      hora: "17:00",
-      servicioIds: [shops.B.corteId],
-      nombre: "Intruso",
-    }),
+  const barberos = catalogo.barberos.map((b: any) => b.nombre);
+  assert.deepEqual(barberos, ["Beto"], "ni un barbero de la barbería B");
+  assert.ok(
+    !JSON.stringify(catalogo).includes(shops.B.corteId),
+    "y la herramienta ya ni devuelve ids para que el modelo los use",
   );
-  queue.push(() => say("No pude con eso."));
-  const r = await turno(shops.A.id, phone, "quiero el corte B");
+
+  // Un toque con un servicio AJENO (id fabricado a mano) no agenda nada.
+  resetScript();
+  const intruso = "5511110013";
+  const toque = {
+    id: `bot:bk:ok:${shops.B.corteId}:any:${SAT}:1700:-:0`,
+    title: "✅ Sí, agéndala",
+  };
+  const r = await turno(shops.A.id, intruso, toque.title, { tapped: toque, contactName: "Intruso" });
 
   assert.equal(r.effects.booked.length, 0, "no se creó ninguna cita");
+  assert.match(r.reply!, /servicio/i, "el motor vuelve a preguntar el servicio (de SU catálogo)");
+  assert.ok(!r.options.some((o) => decodeId(o.id)?.ctx.s.includes(shops.B.corteId)));
   const fuga = await prisma.barberAppointment.count({
-    where: { barbershopId: shops.A.id, clientName: "Intruso" },
+    where: { clientName: "Intruso" },
   });
-  assert.equal(fuga, 0);
+  assert.equal(fuga, 0, "ni en una barbería ni en la otra");
+  assert.equal(
+    await prisma.barberAppointment.count({ where: { barbershopId: shops.B.id } }),
+    0,
+    "la barbería B sigue sin una sola cita",
+  );
+  assert.equal(modelCalls, 0);
 });
 
-/* ═══════════════ 9. El prompt lleva datos reales ═══════════════ */
+/* ═══════════════ 9. El cliente conocido ═══════════════ */
 
-test("al cliente conocido lo saluda por su nombre y le ofrece lo de siempre", { skip }, async () => {
+test("al cliente conocido lo saluda por su nombre (motor) y la IA sabe lo que se llevó la última vez", { skip }, async () => {
   resetScript();
   const phone = "5511110007";
 
@@ -707,16 +811,29 @@ test("al cliente conocido lo saluda por su nombre y le ofrece lo de siempre", { 
     },
   });
 
-  queue.push(() => say("¡Qué onda, Toño! ¿Lo de siempre con Beto?"));
+  // «hola» lo contesta el motor, sin modelo: lo saluda por su nombre y le ofrece el menú.
   log("Cliente", "hola");
-  const r = await turno(shops.A.id, phone, "hola");
+  const saludo = await turno(shops.A.id, phone, "hola");
+  log("Bot", saludo.reply ?? "(sin respuesta)");
+  assert.match(saludo.reply!, /¡Hola, Toño!/, "lo saluda por su nombre");
+  assert.ok(!/Ramírez/.test(saludo.reply!), "solo el nombre de pila");
+  assert.ok(saludo.options.some((o) => /Agendar/.test(o.title)), "y le ofrece agendar");
+  assert.equal(modelCalls, 0, "el saludo es gratis");
+
+  // Lo demás llega a la IA, y el prompt lleva su nombre y lo último que se llevó.
+  queue.push(() => say("¡Qué onda, Toño! Lávalo con agua tibia."));
+  log("Cliente", PARA_LA_IA);
+  const r = await turno(shops.A.id, phone, PARA_LA_IA);
   log("Bot", r.reply ?? "(sin respuesta)");
 
   const sys = requests[0].system;
   assert.match(sys, /Se llama Toño/, "el prompt lleva su nombre");
   assert.match(sys, /Corte de caballero/, "y su último servicio");
   assert.match(sys, /con Beto/, "y con quién se lo hizo");
-  assert.ok(sys.includes(shops.A.corteId), "con los ids para poder agendarlo");
+  assert.ok(
+    !sys.includes(shops.A.corteId),
+    "ya sin ids de servicio: el modelo no agenda, cede el turno al motor",
+  );
 
   await prisma.barberAppointmentService.deleteMany({ where: { appointmentId: pasada.id } });
   await prisma.barberAppointment.delete({ where: { id: pasada.id } });
@@ -736,15 +853,26 @@ test("al llegar al tope de IA el bot deja de llamar al modelo", { skip }, async 
     hours: { mode: "always" },
   });
 
-  const r = await turno(shops.A.id, phone, "quiero corte el sábado");
+  // Lo que sí es del modelo (el motor no lo reconoce) se frena.
+  const r = await turno(shops.A.id, phone, PARA_LA_IA);
   assert.equal(r.skipped, "aiCapReached");
   assert.equal(modelCalls, 0, "no se llama al modelo");
   assert.ok(r.reply, "pero el cliente SÍ recibe respuesta");
   const pausas = await listBarberBotPauses(shops.A.id);
   assert.ok(pausas.some((p) => p.phone === phone), "y el hilo queda para una persona");
 
-  log("Cliente", "quiero corte el sábado  [con el tope de IA agotado]");
+  log("Cliente", `${PARA_LA_IA}  [con el tope de IA agotado]`);
   log("Bot", r.reply ?? "");
+
+  // Y lo que es del motor (agendar) sigue funcionando sin saldo de IA.
+  const otro = "5511110014";
+  const cita = await turno(shops.A.id, otro, "quiero corte el sábado");
+  assert.ok(cita.reply, "agendar no depende de la IA");
+  assert.equal(cita.skipped, null, "no se frena ni se pasa a una persona");
+  assert.ok(cita.options.length > 0, "sigue con sus botones y listas");
+  assert.equal(modelCalls, 0);
+  log("Cliente", "quiero corte el sábado  [con el tope de IA agotado]");
+  log("Bot", cita.reply ?? "");
 
   await saveBarberBotSettings(shops.A.id, {
     enabled: true,

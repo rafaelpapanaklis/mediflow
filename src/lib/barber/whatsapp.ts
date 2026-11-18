@@ -27,8 +27,8 @@ import {
 import {
   BARBER_BOT_OPTION_ID_PREFIX,
   isBarberBotOptionId,
-  type BarberBotOption,
 } from "@/lib/barber/bot-core";
+import type { MotorChoice } from "@/lib/barber/bot-motor-core";
 import { mxTenDigits } from "@/lib/phone-mx";
 import { saleStarsOutcome, type SaleStarsOutcome } from "@/lib/barber/stars-core";
 import {
@@ -3078,6 +3078,15 @@ export async function ingestBarberInbound(value: any, msg: any): Promise<boolean
 
   const wamid = typeof msg?.id === "string" && msg.id ? msg.id : null;
 
+  // Nombre del perfil de WhatsApp de quien escribe (Meta lo manda en
+  // `contacts`): el motor del bot lo usa si el cliente no tiene ficha.
+  const contacts: any[] = Array.isArray(value?.contacts) ? value.contacts : [];
+  const profile = contacts.find((c) => c?.wa_id === from) ?? contacts[0];
+  const contactName =
+    typeof profile?.profile?.name === "string" && profile.profile.name.trim()
+      ? profile.profile.name.trim().slice(0, 80)
+      : null;
+
   // `let`: una nota de voz transcrita entra más abajo como texto.
   let rawText = String(
     msg?.text?.body ??
@@ -3177,7 +3186,7 @@ export async function ingestBarberInbound(value: any, msg: any): Promise<boolean
       // Fuera del horario del bot no se transcribe (no se gasta), pero el
       // cliente recibe el mismo aviso que si hubiera escrito.
       if (voz.fueraDeHorario) {
-        await runBotIfEnabled(shop, creds, phone, incoming.body, { deadlineAt, inboundId: stored.id });
+        await runBotIfEnabled(shop, creds, phone, incoming.body, { deadlineAt, inboundId: stored.id, contactName });
       }
       return true;
     }
@@ -3221,7 +3230,13 @@ export async function ingestBarberInbound(value: any, msg: any): Promise<boolean
   // se le consulta a ninguna IA). Solo lo que nadie atendió llega al bot.
   let botAttended = false;
   if (!handled) {
-    botAttended = await runBotIfEnabled(shop, creds, phone, rawText, { deadlineAt, inboundId: stored.id });
+    botAttended = await runBotIfEnabled(shop, creds, phone, rawText, {
+      deadlineAt,
+      inboundId: stored.id,
+      contactName,
+      // Un toque en una opción del bot: el id dice en qué paso de la cita va.
+      tapped: tappedBotOption && typeof tappedId === "string" ? { id: tappedId, title: rawText } : null,
+    });
   }
 
   // ACUSE AUTOMÁTICO (opcional, apagado por defecto): una frase escrita en
@@ -3503,7 +3518,12 @@ async function runBotIfEnabled(
   creds: BarberWaCredentials | null,
   phone: string,
   text: string,
-  opts: { deadlineAt: number; inboundId: string },
+  opts: {
+    deadlineAt: number;
+    inboundId: string;
+    contactName?: string | null;
+    tapped?: { id: string; title: string } | null;
+  },
 ): Promise<boolean> {
   // Devuelve true si el BOT atendió este mensaje (contestó, o lo contesta
   // otro turno suyo). false = nadie del bot lo atendió: apagado, pausado sin
@@ -3532,6 +3552,10 @@ async function runBotIfEnabled(
       // Tomó el turno y ningún turno anterior vio este mensaje: hay que atenderlo
       // aunque la respuesta a lo anterior haya quedado guardada después.
       unanswered: true,
+      tapped: opts.tapped ?? null,
+      contactName: opts.contactName ?? null,
+      // Referencia del cobro de la IA: un reintento del mismo mensaje no cobra dos veces.
+      inboundId: opts.inboundId,
     });
     answered = true;
     if (!turn.reply) return false;
@@ -3963,7 +3987,7 @@ interface InlineExtras {
    * dice a la ingesta, cuando el cliente la toca, que la respuesta es para él.
    * Si Meta rechaza el interactivo, salen como texto numerado.
    */
-  options?: BarberBotOption[];
+  options?: MotorChoice[];
   /**
    * Botones con id PROPIO (los del recordatorio). Si Meta los rechaza sale
    * solo el cuerpo, que ya dice qué responder: numerarlos chocaría con el
@@ -4005,7 +4029,9 @@ async function replyInline(
       : buildInteractive(
           body,
           options.map((o, i) => ({
-            id: `${BARBER_BOT_OPTION_ID_PREFIX}${i + 1}`,
+            // El motor del bot pone su propio id (lleva el paso y lo elegido);
+            // las opciones de la IA de antes siguen saliendo como bot:1…n.
+            id: o.id ?? `${BARBER_BOT_OPTION_ID_PREFIX}${i + 1}`,
             titulo: o.title,
             ...(o.description ? { descripcion: o.description } : {}),
           })),

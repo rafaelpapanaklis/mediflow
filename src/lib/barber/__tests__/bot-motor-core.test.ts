@@ -1,0 +1,307 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  EMPTY_CTX,
+  botInHours,
+  dayPeriod,
+  decodeId,
+  detectIntent,
+  encodeId,
+  hourPicker,
+  humanDate,
+  humanTime,
+  isMotorId,
+  isPureGreeting,
+  matchBarberByName,
+  matchFaq,
+  matchServicesByName,
+  paginate,
+  parseConfirmSummary,
+  parseDateText,
+  parseTimeText,
+  yesNo,
+} from "@/lib/barber/bot-motor-core";
+import { normalizeBotSettings } from "@/lib/barber/bot-core";
+
+// Miércoles 18 de noviembre de 2026.
+const HOY = "2026-11-18";
+
+describe("ids de botón", () => {
+  it("ida y vuelta con todo lo elegido", () => {
+    const ctx = { s: ["svcA", "svcB"], b: "barb1", d: "2026-11-20", t: "17:30", c: "cita9", o: 9 };
+    const id = encodeId("hr", ctx);
+    assert.ok(id.startsWith("bot:bk:"));
+    assert.ok(id.length <= 200);
+    assert.deepEqual(decodeId(id), { step: "hr", ctx });
+  });
+  it("vacío ↔ guiones", () => {
+    const id = encodeId("nb");
+    assert.deepEqual(decodeId(id), { step: "nb", ctx: EMPTY_CTX });
+  });
+  it("con tres servicios de 25 caracteres cabe en el límite de Meta", () => {
+    const sv = ["a".repeat(25), "b".repeat(25), "c".repeat(25)];
+    const id = encodeId("ok", { s: sv, b: "x".repeat(25), d: "2026-11-20", t: "09:00", c: "y".repeat(25), o: 18 });
+    assert.ok(id.length <= 200, String(id.length));
+    assert.ok(decodeId(id));
+  });
+  it("rechaza ids inventados o mal formados", () => {
+    assert.equal(decodeId("bot:1"), null);
+    assert.equal(decodeId("bot:bk:zz:-:-:-:-:-:0"), null);
+    assert.equal(decodeId("bot:bk:dy:-:-:2026-13-45:-:-:0"), null);
+    assert.equal(decodeId("bot:bk:hr:-:-:-:2599:-:0"), null);
+    assert.equal(decodeId("bot:bk:sv:a b:-:-:-:-:0"), null);
+    assert.equal(decodeId("bot:bk:sv:a.b.c.d:-:-:-:-:0"), null);
+    assert.equal(decodeId("bot:bk:nb:-:-:-:-:-"), null);
+    assert.equal(isMotorId("bot:3"), false);
+    assert.equal(isMotorId(undefined), false);
+  });
+});
+
+describe("intención", () => {
+  const casos: Array<[string, ReturnType<typeof detectIntent>]> = [
+    ["hola", "greeting"],
+    ["Buenas tardes", "greeting"],
+    ["hola buen día", "greeting"],
+    ["quiero una cita", "book"],
+    ["Quiero agendar un corte para mañana", "book"],
+    ["¿tienen espacio el viernes?", "book"],
+    ["hay disponibilidad hoy", "book"],
+    ["necesito cambiar mi cita", "reschedule"],
+    ["quiero reagendar", "reschedule"],
+    ["cancelar mi cita porfa", "cancel"],
+    ["ya no voy a poder ir", "cancel"],
+    ["¿cuándo es mi cita?", "mine"],
+    ["mis citas", "mine"],
+    ["¿a qué hora abren?", "hours"],
+    ["¿dónde están?", "address"],
+    ["¿cuánto cuesta un corte?", "services"],
+    ["me recomiendas una pomada para cabello rizado y que no se vea grasoso", null],
+    ["", null],
+  ];
+  for (const [texto, esperado] of casos) {
+    it(`«${texto}» → ${esperado}`, () => assert.equal(detectIntent(texto), esperado));
+  }
+  it("«hola quiero una cita» es cita, no solo saludo", () => {
+    assert.equal(isPureGreeting("hola quiero una cita"), false);
+    assert.equal(detectIntent("hola quiero una cita"), "book");
+  });
+  it("sí/no", () => {
+    assert.equal(yesNo("Sí, agéndala"), "si");
+    assert.equal(yesNo("ok"), "si");
+    assert.equal(yesNo("mejor no"), "no");
+    assert.equal(yesNo("el jueves"), null);
+    assert.equal(yesNo("sí pero a las 6"), null, "una frase larga no confirma nada");
+    assert.equal(yesNo("no sé qué corte quiero"), null);
+    assert.equal(yesNo("claro que sí"), "si");
+  });
+});
+
+describe("fechas (hoy = miércoles 18-nov-2026)", () => {
+  const casos: Array<[string, string | null]> = [
+    ["hoy", "2026-11-18"],
+    ["mañana", "2026-11-19"],
+    ["pasado mañana", "2026-11-20"],
+    ["el viernes", "2026-11-20"],
+    ["el miércoles", "2026-11-25"],
+    ["el viernes de la próxima semana", "2026-11-27"],
+    ["el 25", "2026-11-25"],
+    ["el 10", "2026-12-10"],
+    ["20 de noviembre", "2026-11-20"],
+    ["5 de enero", "2027-01-05"],
+    ["20/11", "2026-11-20"],
+    ["en 3 días", "2026-11-21"],
+    ["en dos semanas", "2026-12-02"],
+    ["en la mañana", null],
+    ["un corte", null],
+  ];
+  for (const [texto, esperado] of casos) {
+    it(`«${texto}» → ${esperado}`, () => assert.equal(parseDateText(texto, HOY), esperado));
+  }
+  it("una fecha que pasó hace poco se deja pasada (el flujo lo dice)", () => {
+    assert.equal(parseDateText("10 de noviembre", HOY), "2026-11-10");
+  });
+  it("fecha imposible", () => {
+    assert.equal(parseDateText("31 de febrero", HOY), null);
+  });
+});
+
+describe("horas", () => {
+  it("a las 5 → tarde primero, mañana después", () => {
+    assert.deepEqual(parseTimeText("a las 5"), { candidates: ["17:00", "05:00"], exact: false });
+  });
+  it("a las 10 → mañana primero", () => {
+    assert.deepEqual(parseTimeText("a las 10"), { candidates: ["10:00", "22:00"], exact: false });
+  });
+  it("5 pm / 5:30 pm / 17:30 / 10 am", () => {
+    assert.deepEqual(parseTimeText("5 pm"), { candidates: ["17:00"], exact: true });
+    assert.deepEqual(parseTimeText("5:30 pm"), { candidates: ["17:30"], exact: true });
+    assert.deepEqual(parseTimeText("17:30"), { candidates: ["17:30"], exact: true });
+    assert.deepEqual(parseTimeText("10 am"), { candidates: ["10:00"], exact: true });
+  });
+  it("a las 4 de la tarde / y media / medio día", () => {
+    assert.deepEqual(parseTimeText("a las 4 de la tarde"), { candidates: ["16:00"], exact: true });
+    assert.deepEqual(parseTimeText("a las 4 y media"), { candidates: ["16:30", "04:30"], exact: false });
+    assert.deepEqual(parseTimeText("al medio día"), { candidates: ["12:00"], exact: true });
+  });
+  it("sin hora → null; periodo del día", () => {
+    assert.equal(parseTimeText("un corte"), null);
+    assert.equal(parseTimeText("el 25"), null);
+    assert.equal(dayPeriod("por la tarde"), "tarde");
+    assert.equal(dayPeriod("en la mañana"), "manana");
+    assert.equal(dayPeriod("mañana"), null);
+  });
+  it("«mañana a las 5» no confunde mañana con turno", () => {
+    assert.equal(parseDateText("mañana a las 5", HOY), "2026-11-19");
+    assert.equal(parseTimeText("mañana a las 5")?.candidates[0], "17:00");
+  });
+});
+
+describe("servicios y barberos por nombre", () => {
+  const servicios = [
+    { id: "s1", name: "Corte de caballero" },
+    { id: "s2", name: "Corte niño" },
+    { id: "s3", name: "Barba" },
+    { id: "s4", name: "Corte y barba" },
+  ];
+  it("nombre completo", () => {
+    assert.deepEqual(matchServicesByName("quiero una barba", servicios), { ids: ["s3"], candidates: [] });
+  });
+  it("el más específico gana", () => {
+    assert.deepEqual(matchServicesByName("corte y barba", servicios).ids, ["s4"]);
+  });
+  it("«un corte» es ambiguo: devuelve candidatos", () => {
+    const r = matchServicesByName("quiero un corte", servicios);
+    assert.deepEqual(r.ids, []);
+    assert.deepEqual(r.candidates.map((s) => s.id).sort(), ["s1", "s2", "s4"]);
+  });
+  it("barbero por nombre", () => {
+    const bs = [{ id: "b1", name: "Beto" }, { id: "b2", name: "Luis Ángel" }];
+    assert.equal(matchBarberByName("con beto mañana", bs)?.id, "b1");
+    assert.equal(matchBarberByName("con luis", bs)?.id, "b2");
+    assert.equal(matchBarberByName("con alguien", bs), null);
+  });
+});
+
+describe("preguntas frecuentes", () => {
+  const faqs = normalizeBotSettings({
+    faqs: [
+      { id: "1", question: "¿Aceptan tarjeta?", answer: "Sí, todas.", enabled: true },
+      { id: "2", question: "¿Tienen estacionamiento?", answer: "Sí, gratis.", enabled: true },
+      { id: "3", question: "¿Hacen cortes a domicilio?", answer: "No.", enabled: false },
+    ],
+  }).faqs;
+  it("coincide por palabras", () => {
+    assert.equal(matchFaq("aceptan tarjeta de crédito?", faqs)?.id, "1");
+    assert.equal(matchFaq("tienen estacionamiento", faqs)?.id, "2");
+  });
+  it("ignora las apagadas y las que no vienen al caso", () => {
+    assert.equal(matchFaq("hacen cortes a domicilio", faqs), null);
+    assert.equal(matchFaq("hola", faqs), null);
+    assert.equal(matchFaq("ta", faqs), null);
+  });
+});
+
+describe("horario del bot", () => {
+  const base = normalizeBotSettings({});
+  const custom = normalizeBotSettings({ hours: { mode: "custom", startMinute: 600, endMinute: 1200, days: [1, 2, 3, 4, 5] } });
+  it("siempre / ventana propia", () => {
+    assert.equal(botInHours(base, [], 0, 30), true);
+    assert.equal(botInHours(custom, [], 3, 700), true);
+    assert.equal(botInHours(custom, [], 3, 1300), false);
+    assert.equal(botInHours(custom, [], 0, 700), false);
+  });
+  it("usar el horario de la barbería", () => {
+    const s = normalizeBotSettings({ useShopHours: true, hours: { mode: "custom", startMinute: 0, endMinute: 10, days: [] } });
+    const rows = [{ dayOfWeek: 3, startMinute: 600, endMinute: 1200 }];
+    assert.equal(botInHours(s, rows, 3, 700), true);
+    assert.equal(botInHours(s, rows, 3, 1300), false);
+    assert.equal(botInHours(s, rows, 4, 700), false);
+    // sin turnos cargados nunca se le dice «cerrado»
+    assert.equal(botInHours(s, [], 4, 700), true);
+  });
+});
+
+describe("formato y listas", () => {
+  it("fecha y hora humanas", () => {
+    assert.equal(humanDate("2026-11-18"), "miércoles 18 de noviembre");
+    assert.equal(humanTime("14:30"), "2:30 pm");
+    assert.equal(humanTime("09:00"), "9 am");
+    assert.equal(humanTime("00:00"), "12 am");
+  });
+  it("paginación: 9 + «ver más» cuando no caben", () => {
+    const xs = Array.from({ length: 25 }, (_, i) => i);
+    const a = paginate(xs, 0);
+    assert.equal(a.page.length, 9);
+    assert.equal(a.more, true);
+    assert.equal(a.next, 9);
+    const c = paginate(xs, 18);
+    assert.equal(c.page.length, 7);
+    assert.equal(c.more, false);
+    assert.equal(paginate(xs.slice(0, 10), 0).page.length, 10);
+  });
+});
+
+describe("un «sí» escrito a la confirmación", () => {
+  const servicios = [{ id: "s1", name: "Corte de caballero" }, { id: "s2", name: "Barba" }];
+  const barberos = [{ id: "b1", name: "Beto" }];
+  it("lee de vuelta el resumen que el motor mandó", () => {
+    const body = "Va tu cita así:\n✂️ Corte de caballero + Barba\n👤 con Beto\n🗓️ jueves 19 de noviembre, 5:30 pm\n💵 $300\n¿La agendo?\n🔘 Opciones: ✅ Sí, agéndala";
+    assert.deepEqual(parseConfirmSummary(body, servicios, barberos, HOY), {
+      s: ["s1", "s2"], b: "b1", d: "2026-11-19", t: "17:30", c: null, o: 0,
+    });
+  });
+  it("sin barbero elegido es «cualquiera»; mediodía y 12 am", () => {
+    const body = "Va tu cita así:\n✂️ Barba\n👤 con el primer barbero libre\n🗓️ viernes 20 de noviembre, 12 pm\n¿La agendo?";
+    const r = parseConfirmSummary(body, servicios, barberos, HOY);
+    assert.equal(r?.b, "any");
+    assert.equal(r?.t, "12:00");
+  });
+  it("si no es un resumen del motor o un servicio ya no existe, no inventa nada", () => {
+    assert.equal(parseConfirmSummary("hola", servicios, barberos, HOY), null);
+    const body = "Va tu cita así:\n✂️ Tinte\n👤 con Beto\n🗓️ jueves 19 de noviembre, 5 pm";
+    assert.equal(parseConfirmSummary(body, servicios, barberos, HOY), null);
+  });
+  it("«cancélala» y «cancela mi cita» son cancelar", () => {
+    assert.equal(detectIntent("mejor cancélala porfa"), "cancel");
+    assert.equal(detectIntent("cancélala"), "cancel");
+  });
+});
+
+describe("horas: mañana / tarde / noche y paginación", () => {
+  const rejilla: string[] = [];
+  for (let m = 10 * 60; m < 20 * 60; m += 15) rejilla.push(`${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`);
+
+  it("con 9 o menos horas se enseñan todas, sin periodos", () => {
+    const r = hourPicker(["10:00", "11:00", "12:00"], 0);
+    assert.equal(r.kind, "rows");
+    if (r.kind === "rows") assert.deepEqual(r.page, ["10:00", "11:00", "12:00"]);
+  });
+  it("con la rejilla de 15 min pregunta primero el periodo (solo los que tienen lugar)", () => {
+    const r = hourPicker(rejilla, 0);
+    assert.equal(r.kind, "periods");
+    if (r.kind === "periods") {
+      assert.deepEqual(r.periods.map((p) => p.period), [1, 2, 3]);
+      assert.equal(r.periods[0].description, "10 am a 11:45 am");
+    }
+    const soloTarde = hourPicker(rejilla.filter((t) => t >= "12:00" && t < "18:00"), 0);
+    assert.equal(soloTarde.kind, "rows", "con un solo periodo no hace falta preguntar");
+  });
+  it("dentro del periodo salen las :00 y :30, paginadas, y todas son del periodo", () => {
+    const r = hourPicker(rejilla, 2000);
+    assert.equal(r.kind, "rows");
+    if (r.kind === "rows") {
+      assert.ok(r.page.every((t) => t >= "12:00" && t < "18:00" && (t.endsWith(":00") || t.endsWith(":30"))));
+      assert.equal(r.page.length, 9);
+      assert.equal(r.more, true);
+      assert.equal(r.nextO, 2009);
+      const r2 = hourPicker(rejilla, r.nextO);
+      assert.equal(r2.kind, "rows");
+      if (r2.kind === "rows") assert.deepEqual(r2.page, ["16:30", "17:00", "17:30"]);
+    }
+  });
+  it("el id con periodo y desplazamiento sobrevive a la ida y vuelta", () => {
+    const id = encodeId("dy", { d: "2026-11-20", o: 2009 });
+    assert.equal(decodeId(id)?.ctx.o, 2009);
+    assert.equal(decodeId(encodeId("dy", { o: 4000 }))?.ctx.o ?? null, null);
+  });
+});

@@ -1,0 +1,1025 @@
+import "server-only";
+import { prisma } from "@/lib/prisma";
+import {
+  createPublicBooking,
+  getOpenDays,
+  getPublicBarberPrices,
+  getPublicSlots,
+  loadBookingDurations,
+  phoneHasHistory,
+} from "@/lib/barber/booking";
+import {
+  BARBER_MAX_DAYS_AHEAD,
+  addIsoDays,
+  getBarberTzParts,
+  shortReference,
+} from "@/lib/barber/booking-core";
+import { indexarAjustes, totalConBarbero } from "@/lib/barber/precio-barbero-core";
+import { getRescheduleOptions, rescheduleFromPortal } from "@/lib/barber/reagendar";
+import { cancelPortalAppointment } from "@/lib/barber/client-portal";
+import { joinWaitlist, readWaitlistSetting, waitlistReady } from "@/lib/barber/lista-espera";
+import { barberLateChangeReply, barberTooLateToChange } from "@/lib/barber/whatsapp-core";
+import { pendingReminderInvalidationWhere, reminderInvalidationData } from "@/lib/barber/agenda";
+import { sincronizarCitaGoogleEnSegundoPlano } from "@/lib/barber/google-calendar";
+import type { BarberBotSettings } from "@/lib/barber/bot-core";
+import {
+  BLOCKED_REPLY,
+  CANCEL_ASK,
+  CONFIRM_HEADER,
+  EMPTY_CTX,
+  MOTOR_MAX_SERVICES,
+  MOTOR_TEXT,
+  decodeId,
+  dayRowDescription,
+  dayRowTitle,
+  detectIntent,
+  emptyMotorEffects,
+  encodeId,
+  humanDate,
+  hourPicker,
+  humanTime,
+  isMotorId,
+  matchBarberByName,
+  matchFaq,
+  matchServicesByName,
+  money,
+  paginate,
+  parseConfirmSummary,
+  parseDateText,
+  parseTimeText,
+  saysAnyBarber,
+  yesNo,
+  type MotorChoice,
+  type MotorCtx,
+  type MotorEffects,
+  type MotorStep,
+} from "@/lib/barber/bot-motor-core";
+
+/* ═══════════════════════════════════════════════════════════════════════
+   EL MOTOR SIN IA — agendar, reagendar y cancelar con botones y listas
+   (ws6-t3, 17-nov-2026). Gratis: no llama al modelo ni gasta saldo.
+
+   🔴 NO INVENTA DISPONIBILIDAD. Cada lista de días y de horas sale de
+   getOpenDays / getPublicSlots / getRescheduleOptions (la agenda real) y la
+   cita la decide createPublicBooking / rescheduleFromPortal /
+   cancelPortalAppointment — las MISMAS reglas que la reserva pública y «Mi
+   cuenta»: candado por barbería y día, tope de citas abiertas, cliente
+   bloqueado, política automática o manual, precio por barbero, 2 horas para
+   mover o cancelar, acompañantes de grupo y Google Calendar.
+
+   Sin estado en la base: lo elegido viaja en el id de cada opción (ver
+   bot-motor-core.ts). Un toque viejo nunca agenda algo inválido: cada paso
+   se recalcula y el último lo decide Postgres.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+export interface MotorShop {
+  id: string;
+  name: string;
+  slug: string;
+  phone: string | null;
+  address: string | null;
+  city: string | null;
+  state: string | null;
+  timezone: string;
+  locale: string;
+}
+
+export interface MotorService {
+  id: string;
+  name: string;
+  durationMin: number;
+  price: number;
+}
+
+export interface MotorBarber {
+  id: string;
+  name: string;
+}
+
+export interface MotorInput {
+  shop: MotorShop;
+  phone: string;
+  text: string;
+  /** Lo que tocó (id + título). null = escribió. */
+  tapped: { id: string; title: string } | null;
+  settings: BarberBotSettings;
+  services: MotorService[];
+  barbers: MotorBarber[];
+  client: { id: string | null; name: string | null };
+  /** Nombre del perfil de WhatsApp (el webhook lo trae). */
+  contactName: string | null;
+  now: Date;
+  todayISO: string;
+  /** Horario de la barbería ya resumido (solo si «horarios» está encendido). */
+  hoursText: string;
+  /**
+   * Lo último que el bot le mandó a este cliente (si fue hace poco). Sirve para
+   * entender un «sí» o un «no» ESCRITO a la confirmación de una cita o de una
+   * cancelación, cuando no tocó el botón.
+   */
+  lastBotText?: string | null;
+}
+
+export interface MotorOutput {
+  reply: string;
+  options: MotorChoice[];
+  effects: MotorEffects;
+  /** Qué parte del motor contestó (para pruebas y registro). */
+  kind: string;
+}
+
+interface Env extends MotorInput {
+  effects: MotorEffects;
+}
+
+function out(env: Env, kind: string, reply: string, options: MotorChoice[] = []): MotorOutput {
+  return { reply, options, effects: env.effects, kind };
+}
+
+/* ── Entrada ──────────────────────────────────────────────────────────── */
+
+/**
+ * Un turno del motor. Devuelve null cuando el mensaje NO es de él (lo
+ * siguiente en el orden es el aviso de fuera de horario, la IA libre o el
+ * paso a una persona).
+ */
+export async function runMotor(input: MotorInput): Promise<MotorOutput | null> {
+  const env: Env = { ...input, effects: emptyMotorEffects() };
+  const a = env.settings.abilities;
+
+  // 1. Una cita a medias: el toque trae el paso.
+  if (env.tapped && isMotorId(env.tapped.id)) {
+    const dec = decodeId(env.tapped.id);
+    if (!dec) return out(env, "viejo", MOTOR_TEXT.stale, mainMenu(env));
+    return await handleStep(env, dec.step, dec.ctx);
+  }
+
+  const text = env.text;
+
+  // 1b. «sí» / «no» escrito a la confirmación que acabamos de mandar.
+  const typed = await typedAnswer(env);
+  if (typed) return typed;
+
+  // 2. Pide cita con fecha u hora concretas: a la agenda antes que a la FAQ
+  //    (una FAQ genérica no contesta por ESE día; la agenda sí).
+  const intent = detectIntent(text);
+  const date = parseDateText(text, env.todayISO);
+  const time = parseTimeText(text);
+  const byName = matchServicesByName(text, env.services);
+  const barberByName = matchBarberByName(text, env.barbers);
+  const concreteBooking =
+    a.agendar && (intent === "book" || (intent === null && looksLikeBooking(date, time, byName)));
+  if (concreteBooking && (date || time)) {
+    return await startBooking(env, text);
+  }
+
+  // 3. Preguntas frecuentes (gratis).
+  if (a.faq) {
+    const faq = matchFaq(text, env.settings.faqs);
+    if (faq) return out(env, "faq", faq.answer, a.agendar && intent === "book" ? [bookChoice()] : []);
+  }
+
+  // 4. Lo que SÍ es del motor.
+  switch (intent) {
+    case "greeting":
+      return out(env, "saludo", greetingText(env), mainMenu(env));
+    case "book":
+      if (a.agendar) return await startBooking(env, text);
+      return null;
+    case "reschedule":
+      if (a.reagendar) return await pickAppointment(env, "rs");
+      return null;
+    case "cancel":
+      if (a.cancelar) return await pickAppointment(env, "cn");
+      return null;
+    case "mine":
+      return await showMine(env);
+    case "hours":
+      if (a.horarios && env.hoursText) return out(env, "horario", `🕒 Nuestro horario: ${env.hoursText}`, a.agendar ? [bookChoice()] : []);
+      return null;
+    case "address": {
+      if (!a.ubicacion) return null;
+      const address = [env.shop.address, env.shop.city, env.shop.state]
+        .filter((x) => typeof x === "string" && x.trim())
+        .join(", ");
+      if (!address) return null;
+      return out(env, "ubicacion", `📍 Estamos en ${address}.${env.shop.phone ? ` Teléfono: ${env.shop.phone}.` : ""}`);
+    }
+    case "services":
+      if (env.services.length === 0) return null;
+      return out(env, "servicios", servicesText(env), a.agendar ? [bookChoice()] : []);
+    default:
+      break;
+  }
+
+  // Sin intención clara pero con servicio + día/hora («un corte mañana a las 5»).
+  if (concreteBooking) return await startBooking(env, text);
+  void barberByName;
+  return null;
+}
+
+/** «sí» o «no» a «Va tu cita así…» / «¿Cancelo tu cita…?» sin tocar el botón. */
+async function typedAnswer(env: Env): Promise<MotorOutput | null> {
+  const last = env.lastBotText ?? "";
+  if (!last) return null;
+  const answer = yesNo(env.text);
+  if (!answer) return null;
+  const a = env.settings.abilities;
+
+  if (last.includes(CONFIRM_HEADER) && a.agendar) {
+    if (answer === "no") return out(env, "cx", "Listo, no agendé nada. Aquí sigo para lo que necesites. 🙌", mainMenu(env));
+    const ctx = parseConfirmSummary(last, env.services, env.barbers, env.todayISO);
+    return ctx ? await doBooking(env, ctx) : null;
+  }
+  if (last.includes(CANCEL_ASK) && a.cancelar) {
+    if (answer === "no") return out(env, "cx", "Listo, no hice ningún cambio. Aquí sigo para lo que necesites. 🙌", mainMenu(env));
+    const when = last.slice(last.indexOf(CANCEL_ASK) + CANCEL_ASK.length).split(/[(?]/)[0].trim();
+    const match = (await myUpcoming(env)).find((r) => apptWhen(env, r) === when);
+    return match ? await doCancel(env, { ...EMPTY_CTX, c: match.id }) : null;
+  }
+  return null;
+}
+
+function looksLikeBooking(
+  date: string | null,
+  time: ReturnType<typeof parseTimeText>,
+  svc: { ids: string[]; candidates: unknown[] },
+): boolean {
+  const service = svc.ids.length > 0;
+  return (!!date && !!time) || (!!date && service) || (!!time && service);
+}
+
+/* ── Menú y textos ────────────────────────────────────────────────────── */
+
+function bookChoice(): MotorChoice {
+  return { id: encodeId("nb"), title: "📅 Agendar cita" };
+}
+
+function mainMenu(env: Env): MotorChoice[] {
+  const a = env.settings.abilities;
+  const ops: MotorChoice[] = [];
+  if (a.agendar) ops.push(bookChoice());
+  if (a.agendar || a.cancelar || a.reagendar) ops.push({ id: encodeId("mi"), title: "🗓️ Mis citas" });
+  if (a.handoff) ops.push({ id: encodeId("hp"), title: "🙋 Con una persona" });
+  return ops;
+}
+
+function firstName(name: string | null | undefined): string {
+  const clean = (name ?? "").trim().replace(/\s+/g, " ");
+  return clean ? clean.split(" ")[0] : "";
+}
+
+function greetingText(env: Env): string {
+  const custom = env.settings.greeting.trim();
+  if (custom) return custom;
+  const botName = env.settings.botName || env.shop.name;
+  const who = firstName(env.client.name);
+  return `¡Hola${who ? `, ${who}` : ""}! Soy ${botName}. ¿En qué te ayudo?`;
+}
+
+function servicesText(env: Env): string {
+  const withPrice = env.settings.abilities.precios;
+  const lines = env.services.slice(0, 20).map(
+    (s) => `• ${s.name}${withPrice ? ` — ${money(s.price)}` : ""} (${s.durationMin} min)`,
+  );
+  return `✂️ Esto es lo que ofrecemos:\n${lines.join("\n")}`;
+}
+
+/* ── Utilidades de agenda ─────────────────────────────────────────────── */
+
+function localParts(date: Date, tz: string): { dateISO: string; hhmm: string } {
+  const p = getBarberTzParts(date, tz);
+  return {
+    dateISO: `${p.year}-${String(p.month).padStart(2, "0")}-${String(p.day).padStart(2, "0")}`,
+    hhmm: `${String(p.hour).padStart(2, "0")}:${String(p.minute).padStart(2, "0")}`,
+  };
+}
+
+function resolveServices(env: Env, ids: string[]): MotorService[] {
+  const set = new Set(ids);
+  return env.services.filter((s) => set.has(s.id));
+}
+
+function barberIdOf(ctx: MotorCtx): string | null {
+  return ctx.b && ctx.b !== "any" ? ctx.b : null;
+}
+
+function bookingName(env: Env): string {
+  const name = (env.client.name ?? "").trim() || (env.contactName ?? "").trim();
+  return name.length >= 2 ? name.slice(0, 80) : "Cliente WhatsApp";
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   PASOS
+   ═══════════════════════════════════════════════════════════════════════ */
+
+async function handleStep(env: Env, step: MotorStep, ctx: MotorCtx): Promise<MotorOutput> {
+  const a = env.settings.abilities;
+  const bookingStep = ["nb", "sv", "br", "dy", "hr", "ok", "ch", "wl"].includes(step);
+  if (bookingStep && !a.agendar) return out(env, "apagado", MOTOR_TEXT.bookingOff, mainMenu(env));
+  if (["rs", "rp", "rd", "rh"].includes(step) && !a.reagendar) {
+    return out(env, "apagado", "Por aquí ya no muevo citas. Te paso con alguien de la barbería. 🙏");
+  }
+  if (["cn", "cp", "cy"].includes(step) && !a.cancelar) {
+    return out(env, "apagado", "Por aquí ya no cancelo citas. Te paso con alguien de la barbería. 🙏");
+  }
+
+  switch (step) {
+    case "nb":
+      return await advanceBooking(env, { ...EMPTY_CTX, ...ctx });
+    case "sv":
+    case "br":
+    case "dy":
+    case "hr":
+      return await advanceBooking(env, ctx);
+    case "ch":
+      return await advanceBooking(env, { ...ctx, t: null, o: 0 });
+    case "ok":
+      return await doBooking(env, ctx);
+    case "wl":
+      return await doWaitlist(env, ctx);
+    case "mi":
+      return await showMine(env);
+    case "rs":
+      return await pickAppointment(env, "rs");
+    case "cn":
+      return await pickAppointment(env, "cn");
+    case "rp":
+      return await rescheduleDays(env, ctx);
+    case "rd":
+      return await rescheduleHours(env, ctx);
+    case "rh":
+      return await doReschedule(env, ctx);
+    case "cp":
+      return await confirmCancel(env, ctx);
+    case "cy":
+      return await doCancel(env, ctx);
+    case "cx":
+      return out(env, "cx", "Listo, no hice ningún cambio. Aquí sigo para lo que necesites. 🙌", mainMenu(env));
+    case "hp":
+      return handoff(env, "El cliente pidió hablar con una persona");
+    default:
+      return out(env, "viejo", MOTOR_TEXT.stale, mainMenu(env));
+  }
+}
+
+function handoff(env: Env, reason: string, text: string = MOTOR_TEXT.handoff): MotorOutput {
+  if (!env.settings.abilities.handoff) {
+    return out(env, "sin-handoff", MOTOR_TEXT.noHandoff);
+  }
+  env.effects.handoff = true;
+  env.effects.handoffReason = reason;
+  return out(env, "handoff", text);
+}
+
+/* ── Agendar ──────────────────────────────────────────────────────────── */
+
+/** Arranque desde texto: toma lo que ya dijo (servicio, barbero, día, hora). */
+async function startBooking(env: Env, text: string): Promise<MotorOutput> {
+  const byName = matchServicesByName(text, env.services);
+  const barber = matchBarberByName(text, env.barbers);
+  const date = parseDateText(text, env.todayISO);
+  const time = parseTimeText(text);
+
+  const ctx: MotorCtx = { ...EMPTY_CTX };
+  if (byName.ids.length > 0) ctx.s = byName.ids.slice(0, MOTOR_MAX_SERVICES);
+  if (barber) ctx.b = barber.id;
+  else if (saysAnyBarber(text)) ctx.b = "any";
+  if (date) ctx.d = date;
+
+  // Servicio dudoso («un corte» y hay tres cortes): se le pregunta cuál.
+  if (ctx.s.length === 0 && byName.candidates.length > 1) {
+    return servicePicker(env, ctx, byName.candidates);
+  }
+
+  // Día + hora ya dichos: si la hora está libre se va directo a confirmar.
+  if (date && time && ctx.s.length > 0) {
+    const services = resolveServices(env, ctx.s);
+    const barberId = ctx.b ? barberIdOf(ctx) : null;
+    // Con más de un barbero y sin elegido se pregunta, salvo que no haya duda.
+    const needsBarber = env.barbers.length >= 2 && ctx.b === null;
+    if (services.length > 0 && !needsBarber) {
+      const slots = await slotsFor(env, services, barberId, date);
+      const hit = time.candidates.find((c) => slots.includes(c));
+      if (hit) return await advanceBooking(env, { ...ctx, b: ctx.b ?? "any", t: hit });
+      return await advanceBooking(env, { ...ctx, b: ctx.b ?? "any" }, "Esa hora no la tengo libre, pero estas sí:");
+    }
+  }
+  if (time && !ctx.t) ctx.t = time.candidates[0];
+  return await advanceBooking(env, ctx);
+}
+
+function servicePicker(env: Env, ctx: MotorCtx, services: MotorService[]): MotorOutput {
+  const { page, more, next } = paginate(services, ctx.o);
+  const withPrice = env.settings.abilities.precios;
+  const rows: MotorChoice[] = page.map((s) => ({
+    id: encodeId("sv", { ...ctx, s: [...ctx.s, s.id].slice(0, MOTOR_MAX_SERVICES), o: 0 }),
+    title: s.name,
+    description: withPrice ? `${money(s.price)} · ${s.durationMin} min` : `${s.durationMin} min`,
+  }));
+  if (more) rows.push({ id: encodeId("nb", { ...ctx, o: next }), title: "Ver más servicios" });
+  return out(env, "servicio", MOTOR_TEXT.askService, rows);
+}
+
+async function slotsFor(
+  env: Env,
+  services: MotorService[],
+  barberId: string | null,
+  dateISO: string,
+  excludeAppointmentId?: string,
+): Promise<string[]> {
+  const durationMin = services.reduce((acc, s) => acc + s.durationMin, 0);
+  const durationByBarber = await loadBookingDurations(prisma, env.shop.id, services);
+  const slots = await getPublicSlots({
+    shop: { id: env.shop.id, timezone: env.shop.timezone },
+    dateISO,
+    durationMin,
+    barberId,
+    durationByBarber,
+    now: env.now,
+    ...(excludeAppointmentId ? { excludeAppointmentId } : {}),
+  });
+  return slots.map((s) => s.time);
+}
+
+/**
+ * Pregunta lo que falte: servicio → barbero → día → hora → confirmar. Todo
+ * se vuelve a leer de la agenda real en cada llamada.
+ */
+async function advanceBooking(env: Env, ctx0: MotorCtx, note?: string): Promise<MotorOutput> {
+  const ctx: MotorCtx = { ...ctx0 };
+  const prefix = note ? `${note}\n\n` : "";
+
+  if (env.services.length === 0) return handoff(env, "La barbería no tiene servicios cargados", MOTOR_TEXT.noServices);
+
+  // Servicios elegidos que todavía existen.
+  const services = resolveServices(env, ctx.s);
+  if (services.length === 0) return servicePicker(env, { ...ctx, s: [] }, env.services);
+  ctx.s = services.map((s) => s.id);
+
+  // Barbero.
+  if (env.barbers.length <= 1 && ctx.b === null) ctx.b = "any";
+  if (ctx.b && ctx.b !== "any" && !env.barbers.some((b) => b.id === ctx.b)) ctx.b = null;
+  if (ctx.b === null) {
+    const items = [{ id: "any", name: "Cualquiera" }, ...env.barbers];
+    const { page, more, next } = paginate(items, ctx.o);
+    const rows: MotorChoice[] = page.map((b) => ({
+      id: encodeId("br", { ...ctx, b: b.id, o: 0 }),
+      title: b.name,
+      ...(b.id === "any" ? { description: "El primero que esté libre" } : {}),
+    }));
+    if (more) rows.push({ id: encodeId("sv", { ...ctx, o: next }), title: "Ver más barberos" });
+    return out(env, "barbero", `${prefix}${MOTOR_TEXT.askBarber}`, rows);
+  }
+  const barberId = barberIdOf(ctx);
+
+  // Día.
+  const durationMin = services.reduce((acc, s) => acc + s.durationMin, 0);
+  const shopRef = { id: env.shop.id, timezone: env.shop.timezone };
+  if (ctx.d && ctx.d < env.todayISO) {
+    ctx.d = null;
+    return await dayPicker(env, ctx, services, durationMin, barberId, "Ese día ya pasó. ");
+  }
+  if (ctx.d && ctx.d > addIsoDays(env.todayISO, BARBER_MAX_DAYS_AHEAD)) {
+    ctx.d = null;
+    return await dayPicker(env, ctx, services, durationMin, barberId, `Solo agendo hasta ${BARBER_MAX_DAYS_AHEAD} días adelante. `);
+  }
+  if (!ctx.d) return await dayPicker(env, ctx, services, durationMin, barberId, prefix);
+
+  // Hora.
+  const times = await slotsFor(env, services, barberId, ctx.d);
+  if (times.length === 0) return await fullDay(env, ctx, services, durationMin, barberId);
+  if (!ctx.t || !times.includes(ctx.t)) {
+    const had = !!ctx.t;
+    ctx.t = null;
+    const picker = hourPicker(times, ctx.o);
+    if (picker.kind === "periods") {
+      const rows: MotorChoice[] = picker.periods.map((p) => ({
+        id: encodeId("dy", { ...ctx, o: p.period * 1000 }),
+        title: p.label,
+        description: p.description,
+      }));
+      return out(env, "periodos", `${prefix}${had ? "Esa hora ya no está libre. " : ""}Para el ${humanDate(ctx.d)}, ¿a qué hora del día te acomoda?`, rows);
+    }
+    const rows: MotorChoice[] = picker.page.map((t) => ({
+      id: encodeId("hr", { ...ctx, t, o: 0 }),
+      title: humanTime(t),
+      description: humanDate(ctx.d as string),
+    }));
+    if (picker.more) rows.push({ id: encodeId("dy", { ...ctx, o: picker.nextO }), title: "Ver más horarios" });
+    const intro = had ? "Esa hora ya no está libre. " : "";
+    return out(env, "horas", `${prefix}${intro}Horarios libres del ${humanDate(ctx.d)}. ${MOTOR_TEXT.askHour}`, rows);
+  }
+  void shopRef;
+
+  // Confirmar.
+  const price = env.settings.abilities.precios ? await totalFor(env, services, barberId) : null;
+  const who = barberId ? env.barbers.find((b) => b.id === barberId)?.name : null;
+  const lines = [
+    "Va tu cita así:",
+    `✂️ ${services.map((s) => s.name).join(" + ")}`,
+    `👤 ${who ? `con ${who}` : "con el primer barbero libre"}`,
+    `🗓️ ${humanDate(ctx.d)}, ${humanTime(ctx.t)}`,
+    ...(price !== null ? [`💵 ${money(price)}`] : []),
+    "¿La agendo?",
+  ];
+  return out(env, "confirmar", `${prefix}${lines.join("\n")}`, [
+    { id: encodeId("ok", ctx), title: "✅ Sí, agéndala" },
+    { id: encodeId("ch", ctx), title: "🕒 Otro horario" },
+    { id: encodeId("cx"), title: "✖️ Mejor no" },
+  ]);
+}
+
+async function totalFor(env: Env, services: MotorService[], barberId: string | null): Promise<number | null> {
+  try {
+    const ajustes = indexarAjustes(await getPublicBarberPrices(env.shop.id));
+    return totalConBarbero(services, barberId, ajustes);
+  } catch {
+    return null;
+  }
+}
+
+async function dayPicker(
+  env: Env,
+  ctx: MotorCtx,
+  services: MotorService[],
+  durationMin: number,
+  barberId: string | null,
+  prefix: string,
+): Promise<MotorOutput> {
+  const durationByBarber = await loadBookingDurations(prisma, env.shop.id, services);
+  const days = await getOpenDays({
+    shop: { id: env.shop.id, timezone: env.shop.timezone },
+    fromISO: env.todayISO,
+    days: 28,
+    durationMin,
+    barberId,
+    durationByBarber,
+    now: env.now,
+  });
+  if (days.length === 0) {
+    return out(env, "sin-dias", `${prefix}${MOTOR_TEXT.noDays}`, env.settings.abilities.handoff ? [{ id: encodeId("hp"), title: "🙋 Con una persona" }] : []);
+  }
+  const { page, more, next } = paginate(days, ctx.o);
+  const rows: MotorChoice[] = page.map((d) => ({
+    id: encodeId("dy", { ...ctx, d, t: null, o: 0 }),
+    title: dayRowTitle(d),
+    description: dayRowDescription(d, env.todayISO),
+  }));
+  if (more) rows.push({ id: encodeId("br", { ...ctx, o: next }), title: "Ver más días" });
+  return out(env, "dias", `${prefix}${MOTOR_TEXT.askDay}`, rows);
+}
+
+/** El día elegido no tiene lugar: otros días con lugar y, si se puede, la lista de espera. */
+async function fullDay(
+  env: Env,
+  ctx: MotorCtx,
+  services: MotorService[],
+  durationMin: number,
+  barberId: string | null,
+): Promise<MotorOutput> {
+  const durationByBarber = await loadBookingDurations(prisma, env.shop.id, services);
+  const days = (
+    await getOpenDays({
+      shop: { id: env.shop.id, timezone: env.shop.timezone },
+      fromISO: env.todayISO,
+      days: 28,
+      durationMin,
+      barberId,
+      durationByBarber,
+      now: env.now,
+    })
+  ).filter((d) => d !== ctx.d);
+  const canWait = await waitlistOffered(env);
+  const rows: MotorChoice[] = days.slice(0, canWait ? 8 : 9).map((d) => ({
+    id: encodeId("dy", { ...ctx, d, t: null, o: 0 }),
+    title: dayRowTitle(d),
+    description: dayRowDescription(d, env.todayISO),
+  }));
+  if (canWait) rows.push({ id: encodeId("wl", { ...ctx, t: null }), title: "🔔 Avísame si se libera" });
+  const base = `El ${humanDate(ctx.d as string)} ya no tiene lugar.`;
+  if (rows.length === 0) {
+    return out(env, "dia-lleno", `${base} ${MOTOR_TEXT.noDays}`, env.settings.abilities.handoff ? [{ id: encodeId("hp"), title: "🙋 Con una persona" }] : []);
+  }
+  return out(env, "dia-lleno", `${base} ${days.length > 0 ? "Estos días sí tienen lugar:" : "Si quieres, te aviso si se libera."}`, rows);
+}
+
+async function waitlistOffered(env: Env): Promise<boolean> {
+  try {
+    if (!(await waitlistReady())) return false;
+    if (!(await readWaitlistSetting(env.shop.id)).enabled) return false;
+    // Sin captcha, la lista solo le escribe a quien ya es cliente.
+    return await phoneHasHistory(env.shop.id, env.phone);
+  } catch {
+    return false;
+  }
+}
+
+async function doWaitlist(env: Env, ctx: MotorCtx): Promise<MotorOutput> {
+  if (!ctx.d || !(await waitlistOffered(env))) {
+    return out(env, "espera-no", "Ahorita no puedo apuntarte en la lista de espera. Si quieres, te paso con alguien.", mainMenu(env));
+  }
+  const r = await joinWaitlist({
+    shop: { id: env.shop.id, timezone: env.shop.timezone },
+    dateISO: ctx.d,
+    barberId: barberIdOf(ctx),
+    serviceIds: ctx.s,
+    clientName: bookingName(env),
+    phone: env.phone,
+    source: "PUBLIC",
+    now: env.now,
+  });
+  if (r.ok === false) {
+    return out(env, "espera-no", "No pude apuntarte en la lista de espera. Si quieres, te paso con alguien de la barbería.", mainMenu(env));
+  }
+  return out(env, "espera", `🔔 Listo, te apunté en la lista de espera del ${humanDate(ctx.d)}. Si se libera un lugar te aviso por aquí.`);
+}
+
+async function doBooking(env: Env, ctx: MotorCtx): Promise<MotorOutput> {
+  const services = resolveServices(env, ctx.s);
+  if (services.length === 0 || !ctx.d || !ctx.t) return await advanceBooking(env, ctx);
+  const barberId = barberIdOf(ctx);
+
+  // El row completo que pide createPublicBooking (el del turno es más corto a propósito).
+  const shopRow = await prisma.barbershop.findUnique({
+    where: { id: env.shop.id },
+    select: {
+      id: true, slug: true, name: true, phone: true, email: true, address: true, city: true,
+      state: true, timezone: true, locale: true, logoUrl: true, plan: true, subscriptionStatus: true, isActive: true,
+    },
+  });
+  if (!shopRow) return handoff(env, "No se encontró la barbería", MOTOR_TEXT.handoffAuto);
+
+  const result = await createPublicBooking({
+    shop: shopRow as never,
+    serviceIds: services.map((s) => s.id),
+    barberId,
+    dateISO: ctx.d,
+    time: ctx.t,
+    clientName: bookingName(env),
+    phone: env.phone,
+    notes: "Agendada por el bot de WhatsApp.",
+    now: env.now,
+    // La cita nace del canal correcto y SIN plantilla de confirmación: el
+    // cliente lee la respuesta del bot en este mismo chat.
+    source: "WHATSAPP",
+    skipNotify: true,
+  });
+
+  if (result.ok === false) return await bookingError(env, ctx, result.code);
+
+  // 🔴 LA VERDAD SOBRE EL ESTADO: con política manual la cita nace PENDIENTE
+  // y es una SOLICITUD; no se promete un aviso que no existe.
+  const firm = result.status === "CONFIRMED";
+  const when = `${humanDate(ctx.d)} a las ${humanTime(ctx.t)}${result.barberName ? ` con ${result.barberName}` : ""}`;
+  const price = env.settings.abilities.precios ? ` Total: ${money(result.total)}.` : "";
+  const text = firm
+    ? `✅ Tu cita quedó confirmada para el ${when}.${price} Tu folio es ${result.reference}.`
+    : `📝 Tu solicitud quedó enviada para el ${when}. Falta que la barbería la confirme.${price} Tu folio es ${result.reference}.`;
+  if (!result.duplicate) {
+    env.effects.booked.push(result.reference);
+    env.effects.summary.push(text);
+  }
+  return out(env, "agendada", text);
+}
+
+async function bookingError(env: Env, ctx: MotorCtx, code: string): Promise<MotorOutput> {
+  switch (code) {
+    case "slotTaken":
+    case "pastDate":
+      return await advanceBooking(env, { ...ctx, t: null, o: 0 }, code === "slotTaken" ? "Ese horario se acaba de ocupar 😕." : "Ese horario ya pasó o es muy pronto.");
+    case "tooFar":
+      return await advanceBooking(env, { ...ctx, d: null, t: null, o: 0 });
+    case "noServices":
+      return await advanceBooking(env, { ...EMPTY_CTX });
+    case "badBarber":
+      return await advanceBooking(env, { ...ctx, b: null, t: null, o: 0 }, "Ese barbero ya no está disponible.");
+    case "tooManyOpen":
+      return out(
+        env,
+        "tope",
+        "Ya tienes el máximo de citas apartadas. Si quieres otra, primero cancela o mueve una de las que tienes.",
+        [
+          { id: encodeId("mi"), title: "🗓️ Mis citas" },
+          ...(env.settings.abilities.handoff ? [{ id: encodeId("hp"), title: "🙋 Con una persona" }] : []),
+        ],
+      );
+    case "clientBlocked":
+    case "phoneConflict":
+    case "dailyCap":
+      return handoff(env, `No se pudo agendar por el bot (${code})`, BLOCKED_REPLY);
+    default:
+      return handoff(env, `No se pudo agendar por el bot (${code})`, MOTOR_TEXT.handoffAuto);
+  }
+}
+
+/* ── Mis citas, mover y cancelar ──────────────────────────────────────── */
+
+interface MyAppt {
+  id: string;
+  clientId: string | null;
+  startAt: Date;
+  status: string;
+  barberName: string | null;
+  services: string[];
+}
+
+const APPT_SELECT = {
+  id: true,
+  clientId: true,
+  startAt: true,
+  status: true,
+  barber: { select: { name: true, nickname: true } },
+  services: { select: { service: { select: { name: true } } } },
+} as const;
+
+function toMyAppt(r: {
+  id: string;
+  clientId: string | null;
+  startAt: Date;
+  status: string;
+  barber: { name: string; nickname: string | null } | null;
+  services: { service: { name: string } | null }[];
+}): MyAppt {
+  return {
+    id: r.id,
+    clientId: r.clientId,
+    startAt: r.startAt,
+    status: r.status,
+    barberName: r.barber ? r.barber.nickname || r.barber.name : null,
+    services: r.services.map((s) => s.service?.name ?? "").filter(Boolean),
+  };
+}
+
+/** Citas vivas de ESTE teléfono y ESTA barbería. */
+async function myUpcoming(env: Env): Promise<MyAppt[]> {
+  const rows = await prisma.barberAppointment.findMany({
+    where: {
+      barbershopId: env.shop.id,
+      OR: [{ clientPhone: env.phone }, { client: { phone: env.phone } }],
+      startAt: { gte: env.now },
+      status: { in: ["PENDING", "CONFIRMED"] },
+    },
+    orderBy: { startAt: "asc" },
+    take: 12,
+    select: APPT_SELECT,
+  });
+  return rows.map(toMyAppt);
+}
+
+/** Una cita por id, solo si es de este teléfono y esta barbería. */
+async function ownAppt(env: Env, id: string | null): Promise<MyAppt | null> {
+  if (!id) return null;
+  const r = await prisma.barberAppointment.findFirst({
+    where: {
+      id,
+      barbershopId: env.shop.id,
+      OR: [{ clientPhone: env.phone }, { client: { phone: env.phone } }],
+    },
+    select: APPT_SELECT,
+  });
+  return r ? toMyAppt(r) : null;
+}
+
+function apptWhen(env: Env, a: MyAppt): string {
+  const p = localParts(a.startAt, env.shop.timezone);
+  return `${humanDate(p.dateISO)} a las ${humanTime(p.hhmm)}`;
+}
+
+function apptLine(env: Env, a: MyAppt): string {
+  const state = a.status === "CONFIRMED" ? "confirmada" : "por confirmar";
+  return `• ${apptWhen(env, a)} — ${a.services.join(" + ") || "Cita"}${a.barberName ? ` con ${a.barberName}` : ""} (${state})`;
+}
+
+async function showMine(env: Env): Promise<MotorOutput> {
+  const rows = await myUpcoming(env);
+  const a = env.settings.abilities;
+  if (rows.length === 0) return out(env, "mis-citas", MOTOR_TEXT.noMine, a.agendar ? [bookChoice()] : []);
+  const ops: MotorChoice[] = [];
+  if (a.reagendar) ops.push({ id: encodeId("rs"), title: "🔁 Cambiar una cita" });
+  if (a.cancelar) ops.push({ id: encodeId("cn"), title: "❌ Cancelar una cita" });
+  if (a.agendar) ops.push(bookChoice());
+  return out(env, "mis-citas", `Tus próximas citas:\n${rows.slice(0, 8).map((r) => apptLine(env, r)).join("\n")}`, ops.slice(0, 3));
+}
+
+async function pickAppointment(env: Env, kind: "rs" | "cn"): Promise<MotorOutput> {
+  const rows = await myUpcoming(env);
+  if (rows.length === 0) return out(env, "sin-citas", MOTOR_TEXT.noMine, env.settings.abilities.agendar ? [bookChoice()] : []);
+  const next: MotorStep = kind === "rs" ? "rp" : "cp";
+  if (rows.length === 1) {
+    return kind === "rs"
+      ? await rescheduleDays(env, { ...EMPTY_CTX, c: rows[0].id })
+      : await confirmCancel(env, { ...EMPTY_CTX, c: rows[0].id });
+  }
+  const choices: MotorChoice[] = rows.slice(0, 10).map((r) => {
+    const p = localParts(r.startAt, env.shop.timezone);
+    return {
+      id: encodeId(next, { c: r.id }),
+      title: `${dayRowTitle(p.dateISO)} · ${humanTime(p.hhmm)}`,
+      description: `${r.services.join(" + ") || "Cita"}${r.barberName ? ` · ${r.barberName}` : ""}`,
+    };
+  });
+  return out(env, "elegir-cita", kind === "rs" ? "¿Cuál cita quieres cambiar?" : "¿Cuál cita quieres cancelar?", choices);
+}
+
+function lateReply(env: Env): MotorOutput {
+  return out(env, "tarde", barberLateChangeReply(env.shop.phone));
+}
+
+async function rescheduleDays(env: Env, ctx: MotorCtx): Promise<MotorOutput> {
+  const appt = await ownAppt(env, ctx.c);
+  if (!appt || (appt.status !== "PENDING" && appt.status !== "CONFIRMED")) {
+    return out(env, "sin-citas", "Esa cita ya no se puede mover desde aquí.", mainMenu(env));
+  }
+  if (barberTooLateToChange(appt.startAt, env.now)) return lateReply(env);
+  if (!appt.clientId) return handoff(env, "Cita sin ficha de cliente: no se puede mover por el bot", MOTOR_TEXT.handoffAuto);
+
+  const r = await getRescheduleOptions({
+    shop: { id: env.shop.id, timezone: env.shop.timezone },
+    clientId: appt.clientId,
+    appointmentId: appt.id,
+    mode: "dias",
+    now: env.now,
+  });
+  if (r.ok === false) return r.code === "tooLate" ? lateReply(env) : out(env, "sin-citas", "Esa cita ya no se puede mover desde aquí.", mainMenu(env));
+  const days = r.days ?? [];
+  if (days.length === 0) return handoff(env, "No hay días con lugar para mover la cita", MOTOR_TEXT.noDays);
+  const { page, more, next } = paginate(days, ctx.o);
+  const rows: MotorChoice[] = page.map((d) => ({
+    id: encodeId("rd", { c: appt.id, d }),
+    title: dayRowTitle(d),
+    description: dayRowDescription(d, env.todayISO),
+  }));
+  if (more) rows.push({ id: encodeId("rp", { c: appt.id, o: next }), title: "Ver más días" });
+  return out(env, "mover-dias", `Tu cita es el ${apptWhen(env, appt)}. ¿A qué día la movemos?`, rows);
+}
+
+async function rescheduleHours(env: Env, ctx: MotorCtx): Promise<MotorOutput> {
+  const appt = await ownAppt(env, ctx.c);
+  if (!appt || !ctx.d) return out(env, "sin-citas", "Esa cita ya no se puede mover desde aquí.", mainMenu(env));
+  if (barberTooLateToChange(appt.startAt, env.now)) return lateReply(env);
+  if (!appt.clientId) return handoff(env, "Cita sin ficha de cliente: no se puede mover por el bot", MOTOR_TEXT.handoffAuto);
+  const r = await getRescheduleOptions({
+    shop: { id: env.shop.id, timezone: env.shop.timezone },
+    clientId: appt.clientId,
+    appointmentId: appt.id,
+    mode: "horas",
+    dateISO: ctx.d,
+    now: env.now,
+  });
+  if (r.ok === false) return r.code === "tooLate" ? lateReply(env) : await rescheduleDays(env, { ...ctx, d: null });
+  const times = (r.slots ?? []).map((s) => s.time);
+  if (times.length === 0) {
+    return await rescheduleDays(env, { ...ctx, d: null, o: 0 });
+  }
+  const picker = hourPicker(times, ctx.o);
+  if (picker.kind === "periods") {
+    const periodRows: MotorChoice[] = picker.periods.map((p) => ({
+      id: encodeId("rd", { c: appt.id, d: ctx.d, o: p.period * 1000 }),
+      title: p.label,
+      description: p.description,
+    }));
+    return out(env, "mover-periodos", `Para el ${humanDate(ctx.d)}, ¿a qué hora del día la movemos?`, periodRows);
+  }
+  const rows: MotorChoice[] = picker.page.map((t) => ({
+    id: encodeId("rh", { c: appt.id, d: ctx.d, t }),
+    title: humanTime(t),
+    description: humanDate(ctx.d as string),
+  }));
+  if (picker.more) rows.push({ id: encodeId("rd", { c: appt.id, d: ctx.d, o: picker.nextO }), title: "Ver más horarios" });
+  return out(env, "mover-horas", `Horarios libres del ${humanDate(ctx.d)}. ¿A qué hora la movemos?`, rows);
+}
+
+async function doReschedule(env: Env, ctx: MotorCtx): Promise<MotorOutput> {
+  const appt = await ownAppt(env, ctx.c);
+  if (!appt || !ctx.d || !ctx.t) return out(env, "sin-citas", "Esa cita ya no se puede mover desde aquí.", mainMenu(env));
+  if (barberTooLateToChange(appt.startAt, env.now)) return lateReply(env);
+  if (!appt.clientId) return handoff(env, "Cita sin ficha de cliente: no se puede mover por el bot", MOTOR_TEXT.handoffAuto);
+
+  const r = await rescheduleFromPortal({
+    shop: { id: env.shop.id, timezone: env.shop.timezone, locale: env.shop.locale },
+    clientId: appt.clientId,
+    appointmentId: appt.id,
+    dateISO: ctx.d,
+    time: ctx.t,
+    now: env.now,
+  });
+  const ref = shortReference(appt.id);
+  const when = `${humanDate(ctx.d)} a las ${humanTime(ctx.t)}`;
+  if (r.ok === true) {
+    if (r.mode === "moved") {
+      const text = `🗓️ Tu cita se movió al ${when}. Tu folio sigue siendo ${ref}.`;
+      env.effects.rescheduled.push(ref);
+      env.effects.summary.push(text);
+      return out(env, "movida", text);
+    }
+    // Política manual: queda como solicitud y la cita sigue en su hora.
+    const text = `📝 Pedí el cambio al ${when}. Tu cita sigue en su hora de siempre hasta que la barbería lo acepte. Tu folio es ${ref}.`;
+    env.effects.rescheduled.push(ref);
+    env.effects.summary.push(text);
+    return out(env, "movida-solicitud", text);
+  }
+  switch (r.code) {
+    case "taken":
+      return await rescheduleHours(env, { ...ctx, t: null, o: 0 });
+    case "tooLate":
+      return lateReply(env);
+    case "pastDate":
+    case "tooFar":
+    case "same":
+    case "badRequest":
+      return await rescheduleDays(env, { ...ctx, d: null, t: null, o: 0 });
+    default:
+      return out(env, "sin-citas", "Esa cita ya no se puede mover desde aquí.", mainMenu(env));
+  }
+}
+
+async function confirmCancel(env: Env, ctx: MotorCtx): Promise<MotorOutput> {
+  const appt = await ownAppt(env, ctx.c);
+  if (!appt || (appt.status !== "PENDING" && appt.status !== "CONFIRMED")) {
+    return out(env, "sin-citas", "Esa cita ya no se puede cancelar desde aquí.", mainMenu(env));
+  }
+  if (barberTooLateToChange(appt.startAt, env.now)) return lateReply(env);
+  return out(env, "cancelar-confirmar", `¿Cancelo tu cita del ${apptWhen(env, appt)}${appt.services.length ? ` (${appt.services.join(" + ")})` : ""}?`, [
+    { id: encodeId("cy", { c: appt.id }), title: "✅ Sí, cancelar" },
+    { id: encodeId("cx"), title: "↩️ No, déjala" },
+  ]);
+}
+
+async function doCancel(env: Env, ctx: MotorCtx): Promise<MotorOutput> {
+  const appt = await ownAppt(env, ctx.c);
+  if (!appt) return out(env, "sin-citas", "No encontré esa cita a nombre de este teléfono.", mainMenu(env));
+  if (barberTooLateToChange(appt.startAt, env.now)) return lateReply(env);
+  if (!appt.clientId) {
+    // Cita del panel sin ficha: se cancela por la pertenencia del TELÉFONO (ya comprobada en ownAppt).
+    const done = await cancelWithoutClient(env, appt);
+    if (!done) return out(env, "sin-citas", "Esa cita ya no se puede cancelar desde aquí. Si quieres, te paso con alguien.", mainMenu(env));
+    const ref = shortReference(appt.id);
+    const text = `❌ Tu cita ${ref} quedó cancelada.`;
+    env.effects.cancelled.push(ref);
+    env.effects.summary.push(text);
+    return out(env, "cancelada", text, env.settings.abilities.agendar ? [bookChoice()] : []);
+  }
+  const r = await cancelPortalAppointment({
+    barbershopId: env.shop.id,
+    clientId: appt.clientId,
+    appointmentId: appt.id,
+    now: env.now,
+  });
+  if (r.ok === true) {
+    const ref = shortReference(appt.id);
+    const text = `❌ Tu cita ${ref} quedó cancelada.`;
+    env.effects.cancelled.push(ref);
+    env.effects.summary.push(text);
+    return out(env, "cancelada", text, env.settings.abilities.agendar ? [bookChoice()] : []);
+  }
+  if (r.code === "tooLate") return lateReply(env);
+  return out(env, "sin-citas", "Esa cita ya no se puede cancelar desde aquí. Si quieres, te paso con alguien.", mainMenu(env));
+}
+
+/**
+ * La IA libre detectó que el cliente quiere agendar, mover, cancelar o ver sus
+ * citas: el turno pasa al motor (paso 3), nunca se manda un horario del modelo.
+ */
+export async function runMotorFlow(
+  input: MotorInput,
+  flow: "agendar" | "reagendar" | "cancelar" | "mis_citas",
+): Promise<MotorOutput | null> {
+  const env: Env = { ...input, effects: emptyMotorEffects() };
+  const a = env.settings.abilities;
+  switch (flow) {
+    case "agendar":
+      return a.agendar ? await startBooking(env, env.text) : null;
+    case "reagendar":
+      return a.reagendar ? await pickAppointment(env, "rs") : null;
+    case "cancelar":
+      return a.cancelar ? await pickAppointment(env, "cn") : null;
+    case "mis_citas":
+      return await showMine(env);
+    default:
+      return null;
+  }
+}
+
+/**
+ * Cancelación de una cita SIN ficha de cliente (la creó el panel con solo un
+ * teléfono): cancelPortalAppointment pide el clientId, así que aquí se hace lo
+ * mismo con la pertenencia por teléfono — estado, recordatorios en cola y
+ * Google Calendar. Devuelve false si la cita ya no estaba viva.
+ */
+async function cancelWithoutClient(env: Env, appt: MyAppt): Promise<boolean> {
+  const done = await prisma.$transaction(async (tx) => {
+    const res = await tx.barberAppointment.updateMany({
+      where: { id: appt.id, barbershopId: env.shop.id, status: { in: ["PENDING", "CONFIRMED"] } },
+      data: { status: "CANCELLED" },
+    });
+    if (res.count === 0) return false;
+    await tx.barberMessage.updateMany({
+      where: pendingReminderInvalidationWhere(env.shop.id, appt.id),
+      data: reminderInvalidationData("CANCELLED"),
+    });
+    return true;
+  });
+  if (done) await sincronizarCitaGoogleEnSegundoPlano(env.shop.id, appt.id);
+  return done;
+}

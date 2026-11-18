@@ -1,0 +1,701 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   DaleControl BARBER — NÚCLEO PURO del MOTOR del bot (ws6-t3, 17-nov-2026).
+
+   Sin prisma ni "server-only": lo prueban tests planos. Aquí vive todo lo que
+   decide algo sin tocar la base:
+
+     · el CÓDIGO de los ids de botón/fila (`bot:bk:<paso>:…`). Barber no guarda
+       estado por conversación, así que lo ya elegido (servicio, barbero, día…)
+       viaja DENTRO del id de cada opción: un toque trae todo lo que hace falta
+       para seguir, y cada paso se vuelve a validar contra la agenda real;
+     · leer lo que escribe el cliente (intención, fecha, hora, servicio, sí/no);
+     · coincidencia de preguntas frecuentes (copiada del dental, no importada);
+     · armado de listas y botones dentro de los límites de Meta;
+     · horario del bot (el suyo o el de la barbería) y textos fijos.
+
+   Se COPIA del bot del dental (src/lib/whatsapp/bot/booking-parse.ts,
+   menu-agenda-core.ts, engine.ts) lo que sirve a una barbería; nunca se importa.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+import {
+  BARBER_BOT_OPTION_ID_PREFIX,
+  botAnswersNow,
+  type BarberBotFaq,
+  type BarberBotHours,
+  type BarberBotSettings,
+} from "@/lib/barber/bot-core";
+import { addIsoDays, isValidIsoDate } from "@/lib/barber/booking-core";
+
+/* ── Opciones con id propio ──────────────────────────────────────────── */
+
+/** Una opción que el cliente toca. Con `id` propio el toque dice qué paso sigue. */
+export interface MotorChoice {
+  id?: string;
+  title: string;
+  description?: string;
+}
+
+/** Lo que el motor hizo en el turno (para el panel y para el puente). */
+export interface MotorEffects {
+  booked: string[];
+  cancelled: string[];
+  rescheduled: string[];
+  /** Frases ya dichas al cliente (red de seguridad si algo posterior falla). */
+  summary: string[];
+  handoff: boolean;
+  handoffReason: string | null;
+}
+
+export function emptyMotorEffects(): MotorEffects {
+  return { booked: [], cancelled: [], rescheduled: [], summary: [], handoff: false, handoffReason: null };
+}
+
+/* ── Ids de botón: bot:bk:<paso>:<s>:<b>:<d>:<t>:<c>:<o> ──────────────── */
+
+export const MOTOR_ID_PREFIX = `${BARBER_BOT_OPTION_ID_PREFIX}bk:` as const;
+
+/**
+ * Pasos. El id dice QUÉ SIGUE a partir de lo elegido:
+ *   nb nueva cita · mi mis citas · rs elegir cita para mover · cn elegir cita para cancelar
+ *   sv servicio elegido · br barbero elegido · dy día elegido · hr hora elegida · ok confirmar · ch otro horario
+ *   wl lista de espera · rp/rd/rh mover (cita / día / hora) · cp/cy/cx cancelar (cita / sí / no)
+ *   hp hablar con una persona
+ */
+export type MotorStep =
+  | "nb" | "mi" | "rs" | "cn"
+  | "sv" | "br" | "dy" | "hr" | "ok" | "ch" | "wl"
+  | "rp" | "rd" | "rh"
+  | "cp" | "cy" | "cx"
+  | "hp";
+
+const STEPS: readonly MotorStep[] = [
+  "nb", "mi", "rs", "cn", "sv", "br", "dy", "hr", "ok", "ch", "wl", "rp", "rd", "rh", "cp", "cy", "cx", "hp",
+];
+
+export interface MotorCtx {
+  /** Ids de servicio ya elegidos (máx. 3). */
+  s: string[];
+  /** Id del barbero, "any" = cualquiera, null = aún no se pregunta. */
+  b: string | null;
+  /** Día elegido (AAAA-MM-DD). */
+  d: string | null;
+  /** Hora elegida (HH:MM). */
+  t: string | null;
+  /** Id de la cita que se mueve o cancela. */
+  c: string | null;
+  /** Periodo (millares: 1 mañana, 2 tarde, 3 noche) + desplazamiento de la lista («ver más»). */
+  o: number;
+}
+
+export const EMPTY_CTX: MotorCtx = { s: [], b: null, d: null, t: null, c: null, o: 0 };
+export const MOTOR_MAX_SERVICES = 3;
+/** Tope de Meta para el id de una fila. */
+const ID_MAX = 200;
+
+const SAFE_ID = /^[A-Za-z0-9_-]{1,40}$/;
+
+export function encodeId(step: MotorStep, ctx: Partial<MotorCtx> = {}): string {
+  const s = (ctx.s ?? []).slice(0, MOTOR_MAX_SERVICES).join(".") || "-";
+  const t = ctx.t ? ctx.t.replace(":", "") : "-";
+  const id = `${MOTOR_ID_PREFIX}${step}:${s}:${ctx.b ?? "-"}:${ctx.d ?? "-"}:${t}:${ctx.c ?? "-"}:${ctx.o ?? 0}`;
+  return id.length > ID_MAX ? id.slice(0, ID_MAX) : id;
+}
+
+export function isMotorId(id: unknown): id is string {
+  return typeof id === "string" && id.startsWith(MOTOR_ID_PREFIX);
+}
+
+/** null = id mal formado (un toque viejo o inventado): el motor lo ignora. */
+export function decodeId(id: unknown): { step: MotorStep; ctx: MotorCtx } | null {
+  if (!isMotorId(id)) return null;
+  const parts = id.slice(MOTOR_ID_PREFIX.length).split(":");
+  if (parts.length !== 7) return null;
+  const [step, s, b, d, t, c, o] = parts;
+  if (!STEPS.includes(step as MotorStep)) return null;
+  const services = s === "-" ? [] : s.split(".");
+  if (services.length > MOTOR_MAX_SERVICES || services.some((x) => !SAFE_ID.test(x))) return null;
+  if (b !== "-" && !SAFE_ID.test(b)) return null;
+  if (d !== "-" && !isValidIsoDate(d)) return null;
+  if (t !== "-" && !/^\d{4}$/.test(t)) return null;
+  if (c !== "-" && !SAFE_ID.test(c)) return null;
+  const offset = Number(o);
+  // o = periodo*1000 + desplazamiento (periodo 0 = sin elegir, 1-3 = mañana/tarde/noche)
+  if (!Number.isInteger(offset) || offset < 0 || offset > 3999 || offset % 1000 > 200) return null;
+  let time: string | null = null;
+  if (t !== "-") {
+    const hh = Number(t.slice(0, 2));
+    const mm = Number(t.slice(2));
+    if (hh > 23 || mm > 59) return null;
+    time = `${t.slice(0, 2)}:${t.slice(2)}`;
+  }
+  return {
+    step: step as MotorStep,
+    ctx: { s: services, b: b === "-" ? null : b, d: d === "-" ? null : d, t: time, c: c === "-" ? null : c, o: offset },
+  };
+}
+
+/* ── Texto ───────────────────────────────────────────────────────────── */
+
+export function fold(text: string): string {
+  return (text ?? "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Para comparar: sin acentos ni puntuación. */
+export function plain(text: string): string {
+  return fold(text).replace(/[^a-z0-9ñ\s]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+/* ── Intención ───────────────────────────────────────────────────────── */
+
+export type MotorIntent =
+  | "greeting" | "book" | "reschedule" | "cancel" | "mine"
+  | "hours" | "address" | "services";
+
+const GREETING_WORDS =
+  /^(hola+|holi+|buenas|buenos dias|buen dia|buenas tardes|buenas noches|hey|ey|que onda|que tal|saludos|menu|inicio|ayuda|ola|hello|hi)$/;
+
+export function isPureGreeting(text: string): boolean {
+  const n = plain(text);
+  if (!n) return false;
+  if (GREETING_WORDS.test(n)) return true;
+  // «hola buenas tardes», «hola, buen día», «buenas tardes barbería»
+  const words = n.split(" ");
+  if (words.length > 4) return false;
+  const rest = words.filter((w) => !/^(hola+|holi+|buenas|buenos|buen|dias|dia|tardes|noches|hey|que|tal|onda|saludos|a|todos|amigos|barberia|barber)$/.test(w));
+  return rest.length === 0;
+}
+
+const RE_RESCHEDULE =
+  /(reagendar|reprogramar|recorrer (mi|la) cita|(cambiar|mover|modificar|pasar|adelantar|atrasar|posponer)( de)? (mi|la|una) (cita|hora|visita|horario)|cambiar (el|mi) (dia|horario)|cambiar mi hora)/;
+const RE_CANCEL =
+  /(cancelar|cancela(?:la|lo|me|mela|melo)?\b|cancelo\b|anular|ya no (voy a )?(puedo|podre|voy)|no (voy a )?(poder )?(ir|asistir|llegar)|dar de baja (mi|la) cita)/;
+const RE_MINE =
+  /(mis citas|mi cita|cuando es mi cita|que citas tengo|tengo (alguna )?cita|a que hora (es|era) mi cita|ver mi cita|consultar mi cita|mi proxima cita)/;
+const RE_BOOK =
+  /(agendar|agendame|agendarme|agendo\b|agende\b|reservar|reserva\b|apartar (una |mi )?(cita|lugar|hora)|sacar (una )?cita|(quiero|quisiera|necesito|ocupo|busco|me gustaria|puedo|podria|se puede|quiero hacer|vengo por) (sacar |hacer |pedir |tener |agendar |apartar )?(una |un )?(cita|corte|barba|lugar|espacio|turno)|nueva cita|hacer (una )?cita|pedir (una )?cita|(hay|tienen|tiene|habra) (algun |algo de |un |una )?(espacio|lugar|cupo|disponibilidad|cita|turno)s?|disponibilidad|horarios? (libres?|disponibles?)|(me|nos) (pueden|podrian|puede|podria) (atender|recibir))/;
+const RE_HOURS = /(a que hora (abren|cierran|abre|cierra|atienden)|horario(s)?( de atencion)?\b|hasta que hora|abren (hoy|los|el|manana)|estan abiertos|cuando abren)/;
+const RE_ADDRESS = /(donde (estan|queda|se ubican|los encuentro)|direccion|ubicacion|como llego|me mandas la ubicacion|su ubicacion)/;
+const RE_SERVICES = /(que servicios|cuanto (cuesta|cuestan|cobran|sale)|precios?|lista de precios|tarifas?|cuanto es (el|un) corte|que ofrecen|catalogo)/;
+
+/**
+ * Qué quiere el cliente, por reglas (sin IA, sin costo). Orden: lo que
+ * CAMBIA una cita gana sobre «agendar» («cambiar mi cita» no es una cita
+ * nueva) y «cancelar» gana sobre «mis citas».
+ */
+export function detectIntent(text: string): MotorIntent | null {
+  const n = plain(text);
+  if (!n) return null;
+  if (RE_RESCHEDULE.test(n)) return "reschedule";
+  if (RE_CANCEL.test(n)) return "cancel";
+  if (RE_MINE.test(n) && !RE_BOOK.test(n)) return "mine";
+  if (RE_BOOK.test(n)) return "book";
+  if (isPureGreeting(text)) return "greeting";
+  // Información: solo preguntas cortas (una frase larga es conversación para la IA).
+  if (n.split(" ").length <= 9) {
+    if (RE_HOURS.test(n)) return "hours";
+    if (RE_ADDRESS.test(n)) return "address";
+    if (RE_SERVICES.test(n)) return "services";
+  }
+  return null;
+}
+
+/* ── Un «sí» ESCRITO a la confirmación ───────────────────────────────── */
+
+/** Primera línea del resumen que el motor manda antes de agendar. */
+export const CONFIRM_HEADER = "Va tu cita así:";
+/** Primera parte de la pregunta de cancelar. */
+export const CANCEL_ASK = "¿Cancelo tu cita del ";
+
+/**
+ * Lee de vuelta el resumen que ESTE motor mandó («Va tu cita así: ✂️ … 👤 … 🗓️ …»)
+ * para poder agendar cuando el cliente escribe «sí» en vez de tocar el botón.
+ * Solo entiende lo que el propio motor escribe; todo se vuelve a validar al agendar.
+ */
+export function parseConfirmSummary(
+  body: string,
+  services: readonly { id: string; name: string }[],
+  barbers: readonly { id: string; name: string }[],
+  todayISO: string,
+): MotorCtx | null {
+  if (!body || !body.includes(CONFIRM_HEADER)) return null;
+  const text = body.slice(body.indexOf(CONFIRM_HEADER));
+  const svcLine = /✂️\s*(.+)/.exec(text)?.[1]?.trim();
+  const barberLine = /👤\s*(.+)/.exec(text)?.[1]?.trim() ?? "";
+  const when = /🗓️\s*(.+?),\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)/.exec(text);
+  if (!svcLine || !when) return null;
+  const names = svcLine.split(" + ").map((n) => n.trim());
+  const ids = names
+    .map((n) => services.find((s) => s.name === n)?.id)
+    .filter((id): id is string => !!id);
+  if (ids.length === 0 || ids.length !== names.length) return null;
+  const d = parseDateText(when[1], todayISO);
+  if (!d) return null;
+  let h = Number(when[2]) % 12;
+  if (when[4] === "pm") h += 12;
+  const t = `${pad2(h)}:${when[3] ?? "00"}`;
+  const who = /^con (.+)$/.exec(barberLine)?.[1];
+  const barber = who && who !== "el primer barbero libre" ? barbers.find((b) => b.name === who) : null;
+  return { s: ids.slice(0, MOTOR_MAX_SERVICES), b: barber ? barber.id : "any", d, t, c: null, o: 0 };
+}
+
+/* ── Sí / no ─────────────────────────────────────────────────────────── */
+
+export function yesNo(text: string): "si" | "no" | null {
+  const n = plain(text);
+  // Un «sí» de verdad es corto. «sí pero a las 6» es OTRA petición, no una confirmación.
+  if (!n || n.split(" ").length > 3) return null;
+  if (/^(si+|sip|simon|sale|va|ok|okay|claro|dale|correcto|confirmo|confirmar|de acuerdo|por favor|porfa|esta bien|adelante|perfecto|aja)\b/.test(n)) return "si";
+  if (/^(no+|nel|nop|nope|mejor no|cancela|cancelar|dejalo|olvidalo|nada)\b/.test(n)) return "no";
+  return null;
+}
+
+/* ── Fechas ──────────────────────────────────────────────────────────── */
+
+const MONTHS: Record<string, number> = {
+  enero: 1, febrero: 2, marzo: 3, abril: 4, mayo: 5, junio: 6, julio: 7, agosto: 8,
+  septiembre: 9, setiembre: 9, octubre: 10, noviembre: 11, diciembre: 12,
+  ene: 1, feb: 2, mar: 3, abr: 4, may: 5, jun: 6, jul: 7, ago: 8, sep: 9, sept: 9, oct: 10, nov: 11, dic: 12,
+};
+const WEEKDAYS: Record<string, number> = {
+  domingo: 0, lunes: 1, martes: 2, miercoles: 3, jueves: 4, viernes: 5, sabado: 6,
+};
+
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+export function weekdayOf(dateISO: string): number {
+  const [y, m, d] = dateISO.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+}
+
+function realDate(y: number, m: number, d: number): boolean {
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+/** Una fecha sin año que quedó MUCHO en el pasado se lee del año que viene. */
+const DIAS_PARA_PASAR_AL_ANO_SIGUIENTE = 60;
+
+function withImplicitYear(todayISO: string, month: number, day: number): string | null {
+  const year = Number(todayISO.slice(0, 4));
+  if (!realDate(year, month, day)) return null;
+  const thisYear = `${year}-${pad2(month)}-${pad2(day)}`;
+  if (thisYear >= todayISO) return thisYear;
+  const ago = Math.round((Date.parse(`${todayISO}T00:00:00Z`) - Date.parse(`${thisYear}T00:00:00Z`)) / 86_400_000);
+  if (ago > DIAS_PARA_PASAR_AL_ANO_SIGUIENTE && realDate(year + 1, month, day)) {
+    return `${year + 1}-${pad2(month)}-${pad2(day)}`;
+  }
+  return thisYear; // pasó hace poco: el flujo dirá «ese día ya pasó»
+}
+
+/** «el 20»: el día 20 de este mes si falta o es hoy; si no, el del mes que viene. */
+function nextDayOfMonth(todayISO: string, day: number): string | null {
+  if (day < 1 || day > 31) return null;
+  let y = Number(todayISO.slice(0, 4));
+  let m = Number(todayISO.slice(5, 7));
+  for (let i = 0; i < 13; i++) {
+    if (realDate(y, m, day)) {
+      const iso = `${y}-${pad2(m)}-${pad2(day)}`;
+      if (iso >= todayISO) return iso;
+    }
+    m += 1;
+    if (m > 12) {
+      m = 1;
+      y += 1;
+    }
+  }
+  return null;
+}
+
+const NUM_WORDS: Record<string, number> = {
+  un: 1, una: 1, uno: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10,
+};
+
+/**
+ * Fecha que dijo el cliente → AAAA-MM-DD, o null. `todayISO` es el «hoy» de
+ * la barbería (quien llama lo resuelve con su zona horaria).
+ */
+export function parseDateText(text: string, todayISO: string): string | null {
+  const t = plain(text);
+  if (!t) return null;
+
+  // 20/11, 20-11, 20/11/2026
+  const num = fold(text).match(/\b(\d{1,2})\s*[/-]\s*(\d{1,2})(?:\s*[/-]\s*(\d{2,4}))?\b/);
+  if (num) {
+    const day = Number(num[1]);
+    const month = Number(num[2]);
+    if (num[3]) {
+      let year = Number(num[3]);
+      if (year < 100) year += 2000;
+      return realDate(year, month, day) ? `${year}-${pad2(month)}-${pad2(day)}` : null;
+    }
+    if (month >= 1 && month <= 12) return withImplicitYear(todayISO, month, day);
+  }
+
+  // «20 de noviembre», «noviembre 20»
+  const dm = t.match(/\b(\d{1,2})\s*(?:de\s+)?([a-z]{3,10})\b/);
+  if (dm && MONTHS[dm[2]]) return withImplicitYear(todayISO, MONTHS[dm[2]], Number(dm[1]));
+  const md = t.match(/\b([a-z]{3,10})\s+(\d{1,2})\b/);
+  if (md && MONTHS[md[1]]) return withImplicitYear(todayISO, MONTHS[md[1]], Number(md[2]));
+
+  if (/\bpasado manana\b/.test(t)) return addIsoDays(todayISO, 2);
+  if (/\bhoy\b/.test(t)) return todayISO;
+  // «mañana» como día, no como turno («en la mañana», «por la mañana»).
+  if (/(?<!\b(?:la|las|de|en|por)\s)\bmanana\b/.test(t)) return addIsoDays(todayISO, 1);
+
+  const todayDow = weekdayOf(todayISO);
+  for (const name of Object.keys(WEEKDAYS)) {
+    if (!new RegExp(`\\b${name}s?\\b`).test(t)) continue;
+    const target = WEEKDAYS[name];
+    if (/\b(proxima|siguiente|otra)\s+semana\b|\bsemana\s+que\s+viene\b/.test(t)) {
+      const mondayNext = 7 - ((todayDow + 6) % 7);
+      return addIsoDays(todayISO, mondayNext + ((target + 6) % 7));
+    }
+    let delta = (target - todayDow + 7) % 7;
+    if (delta === 0) delta = 7;
+    return addIsoDays(todayISO, delta);
+  }
+
+  const en = t.match(/\b(?:en|dentro de)\s+(\d{1,2}|un|una|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)\s+(dias?|semanas?)\b/);
+  if (en) {
+    const n = /^\d+$/.test(en[1]) ? Number(en[1]) : (NUM_WORDS[en[1]] ?? 0);
+    if (n > 0) return addIsoDays(todayISO, en[2].startsWith("semana") ? n * 7 : n);
+  }
+  if (/\bsemana que viene\b|\bproxima semana\b/.test(t)) return addIsoDays(todayISO, 7);
+
+  const solo = t.match(/\b(?:el|dia)\s+(\d{1,2})\b(?!\s*(?::|am\b|pm\b|hrs?\b|horas?\b))/);
+  if (solo) return nextDayOfMonth(todayISO, Number(solo[1]));
+  return null;
+}
+
+/* ── Horas ───────────────────────────────────────────────────────────── */
+
+export interface TimeAsk {
+  /** Horas «HH:MM» posibles, la más probable primero («a las 5» → 17:00 y 05:00). */
+  candidates: string[];
+  /** true = lo dijo con am/pm o en 24 h: no hay otra lectura. */
+  exact: boolean;
+}
+
+/** Hora que dijo («a las 5», «5 pm», «17:30», «5 y media», «medio día»). */
+export function parseTimeText(text: string): TimeAsk | null {
+  // Se conservan los «:» (5:30) y se juntan «a.m.» / «p. m.» en am / pm.
+  const t = fold(text)
+    .replace(/\b([ap])\s?\.?\s?m\b\.?/g, "$1m")
+    .replace(/[^a-z0-9ñ:\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!t) return null;
+  if (/\b(medio ?dia|mediodia)\b/.test(t)) return { candidates: ["12:00"], exact: true };
+
+  const afternoon = /\b(tarde|noche|pm|p m)\b/.test(t);
+  const morning = /\b(am|a m)\b|\b(en la|por la|de la) manana\b/.test(t);
+
+  let h: number | null = null;
+  let m = 0;
+  let exact = false;
+
+  const hm = t.match(/\b(\d{1,2})\s*[:h]\s*(\d{2})\b/);
+  const ap = t.match(/\b(\d{1,2})\s*(?:am|pm|a m|p m)\b/);
+  const alas = t.match(/\ba\s+las?\s+(\d{1,2})(?:\s+y\s+(media|cuarto)|\s+con\s+(\d{2}))?\b|\blas?\s+(\d{1,2})\s+y\s+(media|cuarto)\b/);
+  const hrs = t.match(/\b(\d{1,2})\s*(?:hrs?|horas)\b/);
+  if (hm) {
+    h = Number(hm[1]);
+    m = Number(hm[2]);
+    exact = h >= 13 || /\b(am|pm)\b/.test(t);
+  } else if (ap) {
+    h = Number(ap[1]);
+    exact = true;
+  } else if (alas) {
+    h = Number(alas[1] ?? alas[4]);
+    const word = alas[2] ?? alas[5];
+    if (word === "media") m = 30;
+    else if (word === "cuarto") m = 15;
+    else if (alas[3]) m = Number(alas[3]);
+  } else if (hrs) {
+    h = Number(hrs[1]);
+    exact = h >= 13;
+  }
+  if (h === null || h < 0 || h > 23 || m < 0 || m > 59) return null;
+
+  const out = (hh: number) => `${pad2(hh)}:${pad2(m)}`;
+  if (h >= 13 || h === 0) return { candidates: [out(h)], exact: true };
+  if (/\b(pm|p m)\b/.test(t) || (afternoon && !morning && !/\b(am|a m)\b/.test(t))) {
+    return { candidates: [out(h === 12 ? 12 : h + 12)], exact: true };
+  }
+  if (/\b(am|a m)\b/.test(t) || morning) {
+    return { candidates: [out(h === 12 ? 0 : h)], exact: true };
+  }
+  if (exact) return { candidates: [out(h)], exact: true };
+  if (h === 12) return { candidates: [out(12)], exact: false };
+  // Sin am/pm: una barbería abre de día. 1-7 → tarde primero; 8-11 → mañana primero.
+  return { candidates: h <= 7 ? [out(h + 12), out(h)] : [out(h), out(h + 12)], exact: false };
+}
+
+/** «por la tarde» / «en la mañana» sin hora concreta. */
+export function dayPeriod(text: string): "manana" | "tarde" | "noche" | null {
+  const t = plain(text);
+  if (/\b(en la|por la|de la|a la) tarde\b|\bpor la tarde\b/.test(t)) return "tarde";
+  if (/\b(en la|por la|de la) noche\b/.test(t)) return "noche";
+  if (/\b(en la|por la|de la|a la) manana\b|\btemprano\b/.test(t)) return "manana";
+  return null;
+}
+
+/* ── Servicios y barberos por nombre ─────────────────────────────────── */
+
+const STOP = new Set(["para", "con", "una", "uno", "los", "las", "del", "por", "que", "mas", "sin"]);
+
+function nameTokens(name: string): string[] {
+  return plain(name)
+    .split(" ")
+    .filter((w) => w.length >= 4 && !STOP.has(w));
+}
+
+/**
+ * Servicios que nombró. `ids` = los que quedan sin duda (nombre completo
+ * dentro del texto, o la única coincidencia); `candidates` = varios que
+ * podrían ser, para preguntarle cuál.
+ */
+export function matchServicesByName<T extends { id: string; name: string }>(
+  text: string,
+  services: readonly T[],
+): { ids: string[]; candidates: T[] } {
+  const t = plain(text);
+  if (!t) return { ids: [], candidates: [] };
+  const full: T[] = [];
+  const partial: T[] = [];
+  for (const s of services) {
+    const name = plain(s.name);
+    if (name && new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(t)) {
+      full.push(s);
+      continue;
+    }
+    const tokens = nameTokens(s.name);
+    if (tokens.some((tok) => new RegExp(`\\b${tok}(s|es)?\\b`).test(t))) partial.push(s);
+  }
+  if (full.length > 0) {
+    // «corte de caballero» contiene a «corte»: el más específico gana.
+    const best = full.filter((a) => !full.some((b) => b !== a && plain(b.name).includes(plain(a.name))));
+    return { ids: best.slice(0, MOTOR_MAX_SERVICES).map((s) => s.id), candidates: [] };
+  }
+  if (partial.length === 1) return { ids: [partial[0].id], candidates: [] };
+  if (partial.length > 1) return { ids: [], candidates: partial };
+  return { ids: [], candidates: [] };
+}
+
+export function matchBarberByName<T extends { id: string; name: string }>(
+  text: string,
+  barbers: readonly T[],
+): T | null {
+  const t = plain(text);
+  const hits = barbers.filter((b) => {
+    const tokens = plain(b.name).split(" ").filter((w) => w.length >= 3);
+    return tokens.some((tok) => new RegExp(`\\b${tok}\\b`).test(t));
+  });
+  return hits.length === 1 ? hits[0] : null;
+}
+
+/** «con cualquiera», «el que sea» */
+export function saysAnyBarber(text: string): boolean {
+  return /\b(cualquiera|el que sea|quien sea|me da igual|no importa)\b/.test(plain(text));
+}
+
+/* ── Preguntas frecuentes ────────────────────────────────────────────── */
+
+/** Un texto así de corto NO puede «estar contenido» en una pregunta. */
+function enoughQuery(n: string): boolean {
+  return n.split(" ").length >= 2 || n.length >= 6;
+}
+
+/** Contención o solapamiento de palabras clave (≥ 60 %), como matchFaq del dental. */
+export function matchFaq(text: string, faqs: readonly BarberBotFaq[]): BarberBotFaq | null {
+  const n = plain(text);
+  if (!n) return null;
+  let best: BarberBotFaq | null = null;
+  let bestScore = 0;
+  for (const faq of faqs) {
+    if (!faq.enabled) continue;
+    const q = plain(faq.question);
+    if (!q) continue;
+    if (n.includes(q) || (enoughQuery(n) && q.includes(n))) return faq;
+    const words = q.split(" ").filter((w) => w.length >= 4);
+    if (words.length === 0) continue;
+    const hits = words.filter((w) => n.includes(w)).length;
+    const score = hits / words.length;
+    if (score > bestScore) {
+      bestScore = score;
+      best = faq;
+    }
+  }
+  return bestScore >= 0.6 ? best : null;
+}
+
+/* ── Horario del bot ─────────────────────────────────────────────────── */
+
+export interface ShopScheduleRow {
+  dayOfWeek: number;
+  startMinute: number;
+  endMinute: number;
+}
+
+/**
+ * ¿El bot está «en horario» ahora? Con `useShopHours`, cuando algún barbero
+ * trabaja (sin turnos cargados no se le puede decir «cerrado» a nadie: abierto).
+ */
+export function botInHours(
+  settings: Pick<BarberBotSettings, "hours" | "useShopHours">,
+  schedule: readonly ShopScheduleRow[],
+  weekday: number,
+  minuteOfDay: number,
+): boolean {
+  if (settings.useShopHours) {
+    if (schedule.length === 0) return true;
+    return schedule.some((r) => r.dayOfWeek === weekday && minuteOfDay >= r.startMinute && minuteOfDay < r.endMinute);
+  }
+  return botAnswersNow(settings.hours as BarberBotHours, weekday, minuteOfDay);
+}
+
+/** Texto por defecto del aviso fuera de horario. */
+export function defaultOffHoursReply(canBook: boolean): string {
+  return (
+    "¡Hola! Ahorita no estamos en línea. En cuanto abramos te contestamos por aquí. 🙏" +
+    (canBook ? " Si quieres, mientras tanto puedo ayudarte a agendar tu cita: escríbeme «quiero una cita»." : "")
+  );
+}
+
+/* ── Formato en español ──────────────────────────────────────────────── */
+
+const WEEKDAYS_ES = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+const MONTHS_ES = [
+  "enero", "febrero", "marzo", "abril", "mayo", "junio",
+  "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
+];
+
+export function weekdayName(dateISO: string): string {
+  return WEEKDAYS_ES[weekdayOf(dateISO)];
+}
+
+/** "sábado 30 de agosto" */
+export function humanDate(dateISO: string): string {
+  const [y, m, d] = dateISO.split("-").map(Number);
+  if (!y || !m || !d) return dateISO;
+  return `${WEEKDAYS_ES[weekdayOf(dateISO)]} ${d} de ${MONTHS_ES[m - 1]}`;
+}
+
+/** 14:30 → "2:30 pm" */
+export function humanTime(hhmm: string): string {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm ?? "");
+  if (!m) return hhmm;
+  const h24 = Number(m[1]);
+  const mm = Number(m[2]);
+  const suffix = h24 < 12 ? "am" : "pm";
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return mm === 0 ? `${h12} ${suffix}` : `${h12}:${pad2(mm)} ${suffix}`;
+}
+
+/** Título corto de una fila de día: "Mié 18 nov" (≤ 24). */
+export function dayRowTitle(dateISO: string): string {
+  const [, m, d] = dateISO.split("-").map(Number);
+  const wd = WEEKDAYS_ES[weekdayOf(dateISO)];
+  return `${wd.charAt(0).toUpperCase()}${wd.slice(1, 3)} ${d} ${MONTHS_ES[m - 1].slice(0, 3)}`;
+}
+
+export function dayRowDescription(dateISO: string, todayISO: string): string | undefined {
+  if (dateISO === todayISO) return "Hoy";
+  if (dateISO === addIsoDays(todayISO, 1)) return "Mañana";
+  return humanDate(dateISO);
+}
+
+export function money(value: number): string {
+  return `$${Math.round(value)}`;
+}
+
+/* ── Listas paginadas ────────────────────────────────────────────────── */
+
+/** Meta admite 10 filas: 9 de datos + «Ver más» cuando no caben. */
+export const ROWS_PER_PAGE = 9;
+
+export function paginate<T>(items: readonly T[], offset: number): { page: T[]; more: boolean; next: number } {
+  const start = Math.max(0, Math.min(offset, items.length));
+  if (items.length - start <= 10) return { page: items.slice(start), more: false, next: start };
+  return { page: items.slice(start, start + ROWS_PER_PAGE), more: true, next: start + ROWS_PER_PAGE };
+}
+
+export type DayPeriod = 1 | 2 | 3;
+
+const PERIOD_LABEL: Record<DayPeriod, string> = { 1: "🌅 Mañana", 2: "☀️ Tarde", 3: "🌙 Noche" };
+
+export function periodOfTime(hhmm: string): DayPeriod {
+  const h = Number(hhmm.slice(0, 2));
+  return h < 12 ? 1 : h < 18 ? 2 : 3;
+}
+
+export type HourPicker =
+  | { kind: "periods"; periods: { period: DayPeriod; label: string; description: string }[] }
+  | { kind: "rows"; page: string[]; more: boolean; nextO: number };
+
+/**
+ * Qué se le enseña de las horas libres. Con 9 o menos: todas. Con más (la
+ * rejilla de 15 min da ~40 al día): primero «mañana / tarde / noche» (solo los
+ * periodos que tienen lugar) y dentro del periodo, la lista con «Ver más».
+ * `o` = periodo × 1000 + desplazamiento.
+ */
+export function hourPicker(times: readonly string[], o: number): HourPicker {
+  const period = Math.floor(o / 1000);
+  const offset = o % 1000;
+  let pool = [...times];
+  if (pool.length > ROWS_PER_PAGE) {
+    if (period === 0) {
+      const periods = ([1, 2, 3] as DayPeriod[])
+        .map((p) => ({ p, ts: pool.filter((t) => periodOfTime(t) === p) }))
+        .filter((x) => x.ts.length > 0);
+      if (periods.length > 1) {
+        return {
+          kind: "periods",
+          periods: periods.map((x) => ({
+            period: x.p,
+            label: PERIOD_LABEL[x.p],
+            description: `${humanTime(x.ts[0])} a ${humanTime(x.ts[x.ts.length - 1])}`,
+          })),
+        };
+      }
+    } else {
+      const inPeriod = pool.filter((t) => periodOfTime(t) === period);
+      if (inPeriod.length > 0) pool = inPeriod;
+    }
+  }
+  // Una rejilla de 15 min llena la lista de horas casi iguales: con más de 9 se
+  // enseñan las :00 y :30 (las demás se piden escribiendo la hora).
+  if (pool.length > ROWS_PER_PAGE) {
+    const thin = pool.filter((t) => t.endsWith(":00") || t.endsWith(":30"));
+    if (thin.length > 0) pool = thin;
+  }
+  const { page, more, next } = paginate(pool, offset);
+  return { kind: "rows", page, more, nextO: (period || 0) * 1000 + next };
+}
+
+/* ── Textos fijos ────────────────────────────────────────────────────── */
+
+export const MOTOR_TEXT = {
+  noServices: "Ahorita no tengo servicios cargados para agendar. Te paso con alguien de la barbería. 🙏",
+  noDays: "Por ahora no veo lugar en los próximos días. Te paso con alguien de la barbería para ver qué se puede. 🙏",
+  noMine: "No encontré citas próximas con este número. ¿Quieres agendar una?",
+  bookingOff: "Por aquí ya no agendo citas. Te paso con alguien de la barbería. 🙏",
+  stale: "Esa opción ya no aplica. Empecemos de nuevo: ¿qué necesitas?",
+  handoff: "Claro que sí. Ya le avisé a alguien de la barbería y te escribe en un momento por aquí. 🙌",
+  handoffAuto: "Déjame paso esto con alguien de la barbería para no darte mal la información. Te escriben en un momento. 🙏",
+  noHandoff: "Eso no lo tengo a la mano. Para eso mejor comunícate directo con la barbería.",
+  askService: "¿Qué servicio quieres?",
+  askBarber: "¿Con quién quieres tu cita?",
+  askDay: "¿Qué día te acomoda? Elige uno o escríbeme el día (por ejemplo «el viernes»).",
+  askHour: "¿A qué hora? Elige una o escríbeme la hora.",
+} as const;
+
+/** Respuesta al cliente cuyo número está bloqueado, sin decirlo así. */
+export const BLOCKED_REPLY = "Para agendar contigo mejor te atiende alguien de la barbería. Te escriben en un momento. 🙏";

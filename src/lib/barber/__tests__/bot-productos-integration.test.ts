@@ -157,7 +157,9 @@ test("agotado (todo apartado): lo dice y NO hay liga de apartar", { skip }, asyn
     const p = seen[seen.length - 1].productos[0];
     return say(p.hay ? `Hay ${p.nombre}: ${p.liga}` : `La ${p.nombre} se nos agotó, en cuanto llegue te aviso.`);
   });
-  await escribe(T, phone, "¿cuánto cuesta la pomada?");
+  // Ojo: «¿cuánto cuesta…?» ya lo contesta el motor sin IA (precios de servicios),
+  // así que la pregunta de producto va por otra vía para que llegue al modelo.
+  await escribe(T, phone, "¿tienen pomada?");
 
   const p = resultadoProductos().productos[0];
   assert.equal(p.nombre, "Pomada brillo");
