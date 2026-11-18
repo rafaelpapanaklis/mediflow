@@ -648,7 +648,7 @@ test("audio demasiado largo o que no se pudo escuchar: se le pide que lo escriba
   }
 });
 
-test("🔴 con el bot apagado, en pausa o sin tope de IA, el audio NO se transcribe (no se gasta)", { skip }, async () => {
+test("🔴 con el bot apagado o en pausa el audio NO se transcribe y queda para el equipo; sin tope de IA tampoco se transcribe (no se gasta) pero el cliente SÍ recibe respuesta", { skip }, async () => {
   // Bot apagado.
   const apagada = await crearTienda({ plan: "PROFESIONAL" });
   let v = entranteVoz(apagada, telefono());
@@ -676,13 +676,17 @@ test("🔴 con el bot apagado, en pausa o sin tope de IA, el audio NO se transcr
 
   assert.equal(whisperCalls, 0, "ninguno se mandó a transcribir");
   assert.equal(modelRequests.length, 0);
-  assert.equal(enviados().length, 0, "y no se le promete nada al cliente: el audio queda para el equipo");
+  // Apagado, plan sin bot y en pausa: no se le promete nada, el audio queda para el equipo.
+  // Sin tope de IA: el bot NO se calla («No pude escuchar tu audio, ¿me lo escribes?»).
+  const salidas = enviados();
+  assert.equal(salidas.length, 1, "solo el que no tuvo con qué transcribir recibe respuesta");
+  assert.equal(salidas[0].body.interactive?.body?.text ?? salidas[0].body.text?.body, "No pude escuchar tu audio, ¿me lo escribes? 🙏");
   const fila = (await mensajes(P, enPausa))[0];
   assert.equal(fila.body, "🎤 Te mandaron una nota de voz");
   assert.equal(await gastoDeHoy(sinTope), 0);
 });
 
-test("sin OPENAI_API_KEY no se rompe nada: el audio queda en la bandeja como antes", { skip }, async () => {
+test("sin OPENAI_API_KEY no se rompe nada: el audio queda en la bandeja y el cliente recibe «No pude escuchar tu audio»", { skip }, async () => {
   const guardada = process.env.OPENAI_API_KEY;
   delete process.env.OPENAI_API_KEY;
   try {
@@ -690,7 +694,8 @@ test("sin OPENAI_API_KEY no se rompe nada: el audio queda en la bandeja como ant
     const v = entranteVoz(P, phone);
     assert.equal(await ingestBarberInbound(v.value, v.msg), true);
     assert.equal(whisperCalls, 0);
-    assert.equal(enviados().length, 0);
+    assert.equal(enviados().length, 1);
+    assert.match(JSON.stringify(enviados()[0].body), /No pude escuchar tu audio/);
     assert.equal((await mensajes(P, phone))[0].body, "🎤 Te mandaron una nota de voz");
   } finally {
     process.env.OPENAI_API_KEY = guardada;

@@ -3187,6 +3187,8 @@ export async function ingestBarberInbound(value: any, msg: any): Promise<boolean
       // cliente recibe el mismo aviso que si hubiera escrito.
       if (voz.fueraDeHorario) {
         await runBotIfEnabled(shop, creds, phone, incoming.body, { deadlineAt, inboundId: stored.id, inboundWamid: wamid, contactName });
+      } else if (voz.sinVoz) {
+        await answerUntranscribedVoice(shop, creds, phone, voz.motivoPuerta ?? null);
       }
       return true;
     }
@@ -3259,7 +3261,16 @@ const INGEST_BUDGET_MS = 52_000;
 const VOICE_DOWNLOAD_TIMEOUT_MS = 12_000;
 const VOICE_TRANSCRIBE_TIMEOUT_MS = 20_000;
 
-type BarberVoiceResult = ResultadoNotaDeVoz & { fueraDeHorario?: boolean };
+type BarberVoiceResult = ResultadoNotaDeVoz & {
+  fueraDeHorario?: boolean;
+  /**
+   * El bot atendería este hilo pero NO pudo transcribir (sin saldo, sin tope,
+   * IA caída, sin transcriptor): hay que contestarle, no dejarlo en silencio.
+   */
+  sinVoz?: boolean;
+  /** Por qué la puerta del bot no dejó transcribir (para el panel). */
+  motivoPuerta?: string | null;
+};
 
 /**
  * NOTA DE VOZ → texto, con las reglas del dental y el dinero de barber.
@@ -3369,9 +3380,41 @@ async function understandBarberVoice(
     },
     deps,
   );
-  return result.accion === "como_antes"
-    ? { ...result, fueraDeHorario: gate.reason === "offHours" }
-    : result;
+  if (result.accion !== "como_antes") return result;
+  // 🔴 «El bot NO se calla»: si atendería un mensaje escrito y solo falló el
+  // dictado (sin saldo, sin tope, IA caída, sin transcriptor, ráfaga de
+  // audios), el cliente recibe respuesta. Apagado, pausado, sin cupo de
+  // mensajes o sin conexión siguen como antes (el audio queda en la bandeja).
+  const sinVoz =
+    ["sin_cupo", "sin_transcriptor", "limite_remitente"].includes(result.motivo) &&
+    gate.reason !== "quotaExhausted" &&
+    !botOff.includes(gate.reason ?? "") &&
+    gate.reason !== "paused";
+  return { ...result, fueraDeHorario: gate.reason === "offHours", sinVoz, motivoPuerta: gate.reason };
+}
+
+/**
+ * Nota de voz que el bot no pudo transcribir: el cliente recibe «No pude
+ * escuchar tu audio, ¿me lo escribes?» con el menú, o —si insiste— el aviso de
+ * que lo atiende una persona. Lo decide bot.ts (barberBotVoiceFallback); aquí
+ * solo se manda con el mismo camino de siempre (replyInline). Import dinámico y
+ * sin lanzar, igual que el resto del puente al bot.
+ */
+async function answerUntranscribedVoice(
+  shop: ShopWaRow,
+  creds: BarberWaCredentials | null,
+  phone: string,
+  gateReason: string | null,
+): Promise<void> {
+  try {
+    const { barberBotVoiceFallback } = await import("@/lib/barber/bot");
+    const skipped = gateReason === "sinSaldo" || gateReason === "aiCapReached" ? gateReason : "aiUnavailable";
+    const turn = await barberBotVoiceFallback(shop.id, phone, skipped);
+    if (!turn?.reply) return;
+    await replyInline(shop, creds, phone, turn.reply, { options: turn.options });
+  } catch (err) {
+    console.error(`[barber/wa-voz] no se pudo contestar el audio sin transcribir (${shop.id}):`, err);
+  }
 }
 
 /** Cada cuánto vuelve a mirar un mensaje que espera su turno. */

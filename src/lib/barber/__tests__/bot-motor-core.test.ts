@@ -6,6 +6,8 @@ import {
   dayPeriod,
   decodeId,
   detectIntent,
+  flowContextBlock,
+  parseFlowContext,
   encodeId,
   hourPicker,
   humanDate,
@@ -264,6 +266,39 @@ describe("un «sí» escrito a la confirmación", () => {
   it("«cancélala» y «cancela mi cita» son cancelar", () => {
     assert.equal(detectIntent("mejor cancélala porfa"), "cancel");
     assert.equal(detectIntent("cancélala"), "cancel");
+  });
+});
+
+describe("escribir a media cita: leer de vuelta el selector", () => {
+  const servicios = [{ id: "s1", name: "Corte de caballero" }, { id: "s2", name: "Barba" }];
+  const barberos = [{ id: "b1", name: "Beto" }, { id: "b2", name: "Luis" }];
+  it("el bloque ✂️ 👤 🗓️ se lee de vuelta y da el mismo contexto", () => {
+    const ctx = { s: ["s1", "s2"], b: "b1", d: "2026-11-19", t: null, c: null, o: 0 };
+    const bloque = flowContextBlock(ctx, servicios, barberos);
+    assert.equal(bloque, "✂️ Corte de caballero + Barba\n👤 con Beto\n🗓️ jueves 19 de noviembre");
+    const r = parseFlowContext(`${bloque}\n\n¿Qué día te acomoda?`, servicios, barberos, HOY);
+    assert.deepEqual(r, { kind: "book", ctx: { ...ctx, t: null } });
+  });
+  it("con hora, cualquiera y el periodo ya elegido", () => {
+    const body = "✂️ Barba\n👤 con el primer barbero libre\n🗓️ viernes 20 de noviembre\n\nHorarios libres del viernes 20 de noviembre (tarde). ¿A qué hora? Elige una o escríbeme la hora.";
+    const r = parseFlowContext(body, servicios, barberos, HOY);
+    assert.deepEqual(r, { kind: "book", ctx: { s: ["s2"], b: "any", d: "2026-11-20", t: null, c: null, o: 2000 } });
+    const confirm = "Va tu cita así:\n✂️ Barba\n👤 con Luis\n🗓️ viernes 20 de noviembre, 5:30 pm\n¿La agendo?";
+    assert.equal((parseFlowContext(confirm, servicios, barberos, HOY) as any).ctx.t, "17:30");
+  });
+  it("mover una cita y elegir cuál", () => {
+    const mover = "🔁 Cita del jueves 19 de noviembre a las 5 pm\n\nHorarios libres del viernes 20 de noviembre. ¿A qué hora la movemos? Elige una o escríbeme la hora.";
+    assert.deepEqual(parseFlowContext(mover, servicios, barberos, HOY), {
+      kind: "move", when: "jueves 19 de noviembre a las 5 pm", d: "2026-11-20", step: "hour",
+    });
+    const dias = "🔁 Cita del jueves 19 de noviembre a las 5 pm\n\nTu cita es el jueves 19 de noviembre a las 5 pm. ¿A qué día la movemos? Elige uno o escríbeme el día.";
+    assert.equal((parseFlowContext(dias, servicios, barberos, HOY) as any).step, "day");
+    assert.deepEqual(parseFlowContext("¿Cuál cita quieres cancelar?", servicios, barberos, HOY), { kind: "pick", action: "cn" });
+  });
+  it("un mensaje que no es un selector no es un flujo", () => {
+    assert.equal(parseFlowContext("✅ Tu cita quedó confirmada para el jueves.", servicios, barberos, HOY), null);
+    assert.equal(parseFlowContext("¡Hola! Soy el bot", servicios, barberos, HOY), null);
+    assert.equal(parseFlowContext(null, servicios, barberos, HOY), null);
   });
 });
 

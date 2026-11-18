@@ -243,6 +243,137 @@ export function parseConfirmSummary(
   return { s: ids.slice(0, MOTOR_MAX_SERVICES), b: barber ? barber.id : "any", d, t, c: null, o: 0 };
 }
 
+/* ── Escribir A MEDIAS de una cita: leer el selector anterior ──────────── */
+
+/**
+ * Cada selector de la cita (servicio, barbero, día, hora…) lleva arriba lo ya
+ * elegido, con las mismas marcas del resumen final:
+ *   ✂️ Corte de caballero
+ *   👤 con Beto
+ *   🗓️ miércoles 18 de noviembre[, 5 pm]
+ * Así, si el cliente teclea «mañana» o «con Beto» en vez de tocar una fila, el
+ * motor sabe en qué paso iba SIN guardar nada: lee de vuelta el último mensaje
+ * del bot (parseFlowContext).
+ */
+export function flowContextBlock(
+  ctx: Pick<MotorCtx, "s" | "b" | "d" | "t">,
+  services: readonly { id: string; name: string }[],
+  barbers: readonly { id: string; name: string }[],
+  opts: { omitDate?: boolean } = {},
+): string {
+  const lines: string[] = [];
+  const names = ctx.s
+    .map((id) => services.find((s) => s.id === id)?.name)
+    .filter((n): n is string => !!n);
+  if (names.length > 0) lines.push(`✂️ ${names.join(" + ")}`);
+  if (ctx.b) {
+    const who = ctx.b === "any" ? null : barbers.find((b) => b.id === ctx.b)?.name;
+    lines.push(`👤 ${who ? `con ${who}` : "con el primer barbero libre"}`);
+  }
+  if (ctx.d && !opts.omitDate) {
+    lines.push(`🗓️ ${humanDate(ctx.d)}${ctx.t ? `, ${humanTime(ctx.t)}` : ""}`);
+  }
+  return lines.join("\n");
+}
+
+/** Marcas de las preguntas de los selectores (se leen de vuelta con includes). */
+export const FLOW_MARKS = {
+  bookService: "¿Qué servicio quieres?",
+  bookBarber: "¿Con quién quieres tu cita?",
+  bookDay: "¿Qué día te acomoda?",
+  bookPeriod: "¿a qué hora del día te acomoda?",
+  bookHour: "¿A qué hora? Elige",
+  bookFull: "ya no tiene lugar",
+  rsPick: "¿Cuál cita quieres cambiar?",
+  cnPick: "¿Cuál cita quieres cancelar?",
+  rsDay: "¿A qué día la movemos?",
+  rsPeriod: "¿a qué hora del día la movemos?",
+  rsHour: "¿A qué hora la movemos?",
+} as const;
+
+/** El texto de «No te entendí» que antecede al mismo selector repetido. */
+export const NOT_UNDERSTOOD = "No te entendí, elige una opción de la lista.";
+
+export type FlowContext =
+  | { kind: "book"; ctx: MotorCtx }
+  /** Mover una cita: `when` = «jueves 19 de noviembre a las 5 pm» (la cita), `d` = día ya elegido. */
+  | { kind: "move"; when: string | null; d: string | null; step: "day" | "hour" }
+  | { kind: "pick"; action: "rs" | "cn" };
+
+/**
+ * ¿Lo último que mandó el bot era un selector de la cita? Devuelve en qué
+ * quedó. null = no era un selector (o ya pasó de largo). Todo se vuelve a
+ * validar contra la agenda real al continuar.
+ */
+export function parseFlowContext(
+  body: string | null | undefined,
+  services: readonly { id: string; name: string }[],
+  barbers: readonly { id: string; name: string }[],
+  todayISO: string,
+): FlowContext | null {
+  const text = body ?? "";
+  if (!text) return null;
+  // Mover va antes: sus preguntas contienen «¿A qué hora…» como las de agendar.
+  if (text.includes(FLOW_MARKS.rsPick)) return { kind: "pick", action: "rs" };
+  if (text.includes(FLOW_MARKS.cnPick)) return { kind: "pick", action: "cn" };
+
+  const moveDay = text.includes(FLOW_MARKS.rsDay);
+  const moveHour = text.includes(FLOW_MARKS.rsHour) || text.includes(FLOW_MARKS.rsPeriod);
+  if (moveDay || moveHour) {
+    const when = /🔁 Cita del (.+)/.exec(text)?.[1]?.trim() ?? null;
+    const dText = /(?:Horarios libres del|Para el) ([^.,\n(]+?)(?:\s*\(|[.,]|\s*¿)/.exec(text)?.[1] ?? "";
+    return { kind: "move", when, d: dText ? parseDateText(dText, todayISO) : null, step: moveHour ? "hour" : "day" };
+  }
+
+  const isBook =
+    text.includes(CONFIRM_HEADER) ||
+    text.includes(FLOW_MARKS.bookService) ||
+    text.includes(FLOW_MARKS.bookBarber) ||
+    text.includes(FLOW_MARKS.bookDay) ||
+    text.includes(FLOW_MARKS.bookPeriod) ||
+    text.includes(FLOW_MARKS.bookHour) ||
+    text.includes(FLOW_MARKS.bookFull);
+  if (!isBook) return null;
+
+  const ctx: MotorCtx = { ...EMPTY_CTX };
+  const svcLine = /✂️\s*(.+)/.exec(text)?.[1]?.trim();
+  if (svcLine) {
+    const ids = svcLine
+      .split(" + ")
+      .map((n) => services.find((s) => s.name === n.trim())?.id)
+      .filter((id): id is string => !!id);
+    ctx.s = ids.slice(0, MOTOR_MAX_SERVICES);
+  }
+  const barberLine = /👤\s*(.+)/.exec(text)?.[1]?.trim();
+  if (barberLine) {
+    const who = /^con (.+)$/.exec(barberLine)?.[1];
+    const barber = who && who !== "el primer barbero libre" ? barbers.find((b) => b.name === who) : null;
+    ctx.b = barber ? barber.id : "any";
+  }
+  const when = /🗓️\s*([^,\n]+)(?:,\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm))?/.exec(text);
+  if (when) {
+    const d = parseDateText(when[1], todayISO);
+    if (d) {
+      ctx.d = d;
+      if (when[2] && when[4]) {
+        let h = Number(when[2]) % 12;
+        if (when[4] === "pm") h += 12;
+        ctx.t = `${pad2(h)}:${when[3] ?? "00"}`;
+      }
+    }
+  }
+  // «Horarios libres del … (tarde).»: el periodo ya elegido, para repetir la MISMA lista.
+  const per = /Horarios libres del [^\n]*?\((mañana|tarde|noche)\)/.exec(text)?.[1];
+  if (per) ctx.o = (per === "mañana" ? 1 : per === "tarde" ? 2 : 3) * 1000;
+  // «Para el jueves 19 de noviembre, ¿a qué hora…» / «Horarios libres del …»: el día del selector de horas.
+  if (!ctx.d) {
+    const dText = /(?:Horarios libres del|Para el) ([^.,\n(]+?)(?:\s*\(|[.,]|\s*¿)/.exec(text)?.[1];
+    const d = dText ? parseDateText(dText, todayISO) : null;
+    if (d) ctx.d = d;
+  }
+  return { kind: "book", ctx };
+}
+
 /* ── Sí / no ─────────────────────────────────────────────────────────── */
 
 export function yesNo(text: string): "si" | "no" | null {

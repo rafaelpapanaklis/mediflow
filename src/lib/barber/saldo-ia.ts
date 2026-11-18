@@ -230,10 +230,16 @@ export async function asegurarMonederoIa(raiz: Pick<ShopRaiz, "rootId" | "rootAc
   const rootId = raiz.rootId;
   if (!rootId) return null;
   const db = baseSaldoIa();
-  await db.$executeRaw`
-    INSERT INTO "barber_ia_wallets" ("barbershopId") VALUES (${rootId})
-    ON CONFLICT ("barbershopId") DO NOTHING`;
+  // Primero se LEE (lo normal: ya existe, sin escribir nada en cada mensaje);
+  // solo si no existe se inserta. El INSERT sigue con ON CONFLICT DO NOTHING
+  // por si dos mensajes llegan a la vez: el regalo y sus candados no cambian.
   let w = await leerMonederoIa(rootId, db);
+  if (!w) {
+    await db.$executeRaw`
+      INSERT INTO "barber_ia_wallets" ("barbershopId") VALUES (${rootId})
+      ON CONFLICT ("barbershopId") DO NOTHING`;
+    w = await leerMonederoIa(rootId, db);
+  }
   if (w && !w.giftGrantedAt && raiz.rootActiva) {
     await darRegaloInicial(rootId);
     w = await leerMonederoIa(rootId, db);

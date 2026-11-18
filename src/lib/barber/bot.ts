@@ -50,6 +50,7 @@ import {
   MOTOR_TEXT,
   botInHours,
   defaultOffHoursReply,
+  encodeId,
   humanDate as motorHumanDate,
   humanTime as motorHumanTime,
   isMotorId,
@@ -60,6 +61,7 @@ import {
   type ShopScheduleRow,
 } from "@/lib/barber/bot-motor-core";
 import { runMotor, runMotorFlow, type MotorInput, type MotorOutput } from "@/lib/barber/bot-motor";
+import { BARBER_WA_VOICE_FAILED_REPLY } from "@/lib/barber/whatsapp-core";
 import {
   barberIaDisponible,
   cobrarIaBarber,
@@ -1406,6 +1408,55 @@ export async function barberBotGate(
   } catch (err) {
     console.error("[barber/bot] no se pudo evaluar si el bot atiende:", err);
     return { open: false, reason: "error" };
+  }
+}
+
+/**
+ * NOTA DE VOZ que NO se pudo transcribir (sin saldo, sin tope, IA caída, sin
+ * transcriptor): el bot NO se calla. Contesta «No pude escuchar tu audio, ¿me
+ * lo escribes?» y ofrece el menú (agendar / hablar con una persona). Si el
+ * cliente insiste (el último mensaje del bot ya fue ese aviso) o no hay menú
+ * que ofrecer, misma salida que `fallbackToPerson`: aviso + pausa + bandeja
+ * (con «pasar a una persona» encendido) o el teléfono de la barbería.
+ *
+ * Solo contesta si el bot atendería este hilo (ajustes, plan, suscripción, sin
+ * pausa, con cupo de mensajes); si no, null = como antes (el audio queda en la
+ * bandeja). Nunca lanza.
+ */
+export async function barberBotVoiceFallback(
+  barbershopId: string,
+  rawPhone: string,
+  skipped: BarberBotSkipReason | null = "aiUnavailable",
+  now: Date = new Date(),
+): Promise<BarberBotTurnResult | null> {
+  try {
+    const shopId = requireShop(barbershopId);
+    const phone = mxTenDigits(rawPhone);
+    if (!phone) return null;
+    const gate = await evaluateGate(shopId, phone, now);
+    if (gate.stalePause) await resumeBarberBotThread({ barbershopId: shopId, phone });
+    if (gate.blocked || !gate.shop) return null;
+    const abilities = gate.settings.abilities;
+
+    const last = await lastBotMessage(shopId, phone, now);
+    const insists = !!last && last.startsWith(BARBER_WA_VOICE_FAILED_REPLY);
+    const options: MotorChoice[] = [];
+    if (abilities.agendar) options.push({ id: encodeId("nb"), title: "📅 Agendar cita" });
+    if (abilities.handoff) options.push({ id: encodeId("hp"), title: "🙋 Con una persona" });
+
+    if (insists || options.length === 0) {
+      return await fallbackToPerson(
+        shopId,
+        phone,
+        abilities.handoff,
+        skipped,
+        "No se pudo escuchar el audio del cliente",
+      );
+    }
+    return { reply: BARBER_WA_VOICE_FAILED_REPLY, options, skipped, effects: emptyEffects() };
+  } catch (err) {
+    console.error("[barber/bot] no se pudo contestar la nota de voz sin transcribir:", err);
+    return null;
   }
 }
 

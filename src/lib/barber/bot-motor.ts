@@ -21,6 +21,7 @@ import { joinWaitlist, readWaitlistSetting, waitlistReady } from "@/lib/barber/l
 import { barberLateChangeReply, barberTooLateToChange } from "@/lib/barber/whatsapp-core";
 import { pendingReminderInvalidationWhere, reminderInvalidationData } from "@/lib/barber/agenda";
 import { sincronizarCitaGoogleEnSegundoPlano } from "@/lib/barber/google-calendar";
+import { botPublicBase } from "@/lib/barber/bot-productos-core";
 import type { BarberBotSettings } from "@/lib/barber/bot-core";
 import {
   BLOCKED_REPLY,
@@ -41,6 +42,12 @@ import {
   isMotorId,
   matchBarberByName,
   matchFaq,
+  dayPeriod,
+  parseFlowContext,
+  flowContextBlock,
+  NOT_UNDERSTOOD,
+  plain,
+  type FlowContext,
   matchServicesByName,
   money,
   paginate,
@@ -144,6 +151,160 @@ function out(env: Env, kind: string, reply: string, options: MotorChoice[] = [])
  * paso a una persona).
  */
 export async function runMotor(input: MotorInput): Promise<MotorOutput | null> {
+  const r = await runMotorCore(input);
+  if (r) return r;
+  return await repeatSelector(input);
+}
+
+/** Frases de hasta tantas palabras que, sin entenderse a media cita, repiten el selector. */
+const REPEAT_MAX_WORDS = 5;
+
+/**
+ * Escribió a media cita algo que NADA entendió (ni el selector, ni la FAQ, ni
+ * una intención): se repite el MISMO selector con «No te entendí». Nunca pasa a
+ * una persona ni llama a la IA por eso (ni gasta saldo). Una frase larga (una
+ * pregunta de verdad) sí sigue su camino normal.
+ */
+async function repeatSelector(input: MotorInput): Promise<MotorOutput | null> {
+  if (input.tapped) return null;
+  const env: Env = { ...input, effects: emptyMotorEffects() };
+  const flow = parseFlowContext(env.lastBotText, env.services, env.barbers, env.todayISO);
+  if (!flow) return null;
+  if (plain(env.text).split(" ").filter(Boolean).length > REPEAT_MAX_WORDS) return null;
+  const a = env.settings.abilities;
+  let again: MotorOutput | null = null;
+  if (flow.kind === "book") {
+    if (!a.agendar) return null;
+    again = await advanceBooking(env, flow.ctx);
+  } else if (flow.kind === "move") {
+    if (!a.reagendar) return null;
+    const appt = await apptByWhen(env, flow.when);
+    if (!appt) return null;
+    again =
+      flow.step === "hour" && flow.d
+        ? await rescheduleHours(env, { ...EMPTY_CTX, c: appt.id, d: flow.d })
+        : await rescheduleDays(env, { ...EMPTY_CTX, c: appt.id });
+  } else {
+    if (flow.action === "rs" ? !a.reagendar : !a.cancelar) return null;
+    again = await pickAppointment(env, flow.action);
+  }
+  if (!again || again.effects.handoff) return null;
+  return { ...again, reply: `${NOT_UNDERSTOOD}\n\n${again.reply}`, kind: `repetir-${again.kind}` };
+}
+
+/** La cita viva de este teléfono cuyo «día a las hora» es el que leyó del selector. */
+async function apptByWhen(env: Env, when: string | null): Promise<MyAppt | null> {
+  if (!when) return null;
+  return (await myUpcoming(env)).find((r) => apptWhen(env, r) === when) ?? null;
+}
+
+/** Horas libres de un día para MOVER una cita (la propia cita no estorba). */
+async function moveSlots(env: Env, appt: MyAppt, dateISO: string): Promise<string[]> {
+  if (!appt.clientId) return [];
+  const r = await getRescheduleOptions({
+    shop: { id: env.shop.id, timezone: env.shop.timezone },
+    clientId: appt.clientId,
+    appointmentId: appt.id,
+    mode: "horas",
+    dateISO,
+    now: env.now,
+  });
+  return r.ok === false ? [] : (r.slots ?? []).map((s) => s.time);
+}
+
+/**
+ * Lo que tecleó a media cita, leído contra el selector que tenía delante (lo
+ * lee de vuelta de `lastBotText`, sin guardar nada). Cada cosa que reconoce
+ * (servicio, barbero, día, hora, «por la tarde») se aplica a lo ya elegido y el
+ * flujo sigue en el paso que toque; todo se recalcula contra la agenda real.
+ * null = no entendió nada de eso.
+ */
+async function continueFlow(env: Env, flow: FlowContext): Promise<MotorOutput | null> {
+  const a = env.settings.abilities;
+  const text = env.text;
+  const date = parseDateText(text, env.todayISO);
+  const time = parseTimeText(text);
+  const period = dayPeriod(text);
+
+  if (flow.kind === "book") {
+    if (!a.agendar) return null;
+    const ctx: MotorCtx = { ...flow.ctx, o: 0 };
+    let touched = false;
+
+    const byName = matchServicesByName(text, env.services);
+    if (byName.ids.length > 0) {
+      ctx.s = byName.ids.slice(0, MOTOR_MAX_SERVICES);
+      touched = true;
+    } else if (byName.candidates.length > 1) {
+      // «el corte» y hay varios cortes: se le pregunta cuál (con lo demás ya elegido).
+      return servicePicker(env, { ...ctx, s: [] }, byName.candidates);
+    }
+    const barber = matchBarberByName(text, env.barbers);
+    if (barber) {
+      ctx.b = barber.id;
+      touched = true;
+    } else if (saysAnyBarber(text)) {
+      ctx.b = "any";
+      touched = true;
+    }
+    if (date) {
+      ctx.d = date;
+      ctx.t = null;
+      touched = true;
+    }
+    if (time) {
+      touched = true;
+      const services = resolveServices(env, ctx.s);
+      const needsBarber = env.barbers.length >= 2 && ctx.b === null;
+      if (ctx.d && services.length > 0 && !needsBarber) {
+        const slots = await slotsFor(env, services, ctx.b ? barberIdOf(ctx) : null, ctx.d);
+        const hit = time.candidates.find((c) => slots.includes(c));
+        if (hit) ctx.t = hit;
+        else return await advanceBooking(env, { ...ctx, b: ctx.b ?? "any" }, "Esa hora no la tengo libre, pero estas sí:");
+      } else {
+        ctx.t = time.candidates[0];
+      }
+    } else if (period && ctx.d) {
+      ctx.o = (period === "manana" ? 1 : period === "tarde" ? 2 : 3) * 1000;
+      touched = true;
+    }
+    return touched ? await advanceBooking(env, ctx) : null;
+  }
+
+  if (flow.kind === "move") {
+    if (!a.reagendar) return null;
+    const appt = await apptByWhen(env, flow.when);
+    if (!appt) return null;
+    const d = date ?? flow.d;
+    if (!d) return null;
+    if (time) {
+      const slots = await moveSlots(env, appt, d);
+      const hit = time.candidates.find((c) => slots.includes(c));
+      if (hit) return await doReschedule(env, { ...EMPTY_CTX, c: appt.id, d, t: hit });
+      return withNote(await rescheduleHours(env, { ...EMPTY_CTX, c: appt.id, d }), "Esa hora no la tengo libre, pero estas sí:");
+    }
+    if (date) return await rescheduleHours(env, { ...EMPTY_CTX, c: appt.id, d: date });
+    if (period && flow.d) {
+      return await rescheduleHours(env, { ...EMPTY_CTX, c: appt.id, d: flow.d, o: (period === "manana" ? 1 : period === "tarde" ? 2 : 3) * 1000 });
+    }
+    return null;
+  }
+
+  // Elegir cuál cita: «la del jueves».
+  if (flow.action === "rs" ? !a.reagendar : !a.cancelar) return null;
+  if (!date) return null;
+  const hit = (await myUpcoming(env)).filter((r) => localParts(r.startAt, env.shop.timezone).dateISO === date);
+  if (hit.length !== 1) return null;
+  return flow.action === "rs"
+    ? await rescheduleDays(env, { ...EMPTY_CTX, c: hit[0].id })
+    : await confirmCancel(env, { ...EMPTY_CTX, c: hit[0].id });
+}
+
+function withNote(m: MotorOutput, note: string): MotorOutput {
+  return { ...m, reply: `${note}\n\n${m.reply}` };
+}
+
+async function runMotorCore(input: MotorInput): Promise<MotorOutput | null> {
   const env: Env = { ...input, effects: emptyMotorEffects() };
   const a = env.settings.abilities;
 
@@ -159,6 +320,19 @@ export async function runMotor(input: MotorInput): Promise<MotorOutput | null> {
   // 1b. «sí» / «no» escrito a la confirmación que acabamos de mandar.
   const typed = await typedAnswer(env);
   if (typed) return typed;
+
+  // 1c. Escribió a media cita («mañana», «a las 5 pm», «con Beto», «el corte»):
+  //     se lee contra el selector que tenía delante. Una FAQ que sí coincide, o
+  //     pedir cancelar / mover / ver sus citas, siguen su camino normal.
+  const flow = parseFlowContext(env.lastBotText, env.services, env.barbers, env.todayISO);
+  if (flow) {
+    const other = detectIntent(text);
+    const faqHit = a.faq && !!matchFaq(text, env.settings.faqs);
+    if (!faqHit && other !== "cancel" && other !== "reschedule" && other !== "mine") {
+      const cont = await continueFlow(env, flow);
+      if (cont) return cont;
+    }
+  }
 
   // 2. Pide cita con fecha u hora concretas: a la agenda antes que a la FAQ
   //    (una FAQ genérica no contesta por ESE día; la agenda sí).
@@ -418,7 +592,21 @@ function servicePicker(env: Env, ctx: MotorCtx, services: MotorService[]): Motor
     description: withPrice ? `${money(s.price)} · ${s.durationMin} min` : `${s.durationMin} min`,
   }));
   if (more) rows.push({ id: encodeId("nb", { ...ctx, o: next }), title: "Ver más servicios" });
-  return out(env, "servicio", MOTOR_TEXT.askService, rows);
+  return out(env, "servicio", withCtx(env, ctx, MOTOR_TEXT.askService, "", { omitServices: true }), rows);
+}
+
+/**
+ * Antepone lo ya elegido (✂️ 👤 🗓️) al selector: es lo que permite entender,
+ * sin guardar nada, un «mañana» o «con Beto» tecleado en vez de tocar una fila.
+ */
+function withCtx(env: Env, ctx: MotorCtx, text: string, prefix = "", opts: { omitDate?: boolean; omitServices?: boolean } = {}): string {
+  const block = flowContextBlock(
+    { ...ctx, s: opts.omitServices ? [] : ctx.s },
+    env.services,
+    env.barbers,
+    { omitDate: opts.omitDate },
+  );
+  return `${prefix}${block ? `${block}\n\n` : ""}${text}`;
 }
 
 async function slotsFor(
@@ -469,7 +657,7 @@ async function advanceBooking(env: Env, ctx0: MotorCtx, note?: string): Promise<
       ...(b.id === "any" ? { description: "El primero que esté libre" } : {}),
     }));
     if (more) rows.push({ id: encodeId("sv", { ...ctx, o: next }), title: "Ver más barberos" });
-    return out(env, "barbero", `${prefix}${MOTOR_TEXT.askBarber}`, rows);
+    return out(env, "barbero", withCtx(env, ctx, MOTOR_TEXT.askBarber, prefix), rows);
   }
   const barberId = barberIdOf(ctx);
 
@@ -499,7 +687,7 @@ async function advanceBooking(env: Env, ctx0: MotorCtx, note?: string): Promise<
         title: p.label,
         description: p.description,
       }));
-      return out(env, "periodos", `${prefix}${had ? "Esa hora ya no está libre. " : ""}Para el ${humanDate(ctx.d)}, ¿a qué hora del día te acomoda?`, rows);
+      return out(env, "periodos", withCtx(env, ctx, `${had ? "Esa hora ya no está libre. " : ""}Para el ${humanDate(ctx.d)}, ¿a qué hora del día te acomoda?`, prefix), rows);
     }
     const rows: MotorChoice[] = picker.page.map((t) => ({
       id: encodeId("hr", { ...ctx, t, o: 0 }),
@@ -508,7 +696,7 @@ async function advanceBooking(env: Env, ctx0: MotorCtx, note?: string): Promise<
     }));
     if (picker.more) rows.push({ id: encodeId("dy", { ...ctx, o: picker.nextO }), title: "Ver más horarios" });
     const intro = had ? "Esa hora ya no está libre. " : "";
-    return out(env, "horas", `${prefix}${intro}Horarios libres del ${humanDate(ctx.d)}. ${MOTOR_TEXT.askHour}`, rows);
+    return out(env, "horas", withCtx(env, ctx, `${intro}Horarios libres del ${humanDate(ctx.d)}${ctx.o >= 1000 ? ` (${['', 'mañana', 'tarde', 'noche'][Math.floor(ctx.o / 1000)]})` : ''}. ${MOTOR_TEXT.askHour}`, prefix), rows);
   }
   void shopRef;
 
@@ -567,7 +755,7 @@ async function dayPicker(
     description: dayRowDescription(d, env.todayISO),
   }));
   if (more) rows.push({ id: encodeId("br", { ...ctx, o: next }), title: "Ver más días" });
-  return out(env, "dias", `${prefix}${MOTOR_TEXT.askDay}`, rows);
+  return out(env, "dias", withCtx(env, ctx, MOTOR_TEXT.askDay, prefix), rows);
 }
 
 /** El día elegido no tiene lugar: otros días con lugar y, si se puede, la lista de espera. */
@@ -601,7 +789,7 @@ async function fullDay(
   if (rows.length === 0) {
     return out(env, "dia-lleno", `${base} ${MOTOR_TEXT.noDays}`, env.settings.abilities.handoff ? [{ id: encodeId("hp"), title: "🙋 Con una persona" }] : []);
   }
-  return out(env, "dia-lleno", `${base} ${days.length > 0 ? "Estos días sí tienen lugar:" : "Si quieres, te aviso si se libera."}`, rows);
+  return out(env, "dia-lleno", withCtx(env, ctx, `${base} ${days.length > 0 ? "Estos días sí tienen lugar:" : "Si quieres, te aviso si se libera."}`, "", { omitDate: true }), rows);
 }
 
 async function waitlistOffered(env: Env): Promise<boolean> {
@@ -673,6 +861,23 @@ async function doBooking(env: Env, ctx: MotorCtx): Promise<MotorOutput> {
   const firm = result.status === "CONFIRMED";
   const when = `${humanDate(ctx.d)} a las ${humanTime(ctx.t)}${result.barberName ? ` con ${result.barberName}` : ""}`;
   const price = env.settings.abilities.precios ? ` Total: ${money(result.total)}.` : "";
+
+  // 🔴 ANTICIPO: si la reserva quedó con anticipo por pagar, NO está confirmada.
+  // Se le manda la liga de la página de reservas de la barbería para pagarlo y
+  // se le deja dicho; el bot no cobra ni inventa montos (los lee de la cita).
+  const deposit = await pendingDeposit(env, result.appointmentId);
+  if (deposit !== null) {
+    const link = `${botPublicBase()}/b/${encodeURIComponent(env.shop.slug)}`;
+    const text =
+      `⏳ Tu cita del ${when} quedó apartada, pero NO está confirmada: falta el anticipo` +
+      `${deposit > 0 ? ` de ${money(deposit)}` : ""}. Págalo desde la página de reservas de la barbería y se confirma:\n${link}\n` +
+      `${price ? `${price.trim()} ` : ""}Tu folio es ${result.reference}.`;
+    if (!result.duplicate) {
+      env.effects.booked.push(result.reference);
+      env.effects.summary.push(text);
+    }
+    return out(env, "agendada-anticipo", text);
+  }
   const text = firm
     ? `✅ Tu cita quedó confirmada para el ${when}.${price} Tu folio es ${result.reference}.`
     : `📝 Tu solicitud quedó enviada para el ${when}. Falta que la barbería la confirme.${price} Tu folio es ${result.reference}.`;
@@ -851,7 +1056,7 @@ async function rescheduleDays(env: Env, ctx: MotorCtx): Promise<MotorOutput> {
     description: dayRowDescription(d, env.todayISO),
   }));
   if (more) rows.push({ id: encodeId("rp", { c: appt.id, o: next }), title: "Ver más días" });
-  return out(env, "mover-dias", `Tu cita es el ${apptWhen(env, appt)}. ¿A qué día la movemos?`, rows);
+  return out(env, "mover-dias", `🔁 Cita del ${apptWhen(env, appt)}\n\nTu cita es el ${apptWhen(env, appt)}. ¿A qué día la movemos? Elige uno o escríbeme el día.`, rows);
 }
 
 async function rescheduleHours(env: Env, ctx: MotorCtx): Promise<MotorOutput> {
@@ -879,7 +1084,7 @@ async function rescheduleHours(env: Env, ctx: MotorCtx): Promise<MotorOutput> {
       title: p.label,
       description: p.description,
     }));
-    return out(env, "mover-periodos", `Para el ${humanDate(ctx.d)}, ¿a qué hora del día la movemos?`, periodRows);
+    return out(env, "mover-periodos", `🔁 Cita del ${apptWhen(env, appt)}\n\nPara el ${humanDate(ctx.d)}, ¿a qué hora del día la movemos?`, periodRows);
   }
   const rows: MotorChoice[] = picker.page.map((t) => ({
     id: encodeId("rh", { c: appt.id, d: ctx.d, t }),
@@ -887,7 +1092,7 @@ async function rescheduleHours(env: Env, ctx: MotorCtx): Promise<MotorOutput> {
     description: humanDate(ctx.d as string),
   }));
   if (picker.more) rows.push({ id: encodeId("rd", { c: appt.id, d: ctx.d, o: picker.nextO }), title: "Ver más horarios" });
-  return out(env, "mover-horas", `Horarios libres del ${humanDate(ctx.d)}. ¿A qué hora la movemos?`, rows);
+  return out(env, "mover-horas", `🔁 Cita del ${apptWhen(env, appt)}\n\nHorarios libres del ${humanDate(ctx.d)}. ¿A qué hora la movemos? Elige una o escríbeme la hora.`, rows);
 }
 
 async function doReschedule(env: Env, ctx: MotorCtx): Promise<MotorOutput> {
@@ -1022,4 +1227,24 @@ async function cancelWithoutClient(env: Env, appt: MyAppt): Promise<boolean> {
   });
   if (done) await sincronizarCitaGoogleEnSegundoPlano(env.shop.id, appt.id);
   return done;
+}
+
+/**
+ * Anticipo POR PAGAR de una cita recién creada (lo escribe createPublicBooking
+ * en depositAmount / depositStatus cuando resolveDepositForBooking pide uno).
+ * null = sin anticipo pendiente; 0 = lo hay pero sin monto legible.
+ */
+async function pendingDeposit(env: Env, appointmentId: string): Promise<number | null> {
+  try {
+    const row = await prisma.barberAppointment.findFirst({
+      where: { id: appointmentId, barbershopId: env.shop.id },
+      select: { depositAmount: true, depositStatus: true },
+    });
+    if (!row || row.depositStatus === null || row.depositStatus === undefined) return null;
+    if (row.depositStatus !== "PENDING") return null;
+    const amount = row.depositAmount === null ? 0 : Number(row.depositAmount);
+    return Number.isFinite(amount) ? amount : 0;
+  } catch {
+    return null;
+  }
 }
