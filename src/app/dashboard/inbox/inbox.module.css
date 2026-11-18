@@ -1182,6 +1182,9 @@
    bajo una foto ese aire ya lo pone el renglón del pie. */
 .bubbleVisual > [data-media-layout] { margin-bottom: 0; }
 .bubbleVisual .bubbleTime { margin-top: 5px; }
+/* «Guardar en expediente» (ws1-t11) va debajo de la foto, dentro del contenedor
+   de adjuntos: en la burbuja casi sin relleno se alinea con el pie de foto. */
+.bubbleVisual > [data-media-layout] > button:not([data-loaded]) { margin-left: 1px; }
 /* Si la foto o el video no se pudieron traer (caducó, falló, WhatsApp
    desconectado) lo que hay dentro es un aviso, no una imagen: vuelve el
    relleno normal, igual que en un PDF caducado. */
@@ -1543,6 +1546,9 @@
 .composerIconBtn:hover:not(:disabled) { background: var(--ib-hover-2); color: var(--ib-text-1); }
 .composerIconBtn:disabled { cursor: not-allowed; opacity: 0.45; }
 .composerIconBtn:focus-visible { outline: none; box-shadow: var(--ring); }
+/* El clip lo pinta MediaAttach (ws1-t11) con esta clase: el ícono, al tamaño de
+   la cápsula. */
+.capsule .composerIconBtn svg { width: 19px; height: 19px; }
 .composerNote .composerIconBtn { color: var(--ib-amber); }
 /* Enviar: redondo y verde. En modo nota, ámbar con candado («Guardar nota»). */
 .sendBtn {

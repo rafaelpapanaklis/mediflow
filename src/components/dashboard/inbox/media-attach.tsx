@@ -378,7 +378,8 @@ export function MediaAttach({
 
             <DialogFooter>
               <Button variant="outline" onClick={close} disabled={busy}>{t("common.cancel")}</Button>
-              <Button onClick={() => void send()} disabled={!clase?.ok || busy}>
+              {/* Unión (ws1-t9): mandar es verde en todo Mensajes, igual que el botón de la cápsula. */}
+              <Button className={css.sendBtn} onClick={() => void send()} disabled={!clase?.ok || busy}>
                 {busy ? t("inbox.client.sending") : t("common.send")}
               </Button>
             </DialogFooter>

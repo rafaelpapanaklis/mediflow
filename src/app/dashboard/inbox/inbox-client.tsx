@@ -512,6 +512,14 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
   const messagesRef = useRef<HTMLDivElement>(null);
   /** ¿El usuario está pegado al fondo? Ref: cambia en cada evento de scroll. */
   const atBottomRef = useRef(true);
+  /**
+   * «Quiere seguir viendo el final». No es lo mismo que atBottomRef (que dice
+   * si AHORA MISMO está al final): mientras una bajada suave va de camino, o
+   * cuando una foto recién llegada crece al cargar, ya no se está «al final»
+   * pero la intención sigue siendo ésa. Solo lo apaga la persona al subir.
+   */
+  const stickRef = useRef(true);
+  const lastTopRef = useRef(0);
   /** Id del hilo que YA se posicionó abajo (para no volver a saltar en cada mensaje). */
   const positionedForRef = useRef<string | null>(null);
   /** El propio usuario acaba de enviar: su mensaje sí lo seguimos al fondo. */
@@ -897,6 +905,7 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
     const el = messagesRef.current;
     if (!el) return;
     atBottomRef.current = true;
+    stickRef.current = true;
     setHasNewBelow(false);
 
     const reduced =
@@ -928,6 +937,12 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
     if (!el) return;
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= AT_BOTTOM_SLACK;
     atBottomRef.current = atBottom;
+    // Subió (la posición bajó de número): deja de querer el final. Bajar, o
+    // que el hilo crezca por debajo, no cambia la intención; llegar al final
+    // la vuelve a encender.
+    if (el.scrollTop < lastTopRef.current - 2) stickRef.current = false;
+    if (atBottom) stickRef.current = true;
+    lastTopRef.current = el.scrollTop;
     if (atBottom) setHasNewBelow(false);
   }, []);
 
@@ -936,6 +951,8 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
   useEffect(() => {
     positionedForRef.current = null;
     atBottomRef.current = true;
+    stickRef.current = true;
+    lastTopRef.current = 0;
     setHasNewBelow(false);
   }, [activeThreadId]);
 
@@ -1563,7 +1580,9 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
         pinnedTotalRef.current = totalNowRef.current;
         return;
       }
-      if (wasAtBottom || atBottomRef.current) {
+      // stickRef cubre lo que wasAtBottom no ve: la foto que uno mismo acaba de
+      // mandar crece mientras la bajada suave todavía va de camino.
+      if (wasAtBottom || atBottomRef.current || stickRef.current) {
         box.scrollTop = box.scrollHeight;
         atBottomRef.current = true;
       }

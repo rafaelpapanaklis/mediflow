@@ -125,7 +125,34 @@
 /* ── Subiendo ── */
 .progress { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: var(--text-2); }
 .bar { height: 4px; border-radius: 2px; background: var(--border-soft); overflow: hidden; }
-.bar > div { height: 100%; border-radius: 2px; background: var(--brand); transition: width var(--dur-2, 250ms) var(--ease, ease); }
+.bar > div { height: 100%; border-radius: 2px; background: var(--ma-wa); transition: width var(--dur-2, 250ms) var(--ease, ease); }
+
+/* ── Unión con el estilo WhatsApp (ws1-t9) ──
+   En Mensajes, mandar es VERDE (el botón redondo de la cápsula); el violeta
+   queda para lo del panel. La vista previa y el aviso de arrastre se pintan en
+   un portal, fuera de .page: por eso el verde va aquí con su valor (el mismo de
+   --ib-wa en inbox.module.css) y su versión para oscuro. */
+.body,
+.dropHint,
+.sendBtn {
+  --ma-wa: #0c8551;
+  --ma-wa-hover: #0a6b41;
+  --ma-wa-veil: rgba(12, 133, 81, 0.07);
+}
+:global(.dark) .body,
+:global(.dark) .dropHint,
+:global(.dark) .sendBtn {
+  --ma-wa: #15935c;
+  --ma-wa-hover: #1aa568;
+  --ma-wa-veil: rgba(34, 197, 94, 0.1);
+}
+.sendBtn,
+.sendBtn:focus {
+  background: var(--ma-wa) !important;
+  border-color: transparent !important;
+  color: #fff !important;
+}
+.sendBtn:hover:not(:disabled) { background: var(--ma-wa-hover) !important; }
 
 /* ── Arrastrar un archivo sobre la conversación ── */
 .dropHint {
@@ -135,7 +162,7 @@
   display: grid;
   place-items: center;
   padding: 24px;
-  background: rgba(124, 58, 237, 0.08);
+  background: var(--ma-wa-veil);
   pointer-events: none;
 }
 .dropHint > div {
@@ -144,13 +171,14 @@
   align-items: center;
   gap: 10px;
   padding: 28px 40px;
-  border: 2px dashed var(--brand);
+  border: 2px dashed var(--ma-wa);
   border-radius: 16px;
   background: var(--bg-elev);
-  color: var(--brand);
+  color: var(--ma-wa-hover);
   font-size: 15px;
   font-weight: 600;
 }
+:global(.dark) .dropHint > div { color: var(--ma-wa-hover); }
 
 /* ── «Guardar en expediente»: a qué paciente y dónde ── */
 .fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }

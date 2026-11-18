@@ -224,6 +224,11 @@ export function MediaViewer({
             <button
               type="button"
               className={css.textBtn}
+              // Unión (ws1-t9): en celular la palabra se esconde y queda solo el
+              // ícono; sin esto el botón se quedaba sin nombre para el lector de
+              // pantalla (y sin ayuda al dejar el dedo).
+              aria-label={t("inbox.media.save")}
+              title={t("inbox.media.save")}
               onClick={() => {
                 // El diálogo de guardar es del panel (por debajo del visor): se
                 // cierra el visor y lo abre la burbuja dueña de este adjunto.
@@ -237,7 +242,7 @@ export function MediaViewer({
             </button>
           )}
           {phase !== "expired" && phase !== "unavailable" && phase !== "disconnected" && (
-            <a className={css.textBtn} href={item.downloadHref} download={item.name ?? ""}>
+            <a className={css.textBtn} href={item.downloadHref} download={item.name ?? ""} aria-label={t("inbox.media.download")} title={t("inbox.media.download")}>
               <Download size={17} aria-hidden />
               <span>{t("inbox.media.download")}</span>
             </a>
