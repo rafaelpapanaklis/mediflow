@@ -1032,12 +1032,13 @@
   overflow-y: auto;
   min-height: 0;
   padding: 4px clamp(16px, 5%, 64px) 16px;
-  display: flex;
-  flex-direction: column;
   background-color: var(--ib-wall);
   background-image: var(--ib-wall-img);
   background-size: 240px 240px;
 }
+/* La columna de mensajes va en esta envoltura (y no en .messages, que es la
+   que se desplaza) para poder medir cuánto ocupa el hilo: ver inbox-client. */
+.messagesInner { display: flex; flex-direction: column; }
 /* Aviso "nuevos mensajes": aparece cuando llega algo y el usuario está leyendo
    historial más arriba. Al pulsarlo baja al final. */
 .newBelow {
@@ -1101,9 +1102,9 @@
   word-break: break-word;
   box-shadow: var(--ib-shadow-bubble);
 }
-/* Una nota de voz o un video solos no tienen texto que le dé ancho a la
-   burbuja: sin esto medía lo que la hora y el reproductor salía de 58 px. */
-.bubble:has(> audio, > video) { min-width: min(260px, 100%); }
+/* (Unión con ws1-t11) El ancho de una nota de voz ya lo fija su reproductor
+   propio (media-bubble.module.css: 270 px, 236 en celular); la regla que
+   había aquí para el <audio> nativo salió porque ya no hay <audio> a la vista. */
 /* La hora flota a la derecha del último renglón: esto cierra el flotado. */
 .bubble::after { content: ""; display: table; clear: both; }
 .bubbleIn { background: var(--ib-bubble-in-bg); color: var(--ib-bubble-in-fg); }
@@ -1156,23 +1157,50 @@
 .checkRead { color: var(--ib-read); }
 .checkFailed { color: var(--ib-red); display: inline-flex; }
 
-/* Mensaje que el panel todavía no sabe mostrar: se nota que es un hueco, no un
-   mensaje vacío. Punteado y translúcido, con título y qué hacer. */
+/* ── Unión con los adjuntos de ws1-t11 (media-bubble.tsx) ──
+   El contenido de un adjunto lo pinta MediaBubble con su propio CSS; aquí solo
+   se ajusta el MARCO según lo que lleva dentro (frameOf en inbox-client). */
+
+/* Foto, calcomanía o video: casi de orilla a orilla, como en el mockup A. El
+   pie de foto y la hora van en su renglón, con el relleno que la burbuja ya
+   no tiene. */
+.bubbleVisual { padding: 4px 4px 6px; }
+.bubbleVisual .msgLabel { padding: 2px 5px 3px; margin-bottom: 0; }
+.bubbleCaption { padding: 1px 5px 0; }
+.bubbleCaption::after { content: ""; display: table; clear: both; }
+/* El contenedor de adjuntos deja 4 px abajo pensando en un texto que sigue;
+   bajo una foto ese aire ya lo pone el renglón del pie. */
+.bubbleVisual > [data-media-layout] { margin-bottom: 0; }
+.bubbleVisual .bubbleTime { margin-top: 5px; }
+/* Si la foto o el video no se pudieron traer (caducó, falló, WhatsApp
+   desconectado) lo que hay dentro es un aviso, no una imagen: vuelve el
+   relleno normal, igual que en un PDF caducado. */
+.bubbleVisual:has(> [data-media-layout] [role="status"]) { padding: 6px 9px 7px; }
+.bubbleVisual:has(> [data-media-layout] [role="status"]) .bubbleCaption { padding: 0; }
+.bubbleVisual:has(> [data-media-layout] [role="status"]) > [data-media-layout] { margin-bottom: 4px; }
+
+/* Llegó, pero WhatsApp no entregó el contenido (o es de antes de que se
+   guardara el tipo): se nota que es un hueco, no un mensaje vacío. Punteada y
+   translúcida. El título «Este mensaje no se puede ver aquí» y su ícono los
+   pone MediaBubble; debajo va la frase que explica qué pasó y qué hacer. */
 .bubbleUnsupported {
-  display: flex;
-  gap: 9px;
   padding: 8px 10px 8px 9px;
   background: var(--ib-unsup-bg);
   border: 1px dashed var(--ib-unsup-border);
   box-shadow: none;
-  white-space: normal;
 }
-.bubbleUnsupported::after { display: none; }
 .msgFirst .bubbleUnsupported::before { display: none; }
 .msgFirst .bubbleUnsupported { border-top-left-radius: 9px; }
-.unsupIcon { flex-shrink: 0; margin-top: 2px; color: var(--ib-text-3); }
-.unsupTitle { display: block; font-size: 13.5px; font-weight: 600; color: var(--ib-text-2); }
-.unsupText { font-size: 13px; color: var(--ib-text-2b); }
+/* El título hereda de aquí su color (media-bubble lo deja al 66 %): con la
+   tinta más oscura pasa el contraste mínimo sobre la burbuja translúcida. */
+.bubbleUnsupported > [data-media-layout] { margin-bottom: 2px; color: var(--ib-text-1); }
+/* 23 px = ícono (16) + separación (7): la frase cae debajo del título. */
+.bubbleUnsupported .bubbleCaption {
+  padding: 0 0 0 23px;
+  font-size: 13px;
+  color: var(--ib-text-2b);
+  white-space: normal;
+}
 .bubbleUnsupported .bubbleTime { margin-top: 5px; }
 
 /* ── Multimedia dentro de la burbuja (MediaBubble) ──

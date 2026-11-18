@@ -40,7 +40,6 @@ import {
   Zap,
   Paperclip,
   SquarePen,
-  HelpCircle,
   MoreHorizontal,
   Filter,
   ExternalLink,
@@ -70,6 +69,7 @@ import {
 import type { InboxTemplateOption } from "@/lib/inbox/composer-templates";
 import { StartConversationModal } from "@/components/dashboard/inbox/start-conversation-modal";
 import { MediaBubble } from "@/components/dashboard/inbox/media-bubble";
+import { bubbleLayoutOf, captionForBubble } from "@/components/dashboard/inbox/media-items";
 import styles from "./inbox.module.css";
 
 type Channel = "WHATSAPP" | "EMAIL" | "PORTAL_FORM" | "VALIDATION" | "REMINDER" | "PORTAL";
@@ -347,11 +347,28 @@ function dayKey(iso: string): string {
 }
 
 /**
- * Lo que guarda el webhook cuando llega algo que el panel no sabe pintar
- * (encuesta, pedido…). Solo se usa para darle a esa burbuja su aspecto de
- * «hueco»; si el texto cambiara, la burbuja se pinta como una normal.
+ * Los «no se puede ver» de ANTES de que el webhook guardara el tipo real
+ * (describe-incoming.ts): solo traen este texto, sin adjunto que los marque.
+ * Se les pone la misma marca que llevan los nuevos para que se pinten igual.
  */
-const UNSUPPORTED_PREFIX = "Te mandaron un mensaje que el panel todavía no sabe mostrar";
+const LEGACY_UNSUPPORTED_PREFIX = "Te mandaron un mensaje que el panel todavía no sabe mostrar";
+const LEGACY_UNSUPPORTED_MARK = [{ kind: "unsupported", waType: "unknown" }];
+
+/**
+ * Cómo arma el marco de la burbuja lo que lleva dentro (unión ws1-t9 + ws1-t11):
+ *   kind "visual"      → foto, calcomanía o video: casi de orilla a orilla.
+ *   kind "unsupported" → llegó pero WhatsApp no entregó el contenido: punteada.
+ *   kind "card"/"none" → tarjeta (PDF, audio) o solo texto: relleno normal.
+ * `text` es lo que va debajo del adjunto: solo lo que escribió la persona, sin
+ * el «📷 Te mandaron una foto — » que el webhook guarda para la lista.
+ */
+function frameOf(m: ThreadMessage): { kind: "visual" | "card" | "unsupported" | "none"; attachments: unknown; text: string } {
+  const layout = bubbleLayoutOf(m.attachments);
+  if (layout === "none" && m.direction === "IN" && m.body.startsWith(LEGACY_UNSUPPORTED_PREFIX)) {
+    return { kind: "unsupported", attachments: LEGACY_UNSUPPORTED_MARK, text: m.body };
+  }
+  return { kind: layout, attachments: m.attachments, text: captionForBubble(m.body, m.attachments) };
+}
 
 /**
  * Quién «habla» en un mensaje. Los seguidos de la misma voz se agrupan como en
@@ -1487,6 +1504,52 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
     }
   }, [activeThread?.id, messageCount, liveCount, loadingDetail, scrollToBottom]);
 
+  /* ── El hilo CRECE sin que llegue nada nuevo → seguir pegado al final ──
+     Unión con los adjuntos (ws1-t11): una foto reserva un 4:3 y al cargar toma
+     su proporción real, así que una conversación recién abierta se quedaba
+     corta justo por lo que mide esa diferencia y el último mensaje no se veía.
+     Lo mismo cuando la caja de escribir crece y le quita alto al hilo.
+     Regla: si la persona estaba mirando el final, sigue mirando el final; si
+     había subido a leer, no se le mueve nada. Los mensajes NUEVOS no pasan por
+     aquí: de ésos se ocupa el efecto de arriba (suave, o el aviso). */
+  const messagesInnerRef = useRef<HTMLDivElement>(null);
+  const totalNowRef = useRef(0);
+  const pinnedTotalRef = useRef(-1);
+  // En efecto de maquetación: tiene que estar al día ANTES de que el
+  // ResizeObserver (que corre tras maquetar) decida si esto fue un mensaje nuevo.
+  useIsoLayoutEffect(() => {
+    totalNowRef.current = messageCount + liveCount;
+  }, [messageCount, liveCount]);
+  useEffect(() => {
+    const box = messagesRef.current;
+    const inner = messagesInnerRef.current;
+    if (!box || !inner || typeof ResizeObserver === "undefined") return;
+    // Al armarse, lo que hay ya está contado: la PRIMERA medición (que llega
+    // enseguida y ya trae el crecimiento de las fotos que estaban en caché)
+    // tiene que re-pegar, no descartarse como si fuera un mensaje nuevo.
+    pinnedTotalRef.current = totalNowRef.current;
+    // «¿Estaba al final?» se contesta contra el alto de ANTES de crecer. No
+    // basta atBottomRef: el evento de scroll de nuestro propio salto al final
+    // se despacha cuando el hilo ya creció, mide contra el alto nuevo y lo deja
+    // en false justo antes de que llegue esta medición.
+    let prevHeight = box.scrollHeight;
+    const ro = new ResizeObserver(() => {
+      const wasAtBottom = prevHeight - box.scrollTop - box.clientHeight <= AT_BOTTOM_SLACK;
+      prevHeight = box.scrollHeight;
+      if (totalNowRef.current !== pinnedTotalRef.current) {
+        pinnedTotalRef.current = totalNowRef.current;
+        return;
+      }
+      if (wasAtBottom || atBottomRef.current) {
+        box.scrollTop = box.scrollHeight;
+        atBottomRef.current = true;
+      }
+    });
+    ro.observe(inner);
+    ro.observe(box);
+    return () => ro.disconnect();
+  }, [activeThread?.id, loadingDetail]);
+
   /* ── Ventana 24h del hilo activo (client-side; el server la respeta igual) ── */
   const windowInfo = useMemo(() => {
     if (!activeThread || activeThread.channel !== "WHATSAPP") return null;
@@ -2528,142 +2591,150 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
             {/* Mensajes */}
             <div className={styles.messagesWrap}>
               <div className={styles.messages} ref={messagesRef} onScroll={onMessagesScroll}>
-                {loadingDetail ? (
-                  <div className={styles.msgLoading}>{t("inbox.client.loadingMessages")}</div>
-                ) : activeThread.messages.length === 0 && activeLiveEvents.length === 0 ? (
-                  <div className={styles.msgLoading}>{t("inbox.client.noMessagesYet")}</div>
-                ) : (
-                  messagesByDay.map((g) => (
-                    <div key={g.day} style={{ display: "contents" }}>
-                      <div className={styles.dayWrap}>
-                        <span className={styles.dayChip}>{formatDayDivider(g.day)}</span>
-                      </div>
-                      {g.items.map(({ m, first }) => {
-                        if (m.isInternal) {
-                          // «Ximena no la recibe»: con el nombre cuando lo hay.
-                          return (
-                            <div key={m.id} className={styles.noteCard}>
-                              <div className={styles.noteHead}>
-                                <Lock size={13} strokeWidth={2.2} aria-hidden />
-                                <span className={styles.noteTitle}>{t("inbox.client.internalNote")}</span>
-                                <span>
-                                  {activePatient?.firstName
-                                    ? t("inbox.client.internalNoteOnlyTeam", { name: activePatient.firstName })
-                                    : t("inbox.client.internalNoteOnlyTeamGeneric")}
-                                </span>
-                              </div>
-                              <div className={styles.noteBody}>{m.body}</div>
-                              <div className={styles.noteFoot}>
-                                {m.sentBy ? `${m.sentBy.firstName} ${m.sentBy.lastName}` : t("inbox.client.staff")}
-                                {" · "}
-                                {formatBubbleTime(m.sentAt)}
-                              </div>
-                            </div>
-                          );
-                        }
-                        const groupCls = first ? `${styles.msgGroup} ${styles.msgFirst}` : styles.msgGroup;
-                        if (m.direction === "IN") {
-                          // Lo que el panel todavía no sabe pintar: burbuja de «hueco».
-                          const sinAdjuntos = !Array.isArray(m.attachments) || m.attachments.length === 0;
-                          if (sinAdjuntos && m.body.startsWith(UNSUPPORTED_PREFIX)) {
+                {/* Envoltura que mide cuánto ocupa el hilo (ver el ResizeObserver). */}
+                <div className={styles.messagesInner} ref={messagesInnerRef}>
+                  {loadingDetail ? (
+                    <div className={styles.msgLoading}>{t("inbox.client.loadingMessages")}</div>
+                  ) : activeThread.messages.length === 0 && activeLiveEvents.length === 0 ? (
+                    <div className={styles.msgLoading}>{t("inbox.client.noMessagesYet")}</div>
+                  ) : (
+                    messagesByDay.map((g) => (
+                      <div key={g.day} style={{ display: "contents" }}>
+                        <div className={styles.dayWrap}>
+                          <span className={styles.dayChip}>{formatDayDivider(g.day)}</span>
+                        </div>
+                        {g.items.map(({ m, first }) => {
+                          if (m.isInternal) {
+                            // «Ximena no la recibe»: con el nombre cuando lo hay.
                             return (
-                              <div key={m.id} className={`${groupCls} ${styles.msgGroupIn}`}>
-                                <div className={`${styles.bubble} ${styles.bubbleIn} ${styles.bubbleUnsupported}`}>
-                                  <HelpCircle size={18} strokeWidth={1.9} aria-hidden className={styles.unsupIcon} />
-                                  <div>
-                                    <span className={styles.unsupTitle}>{t("inbox.client.unsupportedTitle")}</span>
-                                    <span className={styles.unsupText}>{m.body}</span>
-                                    <span className={styles.bubbleTime}>{formatBubbleTime(m.sentAt)}</span>
-                                  </div>
+                              <div key={m.id} className={styles.noteCard}>
+                                <div className={styles.noteHead}>
+                                  <Lock size={13} strokeWidth={2.2} aria-hidden />
+                                  <span className={styles.noteTitle}>{t("inbox.client.internalNote")}</span>
+                                  <span>
+                                    {activePatient?.firstName
+                                      ? t("inbox.client.internalNoteOnlyTeam", { name: activePatient.firstName })
+                                      : t("inbox.client.internalNoteOnlyTeamGeneric")}
+                                  </span>
+                                </div>
+                                <div className={styles.noteBody}>{m.body}</div>
+                                <div className={styles.noteFoot}>
+                                  {m.sentBy ? `${m.sentBy.firstName} ${m.sentBy.lastName}` : t("inbox.client.staff")}
+                                  {" · "}
+                                  {formatBubbleTime(m.sentAt)}
                                 </div>
                               </div>
                             );
                           }
-                          return (
-                            <div key={m.id} className={`${groupCls} ${styles.msgGroupIn}`}>
-                              <div className={`${styles.bubble} ${styles.bubbleIn}`}>
-                                {/* La foto / nota de voz / PDF va ENCIMA del texto, que
-                                    queda debajo como pie de foto. Sin adjuntos devuelve
-                                    null y la burbuja se ve igual que siempre. */}
-                                <MediaBubble messageId={m.id} attachments={m.attachments} />
-                                {m.body}
-                                <span className={styles.bubbleTime}>{formatBubbleTime(m.sentAt)}</span>
+                          const groupCls = first ? `${styles.msgGroup} ${styles.msgFirst}` : styles.msgGroup;
+                          // El marco se ajusta a lo que lleva dentro (ver frameOf): foto o
+                          // video casi sin relleno, «no se puede ver» punteada, lo demás normal.
+                          const frame = frameOf(m);
+                          const frameCls =
+                            frame.kind === "visual" ? styles.bubbleVisual : frame.kind === "unsupported" ? styles.bubbleUnsupported : "";
+                          // Texto + hora. Bajo una foto (o en la punteada) van en su
+                          // propio renglón con relleno: la burbuja ahí casi no tiene.
+                          const textAndTime = (time: React.ReactNode) =>
+                            frame.kind === "visual" || frame.kind === "unsupported" ? (
+                              <div className={styles.bubbleCaption}>
+                                {frame.text}
+                                {time}
                               </div>
+                            ) : (
+                              <>
+                                {frame.text}
+                                {time}
+                              </>
+                            );
+                          if (m.direction === "IN") {
+                            return (
+                              <div key={m.id} className={`${groupCls} ${styles.msgGroupIn}`}>
+                                <div className={`${styles.bubble} ${styles.bubbleIn} ${frameCls}`}>
+                                  {/* La foto / nota de voz / PDF va ENCIMA del texto, que
+                                      queda debajo como pie de foto. Sin adjuntos devuelve
+                                      null y la burbuja se ve igual que siempre. El aviso
+                                      «Este mensaje no se puede ver aquí» también lo pinta
+                                      MediaBubble: aquí solo va la frase que lo explica. */}
+                                  <MediaBubble messageId={m.id} attachments={frame.attachments} />
+                                  {textAndTime(<span className={styles.bubbleTime}>{formatBubbleTime(m.sentAt)}</span>)}
+                                </div>
+                              </div>
+                            );
+                          }
+                          // OUT: staff desde el panel (sentBy) vs automático (sin sentBy).
+                          // Dentro de los automáticos, los envíos de la plataforma
+                          // (recordatorios, reseñas, recetas…) traen su origen en el
+                          // externalId `sys:<kind>:…` y llevan etiqueta precisa; las
+                          // respuestas del bot dicen «DaleBot», y el resto (eco del
+                          // celular de la clínica) queda con el genérico «DaleControl».
+                          const fromStaff = m.sentBy !== null;
+                          const autoKind = fromStaff ? null : parseSystemKind(m.externalId);
+                          const isBotReply = esRespuestaDelBot({ direction: m.direction, isInternal: m.isInternal, sentById: m.sentBy?.id ?? null, externalId: m.externalId });
+                          const autoLabel = autoKind
+                            ? t(`inbox.client.autoLabel.${autoKind}`)
+                            : isBotReply && activeThread.channel === "WHATSAPP"
+                              ? t("inbox.client.botLabel")
+                              : t("inbox.client.genericOutLabel");
+                          return (
+                            <div key={m.id} className={`${groupCls} ${styles.msgGroupOut}`}>
+                              <div className={`${styles.bubble} ${styles.bubbleOut} ${frameCls}`}>
+                                {/* Quién habla va DENTRO de la burbuja y solo en la
+                                    primera de cada tanda (antes iba encima de cada una). */}
+                                {first && (
+                                  fromStaff ? (
+                                    <span className={`${styles.msgLabel} ${styles.msgLabelStaff}`}>
+                                      <User size={13} strokeWidth={2} aria-hidden />
+                                      {t("inbox.client.staffFromPanel", { name: `${m.sentBy!.firstName} ${m.sentBy!.lastName}`.trim() })}
+                                    </span>
+                                  ) : activeThread.channel === "WHATSAPP" && (autoKind || isBotReply) ? (
+                                    <span className={styles.msgLabel}>
+                                      {autoKind ? (
+                                        <Clock size={13} strokeWidth={2} aria-hidden />
+                                      ) : (
+                                        <Bot size={13} strokeWidth={2} aria-hidden />
+                                      )}
+                                      {autoLabel}
+                                    </span>
+                                  ) : (
+                                    <span className={`${styles.msgLabel} ${styles.msgLabelPlain}`}>{autoLabel}</span>
+                                  )
+                                )}
+                                <MediaBubble messageId={m.id} attachments={frame.attachments} />
+                                {textAndTime(
+                                  <span className={styles.bubbleTime}>
+                                    {formatBubbleTime(m.sentAt)}
+                                    <DeliveryTick message={m} channel={activeThread.channel} t={t} />
+                                  </span>,
+                                )}
+                              </div>
+                              {/* El motivo del fallo va FUERA de la burbuja: dentro
+                                  competiría con el texto del mensaje y en un hilo
+                                  largo se perdería. */}
+                              {activeThread.channel === "WHATSAPP" && m.deliveryStatus === "FAILED" && (
+                                <span className={styles.deliveryError}>
+                                  <AlertCircle size={12} strokeWidth={2.2} aria-hidden />
+                                  {describeDelivery(m, t)}
+                                </span>
+                              )}
+                              {/* ws1-t11: la clínica califica al bot (👎 = «así debió ser»). */}
+                              {viewer.canTeachBot && activeThread.channel === "WHATSAPP" && isBotReply && (
+                                <ValorarRespuesta messageId={m.id} puedeEditar />
+                              )}
                             </div>
                           );
-                        }
-                        // OUT: staff desde el panel (sentBy) vs automático (sin sentBy).
-                        // Dentro de los automáticos, los envíos de la plataforma
-                        // (recordatorios, reseñas, recetas…) traen su origen en el
-                        // externalId `sys:<kind>:…` y llevan etiqueta precisa; las
-                        // respuestas del bot dicen «DaleBot», y el resto (eco del
-                        // celular de la clínica) queda con el genérico «DaleControl».
-                        const fromStaff = m.sentBy !== null;
-                        const autoKind = fromStaff ? null : parseSystemKind(m.externalId);
-                        const isBotReply = esRespuestaDelBot({ direction: m.direction, isInternal: m.isInternal, sentById: m.sentBy?.id ?? null, externalId: m.externalId });
-                        const autoLabel = autoKind
-                          ? t(`inbox.client.autoLabel.${autoKind}`)
-                          : isBotReply && activeThread.channel === "WHATSAPP"
-                            ? t("inbox.client.botLabel")
-                            : t("inbox.client.genericOutLabel");
-                        return (
-                          <div key={m.id} className={`${groupCls} ${styles.msgGroupOut}`}>
-                            <div className={`${styles.bubble} ${styles.bubbleOut}`}>
-                              {/* Quién habla va DENTRO de la burbuja y solo en la
-                                  primera de cada tanda (antes iba encima de cada una). */}
-                              {first && (
-                                fromStaff ? (
-                                  <span className={`${styles.msgLabel} ${styles.msgLabelStaff}`}>
-                                    <User size={13} strokeWidth={2} aria-hidden />
-                                    {t("inbox.client.staffFromPanel", { name: `${m.sentBy!.firstName} ${m.sentBy!.lastName}`.trim() })}
-                                  </span>
-                                ) : activeThread.channel === "WHATSAPP" && (autoKind || isBotReply) ? (
-                                  <span className={styles.msgLabel}>
-                                    {autoKind ? (
-                                      <Clock size={13} strokeWidth={2} aria-hidden />
-                                    ) : (
-                                      <Bot size={13} strokeWidth={2} aria-hidden />
-                                    )}
-                                    {autoLabel}
-                                  </span>
-                                ) : (
-                                  <span className={`${styles.msgLabel} ${styles.msgLabelPlain}`}>{autoLabel}</span>
-                                )
-                              )}
-                              <MediaBubble messageId={m.id} attachments={m.attachments} />
-                              {m.body}
-                              <span className={styles.bubbleTime}>
-                                {formatBubbleTime(m.sentAt)}
-                                <DeliveryTick message={m} channel={activeThread.channel} t={t} />
-                              </span>
-                            </div>
-                            {/* El motivo del fallo va FUERA de la burbuja: dentro
-                                competiría con el texto del mensaje y en un hilo
-                                largo se perdería. */}
-                            {activeThread.channel === "WHATSAPP" && m.deliveryStatus === "FAILED" && (
-                              <span className={styles.deliveryError}>
-                                <AlertCircle size={12} strokeWidth={2.2} aria-hidden />
-                                {describeDelivery(m, t)}
-                              </span>
-                            )}
-                            {/* ws1-t11: la clínica califica al bot (👎 = «así debió ser»). */}
-                            {viewer.canTeachBot && activeThread.channel === "WHATSAPP" && isBotReply && (
-                              <ValorarRespuesta messageId={m.id} puedeEditar />
-                            )}
-                          </div>
-                        );
-                      })}
+                        })}
+                      </div>
+                    ))
+                  )}
+                  {activeLiveEvents.map((ev) => (
+                    <div key={ev.id} className={styles.sysEvent}>
+                      <span className={styles.sysEventPill}>
+                        <Pause size={11} strokeWidth={2.2} aria-hidden />
+                        {ev.text} · {formatBubbleTime(ev.at)}
+                      </span>
                     </div>
-                  ))
-                )}
-                {activeLiveEvents.map((ev) => (
-                  <div key={ev.id} className={styles.sysEvent}>
-                    <span className={styles.sysEventPill}>
-                      <Pause size={11} strokeWidth={2.2} aria-hidden />
-                      {ev.text} · {formatBubbleTime(ev.at)}
-                    </span>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
               {hasNewBelow && (
                 <button
