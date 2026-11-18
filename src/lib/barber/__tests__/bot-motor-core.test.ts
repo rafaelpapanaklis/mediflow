@@ -95,6 +95,12 @@ describe("intención", () => {
     assert.equal(yesNo("sí pero a las 6"), null, "una frase larga no confirma nada");
     assert.equal(yesNo("no sé qué corte quiero"), null);
     assert.equal(yesNo("claro que sí"), "si");
+    // Un «no»/«sí» solo vale si es LA frase (o con «gracias»); lo demás cambia día u hora.
+    assert.equal(yesNo("no, gracias"), "no");
+    assert.equal(yesNo("No."), "no");
+    assert.equal(yesNo("no el viernes"), null);
+    assert.equal(yesNo("no, mejor a las 6"), null);
+    assert.equal(yesNo("sí el viernes"), null);
   });
 });
 

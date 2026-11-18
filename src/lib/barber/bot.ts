@@ -1708,15 +1708,21 @@ async function runTurnInner(input: BarberBotTurnInput): Promise<BarberBotTurnRes
   // la fila del monedero bloqueada se aparta el TECHO de la llamada (entrada a
   // 2 caracteres por token, de más, y toda la salida permitida). Si no
   // alcanza no se llama: 20 mensajes a la vez con saldo para 2 → 2 por IA y el
-  // resto a una persona. Se sueltan en el finally, DESPUÉS de cobrar (antes
-  // dejaría un hueco en que no cuenta nada). Sin el SQL la reserva es vacía.
+  // resto a una persona. Las reservas NO se apilan: antes de pedir la de la
+  // ronda siguiente se suelta la de la anterior, y la nueva cubre el techo de la
+  // llamada MÁS lo ya gastado en las rondas previas (que todavía no se cobra:
+  // el cobro es uno solo, al final). La última se suelta en el finally, DESPUÉS
+  // de cobrar (antes dejaría un hueco en que no cuenta nada). Sin el SQL la
+  // reserva es vacía.
   const reservas: ReservaIaBarber[] = [];
   let sinSaldo = false;
   const reservar = async (): Promise<boolean> => {
+    // Ya se sumó el costo de la ronda anterior (walletMxn): su reserva sobra.
+    for (const previa of reservas.splice(0)) await liberarReservaIaBarber(previa);
     const caracteres = system.length + JSON.stringify(messages).length + JSON.stringify(tools).length;
     const reserva = await reservarIaBarber({
       barbershopId: shop.id,
-      costoEstimadoMxn: techoDeLlamadaMxn(model, caracteres),
+      costoEstimadoMxn: techoDeLlamadaMxn(model, caracteres) + walletMxn,
       concepto: "bot_respuesta",
     });
     if (!reserva) {

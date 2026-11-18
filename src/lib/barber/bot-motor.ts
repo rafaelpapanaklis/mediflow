@@ -171,6 +171,16 @@ async function repeatSelector(input: MotorInput): Promise<MotorOutput | null> {
   const flow = parseFlowContext(env.lastBotText, env.services, env.barbers, env.todayISO);
   if (!flow) return null;
   if (plain(env.text).split(" ").filter(Boolean).length > REPEAT_MAX_WORDS) return null;
+  const again = await selectorAgain(env, flow);
+  if (!again) return null;
+  return { ...again, reply: `${NOT_UNDERSTOOD}\n\n${again.reply}`, kind: `repetir-${again.kind}` };
+}
+
+/**
+ * El MISMO selector donde iba la cita, vuelto a armar contra la agenda real
+ * (lo usan «No te entendí» y las preguntas de información a media cita).
+ */
+async function selectorAgain(env: Env, flow: FlowContext): Promise<MotorOutput | null> {
   const a = env.settings.abilities;
   let again: MotorOutput | null = null;
   if (flow.kind === "book") {
@@ -189,7 +199,19 @@ async function repeatSelector(input: MotorInput): Promise<MotorOutput | null> {
     again = await pickAppointment(env, flow.action);
   }
   if (!again || again.effects.handoff) return null;
-  return { ...again, reply: `${NOT_UNDERSTOOD}\n\n${again.reply}`, kind: `repetir-${again.kind}` };
+  return again;
+}
+
+/**
+ * Una pregunta de información (horario, dirección, precio, FAQ) hecha a media
+ * cita: se CONTESTA y luego se repite el selector donde iba, para que siga. No
+ * se toma como elección («¿abren mañana?» no es «mañana»).
+ */
+async function withSelector(env: Env, flow: FlowContext | null, m: MotorOutput | null): Promise<MotorOutput | null> {
+  if (!m || !flow || m.effects.handoff) return m;
+  const again = await selectorAgain(env, flow);
+  if (!again) return m;
+  return { ...m, reply: `${m.reply}\n\n${again.reply}`, options: again.options, kind: `${m.kind}+selector` };
 }
 
 /** La cita viva de este teléfono cuyo «día a las hora» es el que leyó del selector. */
@@ -328,7 +350,10 @@ async function runMotorCore(input: MotorInput): Promise<MotorOutput | null> {
   if (flow) {
     const other = detectIntent(text);
     const faqHit = a.faq && !!matchFaq(text, env.settings.faqs);
-    if (!faqHit && other !== "cancel" && other !== "reschedule" && other !== "mine") {
+    // Preguntas de información (horario, dirección, precio): se contestan y se
+    // repite el selector; NO se toman como elección.
+    const info = other === "hours" || other === "address" || other === "services";
+    if (!faqHit && !info && other !== "cancel" && other !== "reschedule" && other !== "mine") {
       const cont = await continueFlow(env, flow);
       if (cont) return cont;
     }
@@ -350,7 +375,7 @@ async function runMotorCore(input: MotorInput): Promise<MotorOutput | null> {
   // 3. Preguntas frecuentes (gratis).
   if (a.faq) {
     const faq = matchFaq(text, env.settings.faqs);
-    if (faq) return out(env, "faq", faq.answer, a.agendar && intent === "book" ? [bookChoice()] : []);
+    if (faq) return await withSelector(env, flow, out(env, "faq", faq.answer, a.agendar && intent === "book" ? [bookChoice()] : []));
   }
 
   // 4. Lo que SÍ es del motor.
@@ -369,7 +394,7 @@ async function runMotorCore(input: MotorInput): Promise<MotorOutput | null> {
     case "mine":
       return await showMine(env);
     case "hours":
-      if (a.horarios && env.hoursText) return out(env, "horario", `🕒 Nuestro horario: ${env.hoursText}`, a.agendar ? [bookChoice()] : []);
+      if (a.horarios && env.hoursText) return await withSelector(env, flow, out(env, "horario", `🕒 Nuestro horario: ${env.hoursText}`, a.agendar ? [bookChoice()] : []));
       return null;
     case "address": {
       if (!a.ubicacion) return null;
@@ -377,11 +402,11 @@ async function runMotorCore(input: MotorInput): Promise<MotorOutput | null> {
         .filter((x) => typeof x === "string" && x.trim())
         .join(", ");
       if (!address) return null;
-      return out(env, "ubicacion", `📍 Estamos en ${address}.${env.shop.phone ? ` Teléfono: ${env.shop.phone}.` : ""}`);
+      return await withSelector(env, flow, out(env, "ubicacion", `📍 Estamos en ${address}.${env.shop.phone ? ` Teléfono: ${env.shop.phone}.` : ""}`));
     }
     case "services":
       if (env.services.length === 0) return null;
-      return out(env, "servicios", servicesText(env), a.agendar ? [bookChoice()] : []);
+      return await withSelector(env, flow, out(env, "servicios", servicesText(env), a.agendar ? [bookChoice()] : []));
     default:
       break;
   }
@@ -456,7 +481,7 @@ function servicesText(env: Env): string {
   const lines = env.services.slice(0, 20).map(
     (s) => `• ${s.name}${withPrice ? ` — ${money(s.price)}` : ""} (${s.durationMin} min)`,
   );
-  return `✂️ Esto es lo que ofrecemos:\n${lines.join("\n")}`;
+  return `💈 Esto es lo que ofrecemos:\n${lines.join("\n")}`;
 }
 
 /* ── Utilidades de agenda ─────────────────────────────────────────────── */

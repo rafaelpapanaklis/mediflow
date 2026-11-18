@@ -377,11 +377,14 @@ export function parseFlowContext(
 /* ── Sí / no ─────────────────────────────────────────────────────────── */
 
 export function yesNo(text: string): "si" | "no" | null {
-  const n = plain(text);
-  // Un «sí» de verdad es corto. «sí pero a las 6» es OTRA petición, no una confirmación.
-  if (!n || n.split(" ").length > 3) return null;
-  if (/^(si+|sip|simon|sale|va|ok|okay|claro|dale|correcto|confirmo|confirmar|de acuerdo|por favor|porfa|esta bien|adelante|perfecto|aja)\b/.test(n)) return "si";
-  if (/^(no+|nel|nop|nope|mejor no|cancela|cancelar|dejalo|olvidalo|nada)\b/.test(n)) return "no";
+  // Sin acentos ni puntuación y sin «gracias / porfa» al final.
+  const n = plain(text).replace(/\s+(gracias|porfa|por favor)$/, "").trim();
+  if (!n) return null;
+  // Un «sí» o un «no» de verdad es LA FRASE entera. «sí pero a las 6», «no el
+  // viernes» o «no, mejor a las 6» son OTRA petición (cambiar día u hora), no
+  // una confirmación ni una negativa: se dejan pasar a continueFlow.
+  if (/^(si+|sip|simon|sale|va|ok|okay|claro|dale|correcto|confirmo|confirmar|de acuerdo|esta bien|adelante|perfecto|aja|claro que si|va que va|si agendala|si agendalo|si confirmo|si dale|si claro|si correcto|si de acuerdo|si adelante|si ok|si va|si sale|si esta bien|si perfecto)$/.test(n)) return "si";
+  if (/^(no+|nel|nop|nope|mejor no|no mejor no|dejalo|olvidalo|nada|cancela|cancelar|cancelala|cancelalo|no quiero|ya no|ya no quiero|no por ahora|no dejala|no dejalo|no la agendes|no agendes)$/.test(n)) return "no";
   return null;
 }
 
