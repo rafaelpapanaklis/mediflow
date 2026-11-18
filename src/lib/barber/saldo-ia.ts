@@ -11,12 +11,13 @@ import "server-only";
 //   cobrarIaBarber({ barbershopId, costoMxn, concepto, referencia }) → { ok, saldoMxn? }
 //   reservarIaBarber / liberarReservaIaBarber → la «reserva antes de llamar»
 //   del dental (src/lib/ai-billing/reserva-core.ts), traída aquí.
+//   tarifaRespuestaMxn / tarifaNotaVozMxn → la tarifa del dental (copiada).
 //
 // SIN EL SQL (sql/barber_saldo_ia.sql sin pegar) TODO FUNCIONA COMO HOY:
 // barberIaDisponible da { ok: true, motivo: "sin_sql" }, cobrar y reservar
 // no hacen nada, y el tope diario (aiDailyCapMxn) lo sigue aplicando el bot.
-// Las tablas son SQL crudo: el cliente de Prisma no las conoce (no se corre
-// prisma generate en esta rama).
+// Todo es SQL crudo: el cliente de Prisma no conoce estas tablas (no se
+// corre prisma generate en esta rama).
 //
 // Aislamiento: el barbershopId lo pone quien llama desde el servidor (el bot
 // lo saca del número de WhatsApp que recibió el mensaje; el panel, de la
@@ -26,7 +27,7 @@ import "server-only";
 import { Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/prisma";
-import { isBarbershopSubscriptionActive } from "@/lib/barber/plan-shared";
+import { BARBER_ACTIVE_SUBSCRIPTION_STATUSES } from "@/lib/barber/plan-shared";
 import { normalizeBotSettings, MICROS_PER_MXN } from "@/lib/barber/bot-core";
 import { barberTodayISO } from "@/lib/barber/booking-core";
 import {
@@ -41,7 +42,6 @@ import {
   mxnACentavos,
   repartirCobro,
   type ConceptoIa,
-  type MotivoIa,
 } from "@/lib/barber/saldo-ia-core";
 
 export type { ConceptoIa, MotivoIa } from "@/lib/barber/saldo-ia-core";
@@ -52,10 +52,28 @@ export {
   tarifaNotaVozCentavos,
 } from "@/lib/barber/saldo-ia-core";
 
-type Db = {
-  $queryRaw: <T = unknown>(query: TemplateStringsArray | Prisma.Sql, ...values: unknown[]) => Prisma.PrismaPromise<T>;
-  $executeRaw: (query: TemplateStringsArray | Prisma.Sql, ...values: unknown[]) => Prisma.PrismaPromise<number>;
+/* ── Base (inyectable en pruebas) ─────────────────────────────────────── */
+
+export type SaldoSql = {
+  $queryRaw: <T = unknown>(query: TemplateStringsArray | Prisma.Sql, ...values: unknown[]) => Prisma.PrismaPromise<T> | Promise<T>;
+  $executeRaw: (query: TemplateStringsArray | Prisma.Sql, ...values: unknown[]) => Prisma.PrismaPromise<number> | Promise<number>;
 };
+export type SaldoDb = SaldoSql & {
+  $transaction: <T>(fn: (tx: SaldoSql) => Promise<T>) => Promise<T>;
+};
+
+let baseDePrueba: SaldoDb | null = null;
+
+/** La base que usa todo el Saldo IA (Prisma de verdad, o la de la prueba). */
+export function baseSaldoIa(): SaldoDb {
+  return baseDePrueba ?? (prisma as unknown as SaldoDb);
+}
+
+/** Solo pruebas: cambia la base (PGlite) y olvida el sondeo. */
+export function __usarBaseSaldoIa(db: SaldoDb | null): void {
+  baseDePrueba = db;
+  G.__barberSaldoIaSondeo = undefined;
+}
 
 /* ── ¿Ya se pegó el SQL? ──────────────────────────────────────────────── */
 
@@ -75,13 +93,13 @@ const SONDEO_NO_MS = 60_000;
 type Sondeo = { listo: boolean; at: number };
 const G = globalThis as unknown as { __barberSaldoIaSondeo?: Sondeo };
 
-export async function saldoIaListo(db: Db = prisma): Promise<boolean> {
+export async function saldoIaListo(): Promise<boolean> {
   const s = G.__barberSaldoIaSondeo;
   if (s?.listo) return true;
   if (s && Date.now() - s.at < SONDEO_NO_MS) return false;
   let listo = false;
   try {
-    const rows = await db.$queryRaw<Array<{ n: number }>>`
+    const rows = await baseSaldoIa().$queryRaw<Array<{ n: number }>>`
       SELECT ((to_regclass('public.barber_ia_wallets') IS NOT NULL)::int
             + (to_regclass('public.barber_ia_wallet_tx') IS NOT NULL)::int
             + (to_regclass('public.barber_ia_holds') IS NOT NULL)::int
@@ -95,14 +113,9 @@ export async function saldoIaListo(db: Db = prisma): Promise<boolean> {
   return listo;
 }
 
-/** Solo pruebas: olvida el sondeo. */
-export function __olvidarSondeoSaldoIa(): void {
-  G.__barberSaldoIaSondeo = undefined;
-}
-
 /* ── Raíz ─────────────────────────────────────────────────────────────── */
 
-interface ShopRaiz {
+export interface ShopRaiz {
   /** La sede que pidió (de donde sale el mensaje). */
   sedeId: string;
   /** Dueña del monedero: la matriz (parentId null). */
@@ -111,24 +124,28 @@ interface ShopRaiz {
   timezone: string;
 }
 
+type FilaShop = { id: string; parentId: string | null; timezone: string | null; subscriptionStatus: string | null };
+
+async function leerShop(id: string, db: SaldoSql): Promise<FilaShop | null> {
+  const rows = await db.$queryRaw<FilaShop[]>`
+    SELECT "id", "parentId", "timezone", "subscriptionStatus" FROM "barber_shops" WHERE "id" = ${id}`;
+  return rows[0] ?? null;
+}
+
+const activa = (s: FilaShop) => s.subscriptionStatus !== null && BARBER_ACTIVE_SUBSCRIPTION_STATUSES.has(s.subscriptionStatus);
+
 export async function resolverRaizIa(barbershopId: string): Promise<ShopRaiz | null> {
   const id = typeof barbershopId === "string" ? barbershopId.trim() : "";
   if (!id) return null;
-  const shop = await prisma.barbershop.findUnique({
-    where: { id },
-    select: { id: true, parentId: true, timezone: true, subscriptionStatus: true },
-  });
+  const db = baseSaldoIa();
+  const shop = await leerShop(id, db);
   if (!shop) return null;
-  if (!shop.parentId) {
-    return { sedeId: shop.id, rootId: shop.id, rootActiva: isBarbershopSubscriptionActive(shop), timezone: shop.timezone };
-  }
-  const root = await prisma.barbershop.findUnique({
-    where: { id: shop.parentId },
-    select: { id: true, subscriptionStatus: true },
-  });
-  // Sede huérfana (la matriz se borró): es su propia raíz.
-  if (!root) return { sedeId: shop.id, rootId: shop.id, rootActiva: isBarbershopSubscriptionActive(shop), timezone: shop.timezone };
-  return { sedeId: shop.id, rootId: root.id, rootActiva: isBarbershopSubscriptionActive(root), timezone: shop.timezone };
+  const tz = shop.timezone || "America/Mexico_City";
+  if (!shop.parentId) return { sedeId: shop.id, rootId: shop.id, rootActiva: activa(shop), timezone: tz };
+  const root = await leerShop(shop.parentId, db);
+  // Sede huérfana (la matriz ya no existe): es su propia raíz.
+  if (!root) return { sedeId: shop.id, rootId: shop.id, rootActiva: activa(shop), timezone: tz };
+  return { sedeId: shop.id, rootId: root.id, rootActiva: activa(root), timezone: tz };
 }
 
 /* ── Monedero ─────────────────────────────────────────────────────────── */
@@ -159,7 +176,9 @@ const COLS = Prisma.sql`"barbershopId", "balanceCents", "status", "autoRecharge"
   "lowBalanceCents", "lowBalanceNotifiedAt", "giftGrantedAt", "autoRechargeFailures",
   "autoRechargeLastAttemptAt", "autoRechargeLastError", "createdAt", "updatedAt"`;
 
-function filaAMonedero(r: Record<string, unknown>): MonederoIa {
+const fecha = (v: unknown): Date | null => (v instanceof Date ? v : v ? new Date(String(v)) : null);
+
+export function filaAMonedero(r: Record<string, unknown>): MonederoIa {
   return {
     barbershopId: String(r.barbershopId),
     balanceCents: Number(r.balanceCents) || 0,
@@ -172,17 +191,17 @@ function filaAMonedero(r: Record<string, unknown>): MonederoIa {
     cardBrand: (r.cardBrand as string | null) ?? null,
     cardLast4: (r.cardLast4 as string | null) ?? null,
     lowBalanceCents: Number(r.lowBalanceCents) || 0,
-    lowBalanceNotifiedAt: (r.lowBalanceNotifiedAt as Date | null) ?? null,
-    giftGrantedAt: (r.giftGrantedAt as Date | null) ?? null,
+    lowBalanceNotifiedAt: fecha(r.lowBalanceNotifiedAt),
+    giftGrantedAt: fecha(r.giftGrantedAt),
     autoRechargeFailures: Number(r.autoRechargeFailures) || 0,
-    autoRechargeLastAttemptAt: (r.autoRechargeLastAttemptAt as Date | null) ?? null,
+    autoRechargeLastAttemptAt: fecha(r.autoRechargeLastAttemptAt),
     autoRechargeLastError: (r.autoRechargeLastError as string | null) ?? null,
-    createdAt: r.createdAt as Date,
-    updatedAt: r.updatedAt as Date,
+    createdAt: fecha(r.createdAt) ?? new Date(0),
+    updatedAt: fecha(r.updatedAt) ?? new Date(0),
   };
 }
 
-export async function leerMonederoIa(rootId: string, db: Db = prisma, paraActualizar = false): Promise<MonederoIa | null> {
+export async function leerMonederoIa(rootId: string, db: SaldoSql = baseSaldoIa(), paraActualizar = false): Promise<MonederoIa | null> {
   if (!rootId) return null;
   const rows = paraActualizar
     ? await db.$queryRaw<Array<Record<string, unknown>>>`
@@ -196,6 +215,24 @@ export async function leerMonederoIa(rootId: string, db: Db = prisma, paraActual
  * Crea el monedero de la raíz si no existe y le da el REGALO de $5 una sola
  * vez, cuando la barbería ya pagó su suscripción (una que se registró y nunca
  * pagó no se lleva saldo gratis; lo recibe al activarse).
+ */
+export async function asegurarMonederoIa(raiz: Pick<ShopRaiz, "rootId" | "rootActiva">): Promise<MonederoIa | null> {
+  const rootId = raiz.rootId;
+  if (!rootId) return null;
+  const db = baseSaldoIa();
+  await db.$executeRaw`
+    INSERT INTO "barber_ia_wallets" ("barbershopId") VALUES (${rootId})
+    ON CONFLICT ("barbershopId") DO NOTHING`;
+  let w = await leerMonederoIa(rootId, db);
+  if (w && !w.giftGrantedAt && raiz.rootActiva) {
+    await darRegaloInicial(rootId);
+    w = await leerMonederoIa(rootId, db);
+  }
+  return w;
+}
+
+/**
+ * Abona el regalo si nunca se dio. Devuelve true si lo abonó ESTA llamada.
  *
  * Tres candados contra el regalo doble, de fuera hacia dentro:
  *   1. "giftGrantedAt" IS NULL en el UPDATE que lo marca (solo uno gana);
@@ -205,24 +242,9 @@ export async function leerMonederoIa(rootId: string, db: Db = prisma, paraActual
  *   3. el abono va en la MISMA sentencia que el INSERT (CTE): si el INSERT no
  *      devolvió fila, el UPDATE del saldo no toca nada.
  */
-export async function asegurarMonederoIa(raiz: Pick<ShopRaiz, "rootId" | "rootActiva">): Promise<MonederoIa | null> {
-  const rootId = raiz.rootId;
-  if (!rootId) return null;
-  await prisma.$executeRaw`
-    INSERT INTO "barber_ia_wallets" ("barbershopId") VALUES (${rootId})
-    ON CONFLICT ("barbershopId") DO NOTHING`;
-  let w = await leerMonederoIa(rootId);
-  if (w && !w.giftGrantedAt && raiz.rootActiva) {
-    await darRegaloInicial(rootId);
-    w = await leerMonederoIa(rootId);
-  }
-  return w;
-}
-
-/** Abona el regalo si nunca se dio. Devuelve true si lo abonó esta llamada. */
 export async function darRegaloInicial(rootId: string): Promise<boolean> {
   if (!rootId) return false;
-  return prisma.$transaction(async (tx) => {
+  return baseSaldoIa().$transaction(async (tx) => {
     const marcado = await tx.$queryRaw<Array<{ barbershopId: string }>>`
       UPDATE "barber_ia_wallets" SET "giftGrantedAt" = now(), "updatedAt" = now()
        WHERE "barbershopId" = ${rootId} AND "giftGrantedAt" IS NULL
@@ -249,8 +271,8 @@ export async function darRegaloInicial(rootId: string): Promise<boolean> {
 }
 
 /** Centavos reservados por llamadas en curso (las caducadas no cuentan). */
-async function reservadoVivo(rootId: string, db: Db = prisma): Promise<number> {
-  const rows = await db.$queryRaw<Array<{ s: bigint | number | null }>>`
+export async function reservadoVivo(rootId: string, db: SaldoSql = baseSaldoIa()): Promise<number> {
+  const rows = await db.$queryRaw<Array<{ s: bigint | number | string | null }>>`
     SELECT COALESCE(SUM("amountCents"), 0) AS "s" FROM "barber_ia_holds"
      WHERE "barbershopId" = ${rootId} AND "expiresAt" > now()`;
   return Number(rows[0]?.s ?? 0) || 0;
@@ -266,15 +288,14 @@ async function reservadoVivo(rootId: string, db: Db = prisma): Promise<number> {
  */
 async function topeDiarioAlcanzado(sedeId: string, timezone: string): Promise<boolean> {
   try {
-    const [cfg, uso] = await Promise.all([
-      prisma.barberBotSettings.findUnique({ where: { barbershopId: sedeId }, select: { settings: true } }),
-      prisma.barberBotUsage.findUnique({
-        where: { barbershopId_day: { barbershopId: sedeId, day: barberTodayISO(timezone) } },
-        select: { spentMicros: true },
-      }),
-    ]);
-    const cap = Math.max(0, Number(normalizeBotSettings(cfg?.settings ?? {}).aiDailyCapMxn) || 0) * MICROS_PER_MXN;
-    const gastado = uso ? Number(uso.spentMicros) || 0 : 0;
+    const db = baseSaldoIa();
+    const dia = barberTodayISO(timezone);
+    const cfg = await db.$queryRaw<Array<{ settings: unknown }>>`
+      SELECT "settings" FROM "barber_bot_settings" WHERE "barbershopId" = ${sedeId}`;
+    const uso = await db.$queryRaw<Array<{ spentMicros: bigint | number | string }>>`
+      SELECT "spentMicros" FROM "barber_bot_usage" WHERE "barbershopId" = ${sedeId} AND "day" = ${dia}`;
+    const cap = Math.max(0, Number(normalizeBotSettings(cfg[0]?.settings ?? {}).aiDailyCapMxn) || 0) * MICROS_PER_MXN;
+    const gastado = uso[0] ? Number(uso[0].spentMicros) || 0 : 0;
     return cap <= 0 || gastado >= cap;
   } catch {
     return true;
@@ -298,7 +319,8 @@ export async function barberIaDisponible(
     if (!raiz) return { ok: false, motivo: "apagada" };
     const w = await asegurarMonederoIa(raiz);
     if (!w) return { ok: false, motivo: "sin_saldo" };
-    const [reservado, tope] = await Promise.all([reservadoVivo(raiz.rootId), topeDiarioAlcanzado(raiz.sedeId, raiz.timezone)]);
+    const reservado = await reservadoVivo(raiz.rootId);
+    const tope = await topeDiarioAlcanzado(raiz.sedeId, raiz.timezone);
     const d = decidirDisponible({ monedero: w, reservadoCents: reservado, topeAlcanzado: tope });
     return d.motivo ? { ok: d.ok, motivo: d.motivo } : { ok: d.ok };
   } catch (e) {
@@ -338,7 +360,7 @@ export async function reservarIaBarber(args: {
     if (!raiz) return null;
     const w0 = await asegurarMonederoIa(raiz);
     if (!w0) return null;
-    return await prisma.$transaction(async (tx) => {
+    return await baseSaldoIa().$transaction(async (tx) => {
       // Candado y lectura en DOS sentencias (FOR UPDATE + JOIN ve la foto vieja).
       const w = await leerMonederoIa(raiz.rootId, tx, true);
       if (!w) return null;
@@ -362,7 +384,7 @@ export async function reservarIaBarber(args: {
 export async function liberarReservaIaBarber(reserva: ReservaIaBarber | null | undefined): Promise<void> {
   if (!reserva?.id || !reserva.rootId) return;
   try {
-    await prisma.$executeRaw`
+    await baseSaldoIa().$executeRaw`
       DELETE FROM "barber_ia_holds" WHERE "id" = ${reserva.id} AND "barbershopId" = ${reserva.rootId}`;
   } catch (e) {
     console.error("[barber/saldo-ia] no se pudo soltar la reserva; caduca sola:", e instanceof Error ? e.message : e);
@@ -373,8 +395,8 @@ export async function liberarReservaIaBarber(reserva: ReservaIaBarber | null | u
  * Cobra lo que YA costó una llamada (respuesta con IA o nota de voz).
  *
  *   · Idempotente por `referencia` (por barbería raíz): el mismo mensaje
- *     reintentado no cobra dos veces (índice único parcial + comprobación
- *     bajo el candado).
+ *     reintentado no cobra dos veces (comprobación bajo el candado + índice
+ *     único parcial en la base).
  *   · El saldo NUNCA queda negativo: se cobra hasta donde alcance y lo que
  *     faltó queda apuntado en metadata.noCobradoCents.
  *   · Sin SQL: no hace nada y devuelve { ok: true } (todo como hoy).
@@ -403,14 +425,14 @@ export async function cobrarIaBarber(args: {
       return w ? { ok: true, saldoMxn: centavosAMxn(w.balanceCents) } : { ok: true };
     }
     await asegurarMonederoIa(raiz);
-    const r = await prisma.$transaction(async (tx) => {
+    const r = await baseSaldoIa().$transaction(async (tx) => {
       const w = await leerMonederoIa(raiz.rootId, tx, true);
       if (!w) return null;
       const ya = await tx.$queryRaw<Array<{ id: string }>>`
         SELECT "id" FROM "barber_ia_wallet_tx"
          WHERE "barbershopId" = ${raiz.rootId} AND "type" = 'CHARGE' AND "reference" = ${referencia}
          LIMIT 1`;
-      if (ya.length > 0) return { saldo: w.balanceCents, nuevo: false, w };
+      if (ya.length > 0) return { saldo: w.balanceCents, nuevo: false };
       const reparto = repartirCobro(w.balanceCents, costo);
       const metadata = JSON.stringify({ costoCents: costo, noCobradoCents: reparto.noCobradoCents });
       const ins = await tx.$queryRaw<Array<{ id: string }>>`
@@ -420,7 +442,7 @@ export async function cobrarIaBarber(args: {
                 ${-reparto.cobradoCents}, ${reparto.saldoDespuesCents}, ${referencia}, ${metadata}::jsonb)
         ON CONFLICT DO NOTHING
         RETURNING "id"`;
-      if (ins.length === 0) return { saldo: w.balanceCents, nuevo: false, w };
+      if (ins.length === 0) return { saldo: w.balanceCents, nuevo: false };
       await tx.$executeRaw`
         UPDATE "barber_ia_wallets" SET "balanceCents" = ${reparto.saldoDespuesCents}, "updatedAt" = now()
          WHERE "barbershopId" = ${raiz.rootId}`;
@@ -431,7 +453,7 @@ export async function cobrarIaBarber(args: {
           noCobradoCents: reparto.noCobradoCents,
         });
       }
-      return { saldo: reparto.saldoDespuesCents, nuevo: true, w: { ...w, balanceCents: reparto.saldoDespuesCents } };
+      return { saldo: reparto.saldoDespuesCents, nuevo: true };
     });
     if (!r) return { ok: false };
     if (r.nuevo) void trasCobro(raiz.rootId);
@@ -445,12 +467,19 @@ export async function cobrarIaBarber(args: {
   }
 }
 
+/** Solo pruebas: qué hacer tras un cobro (por omisión, la auto-recarga). */
+let ganchoTrasCobro: ((rootId: string) => Promise<void>) | null = null;
+export function __ganchoTrasCobroSaldoIa(fn: ((rootId: string) => Promise<void>) | null): void {
+  ganchoTrasCobro = fn;
+}
+
 /**
  * Tras un cobro: auto-recarga si quedó bajo el umbral (best-effort, fuera de
  * la transacción). Import perezoso para no cargar Stripe en cada turno.
  */
 async function trasCobro(rootId: string): Promise<void> {
   try {
+    if (ganchoTrasCobro) return await ganchoTrasCobro(rootId);
     const mod = await import("@/lib/barber/saldo-ia-recarga");
     await mod.dispararAutoRecargaSiToca(rootId);
   } catch (e) {
@@ -458,5 +487,114 @@ async function trasCobro(rootId: string): Promise<void> {
   }
 }
 
-export { decidirDisponible };
-export type { ShopRaiz };
+/* ═══════════════════════ ABONOS (todas las vías) ═══════════════════════ */
+
+export type FuenteAbono = "STRIPE" | "MERCADOPAGO" | "SPEI" | "ADMIN";
+
+/**
+ * ABONA una recarga pagada. Es el ÚNICO camino por el que entra dinero
+ * (Stripe por checkout, auto-recarga, confirmación al volver; Mercado Pago;
+ * SPEI confirmado; ajuste a favor del admin), e IDEMPOTENTE por
+ * (fuente, referencia): referencia = payment_intent de Stripe, id del pago de
+ * Mercado Pago, id del aviso SPEI. Dos entregas del mismo pago —el webhook
+ * repetido, el webhook y la vuelta del navegador, el cobro inline y el
+ * webhook— abonan UNA vez:
+ *   · bajo el candado del monedero (FOR UPDATE) se mira si ya existe el
+ *     asiento TOPUP con esa referencia;
+ *   · el INSERT lleva ON CONFLICT DO NOTHING contra el índice único parcial
+ *     (source, reference) WHERE type = 'TOPUP', y el saldo solo se toca si
+ *     el INSERT devolvió fila.
+ * Con `topupId`, la recarga en curso pasa a PAID en la misma transacción
+ * (solo si es de esa barbería).
+ */
+export async function abonarSaldoIa(args: {
+  rootId: string;
+  cents: number;
+  fuente: FuenteAbono;
+  referencia: string;
+  topupId?: string | null;
+  metadata?: Record<string, unknown>;
+  createdByUserId?: string | null;
+}): Promise<{ abonado: boolean; saldoCents?: number }> {
+  const cents = Math.floor(Number(args.cents));
+  const referencia = limpiarReferencia(args.referencia);
+  if (!args.rootId || !Number.isFinite(cents) || cents <= 0 || !referencia) return { abonado: false };
+  if (!(await saldoIaListo())) throw new Error("Saldo IA sin activar (falta sql/barber_saldo_ia.sql)");
+  const db = baseSaldoIa();
+  await db.$executeRaw`
+    INSERT INTO "barber_ia_wallets" ("barbershopId") VALUES (${args.rootId})
+    ON CONFLICT ("barbershopId") DO NOTHING`;
+  const tipo = args.fuente === "ADMIN" ? "ADJUST" : "TOPUP";
+  return db.$transaction(async (tx) => {
+    const w = await leerMonederoIa(args.rootId, tx, true);
+    if (!w) return { abonado: false };
+    const ya = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT "id" FROM "barber_ia_wallet_tx"
+       WHERE "type" = ${tipo} AND "source" = ${args.fuente} AND "reference" = ${referencia}
+         AND (${tipo} = 'TOPUP' OR "barbershopId" = ${args.rootId})
+       LIMIT 1`;
+    if (ya.length > 0) return { abonado: false, saldoCents: w.balanceCents };
+    const despues = w.balanceCents + cents;
+    const metadata = JSON.stringify(args.metadata ?? {});
+    const ins = await tx.$queryRaw<Array<{ id: string }>>`
+      INSERT INTO "barber_ia_wallet_tx"
+        ("id", "barbershopId", "sedeId", "type", "source", "amountCents", "balanceAfterCents", "reference", "metadata", "createdByUserId")
+      VALUES (${randomUUID()}, ${args.rootId}, ${args.rootId}, ${tipo}, ${args.fuente}, ${cents}, ${despues},
+              ${referencia}, ${metadata}::jsonb, ${args.createdByUserId ?? null})
+      ON CONFLICT DO NOTHING
+      RETURNING "id"`;
+    if (ins.length === 0) return { abonado: false, saldoCents: w.balanceCents };
+    // Con dinero nuevo: se rearma la auto-recarga y, si ya no está bajo, el aviso.
+    await tx.$executeRaw`
+      UPDATE "barber_ia_wallets"
+         SET "balanceCents" = ${despues},
+             "autoRechargeFailures" = 0,
+             "autoRechargeLastError" = NULL,
+             "lowBalanceNotifiedAt" = CASE WHEN ${despues} >= "lowBalanceCents" THEN NULL ELSE "lowBalanceNotifiedAt" END,
+             "updatedAt" = now()
+       WHERE "barbershopId" = ${args.rootId}`;
+    if (args.topupId) {
+      await tx.$executeRaw`
+        UPDATE "barber_ia_topups"
+           SET "status" = 'PAID', "paidAt" = now(), "paymentRef" = ${referencia}, "updatedAt" = now()
+         WHERE "id" = ${args.topupId} AND "barbershopId" = ${args.rootId} AND "status" <> 'PAID'`;
+    }
+    return { abonado: true, saldoCents: despues };
+  });
+}
+
+/**
+ * Descuento a mano del admin (ajuste negativo). Nunca deja el saldo bajo 0:
+ * si piden quitar más de lo que hay, se rechaza (no se recorta en silencio).
+ * Idempotente por `referencia` (la clave del formulario).
+ */
+export async function descontarSaldoIa(args: {
+  rootId: string;
+  cents: number;
+  referencia: string;
+  metadata?: Record<string, unknown>;
+  createdByUserId?: string | null;
+}): Promise<{ ok: boolean; motivo?: "insuficiente" | "repetido" | "invalido"; saldoCents?: number }> {
+  const cents = Math.floor(Number(args.cents));
+  const referencia = limpiarReferencia(args.referencia);
+  if (!args.rootId || !Number.isFinite(cents) || cents <= 0 || !referencia) return { ok: false, motivo: "invalido" };
+  if (!(await saldoIaListo())) throw new Error("Saldo IA sin activar (falta sql/barber_saldo_ia.sql)");
+  return baseSaldoIa().$transaction(async (tx) => {
+    const w = await leerMonederoIa(args.rootId, tx, true);
+    if (!w) return { ok: false, motivo: "insuficiente" as const };
+    if (w.balanceCents < cents) return { ok: false, motivo: "insuficiente" as const, saldoCents: w.balanceCents };
+    const despues = w.balanceCents - cents;
+    const ins = await tx.$queryRaw<Array<{ id: string }>>`
+      INSERT INTO "barber_ia_wallet_tx"
+        ("id", "barbershopId", "sedeId", "type", "source", "amountCents", "balanceAfterCents", "reference", "metadata", "createdByUserId")
+      VALUES (${randomUUID()}, ${args.rootId}, ${args.rootId}, 'ADJUST', 'ADMIN', ${-cents}, ${despues},
+              ${referencia}, ${JSON.stringify(args.metadata ?? {})}::jsonb, ${args.createdByUserId ?? null})
+      ON CONFLICT DO NOTHING
+      RETURNING "id"`;
+    if (ins.length === 0) return { ok: false, motivo: "repetido" as const, saldoCents: w.balanceCents };
+    await tx.$executeRaw`
+      UPDATE "barber_ia_wallets" SET "balanceCents" = ${despues}, "updatedAt" = now()
+       WHERE "barbershopId" = ${args.rootId}`;
+    return { ok: true, saldoCents: despues };
+  });
+}

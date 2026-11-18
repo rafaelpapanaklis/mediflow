@@ -153,9 +153,9 @@ export const REGALO_REFERENCIA = "regalo-inicial";
 /** Vida de una reserva que nadie soltó (copia de RESERVA_TTL_MS del dental). */
 export const RESERVA_TTL_MS = 3 * 60 * 1000;
 
-/** Recarga: mínimo y máximo por operación (centavos). Como el dental (recargas.ts). */
-export const RECARGA_MIN_CENTS = 10_000; // $100
-export const RECARGA_MAX_CENTS = 1_000_000; // $10,000
+/** Recarga: mínimo y máximo por operación (centavos). Los de Stripe del dental (MIN/MAX_TOPUP_CENTS de src/lib/ai-billing/recharge.ts). */
+export const RECARGA_MIN_CENTS = 5_000; // $50
+export const RECARGA_MAX_CENTS = 2_000_000; // $20,000
 /** Montos sugeridos en la pantalla (centavos). */
 export const RECARGA_SUGERIDAS_CENTS = [10_000, 20_000, 50_000, 100_000] as const;
 
