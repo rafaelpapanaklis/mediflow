@@ -26,6 +26,7 @@
     "suscripcion": "Subscription",
     "configuracion": "Settings",
     "afiliados": "Partners",
+    "saldo-ia": "AI balance",
     "soporte": "Support"
   },
   "navSections": {
@@ -85,6 +86,7 @@
     "mensajes": "Your WhatsApp chats with clients: read, reply and decide who handles each one.",
     "whatsapp": "Your WhatsApp connection, templates and campaigns; the bot that books for you.",
     "campanas": "Bring back the ones who stopped coming, wish happy birthdays and flag memberships about to end.",
+    "saldo-ia": "What your WhatsApp bot spends on AI: top-ups, usage and auto top-up.",
     "suscripcion": "Your DaleControl Barber plan: what it includes and how to pay for it.",
     "configuracion": "Your barbershop data: hours, address, logo and team access."
   },

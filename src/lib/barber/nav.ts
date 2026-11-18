@@ -36,6 +36,7 @@ export function filterBarberNav(
     // ahí a cambiar su propia contraseña (la página le enseña solo eso).
     if (item.key === "configuracion") return true;
     if (item.featureKey && features[item.featureKey] !== true) return false;
+    if (item.roles && !item.roles.includes(permUser.role)) return false;
     if (item.permission && !hasBarberPermission(permUser, item.permission as BarberPermissionKey)) return false;
     if (item.anyPermission && !item.anyPermission.some((k) => hasBarberPermission(permUser, k as BarberPermissionKey))) {
       return false;

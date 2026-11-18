@@ -1,0 +1,111 @@
+{
+  "title": "Saldo IA",
+  "subtitle": "Tu bot de WhatsApp gasta de aquí cuando contesta con IA o transcribe una nota de voz. Agendar, reagendar, cancelar y las preguntas frecuentes son gratis.",
+  "back": "WhatsApp",
+  "notReady": "El Saldo IA todavía no está activado en tu cuenta. Mientras tanto tu bot funciona como siempre, con su tope diario.",
+  "suspended": "DaleControl pausó el Saldo IA de tu barbería. El bot sigue agendando y contestando las preguntas frecuentes; lo demás lo pasa a tu equipo. Escríbenos a soporte.",
+  "low": "Tu saldo está bajo. Cuando se acabe, el bot sigue agendando y contestando las preguntas frecuentes, pero lo demás lo pasa a tu equipo.",
+  "autoStopped": "La recarga automática se detuvo: tu tarjeta falló {count} veces seguidas. Revisa la tarjeta o cámbiala y vuelve a activarla.",
+  "returns": {
+    "ok": "¡Listo! Tu recarga se abonó.",
+    "pending": "Recibimos tu pago; el saldo aparece en cuanto el banco lo confirme.",
+    "cancelled": "Cancelaste el pago. No se cobró nada.",
+    "error": "El pago no se completó. No se cobró nada.",
+    "card": "Tarjeta guardada para la recarga automática.",
+    "cardCancelled": "No se guardó ninguna tarjeta."
+  },
+  "balance": {
+    "title": "Tu saldo",
+    "gift": "Incluye {amount} de regalo de bienvenida.",
+    "giftPending": "Cuando tu suscripción esté activa te regalamos {amount} para empezar.",
+    "empty": "Sin saldo, el bot sigue agendando y contestando las preguntas frecuentes; lo demás lo pasa a tu equipo con aviso.",
+    "shared": "Todas tus sedes gastan de este mismo saldo."
+  },
+  "topup": {
+    "title": "Recargar",
+    "amountLabel": "Monto",
+    "other": "Otro monto (pesos)",
+    "limits": "De {min} a {max}.",
+    "card": "Pagar con tarjeta",
+    "mp": "Pagar con Mercado Pago",
+    "spei": "Transferencia SPEI",
+    "noMethods": "Todavía no hay forma de pago en línea disponible. Escríbenos a soporte para recargar.",
+    "redirecting": "Abriendo el pago…",
+    "invalid": "Escribe un monto entre {min} y {max}."
+  },
+  "spei": {
+    "title": "Transferencia SPEI",
+    "intro": "Transfiere el monto exacto a esta cuenta y avísanos con la clave de rastreo. Abonamos tu saldo cuando confirmemos el depósito, normalmente el mismo día hábil.",
+    "beneficiary": "Beneficiario",
+    "bank": "Banco",
+    "clabe": "CLABE",
+    "reference": "Concepto",
+    "trackingLabel": "Clave de rastreo o referencia",
+    "send": "Ya transferí {amount}",
+    "sent": "Recibimos tu aviso. Te avisamos al abonar tu saldo.",
+    "cancel": "Cerrar"
+  },
+  "auto": {
+    "title": "Recarga automática",
+    "hint": "Cuando el saldo baje del mínimo, cobramos a tu tarjeta guardada para que el bot nunca se quede sin saldo.",
+    "card": "Tarjeta {brand} terminada en {last4}",
+    "noCard": "No tienes tarjeta guardada. Se guarda al pagar una recarga con tarjeta, o aquí:",
+    "saveCard": "Guardar tarjeta",
+    "changeCard": "Cambiar tarjeta",
+    "removeCard": "Quitar tarjeta",
+    "removeConfirm": "¿Quitar la tarjeta? La recarga automática se apaga.",
+    "switch": "Recargar automáticamente",
+    "switchOn": "Activada",
+    "switchOff": "Apagada",
+    "amountLabel": "Recargar (pesos)",
+    "thresholdLabel": "Cuando el saldo baje de (pesos)",
+    "lastError": "Último intento: {error}"
+  },
+  "alert": {
+    "title": "Aviso de saldo bajo",
+    "hint": "Te mandamos un correo una vez cuando el saldo baje de esta cantidad. Pon 0 para no recibirlo.",
+    "label": "Avisarme debajo de (pesos)"
+  },
+  "save": "Guardar",
+  "saving": "Guardando…",
+  "saved": "Guardado",
+  "usage": {
+    "title": "Consumo de los últimos {days} días",
+    "total": "Total gastado",
+    "empty": "Todavía no hay consumo. El bot solo gasta cuando contesta con IA o transcribe una nota de voz.",
+    "times": "{count} veces",
+    "byBranch": "Por sede",
+    "byDay": "Por día",
+    "notCharged": "{amount} no se cobraron porque el saldo no alcanzó."
+  },
+  "concept": {
+    "bot_respuesta": "Respuestas con IA",
+    "bot_nota_voz": "Notas de voz transcritas"
+  },
+  "history": {
+    "topups": "Recargas",
+    "topupsEmpty": "Aún no has recargado.",
+    "moves": "Movimientos",
+    "movesEmpty": "Sin movimientos todavía."
+  },
+  "via": {
+    "STRIPE": "Tarjeta",
+    "STRIPE_AUTO": "Recarga automática",
+    "MERCADOPAGO": "Mercado Pago",
+    "SPEI": "SPEI",
+    "GIFT": "Regalo de bienvenida",
+    "ADMIN": "Ajuste de DaleControl",
+    "USAGE": "Consumo"
+  },
+  "status": {
+    "PENDING": "En revisión",
+    "PAID": "Abonada",
+    "FAILED": "Falló",
+    "CANCELED": "Rechazada"
+  },
+  "errors": {
+    "load": "No se pudo cargar tu saldo. Recarga la página.",
+    "onlyOwner": "Solo el Dueño de la barbería puede ver y recargar el Saldo IA.",
+    "planLocked": "El Saldo IA es para el bot con IA, que viene en el plan Profesional."
+  }
+}

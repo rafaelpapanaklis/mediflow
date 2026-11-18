@@ -69,6 +69,8 @@ import agendaplusEs from "./agendaplus.es.json"; // precio por barbero, citas qu
 import agendaplusEn from "./agendaplus.en.json";
 import automaticosEs from "./automaticos.es.json"; // mensajes automáticos: reseña, ya te toca, cumpleaños (ws6-t4)
 import automaticosEn from "./automaticos.en.json";
+import saldoiaEs from "./saldoia.es.json"; // Saldo IA del bot (ws6-t8)
+import saldoiaEn from "./saldoia.en.json";
 
 const ES: Dictionary = {
   barber: {
@@ -99,6 +101,7 @@ const ES: Dictionary = {
     espera: esperaEs as unknown as Dictionary,
     agendaplus: agendaplusEs as unknown as Dictionary,
     automaticos: automaticosEs as unknown as Dictionary,
+    saldoIa: saldoiaEs as unknown as Dictionary,
   },
 };
 
@@ -131,6 +134,7 @@ const EN: Dictionary = {
     espera: esperaEn as unknown as Dictionary,
     agendaplus: agendaplusEn as unknown as Dictionary,
     automaticos: automaticosEn as unknown as Dictionary,
+    saldoIa: saldoiaEn as unknown as Dictionary,
   },
 };
 

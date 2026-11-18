@@ -317,6 +317,7 @@ export const BARBER_NAV_ICON: Record<string, BarberIconName> = {
   whatsapp: "globo",
   campanas: "megafono",
   suscripcion: "tarjeta",
+  "saldo-ia": "cartera",
   configuracion: "ajustes",
   afiliados: "socios",
   soporte: "salvavidas",

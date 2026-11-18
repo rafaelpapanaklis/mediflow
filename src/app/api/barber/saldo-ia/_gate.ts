@@ -2,14 +2,15 @@
 // Candado de las rutas del Saldo IA de barber (ws6-t8): SOLO el Dueño.
 //
 //   · sesión de barber (getBarberContext) y barbería activa;
-//   · rol OWNER (Rafael: «Saldo IA solo Dueño») — no basta un permiso
-//     delegado: aquí se mete la tarjeta y se gasta dinero de la matriz;
+//   · rol OWNER (Rafael: «Saldo IA solo Dueño») además de billing.manage —
+//     no basta un permiso delegado: aquí se mete la tarjeta y se gasta
+//     dinero de la matriz;
 //   · suscripción pagada y plan con el bot (whatsappBot), igual que el menú;
 //   · la RAÍZ (dueña del monedero) sale de la sesión: parentId ?? sede.
 //     Nada de esto se lee del body.
 // ═══════════════════════════════════════════════════════════════════════
 import { NextResponse } from "next/server";
-import { getBarberContext, type BarberContext } from "@/lib/barber-auth";
+import { getBarberContext, hasBarberPermission, type BarberContext } from "@/lib/barber-auth";
 import { hasBarberPaidAccess } from "@/lib/barber/paid-access";
 import { getBarberPlan } from "@/lib/barber/plans";
 import { barberPlanHasFeature } from "@/lib/barber/plan-shared";
@@ -29,7 +30,10 @@ export async function abrirSaldoIa(): Promise<SaldoGate> {
   const ctx = await getBarberContext();
   if (!ctx) return { ok: false, response: jsonError("No autorizado", 401) };
   if (!ctx.barbershop.isActive) return { ok: false, response: jsonError("Esta barbería está desactivada.", 403) };
-  if (ctx.role !== "OWNER") {
+  // Rol Dueño Y el permiso del menú (billing.manage): lo mismo que pide la
+  // entrada «Saldo IA» y la página, para que nada se vea y luego dé 403.
+  const perm = { role: ctx.role, permissionsOverride: ctx.user.permissionsOverride };
+  if (ctx.role !== "OWNER" || !hasBarberPermission(perm, "billing.manage")) {
     return { ok: false, response: jsonError("Solo el Dueño de la barbería puede ver y recargar el Saldo IA.", 403, { code: "SOLO_DUENO" }) };
   }
   if (!(await hasBarberPaidAccess(ctx))) {
