@@ -83,7 +83,7 @@ export interface MotorCtx {
   t: string | null;
   /** Id de la cita que se mueve o cancela. */
   c: string | null;
-  /** Desplazamiento de la lista («ver más»). */
+  /** Periodo (millares: 1 mañana, 2 tarde, 3 noche) + desplazamiento de la lista («ver más»). */
   o: number;
 }
 
@@ -119,7 +119,8 @@ export function decodeId(id: unknown): { step: MotorStep; ctx: MotorCtx } | null
   if (t !== "-" && !/^\d{4}$/.test(t)) return null;
   if (c !== "-" && !SAFE_ID.test(c)) return null;
   const offset = Number(o);
-  if (!Number.isInteger(offset) || offset < 0 || offset > 200) return null;
+  // o = periodo*1000 + desplazamiento (periodo 0 = sin elegir, 1-3 = mañana/tarde/noche)
+  if (!Number.isInteger(offset) || offset < 0 || offset > 3999 || offset % 1000 > 200) return null;
   let time: string | null = null;
   if (t !== "-") {
     const hh = Number(t.slice(0, 2));
@@ -520,8 +521,12 @@ export function botInHours(
 }
 
 /** Texto por defecto del aviso fuera de horario. */
-export const DEFAULT_OFF_HOURS_REPLY =
-  "¡Hola! Ahorita no estamos en línea. En cuanto abramos te contestamos por aquí. 🙏 Si quieres, mientras tanto puedo ayudarte a agendar tu cita.";
+export function defaultOffHoursReply(canBook: boolean): string {
+  return (
+    "¡Hola! Ahorita no estamos en línea. En cuanto abramos te contestamos por aquí. 🙏" +
+    (canBook ? " Si quieres, mientras tanto puedo ayudarte a agendar tu cita: escríbeme «quiero una cita»." : "")
+  );
+}
 
 /* ── Formato en español ──────────────────────────────────────────────── */
 
@@ -581,12 +586,57 @@ export function paginate<T>(items: readonly T[], offset: number): { page: T[]; m
   return { page: items.slice(start, start + ROWS_PER_PAGE), more: true, next: start + ROWS_PER_PAGE };
 }
 
+export type DayPeriod = 1 | 2 | 3;
+
+const PERIOD_LABEL: Record<DayPeriod, string> = { 1: "🌅 Mañana", 2: "☀️ Tarde", 3: "🌙 Noche" };
+
+export function periodOfTime(hhmm: string): DayPeriod {
+  const h = Number(hhmm.slice(0, 2));
+  return h < 12 ? 1 : h < 18 ? 2 : 3;
+}
+
+export type HourPicker =
+  | { kind: "periods"; periods: { period: DayPeriod; label: string; description: string }[] }
+  | { kind: "rows"; page: string[]; more: boolean; nextO: number };
+
 /**
- * Horas que se enseñan: si caben (≤ 10) todas; si no, una muestra repartida
- * por el día (las demás se piden con «Ver más» o escribiendo la hora).
+ * Qué se le enseña de las horas libres. Con 9 o menos: todas. Con más (la
+ * rejilla de 15 min da ~40 al día): primero «mañana / tarde / noche» (solo los
+ * periodos que tienen lugar) y dentro del periodo, la lista con «Ver más».
+ * `o` = periodo × 1000 + desplazamiento.
  */
-export function pickSlots(times: readonly string[], offset: number): { page: string[]; more: boolean; next: number } {
-  return paginate(times, offset);
+export function hourPicker(times: readonly string[], o: number): HourPicker {
+  const period = Math.floor(o / 1000);
+  const offset = o % 1000;
+  let pool = [...times];
+  if (pool.length > ROWS_PER_PAGE) {
+    if (period === 0) {
+      const periods = ([1, 2, 3] as DayPeriod[])
+        .map((p) => ({ p, ts: pool.filter((t) => periodOfTime(t) === p) }))
+        .filter((x) => x.ts.length > 0);
+      if (periods.length > 1) {
+        return {
+          kind: "periods",
+          periods: periods.map((x) => ({
+            period: x.p,
+            label: PERIOD_LABEL[x.p],
+            description: `${humanTime(x.ts[0])} a ${humanTime(x.ts[x.ts.length - 1])}`,
+          })),
+        };
+      }
+    } else {
+      const inPeriod = pool.filter((t) => periodOfTime(t) === period);
+      if (inPeriod.length > 0) pool = inPeriod;
+    }
+  }
+  // Una rejilla de 15 min llena la lista de horas casi iguales: con más de 9 se
+  // enseñan las :00 y :30 (las demás se piden escribiendo la hora).
+  if (pool.length > ROWS_PER_PAGE) {
+    const thin = pool.filter((t) => t.endsWith(":00") || t.endsWith(":30"));
+    if (thin.length > 0) pool = thin;
+  }
+  const { page, more, next } = paginate(pool, offset);
+  return { kind: "rows", page, more, nextO: (period || 0) * 1000 + next };
 }
 
 /* ── Textos fijos ────────────────────────────────────────────────────── */

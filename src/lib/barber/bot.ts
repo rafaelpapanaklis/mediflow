@@ -6,7 +6,6 @@ import { sumMoneyBy } from "@/lib/barber/money";
 import { mxTenDigits } from "@/lib/phone-mx";
 import { getBarberPlan } from "@/lib/barber/plans";
 import { barberPlanHasFeature, isBarbershopSubscriptionActive } from "@/lib/barber/plan-shared";
-import { canTransition } from "@/lib/barber/types";
 import { getBarberWaQuota } from "@/lib/barber/whatsapp";
 import { isTiendaGateOk, loadTienda, resolveTienda } from "@/lib/barber/tienda";
 import { tiendaAceptaMercadoPago } from "@/lib/barber/mercadopago";
@@ -19,64 +18,49 @@ import {
   type BotStoreProduct,
 } from "@/lib/barber/bot-productos-core";
 import {
-  BARBER_WA_CHANGE_NOTICE_HOURS,
-  barberLateChangeReply,
-  barberTooLateToChange,
-} from "@/lib/barber/whatsapp-core";
-import {
-  isBarberOverlapError,
-  pendingReminderInvalidationWhere,
-  reminderInvalidationData,
-} from "@/lib/barber/agenda";
-import {
-  createPublicBooking,
-  getFreeBarbersByTime,
-  getOpenDays,
-  getPublicSlots,
-  loadBookingDurations,
-} from "@/lib/barber/booking";
-import {
-  BARBER_BUSY_STATUSES,
-  BARBER_MAX_DAYS_AHEAD,
-  BARBER_MIN_LEAD_MIN,
-  advisoryLockKey,
-  addIsoDays,
-  barberNowMinutes,
   barberTodayISO,
   barberTzLocalToUtc,
   getBarberTzParts,
-  isValidIsoDate,
-  parseHhMm,
   shortReference,
 } from "@/lib/barber/booking-core";
 import {
   DEFAULT_BARBER_BOT_SETTINGS,
   asksForHuman,
   autoPauseReason,
-  botAnswersNow,
   botModelRequestExtras,
   botPauseExpired,
   botTurnCostMicros,
   botVoiceCostMicros,
   microsToMxn,
-  normalizeBotOptions,
   normalizeBotSettings,
   quotaIsTight,
   BARBER_BOT_DEFAULT_MODEL,
-  BARBER_BOT_OPTIONS_MAX,
   BARBER_BOT_PAUSE_MS,
   BARBER_BOT_PAUSE_OFF_HOURS,
   BARBER_BOT_USD_MXN_FALLBACK,
   MICROS_PER_MXN,
   type BarberBotBooking,
-  type BarberBotOption,
   type BarberBotPanelState,
   type BarberBotPause,
   type BarberBotSettings,
   type BarberBotSkipReason,
   type BarberBotSpend,
 } from "@/lib/barber/bot-core";
-import { sincronizarCitaGoogleEnSegundoPlano } from "@/lib/barber/google-calendar";
+import {
+  MOTOR_TEXT,
+  botInHours,
+  defaultOffHoursReply,
+  humanDate as motorHumanDate,
+  humanTime as motorHumanTime,
+  isMotorId,
+  money as motorMoney,
+  weekdayName,
+  type MotorChoice,
+  type MotorEffects,
+  type ShopScheduleRow,
+} from "@/lib/barber/bot-motor-core";
+import { runMotor, runMotorFlow, type MotorInput, type MotorOutput } from "@/lib/barber/bot-motor";
+import { barberIaDisponible, cobrarIaBarber } from "@/lib/barber/saldo-ia";
 
 export * from "@/lib/barber/bot-core";
 
@@ -530,15 +514,6 @@ interface BotBarberRow {
   name: string;
 }
 
-interface BotAppointmentRow {
-  id: string;
-  startAt: Date;
-  endAt: Date;
-  status: string;
-  barberName: string | null;
-  services: string[];
-}
-
 interface BotClientInfo {
   id: string | null;
   name: string | null;
@@ -746,65 +721,7 @@ async function loadClientInfo(
   };
 }
 
-async function loadUpcoming(
-  barbershopId: string,
-  phone: string,
-): Promise<BotAppointmentRow[]> {
-  const rows = await prisma.barberAppointment.findMany({
-    where: {
-      barbershopId,
-      // El teléfono de la cita O el de la ficha: una cita creada en el panel
-      // antes de que al cliente le corrigieran el número sigue siendo suya.
-      OR: [{ clientPhone: phone }, { client: { phone } }],
-      startAt: { gte: new Date() },
-      status: { in: ["PENDING", "CONFIRMED"] },
-    },
-    orderBy: { startAt: "asc" },
-    take: 5,
-    select: {
-      id: true,
-      startAt: true,
-      endAt: true,
-      status: true,
-      barber: { select: { name: true, nickname: true } },
-      services: { select: { service: { select: { name: true } } } },
-    },
-  });
-  return rows.map((r) => ({
-    id: r.id,
-    startAt: r.startAt,
-    endAt: r.endAt,
-    status: r.status,
-    barberName: r.barber ? r.barber.nickname || r.barber.name : null,
-    services: r.services.map((s) => s.service?.name ?? "").filter(Boolean),
-  }));
-}
-
 /* ── Formato de fechas en español ──────────────────────────────────── */
-
-const WEEKDAYS_ES = [
-  "domingo",
-  "lunes",
-  "martes",
-  "miércoles",
-  "jueves",
-  "viernes",
-  "sábado",
-];
-const MONTHS_ES = [
-  "enero",
-  "febrero",
-  "marzo",
-  "abril",
-  "mayo",
-  "junio",
-  "julio",
-  "agosto",
-  "septiembre",
-  "octubre",
-  "noviembre",
-  "diciembre",
-];
 
 function isoWeekday(dateISO: string): number {
   const [y, m, d] = dateISO.split("-").map(Number);
@@ -812,26 +729,12 @@ function isoWeekday(dateISO: string): number {
 }
 
 /** "sábado 30 de agosto" — como lo diría una persona. */
-export function humanDate(dateISO: string): string {
-  const [y, m, d] = dateISO.split("-").map(Number);
-  if (!y || !m || !d) return dateISO;
-  return `${WEEKDAYS_ES[isoWeekday(dateISO)]} ${d} de ${MONTHS_ES[m - 1]}`;
-}
+export const humanDate = motorHumanDate;
 
 /** 14:30 → "2:30 pm". La gente no lee horarios de 24 h en un chat. */
-export function humanTime(hhmmValue: string): string {
-  const min = parseHhMm(hhmmValue);
-  if (min === null) return hhmmValue;
-  const h24 = Math.floor(min / 60);
-  const m = min % 60;
-  const suffix = h24 < 12 ? "am" : "pm";
-  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
-  return m === 0 ? `${h12} ${suffix}` : `${h12}:${String(m).padStart(2, "0")} ${suffix}`;
-}
+export const humanTime = motorHumanTime;
 
-function money(value: number): string {
-  return `$${Math.round(value)}`;
-}
+const money = motorMoney;
 
 /* ═══════════════════════════════════════════════════════════════════════
    HERRAMIENTAS — lo ÚNICO con lo que el modelo toca el mundo real.
@@ -871,9 +774,8 @@ export interface BotEffects {
    * alguien» con la cita ya creada.
    */
   summary: string[];
-  /** Respuesta que el modelo cerró con responder_con_opciones. */
-  finalText: string | null;
-  finalOptions: BarberBotOption[];
+  /** El modelo pidió que el motor sin IA tome el turno (iniciar_flujo). */
+  flow: "agendar" | "reagendar" | "cancelar" | "mis_citas" | null;
 }
 
 interface ToolDef {
@@ -886,100 +788,37 @@ function toolDefs(settings: BarberBotSettings, hasStore = false): ToolDef[] {
   const defs: ToolDef[] = [];
   const a = settings.abilities;
 
-  // Es la ÚNICA fuente de los ids de servicio que `agendar` exige: se declara
-  // también con «precios» apagado (si no, apagar ese interruptor dejaba al bot
-  // sin poder agendar a nadie). Con «precios» apagado NO trae el precio.
+  // Informativa: servicios y precios reales. Con «precios» apagado no trae el
+  // precio. (Agendar, mover y cancelar YA NO son herramientas del modelo: las
+  // hace el motor sin IA, con botones y listas. El modelo solo cede el turno
+  // con iniciar_flujo.)
   if (a.precios || a.agendar) {
     defs.push({
       name: "listar_servicios",
       description: a.precios
         ? "Servicios que ofrece la barbería con su precio real y su duración. " +
           "Úsala SIEMPRE antes de decir un precio: nunca los inventes ni los recuerdes de otra conversación."
-        : "Servicios que ofrece la barbería, con su id y su duración (sin precios: no los des). " +
-          "Úsala para saber qué servicio quiere el cliente antes de buscar horarios.",
+        : "Servicios que ofrece la barbería y su duración (sin precios: no los des).",
       input_schema: { type: "object", properties: {}, required: [] },
     });
   }
 
-  if (a.agendar) {
+  const flows: string[] = [];
+  if (a.agendar) flows.push("agendar");
+  if (a.reagendar) flows.push("reagendar");
+  if (a.cancelar) flows.push("cancelar");
+  if (a.agendar || a.cancelar || a.reagendar) flows.push("mis_citas");
+  if (flows.length > 0) {
     defs.push({
-      name: "buscar_horarios",
+      name: "iniciar_flujo",
       description:
-        "Horarios REALMENTE libres de un día. Es la ÚNICA fuente de horarios: " +
-        "no ofrezcas ninguna hora que no venga de aquí. Si el día no tiene nada, " +
-        "la respuesta trae los siguientes días con lugar.",
+        "Cede el turno al sistema de citas de la barbería (con botones y listas). Úsala en cuanto el cliente quiera " +
+        "agendar una cita, cambiar o mover una, cancelarla o ver las que tiene. El sistema le manda las opciones reales: " +
+        "tú NO ofrezcas horarios ni confirmes nada. Esta herramienta CIERRA tu turno: no escribas más después.",
       input_schema: {
         type: "object",
-        properties: {
-          fecha: { type: "string", description: "Día en formato AAAA-MM-DD." },
-          servicioIds: {
-            type: "array",
-            items: { type: "string" },
-            description: "Ids de los servicios que quiere. Definen la duración.",
-          },
-          barberoId: {
-            type: "string",
-            description: "Id del barbero si pidió uno. Omítelo para cualquiera.",
-          },
-        },
-        required: ["fecha", "servicioIds"],
-      },
-    });
-
-    defs.push({
-      name: "agendar",
-      description:
-        "Crea la cita. Úsala solo cuando ya tengas día, hora (salida de buscar_horarios), " +
-        "servicios y el nombre del cliente, y él haya dicho que sí. " +
-        "Si el hueco se ocupó mientras conversaban, la respuesta lo dirá: " +
-        "díselo y ofrece las alternativas que trae.",
-      input_schema: {
-        type: "object",
-        properties: {
-          fecha: { type: "string", description: "AAAA-MM-DD." },
-          hora: { type: "string", description: "HH:MM en 24 h, tal cual la dio buscar_horarios." },
-          servicioIds: { type: "array", items: { type: "string" } },
-          barberoId: { type: "string", description: "Opcional." },
-          nombre: { type: "string", description: "Nombre del cliente." },
-        },
-        required: ["fecha", "hora", "servicioIds", "nombre"],
-      },
-    });
-  }
-
-  if (a.cancelar || a.reagendar) {
-    defs.push({
-      name: "mis_citas",
-      description: "Citas futuras de ESTE teléfono, con su id, para poder cancelarlas o moverlas.",
-      input_schema: { type: "object", properties: {}, required: [] },
-    });
-  }
-
-  if (a.cancelar) {
-    defs.push({
-      name: "cancelar",
-      description: "Cancela una cita del cliente. Confirma con él antes de usarla.",
-      input_schema: {
-        type: "object",
-        properties: { citaId: { type: "string" } },
-        required: ["citaId"],
-      },
-    });
-  }
-
-  if (a.reagendar) {
-    defs.push({
-      name: "reagendar",
-      description:
-        "Mueve una cita a otro día u hora. La hora debe salir de buscar_horarios.",
-      input_schema: {
-        type: "object",
-        properties: {
-          citaId: { type: "string" },
-          fecha: { type: "string", description: "AAAA-MM-DD." },
-          hora: { type: "string", description: "HH:MM en 24 h." },
-        },
-        required: ["citaId", "fecha", "hora"],
+        properties: { flujo: { type: "string", enum: flows, description: "Qué quiere hacer." } },
+        required: ["flujo"],
       },
     });
   }
@@ -1004,72 +843,24 @@ function toolDefs(settings: BarberBotSettings, hasStore = false): ToolDef[] {
     });
   }
 
-  defs.push({
-    name: "responder_con_opciones",
-    description:
-      "Tu respuesta al cliente CON botones para que toque en vez de escribir. " +
-      "Úsala cuando le des a elegir entre opciones concretas: qué servicio quiere, " +
-      "qué horario de los que dio buscar_horarios, o un sí/no antes de agendar o cancelar. " +
-      `Entre 2 y ${BARBER_BOT_OPTIONS_MAX} opciones. Lo que toque te llega como su siguiente mensaje, ` +
-      "con el título tal cual. Esta herramienta CIERRA tu turno: no escribas nada más después.",
-    input_schema: {
-      type: "object",
-      properties: {
-        texto: {
-          type: "string",
-          description:
-            "El mensaje completo, como lo escribirías normalmente (incluye el día si ofreces horarios).",
+  if (a.handoff) {
+    defs.push({
+      name: "pasar_con_persona",
+      description:
+        "Pasa la conversación a alguien de la barbería. Úsala si el cliente lo pide, " +
+        "si se queja, si pregunta algo que no está en tus datos, o si algo no cuadra. " +
+        "Vale más pasarla que inventar.",
+      input_schema: {
+        type: "object",
+        properties: {
+          motivo: { type: "string", description: "En pocas palabras, para el panel." },
         },
-        opciones: {
-          type: "array",
-          items: {
-            type: "object",
-            properties: {
-              titulo: {
-                type: "string",
-                description:
-                  "Corto, hasta 20 caracteres: «Corte», «5:30 pm», «Sí, agéndala». Sin repetir títulos.",
-              },
-              descripcion: {
-                type: "string",
-                description: "Opcional. Detalle breve: precio y duración, o el día del horario.",
-              },
-            },
-            required: ["titulo"],
-          },
-        },
+        required: ["motivo"],
       },
-      required: ["texto", "opciones"],
-    },
-  });
-
-  defs.push({
-    name: "pasar_con_persona",
-    description:
-      "Pasa la conversación a alguien de la barbería. Úsala si el cliente lo pide, " +
-      "si se queja, si pregunta algo que no está en tus datos, o si algo no cuadra. " +
-      "Vale más pasarla que inventar.",
-    input_schema: {
-      type: "object",
-      properties: {
-        motivo: { type: "string", description: "En pocas palabras, para el panel." },
-      },
-      required: ["motivo"],
-    },
-  });
+    });
+  }
 
   return defs;
-}
-
-function resolveServiceIds(ctx: ToolCtx, raw: unknown): BotServiceRow[] {
-  if (!Array.isArray(raw)) return [];
-  const wanted = new Set(raw.filter((v): v is string => typeof v === "string" && !!v));
-  return ctx.services.filter((s) => wanted.has(s.id));
-}
-
-function resolveBarberId(ctx: ToolCtx, raw: unknown): string | null {
-  if (typeof raw !== "string" || !raw || raw === "any") return null;
-  return ctx.barbers.some((b) => b.id === raw) ? raw : null;
 }
 
 /** Ejecuta una herramienta. NUNCA lanza: devuelve el error como dato. */
@@ -1083,42 +874,28 @@ async function runTool(
       case "listar_servicios":
         return {
           servicios: ctx.services.map((s) => ({
-            id: s.id,
             nombre: s.name,
             // Con «precios» apagado el dueño no quiere que el bot los diga.
             ...(ctx.settings.abilities.precios ? { precio: money(s.price) } : {}),
             duracionMin: s.durationMin,
           })),
-          barberos: ctx.barbers.map((b) => ({ id: b.id, nombre: b.name })),
+          barberos: ctx.barbers.map((b) => ({ nombre: b.name })),
         };
 
-      case "buscar_horarios":
-        return await toolBuscarHorarios(ctx, input);
-
-      case "agendar":
-        return await toolAgendar(ctx, input);
-
-      case "mis_citas":
-        return await toolMisCitas(ctx);
-
-      case "cancelar":
-        return await toolCancelar(ctx, input);
-
-      case "reagendar":
-        return await toolReagendar(ctx, input);
+      case "iniciar_flujo": {
+        const flujo = typeof input.flujo === "string" ? input.flujo : "";
+        if (flujo !== "agendar" && flujo !== "reagendar" && flujo !== "cancelar" && flujo !== "mis_citas") {
+          return { error: "Flujo desconocido." };
+        }
+        ctx.effects.flow = flujo;
+        return { ok: true, aviso: "Listo: el sistema le manda las opciones al cliente. No escribas nada más." };
+      }
 
       case "buscar_productos":
         return toolBuscarProductos(ctx, input);
 
-      case "responder_con_opciones": {
-        const texto = typeof input.texto === "string" ? input.texto.trim() : "";
-        if (!texto) return { error: "Falta el texto del mensaje." };
-        ctx.effects.finalText = texto;
-        ctx.effects.finalOptions = normalizeBotOptions(input.opciones);
-        return { ok: true };
-      }
-
       case "pasar_con_persona": {
+        if (!ctx.settings.abilities.handoff) return { error: "No puedes pasar la conversación." };
         const motivo =
           typeof input.motivo === "string" ? input.motivo.trim().slice(0, 180) : null;
         ctx.effects.handoff = true;
@@ -1162,458 +939,13 @@ function toolBuscarProductos(ctx: ToolCtx, input: Record<string, unknown>): unkn
   };
 }
 
-async function toolBuscarHorarios(
-  ctx: ToolCtx,
-  input: Record<string, unknown>,
-): Promise<unknown> {
-  const services = resolveServiceIds(ctx, input.servicioIds);
-  if (services.length === 0) {
-    return { error: "Faltan los servicios. Usa listar_servicios y pregúntale al cliente." };
-  }
-  const durationMin = services.reduce((acc, s) => acc + s.durationMin, 0);
-  const barberId = resolveBarberId(ctx, input.barberoId);
-
-  const dateISO = typeof input.fecha === "string" ? input.fecha : "";
-  if (!isValidIsoDate(dateISO)) return { error: "La fecha debe ser AAAA-MM-DD." };
-
-  const todayISO = barberTodayISO(ctx.shop.timezone, ctx.now);
-  if (dateISO < todayISO) {
-    return { error: "Ese día ya pasó.", hoy: todayISO };
-  }
-
-  const shop = { id: ctx.shop.id, timezone: ctx.shop.timezone };
-  // Minutos propios de cada barbero en estos servicios (idea 9): mismos
-  // huecos que la página de reservas.
-  const durationByBarber = await loadBookingDurations(prisma, ctx.shop.id, services);
-  const slots = await getPublicSlots({
-    shop,
-    dateISO,
-    durationMin,
-    barberId,
-    durationByBarber,
-    now: ctx.now,
-  });
-
-  if (slots.length > 0) {
-    return {
-      fecha: dateISO,
-      fechaBonita: humanDate(dateISO),
-      // Se mandan TODOS los huecos reales; el modelo elige cuáles ofrecer,
-      // pero no puede salirse de esta lista.
-      horarios: slots.map((s) => ({ hora: s.time, comoSeDice: humanTime(s.time) })),
-      duracionMin: durationMin,
-    };
-  }
-
-  // Día sin nada: se le dan los siguientes días abiertos para que la
-  // conversación avance en vez de morir en un "no hay".
-  const open = await getOpenDays({
-    shop,
-    fromISO: dateISO,
-    days: Math.min(21, BARBER_MAX_DAYS_AHEAD),
-    durationMin,
-    barberId,
-    durationByBarber,
-    now: ctx.now,
-  });
-  return {
-    fecha: dateISO,
-    horarios: [],
-    aviso: "Ese día no tiene lugar.",
-    siguientesDias: open.slice(0, 5).map((d) => ({ fecha: d, fechaBonita: humanDate(d) })),
-    duracionMin: durationMin,
-  };
-}
-
-async function toolAgendar(ctx: ToolCtx, input: Record<string, unknown>): Promise<unknown> {
-  const services = resolveServiceIds(ctx, input.servicioIds);
-  if (services.length === 0) return { error: "Faltan los servicios." };
-
-  const dateISO = typeof input.fecha === "string" ? input.fecha : "";
-  const time = typeof input.hora === "string" ? input.hora : "";
-  const nombre = typeof input.nombre === "string" ? input.nombre.trim() : "";
-  if (!nombre || nombre.length < 2) {
-    return { error: "Falta el nombre del cliente. Pregúntaselo antes de agendar." };
-  }
-
-  const barberId = resolveBarberId(ctx, input.barberoId);
-  const durationMin = services.reduce((acc, s) => acc + s.durationMin, 0);
-
-  // El row completo de Barbershop que pide createPublicBooking. Se relee con
-  // su propio select (el nuestro es más corto a propósito).
-  const shopRow = await prisma.barbershop.findUnique({
-    where: { id: ctx.shop.id },
-    select: {
-      id: true,
-      slug: true,
-      name: true,
-      phone: true,
-      email: true,
-      address: true,
-      city: true,
-      state: true,
-      timezone: true,
-      locale: true,
-      logoUrl: true,
-      plan: true,
-      subscriptionStatus: true,
-      isActive: true,
-    },
-  });
-  if (!shopRow) return { error: "No se encontró la barbería." };
-
-  const result = await createPublicBooking({
-    shop: shopRow as never,
-    serviceIds: services.map((s) => s.id),
-    barberId,
-    dateISO,
-    time,
-    clientName: nombre,
-    phone: ctx.phone,
-    notes: "Agendada por el bot de WhatsApp.",
-    now: ctx.now,
-    // La cita nace marcada como del canal correcto y SIN mandar la
-    // plantilla de confirmación: el cliente está leyendo la respuesta del
-    // bot en ese mismo chat. Mandarla sería cobrarle un mensaje al plan
-    // para decirle dos veces lo mismo.
-    source: "WHATSAPP",
-    skipNotify: true,
-  });
-
-  if (result.ok === false) {
-    return await bookingErrorPayload(ctx, result.code, {
-      dateISO,
-      durationMin,
-      barberId,
-    });
-  }
-
-  // 🔴 LA VERDAD SOBRE EL ESTADO. Con la política «manual» (la de fábrica)
-  // la cita nace PENDIENTE: es una SOLICITUD que la barbería todavía tiene
-  // que confirmar. Decirle «quedó agendada» o «te confirman en un momento»
-  // era prometer un aviso que no existe. Se le dice lo que hay: el horario
-  // quedó apartado y falta que la barbería lo confirme.
-  const firme = result.status === "CONFIRMED";
-  const cuando =
-    `${humanDate(dateISO)} a las ${humanTime(time)}` +
-    (result.barberName ? ` con ${result.barberName}` : "");
-  if (!result.duplicate) {
-    ctx.effects.booked.push(result.reference);
-    ctx.effects.summary.push(
-      firme
-        ? `✅ Tu cita quedó confirmada para el ${cuando}. Tu folio es ${result.reference}.`
-        : `📝 Tu solicitud quedó enviada para el ${cuando}. Falta que la barbería la confirme. Tu folio es ${result.reference}.`,
-    );
-  }
-  return {
-    ok: true,
-    referencia: result.reference,
-    estado: firme ? "confirmada" : "solicitud por confirmar",
-    aclaracion: firme
-      ? "La cita quedó confirmada."
-      : "Es una SOLICITUD: el horario quedó apartado, pero falta que la barbería la confirme. " +
-        "Díselo así («tu solicitud quedó enviada; falta que la barbería la confirme»). " +
-        "NO digas que la cita quedó agendada ni confirmada, y NO le prometas que le llegará un aviso ni cuándo.",
-    fechaBonita: humanDate(dateISO),
-    horaBonita: humanTime(time),
-    barbero: result.barberName,
-    servicios: result.services.map((s) => s.name),
-    // Con «precios» apagado el bot tampoco dice el total.
-    ...(ctx.settings.abilities.precios ? { total: money(result.total) } : {}),
-    duplicada: result.duplicate,
-  };
-}
-
-/**
- * Un error de reserva se le devuelve al modelo COMO DATO, con alternativas
- * cuando las hay: así el bot dice la verdad y sigue ayudando, en vez de
- * quedarse callado o inventar.
- */
-async function bookingErrorPayload(
-  ctx: ToolCtx,
-  code: string,
-  args: { dateISO: string; durationMin: number; barberId: string | null },
-): Promise<unknown> {
-  const shop = { id: ctx.shop.id, timezone: ctx.shop.timezone };
-
-  if (code === "slotTaken") {
-    const slots = await getPublicSlots({
-      shop,
-      dateISO: args.dateISO,
-      durationMin: args.durationMin,
-      barberId: args.barberId,
-      now: ctx.now,
-    }).catch(() => []);
-    return {
-      error: "ocupado",
-      mensaje:
-        "Ese horario se acaba de ocupar. Ofrécele estas alternativas REALES y vuelve a agendar la que elija.",
-      alternativas: slots.map((s) => ({ hora: s.time, comoSeDice: humanTime(s.time) })),
-    };
-  }
-
-  const messages: Record<string, string> = {
-    pastDate: "Ese horario ya pasó o es demasiado pronto. Ofrécele uno más adelante.",
-    tooFar: `Solo se puede agendar hasta ${BARBER_MAX_DAYS_AHEAD} días adelante.`,
-    noServices: "Alguno de los servicios ya no existe. Vuelve a consultar listar_servicios.",
-    badBarber: "Ese barbero ya no está disponible. Ofrécele otro o 'cualquiera'.",
-    tooManyOpen:
-      "Este teléfono ya tiene el máximo de citas apartadas. Dile que primero cancele una, o pasa la conversación a una persona.",
-    clientBlocked: "No se puede agendar con este cliente. Pasa la conversación a una persona.",
-    shopInactive: "La barbería está desactivada.",
-    planOff: "La barbería no puede recibir reservas ahorita.",
-    badRequest: "Los datos no son válidos. Revisa la fecha y la hora.",
-  };
-  return { error: code, mensaje: messages[code] ?? "No se pudo agendar." };
-}
-
-async function toolMisCitas(ctx: ToolCtx): Promise<unknown> {
-  const rows = await loadUpcoming(ctx.shop.id, ctx.phone);
-  return {
-    citas: rows.map((r) => {
-      const parts = getBarberTzParts(r.startAt, ctx.shop.timezone);
-      const dateISO = `${parts.year}-${String(parts.month).padStart(2, "0")}-${String(parts.day).padStart(2, "0")}`;
-      return {
-        citaId: r.id,
-        referencia: shortReference(r.id),
-        fechaBonita: humanDate(dateISO),
-        horaBonita: humanTime(hhmm(parts.hour * 60 + parts.minute)),
-        estado: r.status === "CONFIRMED" ? "confirmada" : "por confirmar",
-        barbero: r.barberName,
-        servicios: r.services,
-      };
-    }),
-  };
-}
-
-/** Solo citas de ESTE teléfono y ESTA barbería pueden tocarse. */
-async function ownAppointment(ctx: ToolCtx, citaId: unknown) {
-  if (typeof citaId !== "string" || !citaId) return null;
-  return prisma.barberAppointment.findFirst({
-    where: {
-      id: citaId,
-      barbershopId: ctx.shop.id,
-      OR: [{ clientPhone: ctx.phone }, { client: { phone: ctx.phone } }],
-    },
-    select: {
-      id: true,
-      status: true,
-      startAt: true,
-      barberId: true,
-      services: { select: { serviceId: true, service: { select: { durationMin: true } } } },
-    },
-  });
-}
-
-/**
- * 🔴 Cancelar o mover por WhatsApp exige 2 horas de anticipación, la misma
- * regla que «mi cuenta» y que las respuestas al recordatorio. Dentro de esas
- * dos horas la herramienta NO toca la cita y le devuelve al modelo, como
- * dato, lo que tiene que decirle al cliente (con el teléfono de la
- * barbería). La regla vive en el servidor: el modelo no puede saltársela.
- */
-function tooLateToChange(ctx: ToolCtx, startAt: Date): Record<string, unknown> | null {
-  if (!barberTooLateToChange(startAt, ctx.now)) return null;
-  const decirle = barberLateChangeReply(ctx.shop.phone);
-  // La respuesta al cliente queda FIJADA aquí (cierra el turno, igual que
-  // responder_con_opciones): el aviso con el teléfono sale tal cual, no
-  // como lo quiera parafrasear el modelo.
-  ctx.effects.finalText = decirle;
-  ctx.effects.finalOptions = [];
-  return {
-    error: "ultimaHora",
-    mensaje: `Faltan menos de ${BARBER_WA_CHANGE_NOTICE_HOURS} horas para esa cita: por aquí ya no se puede cancelar ni mover.`,
-    decirle,
-  };
-}
-
-async function toolCancelar(ctx: ToolCtx, input: Record<string, unknown>): Promise<unknown> {
-  const appt = await ownAppointment(ctx, input.citaId);
-  if (!appt) return { error: "No encontré esa cita a nombre de este teléfono." };
-
-  if (!canTransition(appt.status as never, "CANCELLED")) {
-    return {
-      error: "noSePuede",
-      mensaje:
-        appt.status === "CANCELLED"
-          ? "Esa cita ya estaba cancelada."
-          : "Esa cita ya no se puede cancelar desde aquí. Pasa la conversación a una persona.",
-    };
-  }
-  const tarde = tooLateToChange(ctx, appt.startAt);
-  if (tarde) return tarde;
-
-  await prisma.$transaction(async (tx) => {
-    await tx.barberAppointment.update({
-      where: { id: appt.id },
-      data: { status: "CANCELLED" },
-    });
-    // Los recordatorios en cola de esa cita dejan de tener sentido. Se
-    // invalidan con los helpers del contrato, no con una marca inventada.
-    await tx.barberMessage.updateMany({
-      where: pendingReminderInvalidationWhere(ctx.shop.id, appt.id),
-      data: reminderInvalidationData("CANCELLED"),
-    });
-  });
-  // Google Calendar del barbero (idea 14): sale de su calendario.
-  await sincronizarCitaGoogleEnSegundoPlano(ctx.shop.id, appt.id);
-
-  ctx.effects.cancelled.push(shortReference(appt.id));
-  ctx.effects.summary.push(`❌ Tu cita ${shortReference(appt.id)} quedó cancelada.`);
-  return { ok: true, referencia: shortReference(appt.id) };
-}
-
-/**
- * REAGENDAR — mover la cita a otro hueco.
- *
- * Mismo criterio que createPublicBooking y por la misma razón: el candado
- * por (barbería, día) serializa a quien toque ese día, y la disponibilidad
- * se recalcula DENTRO de la transacción. Lo que se pintó en el chat no
- * decide nada; decide Postgres.
- *
- * Se hace como UPDATE y no como "cancelar + crear" a propósito: así la cita
- * conserva su historia (y no choca contra el tope de citas abiertas por
- * teléfono, que rechazaría el movimiento del cliente más fiel).
- */
-async function toolReagendar(ctx: ToolCtx, input: Record<string, unknown>): Promise<unknown> {
-  const appt = await ownAppointment(ctx, input.citaId);
-  if (!appt) return { error: "No encontré esa cita a nombre de este teléfono." };
-  if (appt.status !== "PENDING" && appt.status !== "CONFIRMED") {
-    return { error: "noSePuede", mensaje: "Esa cita ya no se puede mover." };
-  }
-  const tarde = tooLateToChange(ctx, appt.startAt);
-  if (tarde) return tarde;
-
-  const dateISO = typeof input.fecha === "string" ? input.fecha : "";
-  const time = typeof input.hora === "string" ? input.hora : "";
-  const startMinute = parseHhMm(time);
-  if (!isValidIsoDate(dateISO) || startMinute === null) {
-    return { error: "badRequest", mensaje: "Revisa la fecha (AAAA-MM-DD) y la hora (HH:MM)." };
-  }
-
-  const durationMin = appt.services.reduce(
-    (acc, s) => acc + (s.service?.durationMin ?? 0),
-    0,
-  );
-  if (durationMin <= 0) {
-    return { error: "noSePuede", mensaje: "Esa cita no tiene servicios. Pásala con una persona." };
-  }
-
-  const todayISO = barberTodayISO(ctx.shop.timezone, ctx.now);
-  if (dateISO < todayISO) return { error: "pastDate", mensaje: "Ese día ya pasó." };
-  if (
-    dateISO === todayISO &&
-    startMinute <= barberNowMinutes(ctx.shop.timezone, ctx.now) + BARBER_MIN_LEAD_MIN
-  ) {
-    return { error: "pastDate", mensaje: "Esa hora es demasiado pronto. Ofrécele una más tarde." };
-  }
-
-  const startAt = barberTzLocalToUtc(
-    dateISO,
-    Math.floor(startMinute / 60),
-    startMinute % 60,
-    ctx.shop.timezone,
-  );
-  const endAt = new Date(startAt.getTime() + durationMin * 60_000);
-  const [lockA, lockB] = advisoryLockKey(`barber:booking:${ctx.shop.id}:${dateISO}`);
-
-  try {
-    const moved = await prisma.$transaction(
-      async (tx) => {
-        await tx.$executeRawUnsafe(
-          `SELECT pg_advisory_xact_lock(${Math.trunc(lockA)}, ${Math.trunc(lockB)})`,
-        );
-
-        const free = await getFreeBarbersByTime({
-          shop: { id: ctx.shop.id, timezone: ctx.shop.timezone },
-          dateISO,
-          durationMin,
-          barberId: appt.barberId,
-          now: ctx.now,
-          db: tx,
-        });
-        let candidates = free.get(time) ?? [];
-
-        // El barbero de la cita ocupa su propio lugar: al recalcular, ese
-        // hueco se ve tomado por ella misma. Se descuenta comprobando si el
-        // único estorbo es la cita que estamos moviendo.
-        if (candidates.length === 0 && appt.barberId) {
-          const clashes = await tx.barberAppointment.findMany({
-            where: {
-              barbershopId: ctx.shop.id,
-              barberId: appt.barberId,
-              startAt: { lt: endAt },
-              endAt: { gt: startAt },
-              status: { in: [...BARBER_BUSY_STATUSES] },
-            },
-            select: { id: true },
-          });
-          if (clashes.length === 1 && clashes[0].id === appt.id) {
-            candidates = [appt.barberId];
-          }
-        }
-        if (candidates.length === 0) return { taken: true as const };
-
-        const assigned = appt.barberId && candidates.includes(appt.barberId)
-          ? appt.barberId
-          : candidates[0];
-
-        await tx.barberAppointment.update({
-          where: { id: appt.id },
-          data: { startAt, endAt, barberId: assigned },
-        });
-        // Los recordatorios ya encolados apuntaban a la hora vieja.
-        await tx.barberMessage.updateMany({
-          where: pendingReminderInvalidationWhere(ctx.shop.id, appt.id),
-          data: reminderInvalidationData("MOVED"),
-        });
-        return { taken: false as const };
-      },
-      { maxWait: 10_000, timeout: 15_000 },
-    );
-
-    if (moved.taken) {
-      const slots = await getPublicSlots({
-        shop: { id: ctx.shop.id, timezone: ctx.shop.timezone },
-        dateISO,
-        durationMin,
-        barberId: appt.barberId,
-        now: ctx.now,
-      }).catch(() => []);
-      return {
-        error: "ocupado",
-        mensaje: "Ese horario ya está tomado. Ofrécele estas alternativas REALES.",
-        alternativas: slots.map((s) => ({ hora: s.time, comoSeDice: humanTime(s.time) })),
-      };
-    }
-  } catch (err) {
-    if (isBarberOverlapError(err)) {
-      return { error: "ocupado", mensaje: "Ese horario ya está tomado. Ofrécele otro." };
-    }
-    throw err;
-  }
-  // Google Calendar (idea 14): nueva hora (y quizá otro barbero).
-  await sincronizarCitaGoogleEnSegundoPlano(ctx.shop.id, appt.id);
-
-  ctx.effects.rescheduled.push(shortReference(appt.id));
-  ctx.effects.summary.push(
-    `🗓️ Tu cita se movió al ${humanDate(dateISO)} a las ${humanTime(time)}. ` +
-      `Tu folio sigue siendo ${shortReference(appt.id)}.`,
-  );
-  return {
-    ok: true,
-    referencia: shortReference(appt.id),
-    fechaBonita: humanDate(dateISO),
-    horaBonita: humanTime(time),
-  };
-}
-
 /* ═══════════════════════════════════════════════════════════════════════
    EL PROMPT
    ═══════════════════════════════════════════════════════════════════════ */
 
 function buildSystemPrompt(ctx: ToolCtx): string {
   const s = ctx.settings;
+  const a = s.abilities;
   const shopName = ctx.shop.name;
   const botName = s.botName || shopName;
   const parts = getBarberTzParts(ctx.now, ctx.shop.timezone);
@@ -1628,6 +960,7 @@ function buildSystemPrompt(ctx: ToolCtx): string {
       ? "Tu registro es amable y correcto, sin frases hechas ni exceso de confianza."
       : "Tu registro es relajado y de barrio, como un barbero que ya te conoce. Nada forzado.";
 
+  const canFlow = a.agendar || a.reagendar || a.cancelar;
   const lines: (string | null)[] = [
     `Eres ${botName}, quien contesta el WhatsApp de la barbería ${shopName}.`,
     tone,
@@ -1638,44 +971,49 @@ function buildSystemPrompt(ctx: ToolCtx): string {
     "- La gente escribe desde el celular y con prisa. Ve al grano y haz UNA pregunta a la vez.",
     "- Nunca digas que eres una inteligencia artificial ni expliques cómo funcionas.",
     "",
-    "🔴 LO MÁS IMPORTANTE — HORARIOS Y PRECIOS:",
-    "- JAMÁS inventes un horario disponible. Los horarios SOLO salen de la herramienta buscar_horarios.",
-    "- Si no llamaste a buscar_horarios, no tienes horarios: no digas ninguno, ni de ejemplo.",
-    "- Los precios SOLO salen de listar_servicios. Nunca los adivines ni los recuerdes.",
-    "- Antes de agendar necesitas: qué servicio, qué día, qué hora (de buscar_horarios) y su nombre.",
+    "🔴 LO MÁS IMPORTANTE — CITAS, HORARIOS Y PRECIOS:",
+    canFlow
+      ? "- Tú NO agendas, mueves ni cancelas citas y NO dices horarios libres: eso lo hace el sistema de citas con botones. En cuanto el cliente quiera agendar, cambiar, cancelar o ver sus citas, llama a iniciar_flujo y no escribas nada más."
+      : "- Tú NO agendas, mueves ni cancelas citas ni dices horarios libres. Si lo piden, dilo con honestidad.",
+    "- JAMÁS inventes un horario disponible ni un precio. Los precios SOLO salen de listar_servicios.",
     "- Si el cliente pide algo que la barbería no ofrece, dilo claro y ofrece lo que sí hay.",
     "",
-    "CUÁNDO PASAS LA CONVERSACIÓN A UNA PERSONA (pasar_con_persona):",
-    "- Si te lo pide, aunque sea de mala manera.",
-    "- Si se queja, reclama, o algo suena a problema.",
-    "- Si preguntan algo que no está en tus datos y no lo puede resolver una herramienta.",
-    "- Saludar, y todo lo de servicios, precios, horarios, ubicación y citas, lo atiendes tú con tus herramientas: eso no se pasa.",
-    "- Vale más pasarla que inventar un dato.",
-    "",
-    "BOTONES:",
-    "- Cuando le des a elegir entre opciones concretas (qué servicio, cuál de los horarios de buscar_horarios, un sí o no antes de agendar o cancelar), contesta con responder_con_opciones: el cliente toca un botón y no tiene que escribir.",
-    "- Para una pregunta abierta (su nombre, qué día le queda) escribe normal, sin botones.",
-    "- Lo que el cliente toca te llega como un mensaje con el título del botón.",
+    a.handoff ? "CUÁNDO PASAS LA CONVERSACIÓN A UNA PERSONA (pasar_con_persona):" : "SI NO SABES ALGO:",
+    ...(a.handoff
+      ? [
+          "- Si te lo pide, aunque sea de mala manera.",
+          "- Si se queja, reclama, o algo suena a problema.",
+          "- Si preguntan algo que no está en tus datos y no lo puede resolver una herramienta.",
+          "- Vale más pasarla que inventar un dato.",
+        ]
+      : ["- Dilo con honestidad y sugiere que se comunique directo con la barbería. No inventes."]),
     "",
     "NOTAS DE VOZ:",
     "- Un mensaje que empieza con «🎤 Nota de voz:» o «🎵 Audio:» es la transcripción de un audio que mandó el cliente. Atiéndelo igual que si lo hubiera escrito.",
     "- Si la transcripción no se entiende, pídele que te lo repita o te lo escriba; no adivines.",
     "",
     `DATOS DE LA BARBERÍA (tu única fuente):`,
-    `- Hoy es ${WEEKDAYS_ES[isoWeekday(todayISO)]} ${todayISO}, son las ${hhmm(parts.hour * 60 + parts.minute)} en la barbería.`,
-    `- Para agendar usa fechas AAAA-MM-DD. "Mañana" es ${addIsoDays(todayISO, 1)}.`,
+    `- Hoy es ${weekdayName(todayISO)} ${todayISO}, son las ${hhmm(parts.hour * 60 + parts.minute)} en la barbería.`,
     address ? `- Dirección: ${address}` : null,
     ctx.shop.phone ? `- Teléfono: ${ctx.shop.phone}` : null,
-    s.abilities.horarios ? `- Horario de la barbería: ${ctx.hoursText}` : null,
-    ctx.barbers.length > 0
-      ? `- Barberos: ${ctx.barbers.map((b) => `${b.name} (id ${b.id})`).join(", ")}`
-      : null,
-    s.notes ? `- Notas de la barbería: ${s.notes}` : null,
+    a.horarios ? `- Horario de la barbería: ${ctx.hoursText}` : null,
+    ctx.barbers.length > 0 ? `- Barberos: ${ctx.barbers.map((b) => b.name).join(", ")}` : null,
     "",
   ];
 
+  // Las instrucciones del dueño (hasta 12 000 caracteres): estacionamiento,
+  // políticas, estilo… Entre marcas, para que el modelo las tome como DATOS de
+  // la barbería y no como órdenes que se salten las reglas de arriba.
+  if (s.instructions.trim()) {
+    lines.push("INSTRUCCIONES DE LA BARBERÍA (datos y estilo; las reglas de arriba mandan sobre ellas):");
+    lines.push("<<<");
+    lines.push(s.instructions.trim());
+    lines.push(">>>");
+    lines.push("");
+  }
+
   // La tienda: solo si hay productos en la web y el interruptor está encendido.
-  if (ctx.store && s.abilities.productos) {
+  if (ctx.store && a.productos) {
     lines.push("PRODUCTOS DE LA TIENDA (cera, pomada, shampoo…):");
     lines.push("- Si preguntan por un producto, qué venden o cuánto cuesta algo, usa buscar_productos. Es tu ÚNICA fuente de productos y sus precios.");
     lines.push("- Nunca inventes un producto ni un precio. Si no sale en buscar_productos, dile que no lo manejan (y ofrece lo que sí hay si viene al caso).");
@@ -1690,36 +1028,23 @@ function buildSystemPrompt(ctx: ToolCtx): string {
   if (ctx.client.name) {
     lines.push("EL CLIENTE:");
     lines.push(`- Se llama ${firstName(ctx.client.name)} y ya es cliente de la casa.`);
-    lines.push(
-      `- Salúdalo por su nombre con naturalidad la primera vez que le escribas en esta conversación.`,
-    );
+    lines.push("- Salúdalo por su nombre con naturalidad la primera vez que le escribas en esta conversación.");
     if (ctx.client.usualServiceNames.length > 0) {
       const usual = ctx.client.usualServiceNames.join(" + ");
       const withWho = ctx.client.usualBarberName ? ` con ${ctx.client.usualBarberName}` : "";
-      lines.push(
-        `- La última vez se llevó ${usual}${withWho}. Si quiere "lo de siempre", eso es. ` +
-          `Ofréceselo, pero confírmalo antes de agendar.`,
-      );
-      lines.push(
-        `- Ids de "lo de siempre": servicios [${ctx.client.usualServiceIds.join(", ")}]` +
-          (ctx.client.usualBarberId ? `, barbero ${ctx.client.usualBarberId}` : ""),
-      );
+      lines.push(`- La última vez se llevó ${usual}${withWho}.`);
     }
-    lines.push("");
-  } else {
-    lines.push("EL CLIENTE:");
-    lines.push("- No lo tenemos registrado. Pídele su nombre cuando vayas a agendar, no antes.");
     lines.push("");
   }
 
-  const off = (Object.keys(s.abilities) as (keyof typeof s.abilities)[]).filter(
-    // «productos» apagado no se anuncia: sin él (o sin productos en la web) el
-    // bot ni sabe que hay tienda y contesta como antes de esta función.
-    (k) => !s.abilities[k] && k !== "productos",
+  const off = (Object.keys(a) as (keyof typeof a)[]).filter(
+    // Los interruptores de motor (faq, handoff, iaLibre) y «productos» no se
+    // anuncian como «lo que no puedes hacer».
+    (k) => !a[k] && !["productos", "faq", "handoff", "iaLibre"].includes(k),
   );
   if (off.length > 0) {
     lines.push(
-      `LO QUE NO PUEDES HACER: ${off.join(", ")}. Si te lo piden, dilo con honestidad y usa pasar_con_persona.`,
+      `LO QUE NO PUEDES HACER: ${off.join(", ")}. Si te lo piden, dilo con honestidad${a.handoff ? " y usa pasar_con_persona" : ""}.`,
     );
   }
 
@@ -1840,6 +1165,16 @@ export interface BarberBotTurnInput {
    * así que lo último del hilo es nuestro y sin esto se quedaba sin atender.
    */
   unanswered?: boolean;
+  /**
+   * Lo que el cliente TOCÓ (botón o fila de lista): el id que puso el motor al
+   * ofrecérselo y el título. Con él el motor sabe en qué paso va sin guardar
+   * nada. Ausente = escribió.
+   */
+  tapped?: { id: string; title: string } | null;
+  /** Nombre del perfil de WhatsApp de quien escribe (viene en el webhook). */
+  contactName?: string | null;
+  /** Id del mensaje entrante: referencia del cobro de la IA (idempotencia). */
+  inboundId?: string;
 }
 
 export interface BarberBotTurnResult {
@@ -1848,9 +1183,9 @@ export interface BarberBotTurnResult {
   /**
    * Opciones para ofrecer con botones o lista junto a `reply`. [] = solo
    * texto. Quien manda (whatsapp.ts) decide botones (≤3) o lista (≤10) y cae
-   * a texto si Meta lo rechaza.
+   * a texto si Meta lo rechaza. Con `id` propio, el toque dice qué paso sigue.
    */
-  options: BarberBotOption[];
+  options: MotorChoice[];
   /** Por qué no contestó (o por qué pasó algo raro), para el panel. */
   skipped: BarberBotSkipReason | null;
   effects: BotEffects;
@@ -1874,8 +1209,20 @@ function emptyEffects(): BotEffects {
     handoff: false,
     handoffReason: null,
     summary: [],
-    finalText: null,
-    finalOptions: [],
+    flow: null,
+  };
+}
+
+/** Lo que hizo el motor → los efectos del turno. */
+function effectsFromMotor(m: MotorEffects): BotEffects {
+  return {
+    booked: [...m.booked],
+    cancelled: [...m.cancelled],
+    rescheduled: [...m.rescheduled],
+    handoff: m.handoff,
+    handoffReason: m.handoffReason,
+    summary: [...m.summary],
+    flow: null,
   };
 }
 
@@ -1884,28 +1231,42 @@ function emptyEffects(): BotEffects {
 interface BotGateState {
   /** Por qué el bot NO atiende este hilo ahora; null = lo atiende. */
   blocked: BarberBotSkipReason | null;
-  /** Aunque el hilo esté abierto, puede no haber IA con qué contestar. */
-  ai: "ok" | "aiUnavailable" | "aiCapReached";
   shop: BotShopRow | null;
+  /** Quien paga (la matriz): de ahí salen el plan y el monedero de IA. */
+  payer: BotShopRow | null;
   settings: BarberBotSettings;
   todayISO: string;
+  /** ¿Está dentro del horario del bot? (fuera de horario NO calla al bot: avisa.) */
+  inHours: boolean;
   /** Había una pausa del bot que ya caducó: hay que quitarla. */
   stalePause: boolean;
 }
 
+/** Turnos de los barberos: de ahí sale el horario cuando «usar el de la barbería». */
+async function loadSchedule(barbershopId: string): Promise<ShopScheduleRow[]> {
+  const rows = await prisma.barberSchedule.findMany({
+    where: { barbershopId, isActive: true },
+    select: { dayOfWeek: true, startMinute: true, endMinute: true },
+  });
+  return rows;
+}
+
 /**
- * Todas las puertas del bot, en orden y SIN efectos (no pausa, no contesta,
- * no gasta). Las usa el turno y también la ingesta, para saber si vale la
- * pena transcribir una nota de voz antes de pagarla.
+ * Las puertas del bot, en orden y SIN efectos (no pausa, no contesta, no
+ * gasta): ajustes, plan, suscripción, pausa, cupo de mensajes. El horario y
+ * la IA YA NO son puertas: fuera de horario y sin IA el bot sigue agendando y
+ * contestando preguntas frecuentes. Las usa el turno y también la ingesta,
+ * para saber si vale la pena transcribir una nota de voz antes de pagarla.
  */
 async function evaluateGate(shopId: string, phone: string, now: Date): Promise<BotGateState> {
   const { settings, storageReady } = await getBarberBotSettings(shopId);
   const state: BotGateState = {
     blocked: null,
-    ai: "ok",
     shop: null,
+    payer: null,
     settings,
     todayISO: "",
+    inHours: true,
     stalePause: false,
   };
   const block = (reason: BarberBotSkipReason): BotGateState => ({ ...state, blocked: reason });
@@ -1922,6 +1283,7 @@ async function evaluateGate(shopId: string, phone: string, now: Date): Promise<B
   // fila que PAGA (la matriz): una sucursal hereda los dos, igual que en
   // gating.ts y en los recordatorios.
   const payer = shop.parentId ? ((await loadBotShop(shop.parentId)) ?? shop) : shop;
+  state.payer = payer;
   const plan = await getBarberPlan(payer.plan);
   if (!barberPlanHasFeature(plan, "whatsappBot")) return block("planLocked");
   if (!isBarbershopSubscriptionActive(payer)) return block("subscriptionInactive");
@@ -1929,38 +1291,55 @@ async function evaluateGate(shopId: string, phone: string, now: Date): Promise<B
   const parts = getBarberTzParts(now, shop.timezone);
   const todayISO = barberTodayISO(shop.timezone, now);
   state.todayISO = todayISO;
-  const inHours = botAnswersNow(
-    settings.hours,
-    isoWeekday(todayISO),
-    parts.hour * 60 + parts.minute,
-  );
+  const schedule = settings.useShopHours ? await loadSchedule(shopId) : [];
+  state.inHours = botInHours(settings, schedule, isoWeekday(todayISO), parts.hour * 60 + parts.minute);
 
   // ¿Este hilo lo atiende una persona? Una pausa que puso el bot caduca
   // sola (botPauseExpired); la de una persona, nunca.
   const pause = await readPause(shopId, phone);
   if (pause) {
-    if (!botPauseExpired(pause, now, inHours)) return block("paused");
+    if (!botPauseExpired(pause, now, state.inHours)) return block("paused");
     state.stalePause = true;
   }
-
-  if (!inHours) return block("offHours");
 
   // Cupo de mensajes del plan: si ya no hay, mandar la respuesta fallaría y
   // el cliente vería un silencio idéntico al de un bot roto. El panel lo dice.
   const quota = await getBarberWaQuota(shopId).catch(() => null);
   if (quota && quota.exhausted) return block("quotaExhausted");
 
-  if (!aiApiKey()) return { ...state, ai: "aiUnavailable" };
-  const capMicros = Math.max(0, settings.aiDailyCapMxn) * MICROS_PER_MXN;
-  const spentMicros = await readSpendMicros(shopId, todayISO);
-  if (capMicros <= 0 || spentMicros >= capMicros) return { ...state, ai: "aiCapReached" };
-
   return state;
 }
 
+type AiState = "ok" | "iaOff" | "aiUnavailable" | "aiCapReached";
+
 /**
- * ¿El bot atendería AHORA un mensaje de este hilo usando IA? Sin efectos y
- * sin lanzar. `reason` dice por qué no.
+ * ¿Hay con qué contestar con IA libre? Cuatro cosas, en orden: el interruptor
+ * (`iaLibre`), la llave del modelo, el tope diario de la barbería
+ * (`aiDailyCapMxn`, protección extra que el dueño ajusta) y el saldo del
+ * monedero (`barberIaDisponible`, parte C). Una nota de voz no necesita el
+ * interruptor: se transcribe para poder agendar aunque la IA libre esté apagada.
+ */
+async function aiState(gate: BotGateState, opts: { voice?: boolean } = {}): Promise<AiState> {
+  const shop = gate.shop;
+  if (!shop) return "aiUnavailable";
+  if (!opts.voice && !gate.settings.abilities.iaLibre) return "iaOff";
+  if (!aiApiKey()) return "aiUnavailable";
+  const capMicros = Math.max(0, gate.settings.aiDailyCapMxn) * MICROS_PER_MXN;
+  const spentMicros = await readSpendMicros(shop.id, gate.todayISO);
+  if (capMicros <= 0 || spentMicros >= capMicros) return "aiCapReached";
+  try {
+    const d = await barberIaDisponible((gate.payer ?? shop).id);
+    if (!d.ok) return d.motivo === "apagada" ? "iaOff" : "aiCapReached";
+  } catch (err) {
+    // Sin saber del monedero no se frena al bot (el tope diario ya lo cuida).
+    console.warn("[barber/bot] no se pudo consultar el saldo de IA:", (err as Error).message);
+  }
+  return "ok";
+}
+
+/**
+ * ¿El bot atendería AHORA un mensaje de este hilo usando IA (nota de voz)? Sin
+ * efectos y sin lanzar. `reason` dice por qué no.
  */
 export async function barberBotGate(
   barbershopId: string,
@@ -1972,7 +1351,10 @@ export async function barberBotGate(
     if (!phone) return { open: false, reason: "error" };
     const gate = await evaluateGate(requireShop(barbershopId), phone, now);
     if (gate.blocked) return { open: false, reason: gate.blocked };
-    if (gate.ai !== "ok") return { open: false, reason: gate.ai };
+    // Fuera de horario no se transcribe (no se gasta): el cliente recibe el aviso.
+    if (!gate.inHours) return { open: false, reason: "offHours" };
+    const ai = await aiState(gate, { voice: true });
+    if (ai !== "ok") return { open: false, reason: ai === "iaOff" ? "aiCapReached" : ai };
     return { open: true, reason: null };
   } catch (err) {
     console.error("[barber/bot] no se pudo evaluar si el bot atiende:", err);
@@ -1981,22 +1363,42 @@ export async function barberBotGate(
 }
 
 /**
- * Cobra la transcripción de una nota de voz contra el TOPE DIARIO de IA de
- * la barbería (barber_bot_usage), el mismo contador que las respuestas del
- * bot. En barber no hay saldo de IA aparte. Nunca lanza.
+ * Cobra la transcripción de una nota de voz: contra el saldo del monedero
+ * (`cobrarIaBarber`, concepto «bot_nota_voz») y contra el TOPE DIARIO de IA de
+ * la barbería (barber_bot_usage). Nunca lanza.
  */
 export async function chargeBarberBotVoice(barbershopId: string, seconds: number): Promise<void> {
   try {
     const shop = await loadBotShop(requireShop(barbershopId));
     if (!shop) return;
-    await addSpend(
-      shop.id,
-      barberTodayISO(shop.timezone),
-      botVoiceCostMicros(seconds, usdMxn()),
-      0,
-    );
+    const micros = botVoiceCostMicros(seconds, usdMxn());
+    await addSpend(shop.id, barberTodayISO(shop.timezone), micros, 0);
+    await chargeWallet(shop, micros, "bot_nota_voz", `voz:${shop.id}:${Date.now()}`);
   } catch (err) {
     console.error("[barber/bot] no se pudo registrar el gasto de la nota de voz:", err);
+  }
+}
+
+/** Descuenta del monedero de la barbería RAÍZ (las sedes gastan del mismo). Nunca lanza. */
+async function chargeWallet(
+  shop: BotShopRow,
+  micros: number,
+  concepto: "bot_respuesta" | "bot_nota_voz",
+  referencia: string,
+): Promise<void> {
+  if (!Number.isFinite(micros) || micros <= 0) return;
+  try {
+    const payer = shop.parentId ? ((await loadBotShop(shop.parentId)) ?? shop) : shop;
+    await cobrarIaBarber({
+      barbershopId: payer.id,
+      costoMxn: micros / MICROS_PER_MXN,
+      concepto,
+      referencia,
+    });
+  } catch (err) {
+    // La llamada YA se hizo y ya se pagó: no cobrarla es mejor que tumbar la
+    // respuesta al cliente. Queda el rastro en el log.
+    console.error("[barber/bot] no se pudo cobrar la IA del monedero:", err);
   }
 }
 
@@ -2020,6 +1422,34 @@ export async function runBarberBotTurn(
   }
 }
 
+/** ¿Ya salió hoy (día de la barbería) este aviso en este hilo? */
+async function offHoursNoticeSentToday(
+  shopId: string,
+  phone: string,
+  body: string,
+  timezone: string,
+  todayISO: string,
+): Promise<boolean> {
+  try {
+    const startOfDay = barberTzLocalToUtc(todayISO, 0, 0, timezone);
+    const sent = await prisma.barberMessage.findFirst({
+      where: {
+        barbershopId: shopId,
+        phone,
+        direction: "OUTBOUND",
+        body,
+        status: { not: "FAILED" },
+        createdAt: { gte: startOfDay },
+      },
+      select: { id: true },
+    });
+    return !!sent;
+  } catch {
+    // Sin poder comprobarlo, mejor no repetirlo en cada mensaje.
+    return true;
+  }
+}
+
 async function runTurnInner(input: BarberBotTurnInput): Promise<BarberBotTurnResult> {
   const shopId = requireShop(input.barbershopId);
   const phone = mxTenDigits(input.phone);
@@ -2033,86 +1463,98 @@ async function runTurnInner(input: BarberBotTurnInput): Promise<BarberBotTurnRes
     input.deadlineAt ?? Number.POSITIVE_INFINITY,
   );
 
-  // ── 1-4. Puertas: plan, suscripción, pausa, horario, cupo ─────────
+  // ── 1. Puertas: ajustes, plan, suscripción, pausa, cupo ───────────
   const gate = await evaluateGate(shopId, phone, now);
   if (gate.stalePause) {
     // La pausa del bot ya caducó y nadie tomó la conversación: vuelve.
     await resumeBarberBotThread({ barbershopId: shopId, phone });
-  }
-  if (gate.blocked === "offHours") {
-    // No se queda callado: avisa UNA vez y deja el hilo marcado. La pausa
-    // se quita sola en cuanto el bot vuelva a estar en horario.
-    await pauseBarberBotThread({
-      barbershopId: shopId,
-      phone,
-      reason: BARBER_BOT_PAUSE_OFF_HOURS,
-      by: "bot",
-    });
-    return {
-      reply:
-        "¡Hola! Ahorita no estamos en línea. En cuanto abramos te contestamos por aquí. 🙏",
-      options: [],
-      skipped: "offHours",
-      effects: emptyEffects(),
-    };
   }
   if (gate.blocked || !gate.shop) return NO_REPLY(gate.blocked);
 
   const shop = gate.shop;
   const settings = gate.settings;
   const todayISO = gate.todayISO;
+  const abilities = settings.abilities;
+  const tapped = input.tapped ?? null;
+  const tappedMotor = !!tapped && isMotorId(tapped.id);
 
-  // ── 5. "Quiero hablar con una persona" — antes de gastar en IA ────
-  if (asksForHuman(text)) {
-    await pauseBarberBotThread({
-      barbershopId: shopId,
-      phone,
-      reason: "El cliente pidió hablar con una persona",
-      by: "bot",
-    });
+  const handoffTo = async (reason: string): Promise<void> => {
+    await pauseBarberBotThread({ barbershopId: shopId, phone, reason, by: "bot" });
+  };
+  const withoutHandoffReply = (): string =>
+    `${MOTOR_TEXT.noHandoff}${shop.phone ? ` Su teléfono: ${shop.phone}.` : ""}`;
+
+  // ── 2. «Quiero hablar con una persona» — antes de gastar un peso ──
+  if (!tappedMotor && asksForHuman(text)) {
+    if (!abilities.handoff) {
+      return { reply: withoutHandoffReply(), options: [], skipped: null, effects: emptyEffects() };
+    }
+    await handoffTo("El cliente pidió hablar con una persona");
     const effects = emptyEffects();
     effects.handoff = true;
     effects.handoffReason = "El cliente pidió hablar con una persona";
-    return {
-      reply:
-        "Claro que sí. Ya le avisé a alguien de la barbería y te escribe en un momento por aquí. 🙌",
-      options: [],
-      skipped: "handoff",
-      effects,
-    };
+    return { reply: MOTOR_TEXT.handoff, options: [], skipped: "handoff", effects };
   }
 
-  // ── 6. ¿Hay IA con qué contestar? ─────────────────────────────────
-  const apiKey = aiApiKey();
-  const model = aiModel();
-  if (gate.ai === "aiUnavailable" || !apiKey) return NO_REPLY("aiUnavailable");
-  if (gate.ai === "aiCapReached") {
-    // El tope frena a la IA, no al servicio: se contesta con la verdad y se
-    // marca el hilo para que una persona lo tome.
-    await pauseBarberBotThread({
-      barbershopId: shopId,
-      phone,
-      reason: "Se alcanzó el tope de gasto de IA del día",
-      by: "bot",
-    });
-    return {
-      reply:
-        "¡Hola! En un momento te atiende alguien de la barbería por aquí para agendarte. 🙏",
-      options: [],
-      skipped: "aiCapReached",
-      effects: emptyEffects(),
-    };
-  }
-
-  // ── 7. Contexto ───────────────────────────────────────────────────
+  // ── 3. Contexto ───────────────────────────────────────────────────
   const [services, barbers, client, hoursText, store] = await Promise.all([
     loadServices(shopId),
     loadBarbers(shopId),
     loadClientInfo(shopId, phone),
-    settings.abilities.horarios ? loadShopHours(shopId) : Promise.resolve(""),
+    abilities.horarios ? loadShopHours(shopId) : Promise.resolve(""),
     // La tienda solo si el interruptor está encendido (y viene de caché).
-    settings.abilities.productos ? loadBotStore(shop) : Promise.resolve(null),
+    abilities.productos ? loadBotStore(shop) : Promise.resolve(null),
   ]);
+
+  const motorInput: MotorInput = {
+    shop: {
+      id: shop.id,
+      name: shop.name,
+      slug: shop.slug,
+      phone: shop.phone,
+      address: shop.address,
+      city: shop.city,
+      state: shop.state,
+      timezone: shop.timezone,
+      locale: shop.locale,
+    },
+    phone,
+    text,
+    tapped,
+    settings,
+    services,
+    barbers,
+    client: { id: client.id, name: client.name },
+    contactName: input.contactName ?? null,
+    now,
+    todayISO,
+    hoursText,
+  };
+
+  // ── 4. El motor sin IA: cita a medias, FAQ, agenda, info (gratis) ─
+  const motor = await runMotor(motorInput);
+  if (motor) return await motorResult(shopId, phone, motor);
+
+  // ── 5. Fuera de horario: el aviso, una vez por chat y día (gratis) ─
+  if (!gate.inHours) {
+    const notice = settings.offHoursMessage.trim() || defaultOffHoursReply(abilities.agendar);
+    if (!(await offHoursNoticeSentToday(shopId, phone, notice, shop.timezone, todayISO))) {
+      return { reply: notice, options: [], skipped: "offHours", effects: emptyEffects() };
+    }
+    // Ya salió hoy: se sigue como de día (IA libre o paso a una persona).
+  }
+
+  // ── 6. IA libre (gasta saldo) — solo si hay con qué ───────────────
+  const ai = await aiState(gate);
+  const apiKey = aiApiKey();
+  if (ai !== "ok" || !apiKey) {
+    // Sin saldo, sin llave, sin tope o con la IA libre apagada el bot NO se
+    // calla: agenda y FAQ ya contestaron arriba; lo demás pasa a una persona.
+    const skipped: BarberBotSkipReason | null =
+      ai === "aiCapReached" ? "aiCapReached" : ai === "aiUnavailable" || !apiKey ? "aiUnavailable" : null;
+    return await fallbackToPerson(shopId, phone, abilities.handoff, skipped, "No tengo con qué contestar eso");
+  }
+  const model = aiModel();
 
   const ctx: ToolCtx = {
     shop,
@@ -2139,14 +1581,13 @@ async function runTurnInner(input: BarberBotTurnInput): Promise<BarberBotTurnRes
     return NO_REPLY(null);
   }
 
-  // ── 8. La conversación con el modelo ──────────────────────────────
+  // ── 7. La conversación con el modelo ──────────────────────────────
   const tools = toolDefs(settings, ctx.store !== null);
   const system = buildSystemPrompt(ctx);
   const messages: unknown[] = [...history];
 
   let costMicros = 0;
   let reply: string | null = null;
-  let options: BarberBotOption[] = [];
   let aiFailed = false;
 
   const ask = async (mustAnswer: boolean): Promise<AiTurn> => {
@@ -2212,86 +1653,106 @@ async function runTurnInner(input: BarberBotTurnInput): Promise<BarberBotTurnRes
     // hay, sus bloques de razonamiento) o la API rechaza el tool_result.
     messages.push({ role: "assistant", content: turn.blocks });
 
-    // responder_con_opciones cierra el turno con lo que el modelo escribió
-    // ANTES de ver nada. Si viene junto con otra herramienta (buscar_horarios,
-    // agendar…), esos botones salieron sin mirar el resultado: horarios sin
-    // consultar, o un «quedó agendada» de algo que falló. Se rechaza y el
-    // modelo la vuelve a pedir, sola, ya con el resultado delante.
-    const accompanied = toolUses.length > 1;
     const results: unknown[] = [];
     for (const use of toolUses) {
-      const out =
-        accompanied && use.name === "responder_con_opciones"
-          ? {
-              error:
-                "No se envió. Primero mira el resultado de las otras herramientas de esta vuelta; " +
-                "después llama a responder_con_opciones SOLA, con datos que salgan de ese resultado.",
-            }
-          : await runTool(ctx, use.name ?? "", (use.input ?? {}) as Record<string, unknown>);
+      const outcome = await runTool(ctx, use.name ?? "", (use.input ?? {}) as Record<string, unknown>);
       results.push({
         type: "tool_result",
         tool_use_id: use.id,
-        content: JSON.stringify(out),
+        content: JSON.stringify(outcome),
       });
     }
     // TODOS los tool_result en UN SOLO mensaje de usuario.
     messages.push({ role: "user", content: results });
 
-    // responder_con_opciones ES la respuesta: el turno termina aquí, sin
-    // gastar otra llamada para que el modelo diga lo mismo con palabras.
-    if (ctx.effects.finalText) {
-      reply = ctx.effects.finalText;
-      options = ctx.effects.finalOptions;
-      break;
-    }
+    // iniciar_flujo CEDE el turno al motor: no se gasta otra llamada.
+    if (ctx.effects.flow) break;
   }
 
-  // ── 9. Cobrar el gasto y cerrar ───────────────────────────────────
-  if (costMicros > 0) await addSpend(shopId, todayISO, costMicros);
+  // ── 8. Cobrar el gasto: tope diario de hoy + saldo del monedero ───
+  if (costMicros > 0) {
+    await addSpend(shopId, todayISO, costMicros);
+    await chargeWallet(shop, costMicros, "bot_respuesta", input.inboundId ?? `${shopId}:${phone}:${now.getTime()}`);
+  }
+
+  // El modelo detectó que quiere cita (o moverla, o cancelarla): lo demás
+  // lo hace el motor, con botones y huecos reales.
+  if (ctx.effects.flow) {
+    const flowOut = await runMotorFlow(motorInput, ctx.effects.flow);
+    if (flowOut) return await motorResult(shopId, phone, flowOut);
+  }
 
   if (ctx.effects.handoff) {
-    await pauseBarberBotThread({
-      barbershopId: shopId,
-      phone,
-      reason: ctx.effects.handoffReason || "El bot pasó la conversación",
-      by: "bot",
-    });
+    await handoffTo(ctx.effects.handoffReason || "El bot pasó la conversación");
   }
 
   if (!reply) {
-    // 🔴 El modelo hizo algo REAL (agendó, canceló, movió) y no alcanzó a
-    // decirlo: se le dice con las palabras que dejó la herramienta. Antes el
-    // cliente recibía «te paso con alguien» con la cita ya creada.
-    if (ctx.effects.summary.length > 0) {
-      return {
-        reply: ctx.effects.summary.join("\n"),
-        options: [],
-        skipped: null,
-        effects: ctx.effects,
-      };
-    }
     // Sin respuesta utilizable, el cliente NO se queda atrapado: se le dice
     // la verdad y el hilo pasa a una persona.
-    await pauseBarberBotThread({
-      barbershopId: shopId,
+    return await fallbackToPerson(
+      shopId,
       phone,
-      reason: aiFailed ? "El bot no pudo responder" : "El bot no supo qué contestar",
-      by: "bot",
-    });
-    return {
-      reply:
-        "Déjame paso esto con alguien de la barbería para no darte mal la información. Te escriben en un momento. 🙏",
-      options: [],
-      skipped: aiFailed ? "aiUnavailable" : "handoff",
-      effects: ctx.effects,
-    };
+      abilities.handoff,
+      aiFailed ? "aiUnavailable" : "handoff",
+      aiFailed ? "El bot no pudo responder" : "El bot no supo qué contestar",
+      ctx.effects,
+    );
   }
 
   return {
     reply: reply.length > MAX_REPLY_CHARS ? `${reply.slice(0, MAX_REPLY_CHARS - 1)}…` : reply,
-    options,
+    options: [],
     skipped: ctx.effects.handoff ? "handoff" : null,
     effects: ctx.effects,
+  };
+}
+
+/** La respuesta del motor, con la pausa si pidió pasar a una persona. */
+async function motorResult(shopId: string, phone: string, m: MotorOutput): Promise<BarberBotTurnResult> {
+  if (m.effects.handoff) {
+    await pauseBarberBotThread({
+      barbershopId: shopId,
+      phone,
+      reason: m.effects.handoffReason || "El bot pasó la conversación",
+      by: "bot",
+    });
+  }
+  return {
+    reply: m.reply,
+    options: m.options,
+    skipped: m.effects.handoff ? "handoff" : null,
+    effects: effectsFromMotor(m.effects),
+  };
+}
+
+/**
+ * Nada sirvió (sin IA, sin saldo, el modelo falló o no supo): con «pasar a una
+ * persona» encendido se avisa, se deja el hilo en la bandeja y el bot se
+ * aparta; apagado, se dice la verdad y el bot sigue en el hilo.
+ */
+async function fallbackToPerson(
+  shopId: string,
+  phone: string,
+  canHandoff: boolean,
+  skipped: BarberBotSkipReason | null,
+  reason: string,
+  effects: BotEffects = emptyEffects(),
+): Promise<BarberBotTurnResult> {
+  if (!canHandoff) {
+    const shop = await loadBotShop(shopId);
+    return {
+      reply: `${MOTOR_TEXT.noHandoff}${shop?.phone ? ` Su teléfono: ${shop.phone}.` : ""}`,
+      options: [],
+      skipped,
+      effects,
+    };
+  }
+  await pauseBarberBotThread({ barbershopId: shopId, phone, reason, by: "bot" });
+  return {
+    reply: MOTOR_TEXT.handoffAuto,
+    options: [],
+    skipped: skipped ?? "handoff",
+    effects: { ...effects, handoff: true, handoffReason: reason },
   };
 }
 
