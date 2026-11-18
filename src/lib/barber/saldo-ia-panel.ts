@@ -7,7 +7,6 @@ import "server-only";
 // Todo por la RAÍZ que resolvió el servidor desde la sesión (o el [id] del
 // admin). Consultas en serie (menos de 7 a la vez, regla del pooler).
 // ═══════════════════════════════════════════════════════════════════════
-import { prisma } from "@/lib/prisma";
 import {
   asegurarMonederoIa,
   baseSaldoIa,
@@ -153,11 +152,11 @@ export async function estadoSaldoIa(rootId: string, opts: { crear: boolean }): P
      ORDER BY "createdAt" DESC LIMIT 40`;
 
   const sedeIds = porSede.map((s) => s.sedeId).filter((x): x is string => Boolean(x));
+  // Solo la raíz y SUS sedes (un sedeId raro no trae el nombre de otra barbería).
   const sedes = sedeIds.length
-    ? await prisma.barbershop.findMany({
-        where: { id: { in: sedeIds }, OR: [{ id: rootId }, { parentId: rootId }] },
-        select: { id: true, name: true, branchName: true },
-      })
+    ? await db.$queryRaw<Array<{ id: string; name: string; branchName: string | null }>>`
+        SELECT "id", "name", "branchName" FROM "barber_shops"
+         WHERE "id" = ANY(${sedeIds}::text[]) AND ("id" = ${rootId} OR "parentId" = ${rootId})`
     : [];
   const nombre = new Map(sedes.map((s) => [s.id, s.branchName || s.name]));
 

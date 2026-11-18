@@ -43,7 +43,7 @@ export const SIN_PGLITE = "Sin PGlite: define PGLITE_DIR=<carpeta con node_modul
 export const DDL_BARBER = `
   CREATE ROLE anon; CREATE ROLE authenticated;
   CREATE TABLE "barber_shops" (
-    "id" text PRIMARY KEY, "name" text NOT NULL DEFAULT 'Barbería', "parentId" text,
+    "id" text PRIMARY KEY, "name" text NOT NULL DEFAULT 'Barbería', "parentId" text, "branchName" text,
     "timezone" text NOT NULL DEFAULT 'America/Mexico_City',
     "subscriptionStatus" text NOT NULL DEFAULT 'pending_payment', "email" text);
   CREATE TABLE "barber_users" (

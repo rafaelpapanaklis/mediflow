@@ -14,7 +14,6 @@ import "server-only";
 // El reclamo del aviso es un UPDATE condicionado ("lowBalanceNotifiedAt" IS
 // NULL): dos corridas a la vez no mandan dos correos.
 // ═══════════════════════════════════════════════════════════════════════
-import { prisma } from "@/lib/prisma";
 import { sendEmail } from "@/lib/email";
 import { baseSaldoIa, saldoIaListo } from "@/lib/barber/saldo-ia";
 import { dispararAutoRecargaSiToca, reconciliarAutoRecargas } from "@/lib/barber/saldo-ia-recarga";
@@ -111,14 +110,13 @@ export async function correrCronSaldoIa(baseUrl: string): Promise<ResultadoCronS
       RETURNING "barbershopId"`;
     if (reclamado.length === 0) continue;
     try {
-      const [shop, duenos] = await Promise.all([
-        prisma.barbershop.findUnique({ where: { id: a.barbershopId }, select: { name: true, email: true } }),
-        prisma.barberUser.findMany({
-          where: { barbershopId: a.barbershopId, role: "OWNER", isActive: true },
-          select: { email: true },
-          take: 5,
-        }),
-      ]);
+      const shops = await db.$queryRaw<Array<{ name: string; email: string | null }>>`
+        SELECT "name", "email" FROM "barber_shops" WHERE "id" = ${a.barbershopId}`;
+      const duenos = await db.$queryRaw<Array<{ email: string }>>`
+        SELECT "email" FROM "barber_users"
+         WHERE "barbershopId" = ${a.barbershopId} AND "role"::text = 'OWNER' AND "isActive" = true
+         ORDER BY "email" LIMIT 5`;
+      const shop = shops[0] ?? null;
       const to = [...new Set([...duenos.map((d) => d.email), ...(duenos.length ? [] : [shop?.email ?? ""])].filter(Boolean))];
       if (to.length === 0) {
         out.avisos.sinCorreo++;
