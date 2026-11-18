@@ -27,9 +27,13 @@
     "nameLabel": "How it introduces itself",
     "namePlaceholder": "Your barbershop's name",
     "nameHint": "Leave it empty to use the barbershop's name.",
-    "notesLabel": "What it should know",
+    "notesLabel": "Instructions for the bot",
     "notesPlaceholder": "There's parking on the corner. We don't take cards. We're on the second floor.",
-    "notesHint": "Facts you want it to answer. Don't put prices or hours here — it takes those from your schedule."
+    "notesHint": "Everything you want it to know and how to behave: parking, payment methods, policies. Don't put prices or hours — it takes those from your schedule.",
+    "greetingLabel": "Greeting",
+    "greetingHint": "The first thing it says to someone writing for the first time. Empty = it introduces itself.",
+    "greetingPlaceholder": "Hi! I'm the barbershop's assistant. Want me to book you in?",
+    "counter": "{n} / {max} characters"
   },
   "abilities": {
     "title": "What it can do",
@@ -42,7 +46,13 @@
     "ubicacion": "Give the address",
     "productos": "Answer about store products",
     "productosHint": "Says the price and whether it is in stock, and sends the link to reserve it. Only products with «Show on my page»; it never says how many are left.",
-    "reagendarLocked": "Moving an appointment requires booking."
+    "reagendarLocked": "Moving an appointment requires booking.",
+    "faq": "Answer frequently asked questions",
+    "faqHint": "Uses the questions you write below. Costs no balance.",
+    "handoff": "Hand over to a person",
+    "handoffHint": "If the client asks or the bot can't help, it lets you know and leaves the chat in your inbox.",
+    "iaLibre": "Free-form AI replies",
+    "iaLibreHint": "For what isn't a booking or a frequent question. Uses balance; when off, the bot still books and hands the rest to a person."
   },
   "hours": {
     "title": "When it answers",
@@ -53,7 +63,12 @@
     "to": "To",
     "days": "Days",
     "offHint": "Outside those hours it says you'll reply when you open and flags the chat for you. Once the hours are back, the bot picks it up again on its own.",
-    "noDays": "Pick at least one day or the bot will never answer."
+    "noDays": "Pick at least one day or the bot will never answer.",
+    "shop": "The shop's",
+    "shopHint": "The bot answers during your barbershop's opening hours.",
+    "offMessageLabel": "After-hours message",
+    "offMessageHint": "Sent once per chat per day. Empty = the standard message.",
+    "offMessagePlaceholder": "We're closed right now; we'll reply when we open."
   },
   "spend": {
     "title": "Most the bot can spend per day",
@@ -110,5 +125,20 @@
     "4": "Thu",
     "5": "Fri",
     "6": "Sat"
+  },
+  "faq": {
+    "title": "Frequently asked questions",
+    "hint": "The bot answers them as written, without AI and without using balance.",
+    "off": "FAQs are turned off above: the bot won't use them.",
+    "empty": "None yet. Add what clients ask most: do you take cards? is there parking?",
+    "question": "Question",
+    "answer": "Answer",
+    "active": "Active",
+    "up": "Move up",
+    "down": "Move down",
+    "remove": "Remove",
+    "add": "Add question",
+    "max": "Maximum {n} questions.",
+    "saveHint": "Questions missing a question or an answer aren't saved. Changes apply when you tap Save."
   }
 }
