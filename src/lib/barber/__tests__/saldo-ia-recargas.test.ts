@@ -17,6 +17,7 @@ import {
   esSesionDeSaldoIa,
   procesarSesionSaldoIa,
   reconciliarAutoRecargas,
+  __planSaldoIa,
   recargaDeSesion,
   refMpRecarga,
 } from "@/lib/barber/saldo-ia-recarga";
@@ -29,12 +30,15 @@ let pg: any;
 before(async () => {
   PGlite = await cargarPGlite();
   __ganchoTrasCobroSaldoIa(async () => {});
+  // El plan trae el bot salvo el Básico (sin leer plan_configs de la base).
+  __planSaldoIa(async (plan) => plan !== "BASICO");
 });
 after(() => {
   __usarBaseSaldoIa(null);
   __ganchoTrasCobroSaldoIa(null);
   __stripeSaldoIa(null);
   __mpSaldoIa(null);
+  __planSaldoIa(null);
 });
 
 function sinPg(t: { skip: (m?: string) => void }): boolean {
@@ -71,11 +75,14 @@ function stripeFalso(s: {
   sesiones?: Record<string, unknown>;
   crear?: (params: Stripe.PaymentIntentCreateParams, key: string) => Promise<unknown>;
   pis?: Record<string, unknown>;
+  /** Lo que devuelve paymentIntents.search (la conciliación filtra por metadata.topupId). */
+  buscar?: () => Array<Record<string, unknown>>;
 }) {
   const llamadas = { crear: 0, keys: [] as string[] };
   const f = {
     checkout: { sessions: { retrieve: async (id: string) => s.sesiones?.[id] ?? Promise.reject(new Error("no existe")) } },
     paymentIntents: {
+      search: async () => ({ data: s.buscar ? s.buscar() : [] }),
       retrieve: async (id: string) => s.pis?.[id] ?? { id, setup_future_usage: null, metadata: {} },
       create: async (params: Stripe.PaymentIntentCreateParams, opts: { idempotencyKey: string }) => {
         llamadas.crear++;
@@ -206,29 +213,65 @@ describe("auto-recarga", () => {
     assert.equal(Number(w.rows[0].autoRechargeFailures), 3);
   });
 
-  test("Stripe no contesta: queda PENDING y el cron lo relee con la MISMA llave sin cobrar dos veces", async (t) => {
+  test("Stripe cobró pero la respuesta se perdió: bloquea la siguiente (aun pasados 10 min) y el cron la ENCUENTRA y abona, sin cobrar otra vez", async (t) => {
     if (sinPg(t)) return;
-    let cobrado: unknown = null;
+    const cobrados: Array<Record<string, unknown>> = [];
     const { stripe, llamadas } = stripeFalso({
       crear: async (params) => {
-        // La primera vez Stripe SÍ cobró pero la respuesta se perdió.
-        if (!cobrado) {
-          cobrado = { id: "pi_perdido", status: "succeeded", amount_received: params.amount };
-          throw new Error("socket hang up");
-        }
-        return cobrado; // misma llave → Stripe devuelve el original
+        cobrados.push({ id: `pi_${cobrados.length + 1}`, status: "succeeded", amount_received: params.amount, metadata: params.metadata });
+        throw new Error("socket hang up"); // Stripe cobró; la respuesta no llegó
       },
+      buscar: () => cobrados,
     });
     __stripeSaldoIa(stripe);
     assert.equal(await dispararAutoRecargaSiToca("b1"), "pendiente");
     assert.equal(await saldoDe(pg, "b1"), 500);
+    // Pasa la espera de 10 min: otro mensaje del bot NO vuelve a cobrar la tarjeta.
+    await pg.query(`UPDATE "barber_ia_wallets" SET "autoRechargeLastAttemptAt" = now() - interval '1 hour'`);
+    await pg.query(`UPDATE "barber_ia_topups" SET "createdAt" = now() - interval '1 minute'`);
+    assert.equal(await dispararAutoRecargaSiToca("b1"), "no_toca");
+    assert.equal(llamadas.crear, 1, "un solo cobro a la tarjeta");
+    // El cron (o el siguiente disparo) la encuentra en Stripe por metadata.topupId y la abona.
     await pg.query(`UPDATE "barber_ia_topups" SET "createdAt" = now() - interval '5 minutes'`);
-    const r = await reconciliarAutoRecargas();
-    assert.deepEqual(r, { revisadas: 1, abonadas: 1, fallidas: 0 });
-    assert.equal(llamadas.keys[0], llamadas.keys[1], "misma llave de idempotencia");
+    assert.deepEqual(await reconciliarAutoRecargas(), { revisadas: 1, abonadas: 1, fallidas: 0 });
+    assert.equal(llamadas.crear, 1, "la conciliación nunca crea cobros");
     assert.equal(await saldoDe(pg, "b1"), 20_500);
     assert.deepEqual(await reconciliarAutoRecargas(), { revisadas: 0, abonadas: 0, fallidas: 0 });
     assert.equal(await saldoDe(pg, "b1"), 20_500);
+    assert.ok(await cuadra(pg, "b1"));
+  });
+
+  test("la petición nunca llegó a Stripe: a los 30 min se cierra sin cobrar y se rearma", async (t) => {
+    if (sinPg(t)) return;
+    const { stripe, llamadas } = stripeFalso({
+      crear: async () => {
+        throw new Error("ECONNRESET");
+      },
+      buscar: () => [],
+    });
+    __stripeSaldoIa(stripe);
+    assert.equal(await dispararAutoRecargaSiToca("b1"), "pendiente");
+    await pg.query(`UPDATE "barber_ia_topups" SET "createdAt" = now() - interval '10 minutes'`);
+    assert.deepEqual(await reconciliarAutoRecargas(), { revisadas: 1, abonadas: 0, fallidas: 0 }, "antes de 30 min se espera");
+    await pg.query(`UPDATE "barber_ia_topups" SET "createdAt" = now() - interval '40 minutes'`);
+    assert.deepEqual(await reconciliarAutoRecargas(), { revisadas: 1, abonadas: 0, fallidas: 1 });
+    assert.equal(llamadas.crear, 1);
+    assert.equal(await saldoDe(pg, "b1"), 500);
+  });
+
+  test("barbería impaga, inactiva o con plan sin bot: no se toca su tarjeta", async (t) => {
+    if (sinPg(t)) return;
+    const { stripe, llamadas } = stripeFalso({});
+    __stripeSaldoIa(stripe);
+    await pg.query(`UPDATE "barber_shops" SET "subscriptionStatus" = 'past_due' WHERE "id" = 'b1'`);
+    assert.equal(await dispararAutoRecargaSiToca("b1"), "no_toca");
+    await pg.query(`UPDATE "barber_shops" SET "subscriptionStatus" = 'active', "isActive" = false WHERE "id" = 'b1'`);
+    assert.equal(await dispararAutoRecargaSiToca("b1"), "no_toca");
+    await pg.query(`UPDATE "barber_shops" SET "isActive" = true, "plan" = 'BASICO' WHERE "id" = 'b1'`);
+    assert.equal(await dispararAutoRecargaSiToca("b1"), "no_toca");
+    assert.equal(llamadas.crear, 0);
+    await pg.query(`UPDATE "barber_shops" SET "plan" = 'PROFESIONAL' WHERE "id" = 'b1'`);
+    assert.equal(await dispararAutoRecargaSiToca("b1"), "abonada");
   });
 
   test("el cobro del bot que deja el saldo bajo dispara la auto-recarga", async (t) => {

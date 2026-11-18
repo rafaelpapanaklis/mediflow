@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { respuestaSiVerComo } from "@/lib/barber/ver-como";
 import { estadoSaldoIa, guardarAjustesSaldoIa } from "@/lib/barber/saldo-ia-panel";
 import { abrirSaldoIa, jsonError, leerCuerpo, respuestaDeError } from "./_gate";
 
@@ -20,6 +21,9 @@ export async function GET() {
 export async function PATCH(req: Request) {
   const g = await abrirSaldoIa();
   if (!g.ok) return g.response;
+  // «Ver como barbería»: el admin mira, no enciende la auto-recarga del Dueño.
+  const vc = respuestaSiVerComo(g.ctx);
+  if (vc) return vc;
   const body = await leerCuerpo(req);
   if (!body) return jsonError("Cuerpo inválido", 400);
   try {

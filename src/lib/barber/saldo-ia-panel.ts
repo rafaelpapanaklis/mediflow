@@ -234,6 +234,8 @@ const entero = (v: unknown): number | null => {
 export function validarAjustesSaldoIa(
   input: AjustesSaldoIaInput,
   tieneTarjeta: boolean,
+  /** Lo guardado hoy: el monto se compara contra el umbral que quedará. */
+  actual: { montoCents: number; umbralCents: number } = { montoCents: Number.MAX_SAFE_INTEGER, umbralCents: 0 },
 ): { ok: true; valores: { autoRecarga?: boolean; montoCents?: number; umbralCents?: number; avisoCents?: number }; error?: undefined } | { ok: false; error: string; valores?: undefined } {
   const valores: { autoRecarga?: boolean; montoCents?: number; umbralCents?: number; avisoCents?: number } = {};
   if (input.autoRecarga !== undefined) {
@@ -258,6 +260,13 @@ export function validarAjustesSaldoIa(
     if (n === null || n < 0 || n > AUTO_RECARGA_UMBRAL_MAX) return { ok: false, error: "El aviso de saldo bajo no es válido." };
     valores.avisoCents = n;
   }
+  // Una recarga menor que el umbral deja el saldo debajo y la tarjeta se
+  // volvería a cobrar en cada vuelta: el monto tiene que llegar al umbral.
+  const monto = valores.montoCents ?? actual.montoCents;
+  const umbral = valores.umbralCents ?? actual.umbralCents;
+  if ((valores.montoCents !== undefined || valores.umbralCents !== undefined) && monto < umbral) {
+    return { ok: false, error: "La recarga automática debe ser al menos igual al saldo mínimo para recargar." };
+  }
   return { ok: true, valores };
 }
 
@@ -266,7 +275,10 @@ export async function guardarAjustesSaldoIa(rootId: string, input: AjustesSaldoI
   if (!(await saldoIaListo())) return { ok: false, error: "El Saldo IA todavía no está activado." };
   const w = await leerMonederoIa(rootId);
   if (!w) return { ok: false, error: "Monedero no encontrado." };
-  const v = validarAjustesSaldoIa(input, Boolean(w.stripePaymentMethodId));
+  const v = validarAjustesSaldoIa(input, Boolean(w.stripePaymentMethodId), {
+    montoCents: w.autoRechargeAmountCents,
+    umbralCents: w.autoRechargeThresholdCents,
+  });
   if (!v.ok) return { ok: false, error: v.error };
   const x = v.valores;
   // Encenderla a mano rearma los fallos (el Dueño ya revisó su tarjeta).

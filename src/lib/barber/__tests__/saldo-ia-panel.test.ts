@@ -90,6 +90,10 @@ describe("ajustes del Dueño", () => {
     assert.equal(validarAjustesSaldoIa({ montoCents: 20_000.5 }, true).ok, false);
     assert.equal(validarAjustesSaldoIa({ umbralCents: -1 }, true).ok, false);
     assert.equal(validarAjustesSaldoIa({ autoRecarga: "sí" }, true).ok, false);
+    // Recarga menor que el umbral: la tarjeta se cobraría en cada vuelta.
+    assert.equal(validarAjustesSaldoIa({ montoCents: 5_000, umbralCents: 50_000 }, true).ok, false);
+    assert.equal(validarAjustesSaldoIa({ umbralCents: 50_000 }, true, { montoCents: 20_000, umbralCents: 5_000 }).ok, false);
+    assert.equal(validarAjustesSaldoIa({ montoCents: 20_000 }, true, { montoCents: 50_000, umbralCents: 5_000 }).ok, true);
     assert.deepEqual(validarAjustesSaldoIa({ autoRecarga: true, montoCents: 20_000, umbralCents: 5_000, avisoSaldoBajoCents: 0 }, true), {
       ok: true,
       valores: { autoRecarga: true, montoCents: 20_000, umbralCents: 5_000, avisoCents: 0 },
@@ -134,6 +138,21 @@ describe("admin", () => {
     await assert.rejects(registrarAvisoSpei({ rootId: "r", amountCents: 10_000, referencia: "ab", userId: null }));
     for (let i = 0; i < 5; i++) await registrarAvisoSpei({ rootId: "r", amountCents: 10_000, referencia: `CLAVE-${i}`, userId: null });
     await assert.rejects(registrarAvisoSpei({ rootId: "r", amountCents: 10_000, referencia: "CLAVE-6", userId: null }));
+  });
+
+  test("SPEI: la misma clave de rastreo no se avisa dos veces; un aviso rechazado no se abona aunque luego se confirme", async (t) => {
+    if (sinPg(t)) return;
+    await barberIaDisponible("r");
+    const { id } = await registrarAvisoSpei({ rootId: "r", amountCents: 10_000, referencia: "ABC-123", userId: null });
+    await assert.rejects(registrarAvisoSpei({ rootId: "r", amountCents: 10_000, referencia: " abc-123 ", userId: null }));
+    assert.equal(await rechazarSpei({ topupId: id, rootId: "r", adminId: "adm", motivo: "no llegó" }), true);
+    // Carrera: «confirmar» llega después del rechazo (o a la vez) → no abona.
+    const { abonarSaldoIa: abonar } = await import("@/lib/barber/saldo-ia");
+    const r = await abonar({ rootId: "r", cents: 10_000, fuente: "SPEI", referencia: `spei:${id}`, topupId: id, exigirPendiente: true });
+    assert.equal(r.abonado, false);
+    assert.equal((await saldosIaDe(["r"])).get("r")?.saldoCents, 500);
+    // Rechazado: se puede volver a avisar con la misma clave.
+    await registrarAvisoSpei({ rootId: "r", amountCents: 10_000, referencia: "ABC-123", userId: null });
   });
 
   test("suspender frena la IA; reactivar la devuelve", async (t) => {

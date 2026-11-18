@@ -96,23 +96,31 @@ type Sondeo = { listo: boolean; at: number };
 const G = globalThis as unknown as { __barberSaldoIaSondeo?: Sondeo };
 
 export async function saldoIaListo(): Promise<boolean> {
+  return (await sondearSaldoIa()) === "si";
+}
+
+/**
+ * «si» / «no» (tablas sin pegar) / «error» (la base no contestó). El error
+ * NO se guarda como «no»: si se guardara, durante un minuto la IA saldría
+ * gratis («sin_sql») en todo el proceso. El bot, ante «error», FRENA.
+ */
+export async function sondearSaldoIa(): Promise<"si" | "no" | "error"> {
   const s = G.__barberSaldoIaSondeo;
-  if (s?.listo) return true;
-  if (s && Date.now() - s.at < SONDEO_NO_MS) return false;
-  let listo = false;
+  if (s?.listo) return "si";
+  if (s && Date.now() - s.at < SONDEO_NO_MS) return "no";
   try {
     const rows = await baseSaldoIa().$queryRaw<Array<{ n: number }>>`
       SELECT ((to_regclass('public.barber_ia_wallets') IS NOT NULL)::int
             + (to_regclass('public.barber_ia_wallet_tx') IS NOT NULL)::int
             + (to_regclass('public.barber_ia_holds') IS NOT NULL)::int
             + (to_regclass('public.barber_ia_topups') IS NOT NULL)::int) AS "n"`;
-    listo = Number(rows[0]?.n) === SALDO_IA_TABLAS.length;
+    const listo = Number(rows[0]?.n) === SALDO_IA_TABLAS.length;
+    G.__barberSaldoIaSondeo = { listo, at: Date.now() };
+    return listo ? "si" : "no";
   } catch (e) {
     console.error("[barber/saldo-ia] no se pudo sondear las tablas:", e instanceof Error ? e.message : e);
-    listo = false;
+    return "error";
   }
-  G.__barberSaldoIaSondeo = { listo, at: Date.now() };
-  return listo;
 }
 
 /* ── Raíz ─────────────────────────────────────────────────────────────── */
@@ -315,7 +323,9 @@ async function topeDiarioAlcanzado(sedeId: string, timezone: string): Promise<bo
 export async function barberIaDisponible(
   barbershopId: string,
 ): Promise<{ ok: boolean; motivo?: "sin_saldo" | "apagada" | "tope_diario" | "sin_sql" }> {
-  if (!(await saldoIaListo())) return { ok: true, motivo: "sin_sql" };
+  const sondeo = await sondearSaldoIa();
+  if (sondeo === "no") return { ok: true, motivo: "sin_sql" };
+  if (sondeo === "error") return { ok: false, motivo: "sin_saldo" };
   try {
     const raiz = await resolverRaizIa(barbershopId);
     if (!raiz) return { ok: false, motivo: "apagada" };
@@ -354,7 +364,9 @@ export async function reservarIaBarber(args: {
   costoEstimadoMxn: number;
   concepto: ConceptoIa;
 }): Promise<ReservaIaBarber | null> {
-  if (!(await saldoIaListo())) return { id: null, rootId: "", amountCents: 0 };
+  const sondeo = await sondearSaldoIa();
+  if (sondeo === "no") return { id: null, rootId: "", amountCents: 0 };
+  if (sondeo === "error") return null;
   const estimado = Math.max(1, mxnACentavos(args.costoEstimadoMxn));
   const concepto = esConceptoIa(args.concepto) ? args.concepto : "bot_respuesta";
   try {
@@ -411,14 +423,19 @@ export async function cobrarIaBarber(args: {
   concepto: "bot_respuesta" | "bot_nota_voz";
   referencia: string;
 }): Promise<{ ok: boolean; saldoMxn?: number }> {
-  if (!(await saldoIaListo())) return { ok: true };
+  const sondeo = await sondearSaldoIa();
+  if (sondeo === "no") return { ok: true };
+  if (sondeo === "error") return { ok: false };
   const costo = mxnACentavos(args.costoMxn);
   const concepto: ConceptoIa = esConceptoIa(args.concepto) ? args.concepto : "bot_respuesta";
-  let referencia = limpiarReferencia(args.referencia);
-  if (!referencia) {
-    referencia = `sin-referencia:${randomUUID()}`;
+  let ref = limpiarReferencia(args.referencia);
+  if (!ref) {
+    ref = `sin-referencia:${randomUUID()}`;
     console.error("[barber/saldo-ia] cobro sin referencia: no se puede deduplicar", { barbershopId: args.barbershopId });
   }
+  // El concepto va DENTRO del candado: la transcripción de una nota de voz y
+  // la respuesta a ese mismo mensaje (mismo wamid) son dos cobros distintos.
+  const referencia = `${concepto}:${ref}`.slice(0, 200);
   try {
     const raiz = await resolverRaizIa(args.barbershopId);
     if (!raiz) return { ok: false };
@@ -517,10 +534,18 @@ export async function abonarSaldoIa(args: {
   topupId?: string | null;
   metadata?: Record<string, unknown>;
   createdByUserId?: string | null;
+  /**
+   * SPEI y Mercado Pago: la recarga TIENE que seguir PENDING. Se reclama
+   * (PENDING → PAID) en la misma transacción antes de abonar; un aviso SPEI
+   * que el admin ya rechazó (CANCELED) no se abona aunque «confirmar» y
+   * «rechazar» lleguen a la vez.
+   */
+  exigirPendiente?: boolean;
 }): Promise<{ abonado: boolean; saldoCents?: number }> {
   const cents = Math.floor(Number(args.cents));
   const referencia = limpiarReferencia(args.referencia);
   if (!args.rootId || !Number.isFinite(cents) || cents <= 0 || !referencia) return { abonado: false };
+  if (args.exigirPendiente && !args.topupId) return { abonado: false };
   if (!(await saldoIaListo())) throw new Error("Saldo IA sin activar (falta sql/barber_saldo_ia.sql)");
   const db = baseSaldoIa();
   await db.$executeRaw`
@@ -530,6 +555,14 @@ export async function abonarSaldoIa(args: {
   return db.$transaction(async (tx) => {
     const w = await leerMonederoIa(args.rootId, tx, true);
     if (!w) return { abonado: false };
+    if (args.exigirPendiente) {
+      const reclamada = await tx.$queryRaw<Array<{ id: string }>>`
+        UPDATE "barber_ia_topups"
+           SET "status" = 'PAID', "paidAt" = now(), "paymentRef" = ${referencia}, "updatedAt" = now()
+         WHERE "id" = ${args.topupId ?? ""} AND "barbershopId" = ${args.rootId} AND "status" = 'PENDING'
+        RETURNING "id"`;
+      if (reclamada.length === 0) return { abonado: false, saldoCents: w.balanceCents };
+    }
     const ya = await tx.$queryRaw<Array<{ id: string }>>`
       SELECT "id" FROM "barber_ia_wallet_tx"
        WHERE "type" = ${tipo} AND "source" = ${args.fuente} AND "reference" = ${referencia}

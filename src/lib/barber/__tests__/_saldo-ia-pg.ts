@@ -45,7 +45,8 @@ export const DDL_BARBER = `
   CREATE TABLE "barber_shops" (
     "id" text PRIMARY KEY, "name" text NOT NULL DEFAULT 'Barbería', "parentId" text, "branchName" text,
     "timezone" text NOT NULL DEFAULT 'America/Mexico_City',
-    "subscriptionStatus" text NOT NULL DEFAULT 'pending_payment', "email" text);
+    "subscriptionStatus" text NOT NULL DEFAULT 'pending_payment', "email" text,
+    "isActive" boolean NOT NULL DEFAULT true, "plan" text NOT NULL DEFAULT 'PROFESIONAL');
   CREATE TABLE "barber_users" (
     "id" text PRIMARY KEY, "barbershopId" text NOT NULL, "email" text NOT NULL,
     "firstName" text NOT NULL DEFAULT '', "lastName" text NOT NULL DEFAULT '',

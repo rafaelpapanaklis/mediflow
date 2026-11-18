@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { respuestaSiVerComo } from "@/lib/barber/ver-como";
 import { registrarAvisoSpei } from "@/lib/barber/saldo-ia-recarga";
 import { abrirSaldoIa, jsonError, leerCuerpo, respuestaDeError } from "../_gate";
 
@@ -11,6 +12,8 @@ export const dynamic = "force-dynamic";
 export async function POST(req: Request) {
   const g = await abrirSaldoIa();
   if (!g.ok) return g.response;
+  const vc = respuestaSiVerComo(g.ctx);
+  if (vc) return vc;
   const body = await leerCuerpo(req);
   if (!body) return jsonError("Cuerpo inválido", 400);
   try {

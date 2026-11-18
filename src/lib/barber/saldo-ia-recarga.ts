@@ -44,9 +44,9 @@ import {
   saldoIaListo,
   type SaldoSql,
 } from "@/lib/barber/saldo-ia";
+import { getBarberPlan } from "@/lib/barber/plans";
+import { BARBER_ACTIVE_SUBSCRIPTION_STATUSES, barberPlanHasFeature } from "@/lib/barber/plan-shared";
 import {
-  AUTO_RECARGA_ESPERA_MS,
-  AUTO_RECARGA_FALLOS_MAX,
   RECARGA_MAX_CENTS,
   RECARGA_MIN_CENTS,
   tocaAutoRecarga,
@@ -357,10 +357,13 @@ async function reservarAutoRecarga(rootId: string): Promise<null | { topupId: st
   return baseSaldoIa().$transaction(async (tx) => {
     const w = await leerMonederoIa(rootId, tx, true);
     if (!w || !tocaAutoRecarga(w)) return null;
+    // Una auto-recarga PENDING (sin saber aún si Stripe cobró) bloquea la
+    // siguiente SIN límite de tiempo: hasta que la conciliación la resuelva
+    // (abonada o fallida) no se vuelve a tocar la tarjeta. Así una respuesta
+    // perdida de Stripe nunca se convierte en dos cobros.
     const enCurso = await tx.$queryRaw<Array<{ id: string }>>`
       SELECT "id" FROM "barber_ia_topups"
        WHERE "barbershopId" = ${rootId} AND "provider" = 'STRIPE_AUTO' AND "status" = 'PENDING'
-         AND "createdAt" > now() - make_interval(secs => ${Math.round(AUTO_RECARGA_ESPERA_MS / 1000)})
        LIMIT 1`;
     if (enCurso.length > 0) return null;
     const cents = w.autoRechargeAmountCents;
@@ -443,8 +446,13 @@ export async function dispararAutoRecargaSiToca(rootId: string): Promise<"abonad
     if (!rootId || !(await saldoIaListo())) return "no_toca";
     const stripe = stripeAuto();
     if (!stripe) return "no_toca";
+    // Primero se resuelve lo que haya quedado a medias de esta barbería.
+    await reconciliarAutoRecargas(rootId);
     const w = await leerMonederoIa(rootId);
     if (!w || !tocaAutoRecarga(w)) return "no_toca";
+    // Solo a quien sigue pagando y tiene el bot: una barbería impaga o que bajó
+    // de plan no puede ni abrir la pantalla para apagarla.
+    if (!(await barberiaPuedeAutoRecargar(rootId))) return "no_toca";
     const r = await reservarAutoRecarga(rootId);
     if (!r) return "no_toca";
     let customer = r.customer;
@@ -483,52 +491,83 @@ export async function dispararAutoRecargaSiToca(rootId: string): Promise<"abonad
 }
 
 /**
- * Cron: auto-recargas que se quedaron PENDING (Stripe no contestó, o
- * `processing`). Con el PaymentIntent conocido se relee; sin él se repite el
- * create con la MISMA llave y los MISMOS parámetros (Stripe devuelve el
- * original, no cobra otra vez). Pasadas 23 h (la llave dura 24) se da por
- * fallida sin cobrar.
+ * Una barbería puede auto-recargar si la raíz está activa, con la suscripción
+ * al corriente y con un plan que trae el bot. Si no, no se toca su tarjeta.
  */
-export async function reconciliarAutoRecargas(): Promise<{ revisadas: number; abonadas: number; fallidas: number }> {
+export async function barberiaPuedeAutoRecargar(rootId: string): Promise<boolean> {
+  const filas = await baseSaldoIa().$queryRaw<Array<{ isActive: boolean | null; subscriptionStatus: string | null; plan: string | null }>>`
+    SELECT "isActive", "subscriptionStatus", "plan"::text AS "plan" FROM "barber_shops" WHERE "id" = ${rootId}`;
+  const f = filas[0];
+  if (!f || f.isActive === false || !BARBER_ACTIVE_SUBSCRIPTION_STATUSES.has(String(f.subscriptionStatus))) return false;
+  try {
+    return await planTraeBot(String(f.plan ?? ""));
+  } catch {
+    return false;
+  }
+}
+
+/** Solo pruebas: cómo se decide si el plan trae el bot (sin leer plan_configs). */
+let planDePrueba: ((plan: string) => Promise<boolean>) | null = null;
+export function __planSaldoIa(fn: ((plan: string) => Promise<boolean>) | null): void {
+  planDePrueba = fn;
+}
+async function planTraeBot(plan: string): Promise<boolean> {
+  if (planDePrueba) return planDePrueba(plan);
+  return barberPlanHasFeature(await getBarberPlan(plan as never), "whatsappBot");
+}
+
+/** Pasado esto sin rastro en Stripe, la auto-recarga nunca llegó: se cierra sin cobrar. */
+const SIN_RASTRO_MS = 30 * 60 * 1000;
+
+type FilaPendiente = { id: string; barbershopId: string; amountCents: number; externalId: string | null; createdAt: Date };
+
+/**
+ * Auto-recargas que se quedaron PENDING (Stripe no contestó, el proceso se
+ * congeló, o `processing`). NUNCA crea un cobro: con el PaymentIntent
+ * conocido lo relee; sin él lo BUSCA en Stripe por metadata.topupId. Si lo
+ * encuentra, abona o marca fallo según su estado; si tras 30 min no hay
+ * rastro, la petición nunca llegó a Stripe y se cierra sin cobrar. Si Stripe
+ * no contesta, se deja PENDING (y sigue bloqueando la siguiente).
+ * Con `rootId`, solo las de esa barbería.
+ */
+export async function reconciliarAutoRecargas(rootId?: string): Promise<{ revisadas: number; abonadas: number; fallidas: number }> {
   const out = { revisadas: 0, abonadas: 0, fallidas: 0 };
   if (!(await saldoIaListo())) return out;
   const stripe = stripeAuto();
   if (!stripe) return out;
-  const filas = await baseSaldoIa().$queryRaw<
-    Array<{ id: string; barbershopId: string; amountCents: number; externalId: string | null; metadata: Record<string, unknown> | null; createdAt: Date }>
-  >`
-    SELECT "id", "barbershopId", "amountCents", "externalId", "metadata", "createdAt" FROM "barber_ia_topups"
-     WHERE "provider" = 'STRIPE_AUTO' AND "status" = 'PENDING' AND "createdAt" < now() - interval '2 minutes'
-     ORDER BY "createdAt" LIMIT 50`;
+  const db = baseSaldoIa();
+  const filas = rootId
+    ? await db.$queryRaw<FilaPendiente[]>`
+        SELECT "id", "barbershopId", "amountCents", "externalId", "createdAt" FROM "barber_ia_topups"
+         WHERE "barbershopId" = ${rootId} AND "provider" = 'STRIPE_AUTO' AND "status" = 'PENDING'
+           AND "createdAt" < now() - interval '2 minutes'
+         ORDER BY "createdAt" LIMIT 5`
+    : await db.$queryRaw<FilaPendiente[]>`
+        SELECT "id", "barbershopId", "amountCents", "externalId", "createdAt" FROM "barber_ia_topups"
+         WHERE "provider" = 'STRIPE_AUTO' AND "status" = 'PENDING' AND "createdAt" < now() - interval '2 minutes'
+         ORDER BY "createdAt" LIMIT 50`;
   for (const f of filas) {
     out.revisadas++;
     try {
-      const vieja = Date.now() - new Date(f.createdAt).getTime() > 23 * 60 * 60 * 1000;
       let pi: Stripe.PaymentIntent | null = null;
       if (f.externalId?.startsWith("pi_")) {
         pi = await stripe.paymentIntents.retrieve(f.externalId);
-      } else if (!vieja && typeof f.metadata?.pm === "string" && typeof f.metadata?.customer === "string") {
-        try {
-          pi = await stripe.paymentIntents.create(
-            paramsAuto(f.barbershopId, { topupId: f.id, cents: Number(f.amountCents), pm: f.metadata.pm, customer: f.metadata.customer }),
-            { idempotencyKey: `barber-ia-auto:${f.id}` },
-          );
-        } catch (err) {
-          const code = (err as { code?: string; raw?: { code?: string } })?.code ?? (err as { raw?: { code?: string } })?.raw?.code;
-          if (code && code !== "idempotency_key_in_use") {
-            await marcarFallo(f.barbershopId, f.id, code, null);
-            out.fallidas++;
-          }
-          continue;
-        }
+      } else {
+        const r = await stripe.paymentIntents.search({ query: `metadata['topupId']:'${f.id}'`, limit: 5 });
+        pi =
+          (r.data ?? []).find(
+            (x) => x.metadata?.topupId === f.id && x.metadata?.barbershopId === f.barbershopId && x.metadata?.dc_kind === SALDO_IA_TOPUP_KIND,
+          ) ?? null;
       }
       if (!pi) {
-        if (vieja) {
-          await marcarFallo(f.barbershopId, f.id, "sin_confirmar_24h", null);
+        if (Date.now() - new Date(f.createdAt).getTime() > SIN_RASTRO_MS) {
+          await marcarFallo(f.barbershopId, f.id, "no_llego_a_stripe", null);
           out.fallidas++;
         }
         continue;
       }
+      await db.$executeRaw`
+        UPDATE "barber_ia_topups" SET "externalId" = ${pi.id}, "updatedAt" = now() WHERE "id" = ${f.id} AND "externalId" IS NULL`;
       const r = await resolverPiAuto(f.barbershopId, f.id, Number(f.amountCents), pi);
       if (r === "abonada") out.abonadas++;
       if (r === "fallida") out.fallidas++;
@@ -617,6 +656,7 @@ export async function aplicarPagoMpRecarga(topupId: string, paymentId: string): 
     fuente: "MERCADOPAGO",
     referencia: String(pago.id ?? paymentId),
     topupId,
+    exigirPendiente: true,
   });
   return { abonado: r.abonado };
 }
@@ -657,6 +697,15 @@ export async function registrarAvisoSpei(args: {
   if (Number(pend[0]?.n) >= SPEI_PENDIENTES_MAX) {
     throw new SaldoIaError(429, "MUCHOS_PENDIENTES", "Ya tienes avisos de transferencia en revisión. Espera a que los confirmemos.");
   }
+  // La misma transferencia no se avisa dos veces (en revisión o ya abonada).
+  const repetida = await db.$queryRaw<Array<{ id: string }>>`
+    SELECT "id" FROM "barber_ia_topups"
+     WHERE "barbershopId" = ${args.rootId} AND "provider" = 'SPEI' AND "status" IN ('PENDING', 'PAID')
+       AND lower(btrim("speiReference")) = lower(${ref})
+     LIMIT 1`;
+  if (repetida.length > 0) {
+    throw new SaldoIaError(409, "SPEI_REPETIDO", "Ya nos avisaste de esa transferencia. Si es otra, revisa la clave de rastreo.");
+  }
   const id = await nuevaRecarga(db, { rootId: args.rootId, provider: "SPEI", cents: amount, userId: args.userId, speiReference: ref });
   return { id };
 }
@@ -678,6 +727,7 @@ export async function confirmarSpei(args: { topupId: string; rootId: string; adm
     referencia: `spei:${args.topupId}`,
     topupId: args.topupId,
     createdByUserId: args.adminId,
+    exigirPendiente: true,
   });
   await db.$executeRaw`UPDATE "barber_ia_topups" SET "reviewedBy" = ${args.adminId} WHERE "id" = ${args.topupId}`;
   return { abonado: r.abonado };

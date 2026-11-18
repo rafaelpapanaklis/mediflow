@@ -21,6 +21,8 @@ import { AJUSTE_ADMIN_MAX_CENTS } from "@/lib/barber/saldo-ia-core";
 // ═══════════════════════════════════════════════════════════════════════
 export const dynamic = "force-dynamic";
 
+const repetido = "Ese ajuste ya se había aplicado (misma clave). Recarga la tarjeta y revisa el saldo antes de volver a ajustar.";
+
 async function raizDe(id: string): Promise<string | null> {
   const shop = await prisma.barbershop.findUnique({ where: { id }, select: { id: true, parentId: true } });
   return shop ? (shop.parentId ?? shop.id) : null;
@@ -73,13 +75,17 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
       const metadata = { nota, adminEmail: admin.user.email };
       if (cents > 0) {
         const r = await abonarSaldoIa({ rootId, cents, fuente: "ADMIN", referencia, metadata, createdByUserId: adminId });
-        return NextResponse.json({ ok: true, aplicado: r.abonado, saldoCents: r.saldoCents });
+        // Clave repetida = ese ajuste YA estaba aplicado: se dice, no se finge éxito
+        // (si el admin cambió el monto, el nuevo NO se aplicó).
+        if (!r.abonado) return NextResponse.json({ error: repetido, saldoCents: r.saldoCents }, { status: 409 });
+        return NextResponse.json({ ok: true, aplicado: true, saldoCents: r.saldoCents });
       }
       const r = await descontarSaldoIa({ rootId, cents: -cents, referencia, metadata, createdByUserId: adminId });
       if (!r.ok && r.motivo === "insuficiente") {
         return NextResponse.json({ error: "No se puede dejar el saldo en negativo.", saldoCents: r.saldoCents }, { status: 400 });
       }
-      return NextResponse.json({ ok: true, aplicado: r.ok, saldoCents: r.saldoCents });
+      if (!r.ok) return NextResponse.json({ error: repetido, saldoCents: r.saldoCents }, { status: 409 });
+      return NextResponse.json({ ok: true, aplicado: true, saldoCents: r.saldoCents });
     }
     if (accion === "suspender" || accion === "reactivar") {
       const ok = await cambiarEstadoMonedero(rootId, accion === "suspender" ? "SUSPENDED" : "ACTIVE");

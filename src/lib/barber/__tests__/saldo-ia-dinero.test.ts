@@ -155,6 +155,30 @@ describe("cobro del consumo", () => {
     assert.ok(await cuadra(pg, "c1"));
   });
 
+  test("la nota de voz y la respuesta al MISMO mensaje son dos cobros", async (t) => {
+    if (sinPg(t)) return;
+    await cobrarIaBarber({ barbershopId: "c1", costoMxn: 0.1, concepto: "bot_nota_voz", referencia: "wamid.V" });
+    await cobrarIaBarber({ barbershopId: "c1", costoMxn: 0.3, concepto: "bot_respuesta", referencia: "wamid.V" });
+    await cobrarIaBarber({ barbershopId: "c1", costoMxn: 0.3, concepto: "bot_respuesta", referencia: "wamid.V" });
+    assert.equal(await saldoDe(pg, "c1"), 460);
+  });
+
+  test("si la base no contesta al sondear, la IA se FRENA (no sale gratis)", async (t) => {
+    if (sinPg(t)) return;
+    const real = (await import("@/lib/barber/saldo-ia")).baseSaldoIa();
+    __usarBaseSaldoIa({
+      ...real,
+      $queryRaw: (async () => {
+        throw new Error("timeout del pooler");
+      }) as typeof real.$queryRaw,
+    });
+    assert.deepEqual(await barberIaDisponible("c1"), { ok: false, motivo: "sin_saldo" });
+    assert.equal(await reservarIaBarber({ barbershopId: "c1", costoEstimadoMxn: 1, concepto: "bot_respuesta" }), null);
+    assert.deepEqual(await cobrarIaBarber({ barbershopId: "c1", costoMxn: 1, concepto: "bot_respuesta", referencia: "z" }), { ok: false });
+    __usarBaseSaldoIa(real);
+    assert.deepEqual(await barberIaDisponible("c1"), { ok: true }, "al volver la base, todo sigue");
+  });
+
   test("el saldo nunca queda negativo: cobra hasta donde alcanza y apunta lo que faltó", async (t) => {
     if (sinPg(t)) return;
     const r = await cobrarIaBarber({ barbershopId: "c1", costoMxn: 7.3, concepto: "bot_nota_voz", referencia: "voz.1" });

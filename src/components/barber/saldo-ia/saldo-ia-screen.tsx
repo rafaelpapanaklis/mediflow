@@ -105,7 +105,8 @@ function Pantalla({ locale, timezone, inicial }: SaldoIaScreenProps) {
           });
           setRetorno(r.tipo === "tarjeta" ? "card" : r.tipo === "pendiente" ? "pending" : "ok");
         } else {
-          setRetorno(tarjeta ? "card" : "ok");
+          // Sin sesión de Stripe = vuelta de Mercado Pago: el abono lo hace su aviso.
+          setRetorno(tarjeta ? "card" : "pending");
         }
         await recargar();
       } catch (e) {
