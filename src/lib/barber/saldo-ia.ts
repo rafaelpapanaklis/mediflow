@@ -45,6 +45,8 @@ import {
 } from "@/lib/barber/saldo-ia-core";
 
 export type { ConceptoIa, MotivoIa } from "@/lib/barber/saldo-ia-core";
+/** El mismo tipo con el nombre que usaba el archivo TEMPORAL de feat/barber-bot-motor (para que la unión compile). */
+export type { MotivoIa as BarberIaMotivo } from "@/lib/barber/saldo-ia-core";
 export {
   tarifaRespuestaMxn,
   tarifaNotaVozMxn,
