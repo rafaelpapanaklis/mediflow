@@ -168,6 +168,9 @@ export const AUTO_RECARGA_FALLOS_MAX = 3;
 /** Entre dos intentos de auto-recarga de la misma barbería. */
 export const AUTO_RECARGA_ESPERA_MS = 10 * 60 * 1000;
 
+/** Tope por ajuste a mano del admin (valor absoluto): ±$50,000, el MAX_ADJUST_ABS_CENTS del dental (src/lib/ai-billing/topes.ts). */
+export const AJUSTE_ADMIN_MAX_CENTS = 5_000_000;
+
 /** Aviso de saldo bajo: por omisión $50; una vez por cada vez que cruza. */
 export const AVISO_SALDO_BAJO_DEFAULT_CENTS = 5_000;
 
