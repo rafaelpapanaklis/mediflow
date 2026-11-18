@@ -5,11 +5,17 @@
 // Lo que hay que demostrar aquí, porque es lo que se le prometió a una
 // barbería que ya pagó:
 //   · el cliente escribe (o manda una nota de voz, o toca un botón) y sale
-//     con cita — creada por el motor de agenda, no por el modelo;
+//     con cita — creada por el MOTOR sin IA (bot-motor.ts), no por el modelo;
 //   · lo que el bot ofrece con botones cierra el ciclo cuando se toca;
 //   · el bot no se apaga solo cliente por cliente (pausas que caducan), no
-//     le pisa la respuesta a una persona y no deja a nadie con «te paso con
-//     alguien» cuando la cita ya quedó hecha.
+//     le pisa la respuesta a una persona y no deja al cliente callado cuando
+//     la IA falla.
+//
+// Qué llega al modelo: solo lo que el motor no reconoce («me recomiendas algo
+// para el cabello rizado»). «hola», «quiero una cita», «cancelar mi cita»,
+// «¿dónde están?»… los contesta el motor gratis (ver
+// bot-motor-integration.test.ts). Por eso aquí los mensajes que deben llegar
+// al modelo usan LIBRE; la agenda se maneja con mensajes y toques.
 import {
   borrarTodo,
   crearCita,
@@ -68,15 +74,17 @@ import {
   saveBarberBotSettings,
 } from "../bot";
 import {
-  BARBER_BOT_PAUSE_OFF_HOURS,
   botTurnCostMicros,
   botVoiceCostMicros,
   isAutoBotPause,
 } from "../bot-core";
 import { addIsoDays, barberTodayISO } from "../booking-core";
+import { dayRowTitle, decodeId } from "../bot-motor-core";
 
 let P: Tienda;
 const MANANA = addIsoDays(barberTodayISO(TZ), 1);
+/** Un mensaje que el motor NO reconoce: llega al modelo (IA libre). */
+const LIBRE = "me recomiendas algo para el cabello rizado";
 const BOT_ON = { enabled: true, aiDailyCapMxn: 50, hours: { mode: "always" } };
 
 /** Lo que cuesta UNA llamada al modelo simulado con la tarifa de Sonnet 5. */
@@ -119,84 +127,100 @@ async function gastoDeHoy(t: Tienda): Promise<number> {
 }
 const ultimoEnvio = () => enviados()[enviados().length - 1];
 
+/** Lo ÚLTIMO que el bot le mandó al cliente, tal como lo vio Meta. */
+interface Salida {
+  texto: string;
+  tipo: "texto" | "botones" | "lista";
+  opciones: { id: string; title: string; description?: string }[];
+}
+function ultimo(): Salida {
+  const env = enviados();
+  assert.ok(env.length > 0, "el bot no mandó nada");
+  const body = env[env.length - 1].body;
+  if (body.type === "interactive") {
+    const i = body.interactive;
+    if (i.type === "button") {
+      return {
+        texto: i.body.text,
+        tipo: "botones",
+        opciones: i.action.buttons.map((b: any) => ({ id: b.reply.id, title: b.reply.title })),
+      };
+    }
+    return {
+      texto: i.body.text,
+      tipo: "lista",
+      opciones: i.action.sections[0].rows.map((r: any) => ({ id: r.id, title: r.title, description: r.description })),
+    };
+  }
+  return { texto: body.text.body, tipo: "texto", opciones: [] };
+}
+/** Escribe y devuelve lo que el bot contestó (el motor, sin IA). */
+async function dice(t: Tienda, phone: string, texto: string): Promise<Salida> {
+  await escribe(t, phone, texto);
+  return ultimo();
+}
+/** Toca la opción cuyo título contiene `parte` en lo último que mandó el bot. */
+async function toca(t: Tienda, phone: string, parte: string): Promise<Salida> {
+  const prev = ultimo();
+  const op = prev.opciones.find((o) => o.title.toLowerCase().includes(parte.toLowerCase()));
+  assert.ok(op, `no hay opción «${parte}» en: ${prev.opciones.map((o) => o.title).join(" | ")}\n${prev.texto}`);
+  const { value, msg } = entranteToque(t, phone, { id: op.id, title: op.title }, prev.tipo === "lista" ? "list_reply" : "button_reply");
+  await ingestBarberInbound(value, msg);
+  return ultimo();
+}
+/**
+ * Agenda con el motor: servicio → día → franja → PRIMERA hora que ofrezca →
+ * confirmar (sin tocar «Sí, agéndala»: devuelve la pantalla de confirmación).
+ */
+async function hastaConfirmar(t: Tienda, phone: string, servicio: string, diaISO: string, franja = "Tarde"): Promise<Salida> {
+  await dice(t, phone, "quiero una cita");
+  await toca(t, phone, servicio);
+  await toca(t, phone, dayRowTitle(diaISO));
+  let s = await toca(t, phone, franja);
+  const esHora = (o: { title: string }) => /^\d{1,2}(:\d{2})? ?(am|pm)$/i.test(o.title);
+  if (!s.opciones.some(esHora)) s = await toca(t, phone, "Ver más horarios");
+  const hora = s.opciones.find(esHora);
+  assert.ok(hora, `no hay horas en: ${s.opciones.map((o) => o.title).join(" | ")}`);
+  return toca(t, phone, hora.title);
+}
+
 /* ═══════════════ Agendar tocando botones, de punta a punta ═══════════════ */
 
-test("🔴 agenda por WhatsApp de punta a punta: lista de servicios → horarios → cita REAL", { skip }, async () => {
+test("🔴 agenda por WhatsApp de punta a punta: servicios → día → hora → cita REAL, sin llamar al modelo", { skip }, async () => {
   const phone = telefono();
+  await crearCliente(P, phone, "Rafa Méndez");
 
   // ── Turno 1: «quiero cita» → el bot ofrece los servicios con botones ──
-  modelQueue.push(useTool("listar_servicios", {}));
-  modelQueue.push((seen) => {
-    const cat = seen[seen.length - 1];
-    return useTool("responder_con_opciones", {
-      texto: "¡Qué onda! ¿Qué te vas a hacer?",
-      opciones: cat.servicios.map((s: any) => ({
-        titulo: s.nombre,
-        descripcion: `${s.precio} · ${s.duracionMin} min`,
-      })),
-    });
-  });
-  await escribe(P, phone, "hola, quiero una cita");
-
-  const m1 = ultimoEnvio();
-  assert.equal(m1.body.type, "interactive", "sale con botones, no solo texto");
-  assert.equal(m1.body.interactive.type, "button", "dos servicios caben en botones (máx. 3)");
-  const botones = m1.body.interactive.action.buttons.map((b: any) => b.reply);
+  let s = await dice(P, phone, "hola, quiero una cita");
+  assert.equal(s.tipo, "botones", "sale con botones, no solo texto (dos servicios caben en 3 botones)");
   assert.deepEqual(
-    botones.map((b: any) => b.title),
+    s.opciones.map((o) => o.title),
     ["Barba", "Corte de caballero"],
     "los servicios salen del catálogo real de la barbería, en su orden",
   );
-  assert.deepEqual(botones.map((b: any) => b.id), ["bot:1", "bot:2"]);
-  assert.equal(m1.body.interactive.body.text, "¡Qué onda! ¿Qué te vas a hacer?");
-  assert.equal(modelRequests.length, 2, "responder_con_opciones cierra el turno: no hay tercera llamada");
-
+  assert.ok(s.opciones.every((o) => decodeId(o.id)), "cada opción lleva su paso en el id");
   const filas1 = await mensajes(P, phone);
   assert.match(filas1[filas1.length - 1].body ?? "", /🔘 Opciones: Barba · Corte de caballero/);
 
-  // ── Turno 2: TOCA «Corte de caballero» → horarios de mañana en lista ──
-  modelQueue.push(() => useTool("buscar_horarios", { fecha: MANANA, servicioIds: [P.corteId] }));
-  modelQueue.push((seen) => {
-    const h = seen[seen.length - 1].horarios.slice(0, 5);
-    return useTool("responder_con_opciones", {
-      texto: `Va. Para mañana tengo estos horarios, ¿cuál te late?`,
-      opciones: h.map((x: any) => ({ titulo: x.comoSeDice, descripcion: "mañana" })),
-    });
-  });
-  const t2 = entranteToque(P, phone, { id: "bot:2", title: "Corte de caballero" });
-  await ingestBarberInbound(t2.value, t2.msg);
+  // ── Turno 2: TOCA «Corte de caballero» → días con lugar, en lista ──
+  s = await toca(P, phone, "Corte");
+  assert.equal(s.tipo, "lista");
+  assert.ok(s.opciones.length >= 3 && s.opciones.length <= 10, "días reales, nunca más de 10 filas (límite de Meta)");
 
-  const m2 = ultimoEnvio();
-  assert.equal(m2.body.interactive.type, "list", "cinco horarios no caben en botones: va lista");
-  const rows = m2.body.interactive.action.sections[0].rows;
-  assert.equal(rows.length, 5);
-  assert.ok(rows.length <= 10, "nunca más de 10 filas (límite de Meta)");
-  const huecos = toolResults.find((r) => r && r.horarios)?.horarios ?? [];
-  assert.deepEqual(
-    rows.map((r: any) => r.title),
-    huecos.slice(0, 5).map((h: any) => h.comoSeDice),
-    "los horarios ofrecidos son los del motor de agenda",
-  );
-  // Lo que el modelo leyó como mensaje del cliente fue el título del botón.
-  const ultimoUsuario = modelRequests[2].messages.filter((m: any) => m.role === "user").pop();
-  assert.equal(ultimoUsuario.content, "Corte de caballero");
+  // ── Turno 3: el día → franja → horas de la agenda real ──
+  s = await toca(P, phone, dayRowTitle(MANANA));
+  s = await toca(P, phone, "Tarde");
+  s = await toca(P, phone, "Ver más horarios");
+  assert.ok(s.opciones.length <= 10);
+  assert.ok(s.opciones.some((o) => o.title === "5 pm"), "Beto trabaja de 10 a 20: hay lugar a las 5 pm");
+  assert.ok(!s.opciones.some((o) => o.title === "8 pm"), "y a las 8 pm ya no (cierra a las 20:00)");
 
-  // ── Turno 3: TOCA la primera hora → el modelo agenda ──
-  const elegida = huecos[0];
-  modelQueue.push(
-    useTool("agendar", {
-      fecha: MANANA,
-      hora: elegida.hora,
-      servicioIds: [P.corteId],
-      nombre: "Rafa Méndez",
-    }),
-  );
-  modelQueue.push((seen) => {
-    const r = seen[seen.length - 1];
-    return say(`Listo Rafa, quedas el ${r.fechaBonita} a las ${r.horaBonita}. Folio ${r.referencia}.`);
-  });
-  const t3 = entranteToque(P, phone, { id: "bot:1", title: elegida.comoSeDice }, "list_reply");
-  await ingestBarberInbound(t3.value, t3.msg);
+  // ── Turno 4: TOCA la hora → confirmar → la cita existe ──
+  s = await toca(P, phone, "5 pm");
+  assert.match(s.texto, /Va tu cita así/);
+  assert.match(s.texto, /\$180/, "el precio sale del catálogo");
+  s = await toca(P, phone, "Sí, agéndala");
+  assert.match(s.texto, /solicitud quedó enviada|quedó confirmada/);
 
   const cita = await prisma.barberAppointment.findFirst({
     where: { barbershopId: P.id, clientPhone: phone },
@@ -204,11 +228,10 @@ test("🔴 agenda por WhatsApp de punta a punta: lista de servicios → horarios
   });
   assert.ok(cita, "la cita existe en la agenda");
   assert.equal(cita.source, "WHATSAPP");
-  assert.equal(cita.clientName, "Rafa Méndez");
+  assert.equal(cita.clientName, "Rafa Méndez", "con el nombre de la ficha");
   assert.equal(cita.barberId, P.barberId, "con un barbero concreto, no «cualquiera»");
   assert.equal(Number(cita.services[0].priceAtBooking), 180);
-  assert.equal(ultimoEnvio().body.type, "text");
-  assert.match(ultimoEnvio().body.text.body, /Listo Rafa/);
+  assert.equal(modelRequests.length, 0, "agendar no gasta IA");
 
   // Cada mensaje del bot contó contra el cupo del plan… que aquí es ilimitado,
   // pero el contador se mueve igual.
@@ -246,42 +269,28 @@ test("🔴 tocar «Sí» en una pregunta del bot NO confirma la visita del recor
 
 test("si Meta rechaza los botones, el MISMO mensaje sale como texto con las opciones numeradas", { skip }, async () => {
   const phone = telefono();
-  modelQueue.push(
-    useTool("responder_con_opciones", {
-      texto: "¿Qué te vas a hacer?",
-      opciones: [{ titulo: "Corte" }, { titulo: "Barba", descripcion: "$120" }],
-    }),
-  );
   onGraph((call) =>
     call.body?.type === "interactive"
       ? { status: 400, json: { error: { code: 131009, message: "(#131009) Parameter value is not valid" } } }
       : null,
   );
-  await escribe(P, phone, "hola");
+  await escribe(P, phone, "quiero una cita");
 
   const salidas = enviados();
   assert.equal(salidas.length, 2, "un intento con botones y el respaldo");
   assert.equal(salidas[0].body.type, "interactive");
   assert.equal(salidas[1].body.type, "text");
-  assert.equal(salidas[1].body.text.body, "¿Qué te vas a hacer?\n\n1. Corte\n2. Barba — $120");
+  const preguntaDelMotor = salidas[0].body.interactive.body.text;
+  assert.match(preguntaDelMotor, /servicio/i);
+  // Cada opción lleva su descripción (precio y duración) tal como salía en el botón.
+  const esperado = `${preguntaDelMotor}\n\n1. Barba — $120 · 20 min\n2. Corte de caballero — $180 · 30 min`;
+  assert.equal(salidas[1].body.text.body, esperado);
+  assert.equal(modelRequests.length, 0, "lo armó el motor: sin IA");
 
   const filas = (await mensajes(P, phone)).filter((r) => r.direction === "OUTBOUND");
   assert.equal(filas.length, 1, "en la bandeja queda UN mensaje");
   assert.equal(filas[0].status, "SENT");
-  assert.equal(filas[0].body, "¿Qué te vas a hacer?\n\n1. Corte\n2. Barba — $120", "y es lo que el cliente leyó");
-});
-
-test("opciones inválidas (una sola, o repetidas) salen como texto normal, sin botón roto", { skip }, async () => {
-  const phone = telefono();
-  modelQueue.push(
-    useTool("responder_con_opciones", {
-      texto: "Solo me queda este horario: 5 pm.",
-      opciones: [{ titulo: "5 pm" }, { titulo: "5 PM" }, { titulo: "" }],
-    }),
-  );
-  await escribe(P, phone, "¿tienes algo hoy?");
-  assert.equal(ultimoEnvio().body.type, "text");
-  assert.equal(ultimoEnvio().body.text.body, "Solo me queda este horario: 5 pm.");
+  assert.equal(filas[0].body, esperado, "y es lo que el cliente leyó");
 });
 
 /* ═══════════════ El modelo ═══════════════ */
@@ -289,7 +298,7 @@ test("opciones inválidas (una sola, o repetidas) salen como texto normal, sin b
 test("🔴 el bot llama a Sonnet 5 (el del dental), con razonamiento al mínimo, y se cobra a su tarifa", { skip }, async () => {
   const antes = await gastoDeHoy(P);
   modelQueue.push(say("¡Qué onda! ¿En qué te ayudo?"));
-  await escribe(P, telefono(), "buenas");
+  await escribe(P, telefono(), LIBRE);
 
   const [req] = modelRequests;
   assert.equal(req.model, "claude-sonnet-5");
@@ -298,8 +307,8 @@ test("🔴 el bot llama a Sonnet 5 (el del dental), con razonamiento al mínimo,
   assert.equal(req.raw.temperature, undefined, "Sonnet 5 rechaza temperature");
   assert.ok(req.raw.max_tokens >= 1500, "con margen para el razonamiento y el tokenizador nuevo");
   assert.ok(
-    req.raw.tools.some((t: any) => t.name === "responder_con_opciones"),
-    "tiene la herramienta de botones",
+    req.raw.tools.some((t: any) => t.name === "iniciar_flujo"),
+    "tiene la herramienta que le cede la cita al motor",
   );
   assert.equal((await gastoDeHoy(P)) - antes, COSTO_LLAMADA, "2 / 10 USD por millón, no 3 / 15");
 
@@ -308,7 +317,7 @@ test("🔴 el bot llama a Sonnet 5 (el del dental), con razonamiento al mínimo,
   try {
     limpiar();
     modelQueue.push(say("Hola."));
-    await escribe(P, telefono(), "hola");
+    await escribe(P, telefono(), LIBRE);
     assert.equal(modelRequests[0].model, "claude-sonnet-4-6");
     assert.equal(modelRequests[0].raw.thinking, undefined, "a un 4.x no se le manda thinking");
     assert.equal(modelRequests[0].raw.output_config, undefined);
@@ -322,7 +331,7 @@ test("en la última vuelta el modelo ya no puede pedir herramientas (tool_choice
   // Cuatro vueltas pidiendo herramientas: la quinta tiene que contestar.
   for (let i = 0; i < 4; i++) modelQueue.push(useTool("listar_servicios", {}));
   modelQueue.push(say("Tenemos corte y barba."));
-  await escribe(P, phone, "¿qué servicios tienen?");
+  await escribe(P, phone, LIBRE);
 
   assert.equal(modelRequests.length, 5);
   assert.equal(modelRequests[3].raw.tool_choice, undefined);
@@ -333,77 +342,80 @@ test("en la última vuelta el modelo ya no puede pedir herramientas (tool_choice
 
 /* ═══════════════ Cuando la IA falla a media tarea ═══════════════ */
 
-test("🔴 el modelo agenda y luego la IA se cae: el cliente recibe la confirmación, no «te paso con alguien»", { skip }, async () => {
-  const phone = telefono();
-  const cliente = await crearCliente(P, phone, "Memo Ruiz");
-  modelQueue.push(() => useTool("buscar_horarios", { fecha: addIsoDays(MANANA, 1), servicioIds: [P.barbaId] }));
-  modelQueue.push((seen) =>
-    useTool("agendar", {
-      fecha: addIsoDays(MANANA, 1),
-      hora: seen[seen.length - 1].horarios[0].hora,
-      servicioIds: [P.barbaId],
-      nombre: "Memo Ruiz",
-    }),
-  );
-  // La tercera llamada (la que iba a redactar la respuesta) falla dos veces.
-  let llamadas = 0;
+test("🔴 la IA se cae: se reintenta UNA vez y, si sigue caída, el cliente no se queda callado", { skip }, async () => {
   const original = globalThis.fetch;
-  globalThis.fetch = (async (url: any, init: any) => {
-    if (String(url).includes("api.anthropic.com") && ++llamadas >= 3) {
-      return new Response(JSON.stringify({ error: { type: "overloaded_error" } }), { status: 529 });
-    }
-    return original(url, init);
-  }) as typeof fetch;
+  const caer = (hastaLaLlamada: number) => {
+    let llamadas = 0;
+    globalThis.fetch = (async (url: any, init: any) => {
+      if (String(url).includes("api.anthropic.com") && ++llamadas <= hastaLaLlamada) {
+        return new Response(JSON.stringify({ error: { type: "overloaded_error" } }), { status: 529 });
+      }
+      return original(url, init);
+    }) as typeof fetch;
+    return () => llamadas;
+  };
+
+  // Una caída momentánea: el reintento contesta y el cliente recibe la respuesta del modelo.
+  const p1 = telefono();
+  let llamadas = caer(1);
   try {
-    await escribe(P, phone, "agéndame la barba pasado mañana a primera hora");
+    modelQueue.push(say("Un buen tip: lávalo con agua tibia. 💈"));
+    await escribe(P, p1, LIBRE);
   } finally {
     globalThis.fetch = original;
   }
+  assert.equal(llamadas(), 2, "la llamada caída se reintentó UNA vez");
+  assert.equal(ultimoEnvio().body.text.body, "Un buen tip: lávalo con agua tibia. 💈");
+  assert.equal((await listBarberBotPauses(P.id)).some((p) => p.phone === p1), false, "y el hilo no se pausa");
 
-  const cita = await prisma.barberAppointment.findFirst({ where: { barbershopId: P.id, clientId: cliente.id } });
-  assert.ok(cita, "la cita SÍ se creó");
-  const texto = ultimoEnvio().body.text.body as string;
-  // La barbería de la prueba tiene la política de fábrica (manual): es una solicitud.
-  assert.match(texto, /📝 Tu solicitud quedó enviada para el .+\. Falta que la barbería la confirme\./);
-  assert.match(texto, /Tu folio es /);
-  assert.ok(!/paso esto con alguien/.test(texto));
-  assert.equal(llamadas, 4, "la llamada caída se reintentó UNA vez");
-  assert.equal(
-    (await listBarberBotPauses(P.id)).some((p) => p.phone === phone),
-    false,
-    "y el hilo no se queda en pausa: no hay nada que una persona tenga que arreglar",
-  );
+  // Sigue caída: UN reintento y no más; el cliente se entera y el hilo pasa a una persona.
+  limpiar();
+  const p2 = telefono();
+  llamadas = caer(99);
+  try {
+    await escribe(P, p2, LIBRE);
+  } finally {
+    globalThis.fetch = original;
+  }
+  assert.equal(llamadas(), 2, "un solo reintento");
+  assert.match(ultimoEnvio().body.text.body, /paso esto con alguien de la barbería/);
+  const [pausa] = (await listBarberBotPauses(P.id)).filter((p) => p.phone === p2);
+  assert.ok(pausa, "el hilo queda para una persona");
+  assert.equal(isAutoBotPause(pausa.reason), true, "pausa del bot: si nadie la toma, caduca a las 12 h");
 });
 
 /* ═══════════════ Pausas: el bot no se apaga solo para siempre ═══════════════ */
 
-test("🔴 fuera de horario avisa UNA vez, y al volver el horario el bot vuelve solo", { skip }, async () => {
+test("🔴 fuera de horario avisa UNA vez (gratis y sin pausar), y al volver el horario el bot sigue normal", { skip }, async () => {
   const phone = telefono();
   // Ningún día activo: siempre fuera de horario.
   await saveBarberBotSettings(P.id, { ...BOT_ON, hours: { mode: "custom", days: [] } });
   try {
-    await escribe(P, phone, "¿tienen lugar mañana?");
+    await escribe(P, phone, "una duda sobre mi barba");
     assert.equal(enviados().length, 1);
     assert.match(ultimoEnvio().body.text.body, /Ahorita no estamos en línea/);
     assert.equal(modelRequests.length, 0, "sin gastar IA");
-    const [pausa] = (await listBarberBotPauses(P.id)).filter((p) => p.phone === phone);
-    assert.equal(pausa.reason, BARBER_BOT_PAUSE_OFF_HOURS);
-    assert.equal(isAutoBotPause(pausa.reason), true);
+    // El aviso ya NO pausa el hilo ni calla al bot.
+    assert.equal((await listBarberBotPauses(P.id)).some((p) => p.phone === phone), false);
 
-    // Segundo mensaje, todavía fuera de horario: silencio (no se repite el aviso).
+    // Segundo mensaje del día, todavía fuera de horario: no se repite el aviso
+    // y el bot sigue como de día (aquí, la IA libre).
     limpiar();
-    await escribe(P, phone, "¿hola?");
-    assert.equal(enviados().length, 0);
+    modelQueue.push(say("Cuéntame, ¿qué tanto te quieres dejar la barba?"));
+    await escribe(P, phone, "otra duda sobre mi barba");
+    assert.equal(modelRequests.length, 1);
+    assert.equal(enviados().length, 1);
+    assert.equal(ultimoEnvio().body.text.body, "Cuéntame, ¿qué tanto te quieres dejar la barba?");
   } finally {
     await saveBarberBotSettings(P.id, BOT_ON);
   }
 
-  // Ya en horario: el siguiente mensaje lo atiende el bot y la pausa se va.
+  // Ya en horario: el siguiente mensaje lo atiende el bot, sin aviso ni pausa.
   limpiar();
-  modelQueue.push(say("¡Buenos días! Sí hay lugar, ¿a qué hora te queda?"));
-  await escribe(P, phone, "buenos días");
+  modelQueue.push(say("¡Buenos días! Para la barba te sirve un aceite ligero."));
+  await escribe(P, phone, "una duda más sobre mi barba");
   assert.equal(modelRequests.length, 1);
-  assert.match(ultimoEnvio().body.text.body, /Sí hay lugar/);
+  assert.match(ultimoEnvio().body.text.body, /aceite ligero/);
   assert.equal((await listBarberBotPauses(P.id)).some((p) => p.phone === phone), false);
 });
 
@@ -449,7 +461,7 @@ test("🔴 toda pausa caduca a las 12 h —del bot o de una persona— y la list
 test("🔴 si alguien de la barbería contesta a mano, el bot se calla en ese hilo", { skip }, async () => {
   const phone = telefono();
   modelQueue.push(say("¡Hola! ¿En qué te ayudo?"));
-  await escribe(P, phone, "hola");
+  await escribe(P, phone, LIBRE);
   assert.equal(modelRequests.length, 1);
 
   const r = await sendBarberManualMessage({ barbershopId: P.id, phone, body: "Soy Beto, yo te atiendo." });
@@ -458,8 +470,10 @@ test("🔴 si alguien de la barbería contesta a mano, el bot se calla en ese hi
   assert.ok(pausa, "el hilo queda en pausa");
   assert.equal(isAutoBotPause(pausa.reason), false, "es una pausa de PERSONA (dura 12 h desde su última respuesta)");
 
+  // Ni el modelo ni el motor (que contestaría «quiero una cita» gratis) le pisan la respuesta.
   limpiar();
   await escribe(P, phone, "va, ¿a qué hora?");
+  await escribe(P, phone, "quiero una cita");
   assert.equal(modelRequests.length, 0, "el bot no le pisa la respuesta");
   assert.equal(enviados().length, 0);
 });
@@ -475,7 +489,7 @@ test("pedir una persona pausa el hilo sin gastar IA; y el bot no lee lo que nunc
     ],
   });
   modelQueue.push(say("¡Hola!"));
-  await escribe(P, phone, "hola");
+  await escribe(P, phone, LIBRE);
   const hilo = JSON.stringify(modelRequests[0].messages);
   assert.ok(!hilo.includes("RECORDATORIO EN COLA") && !hilo.includes("RESPUESTA RECHAZADA"));
 
@@ -492,24 +506,36 @@ test("pedir una persona pausa el hilo sin gastar IA; y el bot no lee lo que nunc
 test("🔴 una nota de voz se transcribe, el bot la atiende como texto y el costo va al tope de IA", { skip }, async () => {
   const phone = telefono();
   const antes = await gastoDeHoy(P);
-  setWhisper({ text: "  Hola, quiero un corte  mañana en la tarde ", duration: 6 });
-  modelQueue.push(say("¡Va! Mañana en la tarde tengo lugar, ¿a qué hora te queda?"));
+  setWhisper({ text: "  Oye, me recomiendas algo   para el cabello rizado ", duration: 6 });
+  modelQueue.push(say("¡Va! Para el cabello rizado, una crema ligera y sin lavarlo diario."));
 
   const { value, msg } = entranteVoz(P, phone);
   assert.equal(await ingestBarberInbound(value, msg), true);
 
   assert.equal(whisperCalls, 1);
   const [entrada] = (await mensajes(P, phone)).filter((r) => r.direction === "INBOUND");
-  assert.equal(entrada.body, "🎤 Nota de voz: Hola, quiero un corte mañana en la tarde");
+  assert.equal(entrada.body, "🎤 Nota de voz: Oye, me recomiendas algo para el cabello rizado");
   assert.ok(entrada.templateName?.startsWith("attach:"), "el audio se conserva en la bandeja (por media id)");
 
   // El modelo leyó la transcripción como mensaje del cliente.
   const ultimoUsuario = modelRequests[0].messages.filter((m: any) => m.role === "user").pop();
-  assert.match(ultimoUsuario.content, /quiero un corte mañana en la tarde/);
-  assert.match(ultimoEnvio().body.text.body, /Mañana en la tarde tengo lugar/);
+  assert.match(ultimoUsuario.content, /me recomiendas algo para el cabello rizado/);
+  assert.match(ultimoEnvio().body.text.body, /crema ligera/);
 
   // El costo: transcripción (6 s) + una llamada al modelo, en barber_bot_usage.
   assert.equal((await gastoDeHoy(P)) - antes, botVoiceCostMicros(6, 18) + COSTO_LLAMADA);
+
+  // Si lo que dijo lo entiende el motor («quiero una cita») no hay llamada al
+  // modelo: solo se cobra la transcripción.
+  limpiar();
+  const antes2 = await gastoDeHoy(P);
+  setWhisper({ text: "quiero una cita", duration: 4 });
+  const v2 = entranteVoz(P, telefono());
+  await ingestBarberInbound(v2.value, v2.msg);
+  assert.equal(whisperCalls, 1);
+  assert.equal(modelRequests.length, 0);
+  assert.match(ultimo().texto, /servicio/i);
+  assert.equal((await gastoDeHoy(P)) - antes2, botVoiceCostMicros(4, 18));
 });
 
 test("🔴 G1 — lo que dice una nota de voz NUNCA decide sobre el recordatorio: va al bot", { skip }, async () => {
@@ -532,55 +558,69 @@ test("🔴 G1 — lo que dice una nota de voz NUNCA decide sobre el recordatorio
     (await prisma.barberAppointment.findUniqueOrThrow({ where: { id } })).status;
 
   // Aunque el transcriptor devuelva EXACTAMENTE la palabra que, escrita,
-  // confirmaría o pediría cancelar: por voz no cuenta.
-  for (const oido of ["Cancelar", "confirmar", "Sí", "No puedo ir, cancela"]) {
+  // confirmaría o pediría cancelar el recordatorio: por voz no cuenta. Lo oído
+  // va al bot: «Cancelar» / «cancela» lo entiende el motor, que PREGUNTA con
+  // botones (no cancela); lo demás se lo contesta el modelo.
+  const casos = [
+    { oido: "Cancelar", motor: true },
+    { oido: "confirmar", motor: false },
+    { oido: "Sí", motor: false },
+    { oido: "No puedo ir, cancela", motor: true },
+  ];
+  for (const { oido, motor } of casos) {
     limpiar();
     const phone = telefono();
     const cita = await recordada(phone);
     setWhisper({ text: oido, duration: 2 });
-    modelQueue.push(say("Te escuché. ¿Quieres que revise tu visita?"));
+    if (!motor) modelQueue.push(say("Te escuché. ¿Quieres que revise tu visita?"));
     const { value, msg } = entranteVoz(P, phone);
     await ingestBarberInbound(value, msg);
 
     assert.equal(await estado(cita.id), "PENDING", `oír «${oido}» no toca la visita`);
-    assert.equal(modelRequests.length, 1, "lo atendió el bot");
-    assert.match(ultimoEnvio().body.text.body, /Te escuché/);
-    assert.ok(!/¿Cancelo tu visita|está confirmada|quedó cancelada/.test(ultimoEnvio().body.text.body));
+    const texto = ultimo().texto;
+    if (motor) {
+      assert.equal(modelRequests.length, 0, "lo atendió el motor");
+      assert.match(texto, /¿Cancelo tu cita/, "pregunta; cancelar exige un toque");
+    } else {
+      assert.equal(modelRequests.length, 1, "lo atendió el bot");
+      assert.match(texto, /Te escuché/);
+    }
+    assert.ok(!/¿Cancelo tu visita|está confirmada|quedó cancelada/.test(texto), "no es la respuesta del recordatorio");
   }
 });
 
 test("🔴 el bot tampoco cancela ni mueve a menos de 2 horas: contesta con el teléfono de la barbería", { skip }, async () => {
-  const aviso = /Para cambios de última hora llama a la barbería: 55 1234 5678\./;
+  const aviso = /menos de 2 horas.*55 1234 5678/s;
   const estado = async (id: string) =>
     (await prisma.barberAppointment.findUniqueOrThrow({ where: { id } })).status;
 
   // Cancelar una visita que empieza en 90 minutos.
   const p1 = telefono();
   const c1 = await crearCita(P, { phone: p1, enMinutos: 90 });
-  modelQueue.push(useTool("cancelar", { citaId: c1.id }));
   await escribe(P, p1, "cancela mi cita de al rato");
   assert.equal(await estado(c1.id), "PENDING", "la cita sigue en pie");
-  assert.match(ultimoEnvio().body.text.body, aviso);
-  assert.equal(modelRequests.length, 1, "el aviso sale tal cual, sin otra vuelta del modelo");
+  assert.match(ultimo().texto, aviso);
+  assert.equal(modelRequests.length, 0, "el aviso lo da el motor: sin IA");
 
   // Moverla, igual.
   limpiar();
   const p2 = telefono();
   const c2 = await crearCita(P, { phone: p2, enMinutos: 100 });
   const antes = (await prisma.barberAppointment.findUniqueOrThrow({ where: { id: c2.id } })).startAt;
-  modelQueue.push(useTool("reagendar", { citaId: c2.id, fecha: MANANA, hora: "17:00" }));
-  await escribe(P, p2, "pásala a mañana a las 5");
+  await escribe(P, p2, "necesito cambiar mi cita");
   const despues = (await prisma.barberAppointment.findUniqueOrThrow({ where: { id: c2.id } })).startAt;
   assert.equal(despues.getTime(), antes.getTime(), "no se movió");
-  assert.match(ultimoEnvio().body.text.body, aviso);
+  assert.match(ultimo().texto, aviso);
 
   // Con más de 2 horas, cancelar funciona como siempre.
   limpiar();
   const p3 = telefono();
-  const c3 = await crearCita(P, { phone: p3, enMinutos: 5 * 60 });
-  modelQueue.push(useTool("cancelar", { citaId: c3.id }));
-  modelQueue.push(say("Listo, quedó cancelada."));
-  await escribe(P, p3, "cancela mi cita");
+  const cli3 = await crearCliente(P, p3);
+  const c3 = await crearCita(P, { phone: p3, enMinutos: 5 * 60, clientId: cli3.id });
+  let s = await dice(P, p3, "cancela mi cita");
+  assert.match(s.texto, /¿Cancelo tu cita/);
+  s = await toca(P, p3, "Sí, cancelar");
+  assert.match(s.texto, /quedó cancelada/);
   assert.equal(await estado(c3.id), "CANCELLED");
 });
 
@@ -672,38 +712,25 @@ test("nota de voz fuera del horario del bot: no se transcribe, pero recibe el av
 
 /* ═══════════════ Las herramientas contra la agenda real ═══════════════ */
 
-test("mis_citas y cancelar encuentran la cita por la FICHA aunque el teléfono de la cita sea otro", { skip }, async () => {
+test("«mis citas» y «cancelar» encuentran la cita por la FICHA aunque el teléfono de la cita sea otro", { skip }, async () => {
   const phone = telefono();
   const cliente = await crearCliente(P, phone, "Paco Díaz");
   // Cita creada en el panel cuando la ficha tenía otro número.
   const cita = await crearCita(P, { phone: telefono(), enMinutos: 30 * 60, clientId: cliente.id });
 
-  modelQueue.push(useTool("mis_citas", {}));
-  modelQueue.push((seen) => useTool("cancelar", { citaId: seen[seen.length - 1].citas[0].citaId }));
-  modelQueue.push(say("Listo Paco, quedó cancelada."));
-  await escribe(P, phone, "cancela mi cita porfa");
+  let s = await dice(P, phone, "¿cuándo es mi cita?");
+  assert.match(s.texto, /Tus próximas citas/, "el bot ve la cita del cliente");
+  assert.match(s.texto, /Corte de caballero/);
 
-  const vistas = toolResults.find((r) => r && r.citas);
-  assert.equal(vistas.citas.length, 1, "el bot ve la cita del cliente");
+  s = await dice(P, phone, "cancela mi cita porfa");
+  assert.match(s.texto, /¿Cancelo tu cita/);
+  s = await toca(P, phone, "Sí, cancelar");
+  assert.match(s.texto, /quedó cancelada/);
   assert.equal(
     (await prisma.barberAppointment.findUniqueOrThrow({ where: { id: cita.id } })).status,
     "CANCELLED",
   );
-});
-
-test("el bot no toca la cita de OTRO teléfono aunque el modelo le pase el id", { skip }, async () => {
-  const ajena = await crearCita(P, { phone: telefono(), enMinutos: 40 * 60 });
-  const phone = telefono();
-  modelQueue.push(useTool("cancelar", { citaId: ajena.id }));
-  modelQueue.push(say("No encontré una cita a tu nombre."));
-  await escribe(P, phone, "cancela la cita");
-
-  const r = toolResults.find((x) => x && x.error);
-  assert.match(r.error, /No encontré esa cita/);
-  assert.equal(
-    (await prisma.barberAppointment.findUniqueOrThrow({ where: { id: ajena.id } })).status,
-    "PENDING",
-  );
+  assert.equal(modelRequests.length, 0);
 });
 
 test("una sucursal hereda el plan de su matriz: el bot contesta", { skip }, async () => {
@@ -715,17 +742,19 @@ test("una sucursal hereda el plan de su matriz: el bot contesta", { skip }, asyn
   modelQueue.push(say("¡Hola! Aquí la sucursal."));
   const phone = telefono();
   await prisma.barberMessage.create({
-    data: { barbershopId: sucursal.id, direction: "INBOUND", phone, body: "hola", status: "DELIVERED" },
+    data: { barbershopId: sucursal.id, direction: "INBOUND", phone, body: LIBRE, status: "DELIVERED" },
   });
-  const turno = await runBarberBotTurn({ barbershopId: sucursal.id, phone, text: "hola" });
+  const turno = await runBarberBotTurn({ barbershopId: sucursal.id, phone, text: LIBRE });
   assert.equal(turno.skipped, null);
   assert.match(turno.reply ?? "", /Aquí la sucursal/);
 
-  // …y si la matriz deja de pagar, la sucursal tampoco tiene bot.
+  // …y si la matriz deja de pagar, la sucursal tampoco tiene bot (ni el motor ni la IA).
   await prisma.barbershop.update({ where: { id: matriz.id }, data: { subscriptionStatus: "canceled" } });
-  const sinPago = await runBarberBotTurn({ barbershopId: sucursal.id, phone, text: "hola" });
-  assert.equal(sinPago.reply, null);
-  assert.equal(sinPago.skipped, "subscriptionInactive");
+  for (const texto of [LIBRE, "hola"]) {
+    const sinPago = await runBarberBotTurn({ barbershopId: sucursal.id, phone, text: texto });
+    assert.equal(sinPago.reply, null, texto);
+    assert.equal(sinPago.skipped, "subscriptionInactive", texto);
+  }
 });
 
 /* ═══════ G2 — lo que el dueño contesta desde SU celular (coexistence) ═══════ */
@@ -813,8 +842,7 @@ test("G2 — el eco no se duplica (reintentos de Meta), ni cuenta como «persona
   // Un mensaje que salió por NUESTRA API (el bot) y que Meta devolviera como
   // eco: ya tiene su fila con ese wamid. No se duplica y NO pausa al bot.
   const p2 = telefono();
-  modelQueue.push(say("¡Hola! ¿En qué te ayudo?"));
-  await escribe(P, p2, "hola");
+  await escribe(P, p2, "hola"); // lo contesta el motor (saludo), por nuestra API
   const delBot = (await mensajes(P, p2)).find((r) => r.direction === "OUTBOUND");
   assert.ok(delBot?.waMessageId);
   await llegaEco(ecoDelCelular(P, p2, { texto: "¡Hola! ¿En qué te ayudo?", id: delBot.waMessageId }));
@@ -865,7 +893,7 @@ test("🔴 G2 — la pausa «la tomó una persona» dura 12 h desde su ÚLTIMA r
     data: { pausedAt: new Date(Date.now() - 13 * 3_600_000) },
   });
   modelQueue.push(say("¡Hola! ¿Te agendo algo?"));
-  await escribe(P, phone, "buenas");
+  await escribe(P, phone, LIBRE);
   assert.equal(modelRequests.length, 1, "pasadas las 12 h el bot vuelve solo");
   assert.equal((await listBarberBotPauses(P.id)).some((p) => p.phone === phone), false);
 });
@@ -896,26 +924,15 @@ test("G2 — el webhook compartido deriva los ecos a barber SOLO cuando el núme
 
 test("🔴 G3 — política manual: el bot dice «solicitud», no «agendada», y no promete un aviso", { skip }, async () => {
   const phone = telefono();
-  modelQueue.push(() => useTool("buscar_horarios", { fecha: addIsoDays(MANANA, 3), servicioIds: [P.corteId] }));
-  modelQueue.push((seen) =>
-    useTool("agendar", {
-      fecha: addIsoDays(MANANA, 3),
-      hora: seen[seen.length - 1].horarios[2].hora,
-      servicioIds: [P.corteId],
-      nombre: "Toño Vega",
-    }),
-  );
-  modelQueue.push(say("Listo."));
-  await escribe(P, phone, "agéndame un corte");
-
-  const resultado = toolResults.find((r) => r && r.referencia);
-  assert.equal(resultado.estado, "solicitud por confirmar");
-  assert.match(resultado.aclaracion, /Es una SOLICITUD/);
-  assert.match(resultado.aclaracion, /NO digas que la cita quedó agendada ni confirmada/);
-  assert.match(resultado.aclaracion, /NO le prometas que le llegará un aviso/);
-  assert.ok(!/te la confirma en un momento/.test(JSON.stringify(resultado)), "ya no promete un aviso que no existe");
+  let s = await hastaConfirmar(P, phone, "Corte", addIsoDays(MANANA, 3));
+  s = await toca(P, phone, "Sí, agéndala");
+  assert.match(s.texto, /📝 Tu solicitud quedó enviada para el .+\. Falta que la barbería la confirme\./);
+  assert.match(s.texto, /Tu folio es /);
+  assert.doesNotMatch(s.texto, /quedó confirmada|agendada/i);
+  assert.ok(!/te la confirma en un momento/.test(s.texto), "no promete un aviso que no existe");
   const cita = await prisma.barberAppointment.findFirst({ where: { barbershopId: P.id, clientPhone: phone } });
   assert.equal(cita?.status, "PENDING");
+  assert.equal(modelRequests.length, 0);
 
   // Con política «auto» la cita nace confirmada y así se dice.
   const auto = await crearTienda({ plan: "PROFESIONAL" });
@@ -923,20 +940,12 @@ test("🔴 G3 — política manual: el bot dice «solicitud», no «agendada», 
   await saveBarberBotSettings(auto.id, BOT_ON);
   limpiar();
   const p2 = telefono();
-  modelQueue.push(() => useTool("buscar_horarios", { fecha: MANANA, servicioIds: [auto.corteId] }));
-  modelQueue.push((seen) =>
-    useTool("agendar", {
-      fecha: MANANA,
-      hora: seen[seen.length - 1].horarios[0].hora,
-      servicioIds: [auto.corteId],
-      nombre: "Rulo",
-    }),
-  );
-  modelQueue.push(say("Listo."));
-  await escribe(auto, p2, "agéndame un corte mañana");
-  const r2 = toolResults.find((r) => r && r.referencia);
-  assert.equal(r2.estado, "confirmada");
-  assert.equal(r2.aclaracion, "La cita quedó confirmada.");
+  s = await hastaConfirmar(auto, p2, "Corte", MANANA);
+  s = await toca(auto, p2, "Sí, agéndala");
+  assert.match(s.texto, /✅ Tu cita quedó confirmada para el /);
+  assert.doesNotMatch(s.texto, /solicitud/i);
+  const cita2 = await prisma.barberAppointment.findFirst({ where: { barbershopId: auto.id, clientPhone: p2 } });
+  assert.equal(cita2?.status, "CONFIRMED");
 });
 
 /* ═══════ G4 — un solo turno del bot por conversación ═══════ */
@@ -964,27 +973,28 @@ test("🔴 G4 — tres mensajes seguidos: un turno a la vez y UNA respuesta que 
   setModelDelay(1200);
   // Si los turnos se encimaran, cada uno se llevaría una de éstas.
   modelQueue.push(say("Respuesta al primer mensaje (ya nació vieja)."));
-  modelQueue.push(say("¡Hola! Mañana a las 5 tengo lugar para tu corte. ¿Te lo aparto?"));
+  modelQueue.push(say("Para el cabello rizado y la barba te sirve una crema ligera. ¿Algo más?"));
   modelQueue.push(say("Tercera respuesta, que no debe existir."));
 
-  const uno = escribe(P, phone, "hola");
+  // Mensajes que el motor NO reconoce: llegan al modelo.
+  const uno = escribe(P, phone, LIBRE);
   await conElPrimerTurnoEnCurso();
-  const dos = escribe(P, phone, "quiero corte mañana");
+  const dos = escribe(P, phone, "y para la barba qué me recomiendas");
   await pausa(120);
-  const tres = escribe(P, phone, "a las 5");
+  const tres = escribe(P, phone, "que no sea muy caro");
   await Promise.all([uno, dos, tres]);
 
   assert.equal(modelMaxConcurrent, 1, "nunca hubo dos turnos hablando con el modelo a la vez");
   assert.deepEqual(
     respuestasA(phone),
-    ["¡Hola! Mañana a las 5 tengo lugar para tu corte. ¿Te lo aparto?"],
+    ["Para el cabello rizado y la barba te sirve una crema ligera. ¿Algo más?"],
     "una sola respuesta, la del turno que vio los tres mensajes",
   );
   assert.equal(modelRequests.length, 2, "el segundo mensaje cedió sin gastar; el tercero contestó por todos");
   const loQueVio = modelRequests[modelRequests.length - 1].messages;
   const delCliente = loQueVio[loQueVio.length - 1];
   assert.equal(delCliente.role, "user");
-  for (const frase of ["hola", "quiero corte mañana", "a las 5"]) {
+  for (const frase of [LIBRE, "y para la barba qué me recomiendas", "que no sea muy caro"]) {
     assert.ok(String(delCliente.content).includes(frase), `el turno que contestó vio «${frase}»`);
   }
   // En la bandeja hay una sola respuesta del bot y los tres entrantes, sin "errores".
@@ -997,9 +1007,9 @@ test("🔴 G4 — tres mensajes seguidos: un turno a la vez y UNA respuesta que 
 
   // …y el siguiente mensaje se atiende normal, a la primera.
   limpiar();
-  modelQueue.push(say("Va, te lo aparto."));
-  await escribe(P, phone, "sí, apártalo");
-  assert.deepEqual(respuestasA(phone), ["Va, te lo aparto."]);
+  modelQueue.push(say("Va, ahí te va el dato."));
+  await escribe(P, phone, "va, dime más");
+  assert.deepEqual(respuestasA(phone), ["Va, ahí te va el dato."]);
   assert.equal(modelRequests.length, 1);
 });
 
@@ -1013,11 +1023,12 @@ test("🔴 G4 — una ráfaga no rebasa el tope diario de IA", { skip }, async (
   const phone = telefono();
   setModelDelay(1200);
 
-  const uno = escribe(tienda, phone, "hola");
+  // Mensajes que el motor NO reconoce (los que sí, los contesta gratis): llegan al modelo.
+  const uno = escribe(tienda, phone, LIBRE);
   await conElPrimerTurnoEnCurso();
-  const dos = escribe(tienda, phone, "quiero corte");
+  const dos = escribe(tienda, phone, "y para la barba qué me recomiendas");
   await pausa(100);
-  const tres = escribe(tienda, phone, "mañana a las 5");
+  const tres = escribe(tienda, phone, "que no sea muy caro");
   await Promise.all([uno, dos, tres]);
 
   // Con los tres turnos a la vez, los tres leían «queda saldo» y los tres gastaban.
@@ -1030,38 +1041,29 @@ test("🔴 G4 — una ráfaga no rebasa el tope diario de IA", { skip }, async (
 });
 
 test("G4 — lo que el turno YA HIZO se dice aunque el cliente siga escribiendo", { skip }, async () => {
+  // Hoy lo que el modelo puede HACER es pasar la conversación a una persona
+  // (agendar, mover y cancelar son del motor, que no espera al modelo).
   const phone = telefono();
-  const dia = addIsoDays(MANANA, 5);
   setModelDelay(400);
-  modelQueue.push(() => useTool("buscar_horarios", { fecha: dia, servicioIds: [P.corteId] }));
-  modelQueue.push((seen) =>
-    useTool("agendar", {
-      fecha: dia,
-      hora: seen[seen.length - 1].horarios[1].hora,
-      servicioIds: [P.corteId],
-      nombre: "Beto Lara",
-    }),
-  );
-  modelQueue.push(say("Listo, quedó tu solicitud."));
-  modelQueue.push(say("¡De nada!"));
+  modelQueue.push(useTool("pasar_con_persona", { motivo: "Algo raro con su último corte" }));
+  modelQueue.push(say("Va, ya le avisé a alguien de la barbería."));
+  modelQueue.push(say("Esta no debe salir: el hilo ya es de una persona."));
 
-  const uno = escribe(P, phone, "agéndame un corte");
+  const uno = escribe(P, phone, "oye, pasó algo raro con mi último corte");
   await conElPrimerTurnoEnCurso();
   const dos = escribe(P, phone, "gracias");
   await Promise.all([uno, dos]);
 
   assert.equal(modelMaxConcurrent, 1);
   const dichas = respuestasA(phone);
-  assert.equal(dichas.length, 2, "la reserva se avisa siempre; el «gracias» se atiende después, no encima");
-  assert.match(dichas[0], /Listo, quedó tu solicitud\./);
-  assert.equal(dichas[1], "¡De nada!");
-  // El turno del «gracias» lo leyó donde lo leyó el cliente: después de nuestra respuesta.
-  const visto = modelRequests[modelRequests.length - 1].messages;
-  assert.deepEqual(visto.slice(-2).map((m: any) => [m.role, m.content]), [
-    ["assistant", "Listo, quedó tu solicitud."],
-    ["user", "gracias"],
-  ]);
-  assert.equal(await prisma.barberAppointment.count({ where: { barbershopId: P.id, clientPhone: phone } }), 1);
+  assert.deepEqual(
+    dichas,
+    ["Va, ya le avisé a alguien de la barbería."],
+    "el aviso del pase se manda aunque el cliente siguiera escribiendo; el «gracias» ya no lo contesta el bot",
+  );
+  assert.equal(modelRequests.length, 2, "dos vueltas del primer turno; el «gracias» encontró el hilo pausado");
+  const [pausa] = (await listBarberBotPauses(P.id)).filter((p) => p.phone === phone);
+  assert.ok(pausa, "el hilo quedó en manos de una persona");
 });
 
 test("G4 — un turno que murió a medias no deja muda la conversación; con el bot apagado no hay marcas", { skip }, async () => {
@@ -1091,7 +1093,7 @@ test("G4 — un turno que murió a medias no deja muda la conversación; con el 
   assert.deepEqual((await marcasDeTurno(sinBot, p2)).map((m) => m.errorMessage), [null]);
 });
 
-/* ═══════ Menores de la revisión (M2, M4) ═══════ */
+/* ═══════ Menores de la revisión (M2) ═══════ */
 
 test("M2 — con «precios» apagado el bot SÍ puede agendar, y no dice precios", { skip }, async () => {
   const tienda = await crearTienda({ plan: "PROFESIONAL" });
@@ -1100,74 +1102,39 @@ test("M2 — con «precios» apagado el bot SÍ puede agendar, y no dice precios
     abilities: { precios: false, horarios: true, agendar: true, cancelar: true },
   });
   const phone = telefono();
+
+  // El motor agenda de punta a punta y en NINGÚN mensaje sale un precio.
+  let s = await hastaConfirmar(tienda, phone, "Corte", MANANA);
+  assert.match(s.texto, /Va tu cita así/);
+  s = await toca(tienda, phone, "Sí, agéndala");
+  assert.match(s.texto, /solicitud quedó enviada|quedó confirmada/);
+  assert.equal(await prisma.barberAppointment.count({ where: { barbershopId: tienda.id, clientPhone: phone } }), 1);
+  assert.equal(modelRequests.length, 0);
+  assert.ok(!/\$\s?\d/.test(JSON.stringify(enviados().map((c) => c.body))), "ningún mensaje del bot trae un precio");
+
+  // Lo que el modelo puede consultar tampoco trae precios.
+  limpiar();
   modelQueue.push(() => useTool("listar_servicios", {}));
-  modelQueue.push((seen) => {
-    const corte = seen[seen.length - 1].servicios.find((s: any) => /corte/i.test(s.nombre));
-    return useTool("buscar_horarios", { fecha: MANANA, servicioIds: [corte.id] });
-  });
-  modelQueue.push((seen) =>
-    useTool("agendar", {
-      fecha: MANANA,
-      hora: seen[seen.length - 1].horarios[0].hora,
-      servicioIds: [tienda.corteId],
-      nombre: "Nico Paz",
-    }),
-  );
-  modelQueue.push(say("Listo."));
-  await escribe(tienda, phone, "quiero un corte mañana");
+  modelQueue.push(say("Tenemos corte y barba."));
+  await escribe(tienda, telefono(), LIBRE);
 
   const herramientas = modelRequests[0].raw.tools as { name: string; description: string }[];
   const listar = herramientas.find((h) => h.name === "listar_servicios");
-  assert.ok(listar, "sin ella el modelo no tiene de dónde sacar los ids que «agendar» exige");
+  assert.ok(listar, "con «agendar» encendido el modelo sigue pudiendo listar los servicios");
   assert.match(listar.description, /sin precios/);
   const servicios = toolResults.find((r) => r && r.servicios);
   assert.ok(servicios.servicios.length > 0);
   for (const s of servicios.servicios) {
-    assert.ok(s.id && s.nombre && s.duracionMin, JSON.stringify(s));
+    assert.ok(s.nombre && s.duracionMin, JSON.stringify(s));
     assert.ok(!("precio" in s), "el dueño apagó «precios»: no viajan al modelo");
   }
-  const agendada = toolResults.find((r) => r && r.referencia);
-  assert.ok(agendada, "la cita se creó");
-  assert.ok(!("total" in agendada));
-  assert.equal(await prisma.barberAppointment.count({ where: { barbershopId: tienda.id, clientPhone: phone } }), 1);
   assert.ok(!/\$\s?\d/.test(JSON.stringify(toolResults)), "ningún resultado de herramienta trae un precio");
 
   // Con «precios» encendido todo sigue igual: precio real en el catálogo.
   limpiar();
   modelQueue.push(() => useTool("listar_servicios", {}));
   modelQueue.push(say("El corte cuesta $180."));
-  await escribe(P, telefono(), "cuánto cuesta el corte");
+  await escribe(P, telefono(), LIBRE);
   assert.match(toolResults.find((r) => r && r.servicios).servicios[0].precio, /^\$\d/);
 });
 
-test("M4 — los botones no salen antes de ver el resultado de la herramienta que venía con ellos", { skip }, async () => {
-  const phone = telefono();
-  // El modelo pide los horarios y, EN LA MISMA VUELTA, ya quiere enseñar botones con horas.
-  modelQueue.push(() => [
-    ...useTool("buscar_horarios", { fecha: MANANA, servicioIds: [P.corteId] }),
-    ...useTool("responder_con_opciones", {
-      texto: "Tengo estos horarios mañana:",
-      opciones: [
-        { id: "h1", titulo: "3:33 am" },
-        { id: "h2", titulo: "4:44 am" },
-      ],
-    }),
-  ]);
-  modelQueue.push((seen) => {
-    const horas = seen.find((r) => r && r.horarios).horarios.slice(0, 2);
-    return useTool("responder_con_opciones", {
-      texto: "Mañana tengo:",
-      opciones: horas.map((h: any) => ({ id: `h.${h.hora}`, titulo: h.horaBonita ?? h.hora })),
-    });
-  });
-  await escribe(P, phone, "qué horarios tienes mañana para corte");
-
-  assert.equal(modelRequests.length, 2, "la primera vuelta no cerró el turno");
-  const rechazo = toolResults.find((r) => r && typeof r.error === "string" && /responder_con_opciones SOLA/.test(r.error));
-  assert.ok(rechazo, "se le dijo al modelo por qué no se envió");
-  const envio = ultimoEnvio();
-  assert.equal(envio.body.type, "interactive");
-  assert.equal(envio.body.interactive.body.text, "Mañana tengo:");
-  assert.ok(!JSON.stringify(envio.body).includes("3:33"), "las horas inventadas nunca llegaron al cliente");
-  assert.equal(enviados().filter((c) => c.body?.to === `52${phone}`).length, 1);
-});

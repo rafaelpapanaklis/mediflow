@@ -269,7 +269,7 @@ test("bot pensando y llega OTRA frase: ese turno lo cede al bot y tampoco sale e
   assert.ok(textosEnviados(phone).every((x) => x !== BARBER_WA_ACK_DEFAULT_TEXT));
 });
 
-test("bot encendido pero SIN poder contestar (sin llave de IA): el cliente sí recibe el acuse", { skip: skipBase }, async (ctx) => {
+test("bot encendido pero SIN IA (sin llave): no se calla, avisa que lo atiende una persona y NO manda además el acuse", { skip: skipBase }, async (ctx) => {
   if (motivo) return void ctx.skip(motivo);
   const t = await crearTienda();
   await encender(t);
@@ -283,7 +283,9 @@ test("bot encendido pero SIN poder contestar (sin llave de IA): el cliente sí r
   } finally {
     process.env.BARBER_ANTHROPIC_API_KEY = llave;
   }
-  assert.deepEqual(textosEnviados(phone), [BARBER_WA_ACK_DEFAULT_TEXT]);
+  assert.equal(textosEnviados(phone).length, 1, "una sola respuesta: la del bot, no el acuse encima");
+  assert.match(textosEnviados(phone)[0], /alguien de la barbería/);
+  assert.notEqual(textosEnviados(phone)[0], BARBER_WA_ACK_DEFAULT_TEXT);
 });
 
 test("dos frases A LA VEZ: un solo acuse", { skip: skipBase }, async (ctx) => {

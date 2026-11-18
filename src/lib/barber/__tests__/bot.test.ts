@@ -276,14 +276,29 @@ test("la cita SOLO la crea createPublicBooking (candado + recálculo)", () => {
 });
 
 test("reagendar toma el mismo candado por día que la reserva pública", () => {
+  // Desde el motor sin IA el bot ya no mueve citas por su cuenta: lo hace
+  // rescheduleFromPortal (reagendar.ts), el mismo camino que «Mi cita».
+  const BOT_MOTOR_TS = readFileSync(join(ROOT, "src", "lib", "barber", "bot-motor.ts"), "utf8");
+  const REAGENDAR_TS = readFileSync(join(ROOT, "src", "lib", "barber", "reagendar.ts"), "utf8");
+  const BOOKING_TS = readFileSync(join(ROOT, "src", "lib", "barber", "booking.ts"), "utf8");
   assert.ok(
-    BOT_TS.includes("pg_advisory_xact_lock"),
+    BOT_MOTOR_TS.includes("rescheduleFromPortal"),
+    "el bot mueve la cita por el camino compartido, no con un UPDATE propio",
+  );
+  assert.ok(
+    !/barberAppointment\.update(Many)?\([\s\S]{0,400}?startAt/.test(BOT_MOTOR_TS) && !/barberAppointment\.update(Many)?\([\s\S]{0,400}?startAt/.test(BOT_TS),
+    "el bot no cambia el HORARIO de una cita por su cuenta (cancelar una cita sin ficha sí actualiza su estado): se saltaría el candado",
+  );
+  assert.ok(
+    REAGENDAR_TS.includes("pg_advisory_xact_lock"),
     "mover una cita compite por el hueco igual que crearla",
   );
+  const LLAVE = "advisoryLockKey(`barber:booking:${shop.id}:${dateISO}`)";
   assert.ok(
-    BOT_TS.includes("advisoryLockKey(`barber:booking:"),
+    REAGENDAR_TS.includes(LLAVE),
     "y tiene que ser LA MISMA llave que usa createPublicBooking, o no se serializan entre sí",
   );
+  assert.ok(BOOKING_TS.includes(LLAVE), "la reserva pública toma esa misma llave");
 });
 
 test("la cita del bot queda marcada como del canal WHATSAPP", () => {

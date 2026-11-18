@@ -19,9 +19,13 @@ import { getRescheduleOptions, rescheduleFromPortal } from "@/lib/barber/reagend
 import { cancelPortalAppointment } from "@/lib/barber/client-portal";
 import { joinWaitlist, readWaitlistSetting, waitlistReady } from "@/lib/barber/lista-espera";
 import { barberLateChangeReply, barberTooLateToChange } from "@/lib/barber/whatsapp-core";
+import { pendingReminderInvalidationWhere, reminderInvalidationData } from "@/lib/barber/agenda";
+import { sincronizarCitaGoogleEnSegundoPlano } from "@/lib/barber/google-calendar";
 import type { BarberBotSettings } from "@/lib/barber/bot-core";
 import {
   BLOCKED_REPLY,
+  CANCEL_ASK,
+  CONFIRM_HEADER,
   EMPTY_CTX,
   MOTOR_MAX_SERVICES,
   MOTOR_TEXT,
@@ -40,9 +44,11 @@ import {
   matchServicesByName,
   money,
   paginate,
+  parseConfirmSummary,
   parseDateText,
   parseTimeText,
   saysAnyBarber,
+  yesNo,
   type MotorChoice,
   type MotorCtx,
   type MotorEffects,
@@ -106,6 +112,12 @@ export interface MotorInput {
   todayISO: string;
   /** Horario de la barbería ya resumido (solo si «horarios» está encendido). */
   hoursText: string;
+  /**
+   * Lo último que el bot le mandó a este cliente (si fue hace poco). Sirve para
+   * entender un «sí» o un «no» ESCRITO a la confirmación de una cita o de una
+   * cancelación, cuando no tocó el botón.
+   */
+  lastBotText?: string | null;
 }
 
 export interface MotorOutput {
@@ -143,6 +155,10 @@ export async function runMotor(input: MotorInput): Promise<MotorOutput | null> {
   }
 
   const text = env.text;
+
+  // 1b. «sí» / «no» escrito a la confirmación que acabamos de mandar.
+  const typed = await typedAnswer(env);
+  if (typed) return typed;
 
   // 2. Pide cita con fecha u hora concretas: a la agenda antes que a la FAQ
   //    (una FAQ genérica no contesta por ESE día; la agenda sí).
@@ -199,6 +215,28 @@ export async function runMotor(input: MotorInput): Promise<MotorOutput | null> {
   // Sin intención clara pero con servicio + día/hora («un corte mañana a las 5»).
   if (concreteBooking) return await startBooking(env, text);
   void barberByName;
+  return null;
+}
+
+/** «sí» o «no» a «Va tu cita así…» / «¿Cancelo tu cita…?» sin tocar el botón. */
+async function typedAnswer(env: Env): Promise<MotorOutput | null> {
+  const last = env.lastBotText ?? "";
+  if (!last) return null;
+  const answer = yesNo(env.text);
+  if (!answer) return null;
+  const a = env.settings.abilities;
+
+  if (last.includes(CONFIRM_HEADER) && a.agendar) {
+    if (answer === "no") return out(env, "cx", "Listo, no agendé nada. Aquí sigo para lo que necesites. 🙌", mainMenu(env));
+    const ctx = parseConfirmSummary(last, env.services, env.barbers, env.todayISO);
+    return ctx ? await doBooking(env, ctx) : null;
+  }
+  if (last.includes(CANCEL_ASK) && a.cancelar) {
+    if (answer === "no") return out(env, "cx", "Listo, no hice ningún cambio. Aquí sigo para lo que necesites. 🙌", mainMenu(env));
+    const when = last.slice(last.indexOf(CANCEL_ASK) + CANCEL_ASK.length).split(/[(?]/)[0].trim();
+    const match = (await myUpcoming(env)).find((r) => apptWhen(env, r) === when);
+    return match ? await doCancel(env, { ...EMPTY_CTX, c: match.id }) : null;
+  }
   return null;
 }
 
@@ -912,7 +950,16 @@ async function doCancel(env: Env, ctx: MotorCtx): Promise<MotorOutput> {
   const appt = await ownAppt(env, ctx.c);
   if (!appt) return out(env, "sin-citas", "No encontré esa cita a nombre de este teléfono.", mainMenu(env));
   if (barberTooLateToChange(appt.startAt, env.now)) return lateReply(env);
-  if (!appt.clientId) return handoff(env, "Cita sin ficha de cliente: no se puede cancelar por el bot", MOTOR_TEXT.handoffAuto);
+  if (!appt.clientId) {
+    // Cita del panel sin ficha: se cancela por la pertenencia del TELÉFONO (ya comprobada en ownAppt).
+    const done = await cancelWithoutClient(env, appt);
+    if (!done) return out(env, "sin-citas", "Esa cita ya no se puede cancelar desde aquí. Si quieres, te paso con alguien.", mainMenu(env));
+    const ref = shortReference(appt.id);
+    const text = `❌ Tu cita ${ref} quedó cancelada.`;
+    env.effects.cancelled.push(ref);
+    env.effects.summary.push(text);
+    return out(env, "cancelada", text, env.settings.abilities.agendar ? [bookChoice()] : []);
+  }
   const r = await cancelPortalAppointment({
     barbershopId: env.shop.id,
     clientId: appt.clientId,
@@ -952,4 +999,27 @@ export async function runMotorFlow(
     default:
       return null;
   }
+}
+
+/**
+ * Cancelación de una cita SIN ficha de cliente (la creó el panel con solo un
+ * teléfono): cancelPortalAppointment pide el clientId, así que aquí se hace lo
+ * mismo con la pertenencia por teléfono — estado, recordatorios en cola y
+ * Google Calendar. Devuelve false si la cita ya no estaba viva.
+ */
+async function cancelWithoutClient(env: Env, appt: MyAppt): Promise<boolean> {
+  const done = await prisma.$transaction(async (tx) => {
+    const res = await tx.barberAppointment.updateMany({
+      where: { id: appt.id, barbershopId: env.shop.id, status: { in: ["PENDING", "CONFIRMED"] } },
+      data: { status: "CANCELLED" },
+    });
+    if (res.count === 0) return false;
+    await tx.barberMessage.updateMany({
+      where: pendingReminderInvalidationWhere(env.shop.id, appt.id),
+      data: reminderInvalidationData("CANCELLED"),
+    });
+    return true;
+  });
+  if (done) await sincronizarCitaGoogleEnSegundoPlano(env.shop.id, appt.id);
+  return done;
 }

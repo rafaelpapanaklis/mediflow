@@ -7,6 +7,7 @@ import {
   decodeId,
   detectIntent,
   encodeId,
+  hourPicker,
   humanDate,
   humanTime,
   isMotorId,
@@ -15,6 +16,7 @@ import {
   matchFaq,
   matchServicesByName,
   paginate,
+  parseConfirmSummary,
   parseDateText,
   parseTimeText,
   yesNo,
@@ -233,5 +235,70 @@ describe("formato y listas", () => {
     assert.equal(c.page.length, 7);
     assert.equal(c.more, false);
     assert.equal(paginate(xs.slice(0, 10), 0).page.length, 10);
+  });
+});
+
+describe("un «sí» escrito a la confirmación", () => {
+  const servicios = [{ id: "s1", name: "Corte de caballero" }, { id: "s2", name: "Barba" }];
+  const barberos = [{ id: "b1", name: "Beto" }];
+  it("lee de vuelta el resumen que el motor mandó", () => {
+    const body = "Va tu cita así:\n✂️ Corte de caballero + Barba\n👤 con Beto\n🗓️ jueves 19 de noviembre, 5:30 pm\n💵 $300\n¿La agendo?\n🔘 Opciones: ✅ Sí, agéndala";
+    assert.deepEqual(parseConfirmSummary(body, servicios, barberos, HOY), {
+      s: ["s1", "s2"], b: "b1", d: "2026-11-19", t: "17:30", c: null, o: 0,
+    });
+  });
+  it("sin barbero elegido es «cualquiera»; mediodía y 12 am", () => {
+    const body = "Va tu cita así:\n✂️ Barba\n👤 con el primer barbero libre\n🗓️ viernes 20 de noviembre, 12 pm\n¿La agendo?";
+    const r = parseConfirmSummary(body, servicios, barberos, HOY);
+    assert.equal(r?.b, "any");
+    assert.equal(r?.t, "12:00");
+  });
+  it("si no es un resumen del motor o un servicio ya no existe, no inventa nada", () => {
+    assert.equal(parseConfirmSummary("hola", servicios, barberos, HOY), null);
+    const body = "Va tu cita así:\n✂️ Tinte\n👤 con Beto\n🗓️ jueves 19 de noviembre, 5 pm";
+    assert.equal(parseConfirmSummary(body, servicios, barberos, HOY), null);
+  });
+  it("«cancélala» y «cancela mi cita» son cancelar", () => {
+    assert.equal(detectIntent("mejor cancélala porfa"), "cancel");
+    assert.equal(detectIntent("cancélala"), "cancel");
+  });
+});
+
+describe("horas: mañana / tarde / noche y paginación", () => {
+  const rejilla: string[] = [];
+  for (let m = 10 * 60; m < 20 * 60; m += 15) rejilla.push(`${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`);
+
+  it("con 9 o menos horas se enseñan todas, sin periodos", () => {
+    const r = hourPicker(["10:00", "11:00", "12:00"], 0);
+    assert.equal(r.kind, "rows");
+    if (r.kind === "rows") assert.deepEqual(r.page, ["10:00", "11:00", "12:00"]);
+  });
+  it("con la rejilla de 15 min pregunta primero el periodo (solo los que tienen lugar)", () => {
+    const r = hourPicker(rejilla, 0);
+    assert.equal(r.kind, "periods");
+    if (r.kind === "periods") {
+      assert.deepEqual(r.periods.map((p) => p.period), [1, 2, 3]);
+      assert.equal(r.periods[0].description, "10 am a 11:45 am");
+    }
+    const soloTarde = hourPicker(rejilla.filter((t) => t >= "12:00" && t < "18:00"), 0);
+    assert.equal(soloTarde.kind, "rows", "con un solo periodo no hace falta preguntar");
+  });
+  it("dentro del periodo salen las :00 y :30, paginadas, y todas son del periodo", () => {
+    const r = hourPicker(rejilla, 2000);
+    assert.equal(r.kind, "rows");
+    if (r.kind === "rows") {
+      assert.ok(r.page.every((t) => t >= "12:00" && t < "18:00" && (t.endsWith(":00") || t.endsWith(":30"))));
+      assert.equal(r.page.length, 9);
+      assert.equal(r.more, true);
+      assert.equal(r.nextO, 2009);
+      const r2 = hourPicker(rejilla, r.nextO);
+      assert.equal(r2.kind, "rows");
+      if (r2.kind === "rows") assert.deepEqual(r2.page, ["16:30", "17:00", "17:30"]);
+    }
+  });
+  it("el id con periodo y desplazamiento sobrevive a la ida y vuelta", () => {
+    const id = encodeId("dy", { d: "2026-11-20", o: 2009 });
+    assert.equal(decodeId(id)?.ctx.o, 2009);
+    assert.equal(decodeId(encodeId("dy", { o: 4000 }))?.ctx.o ?? null, null);
   });
 });

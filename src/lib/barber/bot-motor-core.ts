@@ -173,7 +173,7 @@ export function isPureGreeting(text: string): boolean {
 const RE_RESCHEDULE =
   /(reagendar|reprogramar|recorrer (mi|la) cita|(cambiar|mover|modificar|pasar|adelantar|atrasar|posponer)( de)? (mi|la|una) (cita|hora|visita|horario)|cambiar (el|mi) (dia|horario)|cambiar mi hora)/;
 const RE_CANCEL =
-  /(cancelar|cancela\b|cancelo\b|anular|ya no (voy a )?(puedo|podre|voy)|no (voy a )?(poder )?(ir|asistir|llegar)|dar de baja (mi|la) cita)/;
+  /(cancelar|cancela(?:la|lo|me|mela|melo)?\b|cancelo\b|anular|ya no (voy a )?(puedo|podre|voy)|no (voy a )?(poder )?(ir|asistir|llegar)|dar de baja (mi|la) cita)/;
 const RE_MINE =
   /(mis citas|mi cita|cuando es mi cita|que citas tengo|tengo (alguna )?cita|a que hora (es|era) mi cita|ver mi cita|consultar mi cita|mi proxima cita)/;
 const RE_BOOK =
@@ -202,6 +202,45 @@ export function detectIntent(text: string): MotorIntent | null {
     if (RE_SERVICES.test(n)) return "services";
   }
   return null;
+}
+
+/* ── Un «sí» ESCRITO a la confirmación ───────────────────────────────── */
+
+/** Primera línea del resumen que el motor manda antes de agendar. */
+export const CONFIRM_HEADER = "Va tu cita así:";
+/** Primera parte de la pregunta de cancelar. */
+export const CANCEL_ASK = "¿Cancelo tu cita del ";
+
+/**
+ * Lee de vuelta el resumen que ESTE motor mandó («Va tu cita así: ✂️ … 👤 … 🗓️ …»)
+ * para poder agendar cuando el cliente escribe «sí» en vez de tocar el botón.
+ * Solo entiende lo que el propio motor escribe; todo se vuelve a validar al agendar.
+ */
+export function parseConfirmSummary(
+  body: string,
+  services: readonly { id: string; name: string }[],
+  barbers: readonly { id: string; name: string }[],
+  todayISO: string,
+): MotorCtx | null {
+  if (!body || !body.includes(CONFIRM_HEADER)) return null;
+  const text = body.slice(body.indexOf(CONFIRM_HEADER));
+  const svcLine = /✂️\s*(.+)/.exec(text)?.[1]?.trim();
+  const barberLine = /👤\s*(.+)/.exec(text)?.[1]?.trim() ?? "";
+  const when = /🗓️\s*(.+?),\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)/.exec(text);
+  if (!svcLine || !when) return null;
+  const names = svcLine.split(" + ").map((n) => n.trim());
+  const ids = names
+    .map((n) => services.find((s) => s.name === n)?.id)
+    .filter((id): id is string => !!id);
+  if (ids.length === 0 || ids.length !== names.length) return null;
+  const d = parseDateText(when[1], todayISO);
+  if (!d) return null;
+  let h = Number(when[2]) % 12;
+  if (when[4] === "pm") h += 12;
+  const t = `${pad2(h)}:${when[3] ?? "00"}`;
+  const who = /^con (.+)$/.exec(barberLine)?.[1];
+  const barber = who && who !== "el primer barbero libre" ? barbers.find((b) => b.name === who) : null;
+  return { s: ids.slice(0, MOTOR_MAX_SERVICES), b: barber ? barber.id : "any", d, t, c: null, o: 0 };
 }
 
 /* ── Sí / no ─────────────────────────────────────────────────────────── */

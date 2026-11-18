@@ -279,6 +279,44 @@ test("sin ficha de cliente se usa el nombre del perfil de WhatsApp", { skip }, a
   assert.equal(citas[0].clientName, "Toño Ramírez");
 });
 
+test("un «sí» ESCRITO a «Va tu cita así» también agenda (sin tocar el botón); un «no» no agenda", { skip }, async () => {
+  const tel = telefono();
+  await escribe(tel, "quiero un corte de caballero mañana a las 5 pm");
+  let s = await escribe(tel, "sí");
+  assert.match(s.texto, /folio/i);
+  const citas = await citasDe(tel);
+  assert.equal(citas.length, 1);
+  assert.equal(barberTodayISO(TZ, citas[0].startAt), MANANA);
+  sinModelo();
+
+  const tel2 = telefono();
+  await escribe(tel2, "quiero un corte de caballero mañana a las 6 pm");
+  s = await escribe(tel2, "mejor no");
+  assert.match(s.texto, /no agendé nada/);
+  assert.equal((await citasDe(tel2)).length, 0);
+});
+
+test("un «sí» escrito a «¿Cancelo tu cita…?» cancela", { skip }, async () => {
+  const tel = telefono();
+  const cli = await crearCliente(P, tel);
+  const cita = await crearCita(P, { phone: tel, enMinutos: 24 * 60, clientId: cli.id, status: "CONFIRMED" });
+  await escribe(tel, "quiero cancelar mi cita");
+  const s = await escribe(tel, "sí");
+  assert.match(s.texto, /quedó cancelada/);
+  assert.equal((await prisma.barberAppointment.findUnique({ where: { id: cita.id } }))?.status, "CANCELLED");
+  sinModelo();
+});
+
+test("cita del panel SIN ficha de cliente: se cancela por el teléfono (no se degrada a persona)", { skip }, async () => {
+  const tel = telefono();
+  const cita = await crearCita(P, { phone: tel, enMinutos: 24 * 60, clientId: null, status: "CONFIRMED" });
+  await escribe(tel, "mejor cancélala porfa");
+  const s = await toca(tel, "Sí, cancelar");
+  assert.match(s.texto, /quedó cancelada/);
+  assert.equal((await prisma.barberAppointment.findUnique({ where: { id: cita.id } }))?.status, "CANCELLED");
+  sinModelo();
+});
+
 /* ── Cancelar y reagendar ───────────────────────────────────────────── */
 
 test("cancelar: pregunta, cancela y NO llama al modelo", { skip }, async () => {

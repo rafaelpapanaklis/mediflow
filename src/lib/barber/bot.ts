@@ -1529,6 +1529,7 @@ async function runTurnInner(input: BarberBotTurnInput): Promise<BarberBotTurnRes
     now,
     todayISO,
     hoursText,
+    lastBotText: await lastBotMessage(shopId, phone, now),
   };
 
   // ── 4. El motor sin IA: cita a medias, FAQ, agenda, info (gratis) ─
@@ -1705,6 +1706,26 @@ async function runTurnInner(input: BarberBotTurnInput): Promise<BarberBotTurnRes
     skipped: ctx.effects.handoff ? "handoff" : null,
     effects: ctx.effects,
   };
+}
+
+/** Lo último que el bot le mandó a este cliente en la última hora (o null). */
+async function lastBotMessage(shopId: string, phone: string, now: Date): Promise<string | null> {
+  try {
+    const row = await prisma.barberMessage.findFirst({
+      where: {
+        barbershopId: shopId,
+        phone,
+        direction: "OUTBOUND",
+        status: { in: ["SENT", "DELIVERED", "READ"] },
+        createdAt: { gte: new Date(now.getTime() - 60 * 60_000) },
+      },
+      orderBy: { createdAt: "desc" },
+      select: { body: true },
+    });
+    return row?.body ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /** La respuesta del motor, con la pausa si pidió pasar a una persona. */
