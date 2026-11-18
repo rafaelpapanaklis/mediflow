@@ -160,6 +160,8 @@ CREATE TABLE IF NOT EXISTS "barber_ia_topups" (
     "speiReference"   TEXT,
     "note"            TEXT,
     "failureReason"   TEXT,
+    -- Auto-recarga: cliente y tarjeta con los que se mandó el cobro (para releerlo).
+    "metadata"        JSONB,
     "createdByUserId" TEXT,
     "reviewedBy"      TEXT,
     "createdAt"       TIMESTAMPTZ NOT NULL DEFAULT now(),
