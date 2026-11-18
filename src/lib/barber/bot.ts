@@ -576,7 +576,7 @@ async function loadBarbers(barbershopId: string): Promise<BotBarberRow[]> {
  */
 async function loadShopHours(barbershopId: string): Promise<string> {
   const rows = await prisma.barberSchedule.findMany({
-    where: { barbershopId, isActive: true },
+    where: { barbershopId, isActive: true, barber: { isActive: true } },
     select: { dayOfWeek: true, startMinute: true, endMinute: true },
   });
   if (rows.length === 0) return "(La barbería no tiene horarios cargados.)";
@@ -1267,13 +1267,26 @@ interface BotGateState {
   stalePause: boolean;
 }
 
-/** Turnos de los barberos: de ahí sale el horario cuando «usar el de la barbería». */
+/**
+ * Turnos de los barberos DE ESTA SEDE: de ahí sale el horario cuando «usar el
+ * de la barbería». Solo barberos activos (como el motor de disponibilidad: un
+ * barbero dado de baja no abre la barbería).
+ */
 async function loadSchedule(barbershopId: string): Promise<ShopScheduleRow[]> {
   const rows = await prisma.barberSchedule.findMany({
-    where: { barbershopId, isActive: true },
+    where: { barbershopId, isActive: true, barber: { isActive: true } },
     select: { dayOfWeek: true, startMinute: true, endMinute: true },
   });
   return rows;
+}
+
+/** ¿La sede está cerrada ENTERA ahora (bloqueo sin barbero: festivo, cierre)? */
+async function shopClosedNow(barbershopId: string, now: Date): Promise<boolean> {
+  const off = await prisma.barberTimeOff.findFirst({
+    where: { barbershopId, barberId: null, startAt: { lte: now }, endAt: { gt: now } },
+    select: { id: true },
+  });
+  return !!off;
 }
 
 /**
@@ -1316,8 +1329,11 @@ async function evaluateGate(shopId: string, phone: string, now: Date): Promise<B
   const parts = getBarberTzParts(now, shop.timezone);
   const todayISO = barberTodayISO(shop.timezone, now);
   state.todayISO = todayISO;
+  // «El horario de la barbería» es el de ESTA sede (sus barberos activos), y
+  // un día cerrado entero (festivo) también cuenta como fuera de horario.
   const schedule = settings.useShopHours ? await loadSchedule(shopId) : [];
-  state.inHours = botInHours(settings, schedule, isoWeekday(todayISO), parts.hour * 60 + parts.minute);
+  const closed = settings.useShopHours ? await shopClosedNow(shopId, now) : false;
+  state.inHours = !closed && botInHours(settings, schedule, isoWeekday(todayISO), parts.hour * 60 + parts.minute);
 
   // ¿Este hilo lo atiende una persona? Una pausa que puso el bot caduca
   // sola (botPauseExpired); la de una persona, nunca.
