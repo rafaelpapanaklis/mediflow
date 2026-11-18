@@ -26,6 +26,7 @@
     "suscripcion": "Suscripción",
     "configuracion": "Configuración",
     "afiliados": "Socios",
+    "saldo-ia": "Saldo IA",
     "soporte": "Soporte"
   },
   "navSections": {
@@ -85,6 +86,7 @@
     "mensajes": "Los chats de WhatsApp con tus clientes: lee, contesta y decide quién atiende cada uno.",
     "whatsapp": "Conexión, plantillas y campañas de tu WhatsApp; el bot que agenda.",
     "campanas": "Traer de vuelta a los que ya no vienen, felicitar cumpleaños y avisar membresías por vencer.",
+    "saldo-ia": "Lo que gasta tu bot de WhatsApp con IA: recargas, consumo y recarga automática.",
     "suscripcion": "Tu plan de DaleControl Barber: lo que incluye y cómo pagarlo.",
     "configuracion": "Datos de tu barbería: horario, dirección, logo y equipo con acceso."
   },

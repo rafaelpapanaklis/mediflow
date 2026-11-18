@@ -62,6 +62,7 @@ import { BotonVerComoBarberia } from "@/components/admin/barberias/boton-ver-com
 import { ActividadPanel } from "@/components/admin/barberias/actividad-panel";
 import { PagosADaleControl } from "@/components/admin/barberias/pagos-a-dalecontrol";
 import { NumerosNegocioPanel } from "@/components/admin/barberias/numeros-negocio";
+import { SaldoIaCard } from "@/components/admin/barberias/saldo-ia-card";
 import "@/components/admin/barberias/barberias.css";
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
@@ -323,6 +324,11 @@ export function AdminBarbershopDetailClient({
         {/* ── Lo que paga a DaleControl: cobros, total, último, rechazados (ws6-t1) ── */}
         <div className="dcba-section">
           <PagosADaleControl barbershopId={shop.id} pagos={pagos} matrizNombre={shop.parentName} />
+        </div>
+
+        {/* ── Saldo IA del bot: saldo, recargas, SPEI por confirmar y ajustes (ws6-t8) ── */}
+        <div className="dcba-section">
+          <SaldoIaCard barbershopId={shop.id} />
         </div>
 
         {/* ── El negocio de la barbería con SUS clientes, por mes y por sede (ws6-t1) ── */}

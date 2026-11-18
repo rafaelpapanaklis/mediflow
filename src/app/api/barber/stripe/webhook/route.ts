@@ -8,6 +8,7 @@ import {
   prismaBillingDb,
 } from "@/lib/barber/billing";
 import { revalidarWebPublicaBarber } from "@/lib/barber/cobros";
+import { esSesionDeSaldoIa, procesarSesionSaldoIa } from "@/lib/barber/saldo-ia-recarga";
 
 // Raw body para verificar la firma: sin body-parsing automático.
 export const runtime = "nodejs";
@@ -71,6 +72,21 @@ export async function POST(req: NextRequest) {
 
   if (!isBarberWebhookEventType(event.type)) {
     return NextResponse.json({ received: true, handled: false, action: "ignored-type" });
+  }
+
+  // Saldo IA (ws6-t8): las recargas y la tarjeta del monedero llegan como
+  // checkout.session.* con metadata.dc_kind barber-ia-topup / barber-ia-setup.
+  // Del payload solo se mira esa marca para desviarlas; la sesión se RELEE con
+  // el cliente de barber y se abona idempotente por payment_intent.
+  if (esSesionDeSaldoIa(event)) {
+    try {
+      const r = await procesarSesionSaldoIa(String((event.data.object as { id?: unknown }).id ?? ""), { stripe });
+      console.log("[barber webhook]", JSON.stringify({ id: event.id, type: event.type, saldoIa: r }));
+      return NextResponse.json({ received: true, handled: r.tipo !== "ajena", action: `saldo-ia:${r.tipo}` });
+    } catch (err: any) {
+      console.error("[barber webhook] saldo IA: error procesando", event.id, event.type, err?.message ?? err);
+      return NextResponse.json({ error: err?.message ?? "Error procesando el evento" }, { status: 500 });
+    }
   }
 
   try {

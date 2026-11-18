@@ -376,6 +376,11 @@ export interface BarberNavItemDef {
    * viene, basta uno. Se suma a `permission`, no lo reemplaza.
    */
   anyPermission?: string[];
+  /**
+   * Solo estos roles la ven, tengan o no el permiso delegado (Saldo IA: «solo
+   * Dueño», ws6-t8 — ahí se mete la tarjeta y se gasta dinero de la matriz).
+   */
+  roles?: string[];
 }
 
 export const BARBER_NAV_ITEMS: BarberNavItemDef[] = [
@@ -429,6 +434,9 @@ export const BARBER_NAV_ITEMS: BarberNavItemDef[] = [
   // barber-sidebar.tsx, que esta ola tiene prohibido tocar.
   { key: "campanas", href: "/barber/campanas", icon: "message-circle", section: "crecimiento", permission: "whatsapp.view", featureKey: "whatsappInbox" },
   { key: "suscripcion", href: "/barber/suscripcion", icon: "credit-card", section: "cuenta", permission: "billing.manage", featureKey: null },
+  // Saldo IA (ws6-t8): el monedero del bot. Solo el Dueño y solo con el plan
+  // que trae el bot (whatsappBot); la pantalla y sus APIs cortan igual.
+  { key: "saldo-ia", href: "/barber/saldo-ia", icon: "wallet", section: "cuenta", permission: "billing.manage", featureKey: "whatsappBot", roles: ["OWNER"] },
   { key: "configuracion", href: "/barber/configuracion", icon: "settings", section: "cuenta", permission: "settings.edit", featureKey: null },
   // Programa de socios: se anuncia en la portada y en la tarjeta del plan,
   // pero solo se llegaba escribiendo la dirección (auditoría 14-nov, G6).

@@ -1,0 +1,111 @@
+{
+  "title": "AI balance",
+  "subtitle": "Your WhatsApp bot spends from here when it answers with AI or transcribes a voice note. Booking, rescheduling, cancelling and FAQs are free.",
+  "back": "WhatsApp",
+  "notReady": "The AI balance isn't active on your account yet. Meanwhile your bot works as always, with its daily cap.",
+  "suspended": "DaleControl paused your shop's AI balance. The bot keeps booking and answering FAQs; everything else goes to your team. Contact support.",
+  "low": "Your balance is low. When it runs out, the bot keeps booking and answering FAQs, but everything else goes to your team.",
+  "autoStopped": "Auto top-up stopped: your card failed {count} times in a row. Check or change the card and turn it back on.",
+  "returns": {
+    "ok": "Done! Your top-up was credited.",
+    "pending": "We got your payment; the balance shows up as soon as the bank confirms it.",
+    "cancelled": "You cancelled the payment. Nothing was charged.",
+    "error": "The payment didn't go through. Nothing was charged.",
+    "card": "Card saved for auto top-up.",
+    "cardCancelled": "No card was saved."
+  },
+  "balance": {
+    "title": "Your balance",
+    "gift": "Includes a {amount} welcome gift.",
+    "giftPending": "Once your subscription is active we'll give you {amount} to get started.",
+    "empty": "With no balance, the bot keeps booking and answering FAQs; everything else goes to your team.",
+    "shared": "All your locations spend from this same balance."
+  },
+  "topup": {
+    "title": "Top up",
+    "amountLabel": "Amount",
+    "other": "Other amount (MXN)",
+    "limits": "From {min} to {max}.",
+    "card": "Pay by card",
+    "mp": "Pay with Mercado Pago",
+    "spei": "SPEI transfer",
+    "noMethods": "There's no online payment method available yet. Contact support to top up.",
+    "redirecting": "Opening the payment…",
+    "invalid": "Enter an amount between {min} and {max}."
+  },
+  "spei": {
+    "title": "SPEI transfer",
+    "intro": "Transfer the exact amount to this account and send us the tracking key. We credit your balance once we confirm the deposit, usually the same business day.",
+    "beneficiary": "Beneficiary",
+    "bank": "Bank",
+    "clabe": "CLABE",
+    "reference": "Reference",
+    "trackingLabel": "Tracking key or reference",
+    "send": "I transferred {amount}",
+    "sent": "We got your notice. We'll let you know when your balance is credited.",
+    "cancel": "Close"
+  },
+  "auto": {
+    "title": "Auto top-up",
+    "hint": "When the balance drops below the minimum, we charge your saved card so the bot never runs out.",
+    "card": "{brand} card ending in {last4}",
+    "noCard": "You have no saved card. It's saved when you pay a top-up by card, or here:",
+    "saveCard": "Save card",
+    "changeCard": "Change card",
+    "removeCard": "Remove card",
+    "removeConfirm": "Remove the card? Auto top-up will be turned off.",
+    "switch": "Top up automatically",
+    "switchOn": "On",
+    "switchOff": "Off",
+    "amountLabel": "Top up (MXN)",
+    "thresholdLabel": "When the balance drops below (MXN)",
+    "lastError": "Last attempt: {error}"
+  },
+  "alert": {
+    "title": "Low balance alert",
+    "hint": "We email you once when the balance drops below this amount. Set 0 to turn it off.",
+    "label": "Alert me below (MXN)"
+  },
+  "save": "Save",
+  "saving": "Saving…",
+  "saved": "Saved",
+  "usage": {
+    "title": "Usage in the last {days} days",
+    "total": "Total spent",
+    "empty": "No usage yet. The bot only spends when it answers with AI or transcribes a voice note.",
+    "times": "{count} times",
+    "byBranch": "By location",
+    "byDay": "By day",
+    "notCharged": "{amount} wasn't charged because the balance ran out."
+  },
+  "concept": {
+    "bot_respuesta": "AI answers",
+    "bot_nota_voz": "Transcribed voice notes"
+  },
+  "history": {
+    "topups": "Top-ups",
+    "topupsEmpty": "You haven't topped up yet.",
+    "moves": "Activity",
+    "movesEmpty": "No activity yet."
+  },
+  "via": {
+    "STRIPE": "Card",
+    "STRIPE_AUTO": "Auto top-up",
+    "MERCADOPAGO": "Mercado Pago",
+    "SPEI": "SPEI",
+    "GIFT": "Welcome gift",
+    "ADMIN": "DaleControl adjustment",
+    "USAGE": "Usage"
+  },
+  "status": {
+    "PENDING": "Under review",
+    "PAID": "Credited",
+    "FAILED": "Failed",
+    "CANCELED": "Rejected"
+  },
+  "errors": {
+    "load": "Couldn't load your balance. Reload the page.",
+    "onlyOwner": "Only the shop owner can see and top up the AI balance.",
+    "planLocked": "The AI balance is for the AI bot, included in the Professional plan."
+  }
+}
