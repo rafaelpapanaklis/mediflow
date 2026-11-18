@@ -41,6 +41,15 @@ export const BARBER_BOT_ABILITY_KEYS = [
   // apartar). Encendido por omisión, pero solo actúa si la barbería tiene
   // productos con «Mostrar en mi página»: sin eso el bot contesta como antes.
   "productos",
+  // ws6-t6 (17-nov): interruptores del dental que la barbería no tenía.
+  //   faq      → contestar con las preguntas frecuentes (gratis, sin IA).
+  //   handoff  → pasar la conversación a una persona cuando el bot no puede.
+  //   iaLibre  → respuesta libre con IA (Claude), la que gasta saldo.
+  // Los tres nacen ENCENDIDOS: con los ajustes de hoy el bot ya hacía las
+  // tres cosas, así que un ajuste viejo no cambia de comportamiento.
+  "faq",
+  "handoff",
+  "iaLibre",
 ] as const;
 
 export type BarberBotAbility = (typeof BARBER_BOT_ABILITY_KEYS)[number];
@@ -55,6 +64,9 @@ export const DEFAULT_BARBER_BOT_ABILITIES: BarberBotAbilities = {
   horarios: true,
   ubicacion: true,
   productos: true,
+  faq: true,
+  handoff: true,
+  iaLibre: true,
 };
 
 /* ── Horario en el que contesta ────────────────────────────────────── */
@@ -88,13 +100,42 @@ export const DEFAULT_BARBER_BOT_HOURS: BarberBotHours = {
 
 /* ── Configuración completa ────────────────────────────────────────── */
 
+/** Una pregunta frecuente que el bot contesta tal cual, sin IA (gratis). */
+export interface BarberBotFaq {
+  /** Estable: lo genera quien la crea (cliente o servidor). */
+  id: string;
+  question: string;
+  answer: string;
+  enabled: boolean;
+  /** 0 = primera. Se reasigna 0..n-1 al normalizar. */
+  order: number;
+}
+
 export interface BarberBotSettings {
   enabled: boolean;
   tone: BarberBotTone;
   /** Cómo se presenta. Vacío = usa el nombre de la barbería. */
   botName: string;
-  /** Datos extra que la barbería quiere que sepa (estacionamiento, etc.). */
+  /**
+   * Instrucciones libres para el bot (hasta 12 000 caracteres; estacionamiento,
+   * políticas, estilo…). ANTES se llamaba `notes` (1 200). `normalizeBotSettings`
+   * lee `instructions` y, si falta, `notes`.
+   */
+  instructions: string;
+  /**
+   * DEPRECADO — espejo de `instructions` (recortado a 1 200) para que el motor
+   * de hoy (`bot.ts`: `s.notes`) siga funcionando hasta que la parte A migre
+   * a `instructions`. No lo uses en código nuevo.
+   */
   notes: string;
+  /** Primer mensaje a quien escribe por primera vez. Vacío = el del bot. */
+  greeting: string;
+  /** Preguntas frecuentes (máx. 50), ordenadas por `order`. */
+  faqs: BarberBotFaq[];
+  /** true = el bot usa el horario de la barbería en vez de `hours`. */
+  useShopHours: boolean;
+  /** Aviso fuera de horario. Vacío = el aviso estándar del bot. */
+  offHoursMessage: string;
   abilities: BarberBotAbilities;
   hours: BarberBotHours;
   /** Tope de gasto de IA por DÍA y por barbería, en pesos. 0 = sin IA. */
@@ -113,14 +154,27 @@ export const DEFAULT_BARBER_BOT_SETTINGS: BarberBotSettings = {
   enabled: false,
   tone: "relajado",
   botName: "",
+  instructions: "",
   notes: "",
+  greeting: "",
+  faqs: [],
+  useShopHours: false,
+  offHoursMessage: "",
   abilities: { ...DEFAULT_BARBER_BOT_ABILITIES },
   hours: { ...DEFAULT_BARBER_BOT_HOURS, days: [...DEFAULT_BARBER_BOT_HOURS.days] },
   aiDailyCapMxn: BARBER_BOT_AI_CAP_DEFAULT,
 };
 
+/** Mismo tope que PERSONA_MAX_CARACTERES del bot del dental. */
+export const BARBER_BOT_INSTRUCTIONS_MAX = 12_000;
+/** Tope viejo de `notes`; el espejo deprecado se recorta a esto. */
 const NOTES_MAX = 1200;
 const BOT_NAME_MAX = 40;
+export const BARBER_BOT_GREETING_MAX = 500;
+export const BARBER_BOT_OFF_HOURS_MAX = 500;
+export const BARBER_BOT_FAQ_MAX = 50;
+export const BARBER_BOT_FAQ_QUESTION_MAX = 200;
+export const BARBER_BOT_FAQ_ANSWER_MAX = 1000;
 
 function clampInt(value: unknown, min: number, max: number, fallback: number): number {
   const n = typeof value === "number" ? value : Number(value);
@@ -171,6 +225,38 @@ function normalizeHours(raw: unknown): BarberBotHours {
   return { mode, startMinute, endMinute, days: normalizeDays(src.days) };
 }
 
+/** Texto de varias líneas: se conservan los saltos, se recorta. */
+function cleanMultiline(value: unknown, max: number): string {
+  if (typeof value !== "string") return "";
+  return value.replace(/\r\n?/g, "\n").trim().slice(0, max);
+}
+
+export function normalizeFaqs(raw: unknown): BarberBotFaq[] {
+  if (!Array.isArray(raw)) return [];
+  const out: BarberBotFaq[] = [];
+  const ids = new Set<string>();
+  for (const item of raw) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const src = item as Record<string, unknown>;
+    const question = cleanText(src.question, BARBER_BOT_FAQ_QUESTION_MAX);
+    const answer = cleanMultiline(src.answer, BARBER_BOT_FAQ_ANSWER_MAX);
+    // Una pregunta sin respuesta (o al revés) no sirve para nada.
+    if (!question || !answer) continue;
+    let id = cleanText(src.id, 64);
+    if (!id || ids.has(id)) id = `faq-${out.length + 1}-${ids.size}`;
+    while (ids.has(id)) id += "x";
+    ids.add(id);
+    const order = Number.isFinite(Number(src.order)) ? Number(src.order) : out.length;
+    out.push({ id, question, answer, enabled: src.enabled !== false, order });
+    if (out.length >= BARBER_BOT_FAQ_MAX) break;
+  }
+  // Orden estable por `order` y luego se reasigna 0..n-1.
+  return out
+    .map((f, i) => ({ f, i }))
+    .sort((a, b) => a.f.order - b.f.order || a.i - b.i)
+    .map(({ f }, i) => ({ ...f, order: i }));
+}
+
 /**
  * Cualquier blob (de la BD o del navegador) → configuración válida.
  * NUNCA lanza: una configuración corrupta cae a los defaults, que dejan el
@@ -180,16 +266,29 @@ export function normalizeBotSettings(raw: unknown): BarberBotSettings {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return {
       ...DEFAULT_BARBER_BOT_SETTINGS,
+      faqs: [],
       abilities: { ...DEFAULT_BARBER_BOT_ABILITIES },
       hours: { ...DEFAULT_BARBER_BOT_HOURS, days: [...DEFAULT_BARBER_BOT_HOURS.days] },
     };
   }
   const src = raw as Record<string, unknown>;
+  // `instructions` manda; un ajuste viejo solo trae `notes` y pasa tal cual.
+  const instructions =
+    typeof src.instructions === "string"
+      ? cleanMultiline(src.instructions, BARBER_BOT_INSTRUCTIONS_MAX)
+      : typeof src.notes === "string"
+        ? cleanMultiline(src.notes, BARBER_BOT_INSTRUCTIONS_MAX)
+        : "";
   return {
     enabled: src.enabled === true,
     tone: isBarberBotTone(src.tone) ? src.tone : DEFAULT_BARBER_BOT_SETTINGS.tone,
     botName: cleanText(src.botName, BOT_NAME_MAX),
-    notes: typeof src.notes === "string" ? src.notes.trim().slice(0, NOTES_MAX) : "",
+    instructions,
+    notes: instructions.slice(0, NOTES_MAX),
+    greeting: cleanMultiline(src.greeting, BARBER_BOT_GREETING_MAX),
+    faqs: normalizeFaqs(src.faqs),
+    useShopHours: src.useShopHours === true,
+    offHoursMessage: cleanMultiline(src.offHoursMessage, BARBER_BOT_OFF_HOURS_MAX),
     abilities: normalizeAbilities(src.abilities),
     hours: normalizeHours(src.hours),
     aiDailyCapMxn: clampInt(
