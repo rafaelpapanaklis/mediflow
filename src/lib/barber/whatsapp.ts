@@ -3172,7 +3172,7 @@ export async function ingestBarberInbound(value: any, msg: any): Promise<boolean
     // y conserva el audio). Si no se pudo escuchar, se le pide que lo
     // escriba. Si no toca transcribir (bot apagado o en pausa, sin tope de
     // IA…), el audio se queda en la bandeja para el equipo, como antes.
-    const voz = await understandBarberVoice(shop, creds, phone, msg.audio, stored.id);
+    const voz = await understandBarberVoice(shop, creds, phone, msg.audio, stored.id, wamid);
     if (voz.accion === "avisar") {
       await replyInline(
         shop,
@@ -3186,7 +3186,7 @@ export async function ingestBarberInbound(value: any, msg: any): Promise<boolean
       // Fuera del horario del bot no se transcribe (no se gasta), pero el
       // cliente recibe el mismo aviso que si hubiera escrito.
       if (voz.fueraDeHorario) {
-        await runBotIfEnabled(shop, creds, phone, incoming.body, { deadlineAt, inboundId: stored.id, contactName });
+        await runBotIfEnabled(shop, creds, phone, incoming.body, { deadlineAt, inboundId: stored.id, inboundWamid: wamid, contactName });
       }
       return true;
     }
@@ -3233,6 +3233,7 @@ export async function ingestBarberInbound(value: any, msg: any): Promise<boolean
     botAttended = await runBotIfEnabled(shop, creds, phone, rawText, {
       deadlineAt,
       inboundId: stored.id,
+      inboundWamid: wamid,
       contactName,
       // Un toque en una opción del bot: el id dice en qué paso de la cita va.
       tapped: tappedBotOption && typeof tappedId === "string" ? { id: tappedId, title: rawText } : null,
@@ -3281,9 +3282,11 @@ async function understandBarberVoice(
   phone: string,
   audio: unknown,
   inMsgId: string,
+  /** wamid del audio: referencia del cobro (un reintento de Meta no cobra dos veces). */
+  wamid: string | null,
 ): Promise<BarberVoiceResult> {
   let gate: { open: boolean; reason: string | null };
-  let charge: (barbershopId: string, seconds: number) => Promise<void>;
+  let charge: (barbershopId: string, seconds: number, referencia: string) => Promise<void>;
   try {
     const bot = await import("@/lib/barber/bot");
     gate = await bot.barberBotGate(shop.id, phone);
@@ -3296,7 +3299,7 @@ async function understandBarberVoice(
   // Motivos por los que el bot no atendería NI un mensaje escrito.
   const botOff = ["disabled", "planLocked", "subscriptionInactive", "storageMissing", "offHours", "notConnected", "error"];
   // Motivos por los que sí atendería, pero no hay con qué pagar la IA.
-  const noBudget = ["aiCapReached", "aiUnavailable", "quotaExhausted"];
+  const noBudget = ["aiCapReached", "sinSaldo", "aiUnavailable", "quotaExhausted"];
 
   const deps: DepsNotaDeVoz = {
     botEncendido: async () => !botOff.includes(gate.reason ?? ""),
@@ -3344,7 +3347,7 @@ async function understandBarberVoice(
         signal: AbortSignal.timeout(VOICE_TRANSCRIBE_TIMEOUT_MS),
       });
     },
-    cobrar: (barbershopId, segundos) => charge(barbershopId, segundos),
+    cobrar: (barbershopId, segundos) => charge(barbershopId, segundos, wamid ?? inMsgId),
     reescribirEntrada: async (barbershopId, messageId, body) => {
       await prisma.barberMessage.updateMany({ where: { id: messageId, barbershopId }, data: { body } });
     },
@@ -3521,6 +3524,7 @@ async function runBotIfEnabled(
   opts: {
     deadlineAt: number;
     inboundId: string;
+    inboundWamid?: string | null;
     contactName?: string | null;
     tapped?: { id: string; title: string } | null;
   },
@@ -3554,8 +3558,9 @@ async function runBotIfEnabled(
       unanswered: true,
       tapped: opts.tapped ?? null,
       contactName: opts.contactName ?? null,
-      // Referencia del cobro de la IA: un reintento del mismo mensaje no cobra dos veces.
       inboundId: opts.inboundId,
+      // Referencia del cobro de la IA (el wamid): un reintento del mismo mensaje no cobra dos veces.
+      inboundWamid: opts.inboundWamid ?? null,
     });
     answered = true;
     if (!turn.reply) return false;

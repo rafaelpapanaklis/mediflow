@@ -60,7 +60,12 @@ import {
   type ShopScheduleRow,
 } from "@/lib/barber/bot-motor-core";
 import { runMotor, runMotorFlow, type MotorInput, type MotorOutput } from "@/lib/barber/bot-motor";
-import { barberIaDisponible, cobrarIaBarber } from "@/lib/barber/saldo-ia";
+import {
+  barberIaDisponible,
+  cobrarIaBarber,
+  tarifaNotaVozMxn,
+  tarifaRespuestaMxn,
+} from "@/lib/barber/saldo-ia";
 
 export * from "@/lib/barber/bot-core";
 
@@ -1173,8 +1178,14 @@ export interface BarberBotTurnInput {
   tapped?: { id: string; title: string } | null;
   /** Nombre del perfil de WhatsApp de quien escribe (viene en el webhook). */
   contactName?: string | null;
-  /** Id del mensaje entrante: referencia del cobro de la IA (idempotencia). */
+  /** Id (fila de barber_messages) del mensaje entrante. */
   inboundId?: string;
+  /**
+   * Id del mensaje de WhatsApp (wamid): la referencia del cobro de la IA, la
+   * misma que usa la nota de voz (saldo-ia mete el concepto en el candado).
+   * Sin él se usa `inboundId` (1:1 con el wamid: la ingesta deduplica por él).
+   */
+  inboundWamid?: string | null;
 }
 
 export interface BarberBotTurnResult {
@@ -1310,7 +1321,7 @@ async function evaluateGate(shopId: string, phone: string, now: Date): Promise<B
   return state;
 }
 
-type AiState = "ok" | "iaOff" | "aiUnavailable" | "aiCapReached";
+type AiState = "ok" | "iaOff" | "aiUnavailable" | "aiCapReached" | "sinSaldo";
 
 /**
  * ¿Hay con qué contestar con IA libre? Cuatro cosas, en orden: el interruptor
@@ -1318,6 +1329,9 @@ type AiState = "ok" | "iaOff" | "aiUnavailable" | "aiCapReached";
  * (`aiDailyCapMxn`, protección extra que el dueño ajusta) y el saldo del
  * monedero (`barberIaDisponible`, parte C). Una nota de voz no necesita el
  * interruptor: se transcribe para poder agendar aunque la IA libre esté apagada.
+ *
+ * `aiCapReached` es SOLO el tope diario; sin saldo (o con el monedero
+ * suspendido por DaleControl) es `sinSaldo`.
  */
 async function aiState(gate: BotGateState, opts: { voice?: boolean } = {}): Promise<AiState> {
   const shop = gate.shop;
@@ -1328,8 +1342,9 @@ async function aiState(gate: BotGateState, opts: { voice?: boolean } = {}): Prom
   const spentMicros = await readSpendMicros(shop.id, gate.todayISO);
   if (capMicros <= 0 || spentMicros >= capMicros) return "aiCapReached";
   try {
-    const d = await barberIaDisponible((gate.payer ?? shop).id);
-    if (!d.ok) return d.motivo === "apagada" ? "iaOff" : "aiCapReached";
+    // La SEDE: saldo-ia resuelve la raíz (el monedero) y mide el tope de la sede.
+    const d = await barberIaDisponible(shop.id);
+    if (!d.ok) return d.motivo === "tope_diario" ? "aiCapReached" : "sinSaldo";
   } catch (err) {
     // Sin saber del monedero no se frena al bot (el tope diario ya lo cuida).
     console.warn("[barber/bot] no se pudo consultar el saldo de IA:", (err as Error).message);
@@ -1354,7 +1369,9 @@ export async function barberBotGate(
     // Fuera de horario no se transcribe (no se gasta): el cliente recibe el aviso.
     if (!gate.inHours) return { open: false, reason: "offHours" };
     const ai = await aiState(gate, { voice: true });
-    if (ai !== "ok") return { open: false, reason: ai === "iaOff" ? "aiCapReached" : ai };
+    // Con voice:true «iaOff» no sale del interruptor (no se mira): solo de un
+    // monedero apagado, que para la nota de voz es lo mismo que no tener saldo.
+    if (ai !== "ok") return { open: false, reason: ai === "iaOff" ? "sinSaldo" : ai };
     return { open: true, reason: null };
   } catch (err) {
     console.error("[barber/bot] no se pudo evaluar si el bot atiende:", err);
@@ -1367,31 +1384,41 @@ export async function barberBotGate(
  * (`cobrarIaBarber`, concepto «bot_nota_voz») y contra el TOPE DIARIO de IA de
  * la barbería (barber_bot_usage). Nunca lanza.
  */
-export async function chargeBarberBotVoice(barbershopId: string, seconds: number): Promise<void> {
+export async function chargeBarberBotVoice(
+  barbershopId: string,
+  seconds: number,
+  /** El id del mensaje de WhatsApp (wamid): con él, un reintento no cobra dos veces. */
+  referencia: string,
+): Promise<void> {
   try {
     const shop = await loadBotShop(requireShop(barbershopId));
     if (!shop) return;
+    // El tope diario sigue con sus micros (tarifa propia de barber, sin cambio)…
     const micros = botVoiceCostMicros(seconds, usdMxn());
     await addSpend(shop.id, barberTodayISO(shop.timezone), micros, 0);
-    await chargeWallet(shop, micros, "bot_nota_voz", `voz:${shop.id}:${Date.now()}`);
+    // …y el monedero cobra la tarifa del DENTAL (fx 19.5 + fee 8 %).
+    await chargeWallet(shop, tarifaNotaVozMxn(seconds), "bot_nota_voz", referencia);
   } catch (err) {
     console.error("[barber/bot] no se pudo registrar el gasto de la nota de voz:", err);
   }
 }
 
-/** Descuenta del monedero de la barbería RAÍZ (las sedes gastan del mismo). Nunca lanza. */
+/**
+ * Descuenta `costoMxn` (tarifa del dental) del monedero. Se pasa la SEDE:
+ * saldo-ia resuelve la raíz (las sedes gastan del mismo monedero) y apunta la
+ * sede en el cargo para el desglose. Nunca lanza.
+ */
 async function chargeWallet(
   shop: BotShopRow,
-  micros: number,
+  costoMxn: number,
   concepto: "bot_respuesta" | "bot_nota_voz",
   referencia: string,
 ): Promise<void> {
-  if (!Number.isFinite(micros) || micros <= 0) return;
+  if (!Number.isFinite(costoMxn) || costoMxn <= 0) return;
   try {
-    const payer = shop.parentId ? ((await loadBotShop(shop.parentId)) ?? shop) : shop;
     await cobrarIaBarber({
-      barbershopId: payer.id,
-      costoMxn: micros / MICROS_PER_MXN,
+      barbershopId: shop.id,
+      costoMxn,
       concepto,
       referencia,
     });
@@ -1552,7 +1579,11 @@ async function runTurnInner(input: BarberBotTurnInput): Promise<BarberBotTurnRes
     // Sin saldo, sin llave, sin tope o con la IA libre apagada el bot NO se
     // calla: agenda y FAQ ya contestaron arriba; lo demás pasa a una persona.
     const skipped: BarberBotSkipReason | null =
-      ai === "aiCapReached" ? "aiCapReached" : ai === "aiUnavailable" || !apiKey ? "aiUnavailable" : null;
+      ai === "aiCapReached" || ai === "sinSaldo"
+        ? ai
+        : ai === "aiUnavailable" || !apiKey
+          ? "aiUnavailable"
+          : null;
     return await fallbackToPerson(shopId, phone, abilities.handoff, skipped, "No tengo con qué contestar eso");
   }
   const model = aiModel();
@@ -1588,6 +1619,7 @@ async function runTurnInner(input: BarberBotTurnInput): Promise<BarberBotTurnRes
   const messages: unknown[] = [...history];
 
   let costMicros = 0;
+  let walletMxn = 0;
   let reply: string | null = null;
   let aiFailed = false;
 
@@ -1623,12 +1655,15 @@ async function runTurnInner(input: BarberBotTurnInput): Promise<BarberBotTurnRes
       turn = await ask(mustAnswer);
     }
 
+    // Tope diario: micros con la tarifa propia de barber (sin cambio).
     costMicros += botTurnCostMicros({
       model,
       inputTokens: turn.inputTokens,
       outputTokens: turn.outputTokens,
       usdMxn: usdMxn(),
     });
+    // Monedero: la tarifa del dental, llamada por llamada.
+    walletMxn += tarifaRespuestaMxn({ model, entrada: turn.inputTokens, salida: turn.outputTokens });
 
     if (turn.error) {
       console.error(`[barber/bot] Claude no respondió (${shopId}):`, turn.error);
@@ -1671,9 +1706,11 @@ async function runTurnInner(input: BarberBotTurnInput): Promise<BarberBotTurnRes
   }
 
   // ── 8. Cobrar el gasto: tope diario de hoy + saldo del monedero ───
-  if (costMicros > 0) {
-    await addSpend(shopId, todayISO, costMicros);
-    await chargeWallet(shop, costMicros, "bot_respuesta", input.inboundId ?? `${shopId}:${phone}:${now.getTime()}`);
+  if (costMicros > 0) await addSpend(shopId, todayISO, costMicros);
+  if (walletMxn > 0) {
+    // Centavos enteros: la suma de flotantes no debe dejar 0.30000000000000004.
+    const costo = Math.round(walletMxn * 100) / 100;
+    await chargeWallet(shop, costo, "bot_respuesta", input.inboundWamid || input.inboundId || "");
   }
 
   // El modelo detectó que quiere cita (o moverla, o cancelarla): lo demás
