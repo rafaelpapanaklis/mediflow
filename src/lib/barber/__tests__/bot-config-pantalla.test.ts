@@ -52,3 +52,25 @@ test("la API de ajustes conserva sus permisos y pasa por la normalización", () 
   assert.match(api, /saveBarberBotSettings\(shopId, body\)/);
   assert.match(leer("src/lib/barber/bot.ts"), /normalizeBotSettings\(raw\)/);
 });
+
+test("enlace a «Saldo IA» con el saldo: solo para quien puede abrir esa pantalla (Dueño + billing.manage)", () => {
+  const page = leer("src/app/barber/(panel)/whatsapp/bot/page.tsx");
+  const saldoPage = leer("src/app/barber/(panel)/saldo-ia/page.tsx");
+  // El mismo candado que /barber/saldo-ia (rol OWNER y billing.manage)…
+  assert.match(saldoPage, /ctx\.role !== "OWNER" \|\| !hasBarberPermission\(permUser, "billing\.manage"\)/);
+  assert.match(page, /const veSaldoIa = ctx\.role === "OWNER" && hasBarberPermission\(permUser, "billing\.manage"\);/);
+  // …y sin él no se lee el saldo ni se manda a la pantalla.
+  assert.match(page, /veSaldoIa \? saldoIaDelBot\(ctx\.barbershopId\) : Promise\.resolve\(null\)/);
+  // El plan con bot ya se exige antes (la página entera es del plan Profesional).
+  const plan = page.indexOf('barberPlanHasFeature(plan, "whatsappBot")');
+  assert.ok(plan > 0 && plan < page.indexOf("const veSaldoIa"));
+  // La raíz sale de la sesión (sede → raíz en saldo-ia), nunca del navegador.
+  assert.match(page, /resolverRaizIa\(sedeId\)/);
+
+  const screen = leer("src/components/barber/bot/bot-screen.tsx");
+  const i = screen.indexOf("{saldoIa ? (");
+  assert.ok(i > 0, "el enlace va dentro de «saldoIa ?»");
+  assert.equal(screen.split('href="/barber/saldo-ia"').length - 1, 1, "un solo enlace a Saldo IA");
+  assert.ok(screen.indexOf('href="/barber/saldo-ia"') > i);
+  assert.ok(screen.indexOf("{saldoIa ? (") < screen.indexOf("spend.saldoIaLink"));
+});

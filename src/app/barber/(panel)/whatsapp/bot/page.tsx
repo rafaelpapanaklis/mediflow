@@ -7,6 +7,7 @@ import { getBarberDict, getBarberT, resolveBarberLocale } from "@/i18n/dictionar
 import { getBarberWaConnection } from "@/lib/barber/whatsapp";
 import { isBarberWaLinked } from "@/lib/barber/whatsapp-core";
 import { getBarberBotPanelState } from "@/lib/barber/bot";
+import { asegurarMonederoIa, resolverRaizIa, saldoIaListo } from "@/lib/barber/saldo-ia";
 import { BarberBotScreen } from "@/components/barber/bot/bot-screen";
 
 /**
@@ -41,9 +42,15 @@ export default async function Page() {
     return <Notice text={t("barber.bot.errors.planLocked")} />;
   }
 
-  const [state, connection] = await Promise.all([
+  // El enlace a «Saldo IA» con el saldo, SOLO para quien puede abrir esa
+  // pantalla (Dueño con billing.manage; el plan con bot ya se comprobó
+  // arriba). Los demás ven la tarjeta de gasto como hoy.
+  const veSaldoIa = ctx.role === "OWNER" && hasBarberPermission(permUser, "billing.manage");
+
+  const [state, connection, saldoIa] = await Promise.all([
     getBarberBotPanelState(ctx.barbershopId, ctx.barbershop.timezone),
     getBarberWaConnection(ctx.barbershopId),
+    veSaldoIa ? saldoIaDelBot(ctx.barbershopId) : Promise.resolve(null),
   ]);
 
   return (
@@ -55,8 +62,28 @@ export default async function Page() {
       connected={isBarberWaLinked(connection.state)}
       canEdit={hasBarberPermission(permUser, "settings.edit")}
       canAttend={hasBarberPermission(permUser, "whatsapp.send")}
+      saldoIa={saldoIa}
     />
   );
+}
+
+/**
+ * El saldo del monedero (de la RAÍZ: las sedes gastan del mismo), resuelto
+ * desde la sede de la sesión. Como /barber/saldo-ia, abrirlo crea el monedero
+ * (y da el regalo si toca). Sin sql/barber_saldo_ia.sql, o si la base falla,
+ * no hay enlace: la tarjeta queda como hoy.
+ */
+async function saldoIaDelBot(sedeId: string): Promise<{ cents: number } | null> {
+  try {
+    if (!(await saldoIaListo())) return null;
+    const raiz = await resolverRaizIa(sedeId);
+    if (!raiz) return null;
+    const w = await asegurarMonederoIa(raiz);
+    return w ? { cents: w.balanceCents } : null;
+  } catch (err) {
+    console.error("[barber/bot] no se pudo leer el Saldo IA para la pantalla:", (err as Error)?.message ?? err);
+    return null;
+  }
 }
 
 function Notice({ text }: { text: string }) {

@@ -76,7 +76,10 @@
     "capLabel": "Máximo por día",
     "today": "Hoy llevas {spent} de {cap}",
     "reached": "Hoy el bot ya llegó a su máximo. Los chats están pasando a tu bandeja.",
-    "model": "Modelo: {model}"
+    "model": "Modelo: {model}",
+    "saldoIa": "Tu Saldo IA: {amount}",
+    "saldoIaLink": "Ver y recargar",
+    "sinSaldo": "Se acabó el Saldo IA. El bot sigue agendando y contestando preguntas frecuentes; lo demás pasa a tu bandeja."
   },
   "quota": {
     "title": "Cupo de mensajes",

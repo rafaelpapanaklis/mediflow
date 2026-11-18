@@ -76,7 +76,10 @@
     "capLabel": "Daily maximum",
     "today": "{spent} of {cap} so far today",
     "reached": "The bot hit its maximum for today. Chats are going to your inbox.",
-    "model": "Model: {model}"
+    "model": "Model: {model}",
+    "saldoIa": "Your AI balance: {amount}",
+    "saldoIaLink": "View and top up",
+    "sinSaldo": "Your AI balance ran out. The bot keeps booking and answering FAQs; everything else goes to your inbox."
   },
   "quota": {
     "title": "Message allowance",

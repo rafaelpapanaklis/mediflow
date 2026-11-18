@@ -69,6 +69,12 @@ export interface BarberBotScreenProps {
   connected: boolean;
   canEdit: boolean;
   canAttend: boolean;
+  /**
+   * Saldo IA (centavos) para el enlace de la tarjeta de gasto. Lo decide el
+   * servidor: solo llega si el usuario puede abrir /barber/saldo-ia (Dueño con
+   * billing.manage y plan con bot). Ausente = la tarjeta queda como antes.
+   */
+  saldoIa?: { cents: number } | null;
 }
 
 export function BarberBotScreen(props: BarberBotScreenProps) {
@@ -79,7 +85,7 @@ export function BarberBotScreen(props: BarberBotScreenProps) {
   );
 }
 
-function Screen({ locale, timezone, initial, connected, canEdit, canAttend }: BarberBotScreenProps) {
+function Screen({ locale, timezone, initial, connected, canEdit, canAttend, saldoIa }: BarberBotScreenProps) {
   const t = useBotT();
   const [settings, setSettings] = useState<BarberBotSettings>(initial.settings);
   const [pauses, setPauses] = useState(initial.pauses);
@@ -221,6 +227,17 @@ function Screen({ locale, timezone, initial, connected, canEdit, canAttend }: Ba
           {initial.spend.capReached ? (
             <Banner tone="danger">{t("spend.reached")}</Banner>
           ) : null}
+          {saldoIa ? (
+            <div className={s.saldoRow}>
+              <span className={s.meterLabel}>
+                {t("spend.saldoIa", { amount: pesosMxn(saldoIa.cents, locale) })}
+              </span>
+              <Link href="/barber/saldo-ia" className={s.rowLink}>
+                {t("spend.saldoIaLink")}
+              </Link>
+            </div>
+          ) : null}
+          {saldoIa && saldoIa.cents <= 0 ? <Banner tone="danger">{t("spend.sinSaldo")}</Banner> : null}
         </section>
 
         {/* ── Cupo del plan ─────────────────────────────────────────── */}
@@ -637,4 +654,11 @@ function prettyPhone(phone: string): string {
 /** Igual que formatWhen: con la zona de la barbería, servidor y navegador coinciden (error 418 de hidratación). */
 function shortWhen(iso: string, locale: string, timeZone?: string | null): string {
   return formatBarberShortWhen(iso, locale, timeZone);
+}
+
+/** Centavos → "$1,234.50" en el idioma de la pantalla. */
+function pesosMxn(cents: number, locale: string): string {
+  return new Intl.NumberFormat(locale === "en" ? "en-US" : "es-MX", { style: "currency", currency: "MXN" }).format(
+    (Number(cents) || 0) / 100,
+  );
 }
