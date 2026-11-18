@@ -191,6 +191,7 @@ export const BLOQUEOS_VER_COMO: ReadonlyArray<{ ruta: string; metodos: string[];
   { ruta: "src/app/api/barber/saldo-ia/route.ts", metodos: ["PATCH"], que: "cambiar la recarga automática del Saldo IA" },
   { ruta: "src/app/api/barber/saldo-ia/stripe/checkout/route.ts", metodos: ["POST"], que: "recargar el Saldo IA con tarjeta" },
   { ruta: "src/app/api/barber/saldo-ia/stripe/tarjeta/route.ts", metodos: ["POST", "DELETE"], que: "guardar o quitar la tarjeta del Saldo IA" },
+  { ruta: "src/app/api/barber/saldo-ia/stripe/confirmar/route.ts", metodos: ["POST"], que: "confirmar una recarga o tarjeta del Saldo IA" },
   { ruta: "src/app/api/barber/saldo-ia/mercadopago/checkout/route.ts", metodos: ["POST"], que: "recargar el Saldo IA con Mercado Pago" },
   { ruta: "src/app/api/barber/saldo-ia/spei/route.ts", metodos: ["POST"], que: "avisar una transferencia SPEI del Saldo IA" },
 ];

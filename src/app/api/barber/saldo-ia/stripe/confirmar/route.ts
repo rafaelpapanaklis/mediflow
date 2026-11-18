@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { respuestaSiVerComo } from "@/lib/barber/ver-como";
 import { procesarSesionSaldoIa } from "@/lib/barber/saldo-ia-recarga";
 import { abrirSaldoIa, jsonError, leerCuerpo, respuestaDeError } from "../../_gate";
 
@@ -12,6 +13,8 @@ export const dynamic = "force-dynamic";
 export async function POST(req: Request) {
   const g = await abrirSaldoIa();
   if (!g.ok) return g.response;
+  const vc = respuestaSiVerComo(g.ctx);
+  if (vc) return vc;
   const body = await leerCuerpo(req);
   const sesion = typeof body?.sesion === "string" ? body.sesion.trim() : "";
   if (!/^cs_[A-Za-z0-9_]{6,200}$/.test(sesion)) return jsonError("Sesión inválida", 400);

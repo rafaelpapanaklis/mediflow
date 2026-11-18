@@ -241,7 +241,24 @@ describe("auto-recarga", () => {
     assert.ok(await cuadra(pg, "b1"));
   });
 
-  test("la petición nunca llegó a Stripe: a los 30 min se cierra sin cobrar y se rearma", async (t) => {
+  test("una PENDING que Stripe no deja leer sale a las 24 h con alerta (no bloquea para siempre)", async (t) => {
+    if (sinPg(t)) return;
+    const { stripe } = stripeFalso({});
+    (stripe.paymentIntents as unknown as { retrieve: () => Promise<never> }).retrieve = async () => {
+      throw new Error("No such payment_intent");
+    };
+    __stripeSaldoIa(stripe);
+    await pg.query(
+      `INSERT INTO "barber_ia_topups" ("id","barbershopId","provider","amountCents","externalId","createdAt") VALUES ('atascada','b1','STRIPE_AUTO',20000,'pi_x', now() - interval '3 hours')`,
+    );
+    assert.deepEqual(await reconciliarAutoRecargas(), { revisadas: 1, abonadas: 0, fallidas: 0 });
+    await pg.query(`UPDATE "barber_ia_topups" SET "createdAt" = now() - interval '25 hours' WHERE "id" = 'atascada'`);
+    assert.deepEqual(await reconciliarAutoRecargas(), { revisadas: 1, abonadas: 0, fallidas: 1 });
+    const r = await pg.query(`SELECT "status" FROM "barber_ia_topups" WHERE "id" = 'atascada'`);
+    assert.equal(r.rows[0].status, "FAILED");
+  });
+
+  test("la petición nunca llegó a Stripe: a las 6 h se cierra sin cobrar", async (t) => {
     if (sinPg(t)) return;
     const { stripe, llamadas } = stripeFalso({
       crear: async () => {
@@ -252,8 +269,8 @@ describe("auto-recarga", () => {
     __stripeSaldoIa(stripe);
     assert.equal(await dispararAutoRecargaSiToca("b1"), "pendiente");
     await pg.query(`UPDATE "barber_ia_topups" SET "createdAt" = now() - interval '10 minutes'`);
-    assert.deepEqual(await reconciliarAutoRecargas(), { revisadas: 1, abonadas: 0, fallidas: 0 }, "antes de 30 min se espera");
-    await pg.query(`UPDATE "barber_ia_topups" SET "createdAt" = now() - interval '40 minutes'`);
+    assert.deepEqual(await reconciliarAutoRecargas(), { revisadas: 1, abonadas: 0, fallidas: 0 }, "antes de 6 h se espera");
+    await pg.query(`UPDATE "barber_ia_topups" SET "createdAt" = now() - interval '7 hours'`);
     assert.deepEqual(await reconciliarAutoRecargas(), { revisadas: 1, abonadas: 0, fallidas: 1 });
     assert.equal(llamadas.crear, 1);
     assert.equal(await saldoDe(pg, "b1"), 500);
@@ -335,6 +352,32 @@ describe("Mercado Pago", () => {
     }
     assert.equal((await aplicarPagoMpRecarga("no-existe", "555")).abonado, false);
     assert.equal(await saldoDe(pg, "b1"), 500);
+  });
+
+  test("un SEGUNDO pago aprobado sobre el mismo link también se abona (es dinero real), una vez", async (t) => {
+    if (sinPg(t)) return;
+    __mpSaldoIa({ consultarPago: async (_tok: string, id: string) => pago({ id }) as never });
+    assert.equal((await aplicarPagoMpRecarga("mp1", "555")).abonado, true);
+    assert.equal((await aplicarPagoMpRecarga("mp1", "777")).abonado, true);
+    assert.equal((await aplicarPagoMpRecarga("mp1", "777")).abonado, false);
+    assert.equal(await saldoDe(pg, "b1"), 20_500);
+    assert.ok(await cuadra(pg, "b1"));
+  });
+
+  test("si la base parpadea al llegar el aviso, LANZA (500 → MP reintenta) en vez de contestar 200", async (t) => {
+    if (sinPg(t)) return;
+    __mpSaldoIa({ consultarPago: async () => pago() as never });
+    const { baseSaldoIa: base } = await import("@/lib/barber/saldo-ia");
+    const real = base();
+    __usarBaseSaldoIa({
+      ...real,
+      $queryRaw: (async () => {
+        throw new Error("pooler");
+      }) as typeof real.$queryRaw,
+    });
+    await assert.rejects(aplicarPagoMpRecarga("mp1", "555"));
+    __usarBaseSaldoIa(real);
+    assert.equal((await aplicarPagoMpRecarga("mp1", "555")).abonado, true, "el reintento de MP abona");
   });
 
   test("MP no contesta: lanza (el webhook responde 500 y MP reintenta)", async (t) => {

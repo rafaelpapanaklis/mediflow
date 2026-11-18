@@ -42,6 +42,7 @@ import {
   baseSaldoIa,
   leerMonederoIa,
   saldoIaListo,
+  sondearSaldoIa,
   type SaldoSql,
 } from "@/lib/barber/saldo-ia";
 import { getBarberPlan } from "@/lib/barber/plans";
@@ -516,8 +517,15 @@ async function planTraeBot(plan: string): Promise<boolean> {
   return barberPlanHasFeature(await getBarberPlan(plan as never), "whatsappBot");
 }
 
-/** Pasado esto sin rastro en Stripe, la auto-recarga nunca llegó: se cierra sin cobrar. */
-const SIN_RASTRO_MS = 30 * 60 * 1000;
+/**
+ * Pasado esto sin rastro en Stripe, la auto-recarga nunca llegó: se cierra
+ * sin cobrar. Holgado a propósito (la búsqueda de Stripe tarda ~1 min en ver
+ * un PaymentIntent nuevo, pero en un incidente puede tardar más): mientras
+ * siga PENDING solo se retrasa la siguiente auto-recarga, nunca se cobra dos veces.
+ */
+const SIN_RASTRO_MS = 6 * 60 * 60 * 1000;
+/** Una PENDING que Stripe no deja resolver (PI de otra llave, borrado…) sale a las 24 h con alerta. */
+const ATASCADA_MS = 24 * 60 * 60 * 1000;
 
 type FilaPendiente = { id: string; barbershopId: string; amountCents: number; externalId: string | null; createdAt: Date };
 
@@ -541,11 +549,13 @@ export async function reconciliarAutoRecargas(rootId?: string): Promise<{ revisa
         SELECT "id", "barbershopId", "amountCents", "externalId", "createdAt" FROM "barber_ia_topups"
          WHERE "barbershopId" = ${rootId} AND "provider" = 'STRIPE_AUTO' AND "status" = 'PENDING'
            AND "createdAt" < now() - interval '2 minutes'
-         ORDER BY "createdAt" LIMIT 5`
+         ORDER BY "updatedAt" LIMIT 5`
     : await db.$queryRaw<FilaPendiente[]>`
         SELECT "id", "barbershopId", "amountCents", "externalId", "createdAt" FROM "barber_ia_topups"
          WHERE "provider" = 'STRIPE_AUTO' AND "status" = 'PENDING' AND "createdAt" < now() - interval '2 minutes'
-         ORDER BY "createdAt" LIMIT 50`;
+         ORDER BY "updatedAt" LIMIT 50`;
+  // Por "updatedAt": cada vuelta toca las que revisa, así 50 atascadas no
+  // tapan a las demás para siempre.
   for (const f of filas) {
     out.revisadas++;
     try {
@@ -573,6 +583,23 @@ export async function reconciliarAutoRecargas(rootId?: string): Promise<{ revisa
       if (r === "fallida") out.fallidas++;
     } catch (e) {
       console.error("[barber/saldo-ia] reconciliar auto-recarga:", (e as Error)?.message, { topupId: f.id });
+      try {
+        if (Date.now() - new Date(f.createdAt).getTime() > ATASCADA_MS) {
+          // No se pudo resolver en 24 h: se libera la auto-recarga y queda la
+          // alerta para revisarla a mano en Stripe (la fila FAILED lo dice).
+          console.error("[barber/saldo-ia] ALERTA_AUTORECARGA_SIN_RESOLVER: revisar en Stripe", {
+            topupId: f.id,
+            barbershopId: f.barbershopId,
+            externalId: f.externalId,
+          });
+          await marcarFallo(f.barbershopId, f.id, "sin_resolver_24h_revisar_en_stripe", null);
+          out.fallidas++;
+        } else {
+          await db.$executeRaw`UPDATE "barber_ia_topups" SET "updatedAt" = now() WHERE "id" = ${f.id}`;
+        }
+      } catch {
+        // la siguiente vuelta lo intenta otra vez
+      }
     }
   }
   return out;
@@ -635,7 +662,11 @@ export async function crearPreferenciaRecarga(args: { rootId: string; amountCent
  */
 export async function aplicarPagoMpRecarga(topupId: string, paymentId: string): Promise<{ abonado: boolean; motivo?: string }> {
   if (!topupId || !paymentId) return { abonado: false, motivo: "sin_ids" };
-  if (!(await saldoIaListo())) return { abonado: false, motivo: "sin_sql" };
+  // Un parpadeo de la base NO puede contestar 200 a MP (dejaría de reintentar
+  // y el pago aprobado se perdería): se lanza → 500 → MP reintenta.
+  const sondeo = await sondearSaldoIa();
+  if (sondeo === "error") throw new Error("La base no contestó al sondear el Saldo IA");
+  if (sondeo === "no") return { abonado: false, motivo: "sin_sql" };
   const token = process.env.MERCADOPAGO_ACCESS_TOKEN?.trim();
   if (!token) throw new Error("MERCADOPAGO_ACCESS_TOKEN no configurado");
   const filas = await baseSaldoIa().$queryRaw<Array<{ barbershopId: string; amountCents: number; provider: string }>>`
@@ -655,8 +686,10 @@ export async function aplicarPagoMpRecarga(topupId: string, paymentId: string): 
     cents: Number(t.amountCents),
     fuente: "MERCADOPAGO",
     referencia: String(pago.id ?? paymentId),
+    // SIN exigirPendiente: cada pago APROBADO es dinero real y se abona una
+    // vez por su id de pago, aunque la recarga ya esté PAID (alguien reabrió el
+    // link y pagó otra vez: ese segundo pago también entró).
     topupId,
-    exigirPendiente: true,
   });
   return { abonado: r.abonado };
 }
