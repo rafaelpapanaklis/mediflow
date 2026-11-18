@@ -362,3 +362,59 @@
 }
 .rowLink:hover { background: var(--bg-elev-2); }
 .rowLink:focus-visible { outline: none; box-shadow: var(--ring); }
+
+/* ── Instrucciones, FAQ (ws6-t6) ────────────────────────────────────── */
+
+.counter {
+  margin: -4px 0 0;
+  font-size: 12px;
+  text-align: right;
+  color: var(--text-2);
+}
+
+.counter[data-near="true"] {
+  color: var(--danger, var(--text-1));
+  font-weight: 600;
+}
+
+.faqList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: 1fr;
+}
+
+.faqItem {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border-soft);
+  min-width: 0;
+}
+
+.faqItem[data-off="true"] {
+  opacity: 0.65;
+}
+
+.faqTools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.faqButtons {
+  display: flex;
+  gap: 4px;
+}
+
+@container (min-width: 720px) {
+  .faqList {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

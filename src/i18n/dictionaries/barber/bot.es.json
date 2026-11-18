@@ -27,9 +27,13 @@
     "nameLabel": "Cómo se presenta",
     "namePlaceholder": "El nombre de tu barbería",
     "nameHint": "Déjalo vacío y usa el nombre de la barbería.",
-    "notesLabel": "Lo que debe saber",
+    "notesLabel": "Instrucciones para el bot",
     "notesPlaceholder": "Hay estacionamiento en la esquina. No aceptamos tarjeta. El local está en el segundo piso.",
-    "notesHint": "Datos que quieras que conteste. No pongas precios ni horarios: esos los toma solo de tu agenda."
+    "notesHint": "Todo lo que quieras que sepa y cómo debe portarse: estacionamiento, formas de pago, políticas. No pongas precios ni horarios: esos los toma solo de tu agenda.",
+    "greetingLabel": "Saludo",
+    "greetingHint": "Lo primero que dice a quien escribe por primera vez. Vacío = se presenta solo.",
+    "greetingPlaceholder": "¡Hola! Soy el asistente de la barbería. ¿Te agendo una cita?",
+    "counter": "{n} / {max} caracteres"
   },
   "abilities": {
     "title": "Qué puede hacer",
@@ -42,7 +46,13 @@
     "ubicacion": "Decir la dirección",
     "productos": "Contestar sobre productos de la tienda",
     "productosHint": "Dice el precio y si hay, y manda la liga para apartar. Solo los productos con «Mostrar en mi página»; nunca dice cuántas piezas quedan.",
-    "reagendarLocked": "Para mover una cita hay que poder agendar."
+    "reagendarLocked": "Para mover una cita hay que poder agendar.",
+    "faq": "Contestar preguntas frecuentes",
+    "faqHint": "Usa las preguntas que escribes abajo. No gasta saldo.",
+    "handoff": "Pasar a una persona",
+    "handoffHint": "Si el cliente la pide o el bot no puede ayudar, te avisa y deja el chat en tu bandeja.",
+    "iaLibre": "Respuesta libre con IA",
+    "iaLibreHint": "Para lo que no es cita ni pregunta frecuente. Gasta saldo; apagada, el bot sigue agendando y pasa lo demás a una persona."
   },
   "hours": {
     "title": "Cuándo contesta",
@@ -53,7 +63,12 @@
     "to": "Hasta",
     "days": "Días",
     "offHint": "Fuera de ese horario avisa que contestan al abrir y deja el chat marcado para ti. Cuando vuelve el horario, el bot lo retoma solo.",
-    "noDays": "Elige al menos un día o el bot no contestará nunca."
+    "noDays": "Elige al menos un día o el bot no contestará nunca.",
+    "shop": "El de la barbería",
+    "shopHint": "El bot contesta en el horario de atención de tu barbería.",
+    "offMessageLabel": "Aviso fuera de horario",
+    "offMessageHint": "Se manda una vez por chat y día. Vacío = el aviso estándar.",
+    "offMessagePlaceholder": "Ahorita estamos cerrados; te contestamos al abrir."
   },
   "spend": {
     "title": "Gasto máximo del bot por día",
@@ -110,5 +125,20 @@
     "4": "Jue",
     "5": "Vie",
     "6": "Sáb"
+  },
+  "faq": {
+    "title": "Preguntas frecuentes",
+    "hint": "El bot las contesta tal cual, sin IA y sin gastar saldo.",
+    "off": "Las preguntas frecuentes están apagadas arriba: el bot no las usará.",
+    "empty": "Todavía no hay ninguna. Agrega las que más te hacen: ¿aceptan tarjeta?, ¿hay estacionamiento?",
+    "question": "Pregunta",
+    "answer": "Respuesta",
+    "active": "Activa",
+    "up": "Subir",
+    "down": "Bajar",
+    "remove": "Quitar",
+    "add": "Agregar pregunta",
+    "max": "Máximo {n} preguntas.",
+    "saveHint": "Las preguntas sin pregunta o sin respuesta no se guardan. Se aplican al tocar Guardar."
   }
 }

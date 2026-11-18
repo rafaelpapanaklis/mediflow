@@ -3,7 +3,7 @@
 import { createContext, useContext, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { type Dictionary, type TVars } from "@/i18n/t";
 import { makeBarberT } from "@/lib/barber/i18n";
 import {
@@ -22,7 +22,14 @@ import {
   BARBER_BOT_ABILITY_KEYS,
   BARBER_BOT_AI_CAP_MAX,
   BARBER_BOT_AI_CAP_MIN,
+  BARBER_BOT_FAQ_ANSWER_MAX,
+  BARBER_BOT_FAQ_MAX,
+  BARBER_BOT_FAQ_QUESTION_MAX,
+  BARBER_BOT_GREETING_MAX,
+  BARBER_BOT_INSTRUCTIONS_MAX,
+  BARBER_BOT_OFF_HOURS_MAX,
   type BarberBotAbility,
+  type BarberBotFaq,
   type BarberBotPanelState,
   type BarberBotSettings,
 } from "@/lib/barber/bot-core";
@@ -93,6 +100,27 @@ function Screen({ locale, timezone, initial, connected, canEdit, canAttend }: Ba
     setSettings((prev) => ({ ...prev, ...next }));
     setSavedAt(0);
   };
+
+  const hoursChoice: "always" | "custom" | "shop" = settings.useShopHours ? "shop" : settings.hours.mode;
+
+  const setFaqs = (faqs: BarberBotFaq[]) =>
+    patch({ faqs: faqs.map((f, i) => ({ ...f, order: i })) });
+  const patchFaq = (id: string, change: Partial<BarberBotFaq>) =>
+    setFaqs(settings.faqs.map((f) => (f.id === id ? { ...f, ...change } : f)));
+  const removeFaq = (id: string) => setFaqs(settings.faqs.filter((f) => f.id !== id));
+  const moveFaq = (id: string, dir: -1 | 1) => {
+    const list = [...settings.faqs];
+    const i = list.findIndex((f) => f.id === id);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j], list[i]];
+    setFaqs(list);
+  };
+  const addFaq = () =>
+    setFaqs([
+      ...settings.faqs,
+      { id: `faq-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`, question: "", answer: "", enabled: true, order: settings.faqs.length },
+    ]);
 
   const save = (override?: Partial<BarberBotSettings>) => {
     const payload = { ...settings, ...(override ?? {}) };
@@ -244,19 +272,38 @@ function Screen({ locale, timezone, initial, connected, canEdit, canAttend }: Ba
               />
             )}
           </Field>
+          <Field label={t("tone.greetingLabel")} hint={t("tone.greetingHint")}>
+            {(id) => (
+              <TextArea
+                id={id}
+                rows={2}
+                value={settings.greeting}
+                placeholder={t("tone.greetingPlaceholder")}
+                maxLength={BARBER_BOT_GREETING_MAX}
+                disabled={!canEdit || saving}
+                onChange={(e) => patch({ greeting: e.target.value })}
+              />
+            )}
+          </Field>
           <Field label={t("tone.notesLabel")} hint={t("tone.notesHint")}>
             {(id) => (
               <TextArea
                 id={id}
-                rows={4}
-                value={settings.notes}
+                rows={8}
+                value={settings.instructions}
                 placeholder={t("tone.notesPlaceholder")}
-                maxLength={1200}
+                maxLength={BARBER_BOT_INSTRUCTIONS_MAX}
                 disabled={!canEdit || saving}
-                onChange={(e) => patch({ notes: e.target.value })}
+                onChange={(e) => patch({ instructions: e.target.value })}
               />
             )}
           </Field>
+          <p className={s.counter} data-near={settings.instructions.length >= BARBER_BOT_INSTRUCTIONS_MAX * 0.9 ? "true" : "false"}>
+            {t("tone.counter", {
+              n: settings.instructions.length.toLocaleString(locale),
+              max: BARBER_BOT_INSTRUCTIONS_MAX.toLocaleString(locale),
+            })}
+          </p>
         </section>
 
         {/* ── ¿Qué puede hacer? ─────────────────────────────────────── */}
@@ -270,8 +317,8 @@ function Screen({ locale, timezone, initial, connected, canEdit, canAttend }: Ba
               hint={
                 key === "reagendar" && !settings.abilities.agendar
                   ? t("abilities.reagendarLocked")
-                  : key === "productos"
-                    ? t("abilities.productosHint")
+                  : key === "productos" || key === "iaLibre" || key === "handoff" || key === "faq"
+                    ? t(`abilities.${key}Hint`)
                     : undefined
               }
               checked={settings.abilities[key]}
@@ -287,14 +334,22 @@ function Screen({ locale, timezone, initial, connected, canEdit, canAttend }: Ba
         <section className={s.card}>
           <h2 className={s.cardTitle}>{t("hours.title")}</h2>
           <Segmented
-            value={settings.hours.mode}
-            onChange={(mode) => patch({ hours: { ...settings.hours, mode } })}
+            value={hoursChoice}
+            onChange={(choice) =>
+              patch(
+                choice === "shop"
+                  ? { useShopHours: true }
+                  : { useShopHours: false, hours: { ...settings.hours, mode: choice } },
+              )
+            }
             options={[
               { value: "always", label: t("hours.always") },
               { value: "custom", label: t("hours.custom") },
+              { value: "shop", label: t("hours.shop") },
             ]}
           />
-          {settings.hours.mode === "always" ? (
+          {hoursChoice === "shop" ? <p className={s.hint}>{t("hours.shopHint")}</p> : null}
+          {hoursChoice === "shop" ? null : hoursChoice === "always" ? (
             <p className={s.hint}>{t("hours.alwaysHint")}</p>
           ) : (
             <>
@@ -363,7 +418,90 @@ function Screen({ locale, timezone, initial, connected, canEdit, canAttend }: Ba
               )}
             </>
           )}
+          {hoursChoice !== "always" ? (
+            <Field label={t("hours.offMessageLabel")} hint={t("hours.offMessageHint")}>
+              {(id) => (
+                <TextArea
+                  id={id}
+                  rows={2}
+                  value={settings.offHoursMessage}
+                  placeholder={t("hours.offMessagePlaceholder")}
+                  maxLength={BARBER_BOT_OFF_HOURS_MAX}
+                  disabled={!canEdit || saving}
+                  onChange={(e) => patch({ offHoursMessage: e.target.value })}
+                />
+              )}
+            </Field>
+          ) : null}
         </section>
+
+        {/* ── Preguntas frecuentes ──────────────────────────────────── */}
+        <section className={`${s.card} ${s.wide}`}>
+          <h2 className={s.cardTitle}>{t("faq.title")}</h2>
+          <p className={s.hint}>{t("faq.hint")}</p>
+          {!settings.abilities.faq ? <Banner>{t("faq.off")}</Banner> : null}
+          {settings.faqs.length === 0 ? <p className={s.empty}>{t("faq.empty")}</p> : null}
+          <ul className={s.faqList}>
+            {settings.faqs.map((f, i) => (
+              <li key={f.id} className={s.faqItem} data-off={f.enabled ? "false" : "true"}>
+                <Field label={t("faq.question")}>
+                  {(id) => (
+                    <TextInput
+                      id={id}
+                      value={f.question}
+                      maxLength={BARBER_BOT_FAQ_QUESTION_MAX}
+                      disabled={!canEdit || saving}
+                      onChange={(e) => patchFaq(f.id, { question: e.target.value })}
+                    />
+                  )}
+                </Field>
+                <Field label={t("faq.answer")}>
+                  {(id) => (
+                    <TextArea
+                      id={id}
+                      rows={3}
+                      value={f.answer}
+                      maxLength={BARBER_BOT_FAQ_ANSWER_MAX}
+                      disabled={!canEdit || saving}
+                      onChange={(e) => patchFaq(f.id, { answer: e.target.value })}
+                    />
+                  )}
+                </Field>
+                <div className={s.faqTools}>
+                  <SwitchRow
+                    title={t("faq.active")}
+                    checked={f.enabled}
+                    disabled={!canEdit || saving}
+                    onChange={(next) => patchFaq(f.id, { enabled: next })}
+                  />
+                  {canEdit ? (
+                    <div className={s.faqButtons}>
+                      <Btn size="sm" variant="ghost" aria-label={t("faq.up")} disabled={saving || i === 0} onClick={() => moveFaq(f.id, -1)}>
+                        <ArrowUp size={14} aria-hidden />
+                      </Btn>
+                      <Btn size="sm" variant="ghost" aria-label={t("faq.down")} disabled={saving || i === settings.faqs.length - 1} onClick={() => moveFaq(f.id, 1)}>
+                        <ArrowDown size={14} aria-hidden />
+                      </Btn>
+                      <Btn size="sm" variant="ghost" aria-label={t("faq.remove")} disabled={saving} onClick={() => removeFaq(f.id)}>
+                        <Trash2 size={14} aria-hidden />
+                      </Btn>
+                    </div>
+                  ) : null}
+                </div>
+              </li>
+            ))}
+          </ul>
+          {canEdit ? (
+            <div>
+              <Btn variant="ghost" disabled={saving || settings.faqs.length >= BARBER_BOT_FAQ_MAX} onClick={addFaq}>
+                <Plus size={14} aria-hidden /> {t("faq.add")}
+              </Btn>
+              {settings.faqs.length >= BARBER_BOT_FAQ_MAX ? <p className={s.hint}>{t("faq.max", { n: String(BARBER_BOT_FAQ_MAX) })}</p> : null}
+              <p className={s.hint}>{t("faq.saveHint")}</p>
+            </div>
+          ) : null}
+        </section>
+
 
         {/* ── Chats que atiende una persona ─────────────────────────── */}
         <section className={s.card}>
