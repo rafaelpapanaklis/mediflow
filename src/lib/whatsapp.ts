@@ -228,6 +228,30 @@ export async function sendWhatsAppDocument(
 }
 
 /**
+ * Foto, video, audio o documento ya subido (por media id) — lo que manda el
+ * clip del Inbox (ws1-t11). Como cualquier mensaje libre, SOLO llega dentro de
+ * la ventana de 24 h. El pie va en foto, video y documento (máx. 1024
+ * caracteres según Meta); el audio no lleva pie y `filename` solo aplica al
+ * documento. `uploadWhatsAppMedia` es quien da el media id.
+ */
+export async function sendWhatsAppMedia(
+  phoneNumberId: string,
+  accessToken: string,
+  to: string,
+  media: { type: "image" | "video" | "audio" | "document"; mediaId: string; caption?: string; filename?: string },
+) {
+  const content: Record<string, unknown> = { id: media.mediaId };
+  if (media.caption && media.type !== "audio") content.caption = media.caption;
+  if (media.filename && media.type === "document") content.filename = media.filename;
+  return postToGraph(phoneNumberId, accessToken, {
+    messaging_product: "whatsapp",
+    to: normalizeMxWhatsAppPhone(to),
+    type: media.type,
+    [media.type]: content,
+  });
+}
+
+/**
  * Metadatos de un archivo que el PACIENTE mandó por WhatsApp (foto, nota de
  * voz, PDF, video…). Meta no entrega el binario en el webhook: manda un media
  * id y hay que venir aquí a pedir la URL de descarga, que además solo abre con

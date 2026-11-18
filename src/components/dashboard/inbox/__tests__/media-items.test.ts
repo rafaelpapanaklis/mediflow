@@ -17,7 +17,7 @@ import {
 } from "../media-items";
 
 const meta = (over: Partial<Extract<MediaItem, { via: "meta" }>>): MediaItem => ({
-  via: "meta", index: 0, kind: "document", filename: null, mime: null, voice: false, ...over,
+  via: "meta", index: 0, kind: "document", filename: null, mime: null, voice: false, size: null, stored: false, saved: null, ...over,
 });
 
 test("normalizeAttachments: basura no tumba el hilo", () => {
@@ -37,9 +37,9 @@ test("normalizeAttachments: cada forma guardada y su índice real (el ?i= del pr
     { kind: "unsupported", waType: "edit", code: 131051 },
   ]);
   assert.deepEqual(items, [
-    { via: "meta", index: 0, kind: "image", filename: null, mime: "image/jpeg", voice: false },
-    { via: "meta", index: 2, kind: "audio", filename: null, mime: "audio/ogg; codecs=opus", voice: true },
-    { via: "meta", index: 3, kind: "document", filename: "escaneo.stl", mime: null, voice: false },
+    { via: "meta", index: 0, kind: "image", filename: null, mime: "image/jpeg", voice: false, size: null, stored: false, saved: null },
+    { via: "meta", index: 2, kind: "audio", filename: null, mime: "audio/ogg; codecs=opus", voice: true, size: null, stored: false, saved: null },
+    { via: "meta", index: 3, kind: "document", filename: "escaneo.stl", mime: null, voice: false, size: null, stored: false, saved: null },
     { via: "url", index: 4, url: "https://cdn/x.pdf", name: "x.pdf", mime: null, size: 2048 },
     { via: "record", index: 5, name: "Factura A-12.pdf", mime: "application/pdf", size: 84000 },
     { via: "unsupported", index: 6, waType: "edit", code: 131051 },
@@ -166,4 +166,41 @@ test("formatBytes y formatDuration", () => {
   assert.equal(formatDuration(3725), "1:02:05");
   assert.equal(formatDuration(Number.POSITIVE_INFINITY), "0:00");
   assert.equal(formatDuration(Number.NaN), "0:00");
+});
+
+// ── ws1-t11 (enviar y guardar) ──────────────────────────────────────────────
+
+test("lo que mandó la clínica con el clip: se sirve por el proxy desde nuestra copia y trae su peso", () => {
+  const items = normalizeAttachments([
+    { kind: "document", storageKey: "c1/inbox/t1/u.pdf", name: "Presupuesto.pdf", mime: "application/pdf", size: 84000, mediaId: "M9" },
+    { kind: "image", storageKey: "c1/inbox/t1/u.jpg", name: "foto.jpg", mime: "image/jpeg", size: 1200 },
+  ]);
+  assert.deepEqual(items, [
+    { via: "meta", index: 0, kind: "document", filename: "Presupuesto.pdf", mime: "application/pdf", voice: false, size: 84000, stored: true, saved: null },
+    { via: "meta", index: 1, kind: "image", filename: "foto.jpg", mime: "image/jpeg", voice: false, size: 1200, stored: true, saved: null },
+  ]);
+  assert.equal(viewerModeOf(items![0]), "pdf");
+  assert.equal(viewerModeOf(items![1]), "image");
+});
+
+test("la marca «guardado en el expediente» viaja con el adjunto; una marca rota se ignora", () => {
+  const marca = { destino: "archivo", patientId: "p1", detalle: "XRAY_PANORAMIC", recordId: "f1", at: "2026-11-17T22:00:00.000Z" };
+  const [uno] = normalizeAttachments([{ kind: "image", mediaId: "M1", savedTo: marca }])!;
+  assert.deepEqual(uno.via === "meta" ? uno.saved : null, marca);
+  for (const rota of [null, "x", { destino: "otro", patientId: "p1" }, { destino: "archivo" }, []]) {
+    const [it] = normalizeAttachments([{ kind: "image", mediaId: "M1", savedTo: rota }])!;
+    assert.equal(it.via === "meta" ? it.saved : "x", null);
+  }
+});
+
+test("captionForBubble: un archivo mandado sin pie no repite su etiqueta bajo la burbuja", () => {
+  const foto = [{ kind: "image", storageKey: "c/inbox/t/u.jpg", name: "foto.jpg" }];
+  assert.equal(captionForBubble("📷 Foto", foto), "");
+  assert.equal(captionForBubble("🎥 Video", [{ kind: "video", storageKey: "c/inbox/t/u.mp4", name: "v.mp4" }]), "");
+  assert.equal(captionForBubble("🎵 Audio", [{ kind: "audio", storageKey: "c/inbox/t/u.mp3", name: "a.mp3" }]), "");
+  const pdf = [{ kind: "document", storageKey: "c/inbox/t/u.pdf", name: "Presupuesto.pdf" }];
+  assert.equal(captionForBubble("📄 Presupuesto.pdf", pdf), "");
+  // con pie, el pie se queda entero
+  assert.equal(captionForBubble("Te mando tu presupuesto", pdf), "Te mando tu presupuesto");
+  assert.equal(captionForBubble("📷 Foto de tu radiografía", foto), "📷 Foto de tu radiografía");
 });

@@ -3,13 +3,29 @@
 // armar las URLs del proxy. Está aparte de media-bubble.tsx para poder probarla
 // con `tsx --test` (npm run test:inbox-media).
 
+import { leerMarcaGuardado, type MarcaGuardado } from "@/lib/inbox/guardar-en-expediente";
+
 export const META_KINDS = ["image", "video", "audio", "document", "sticker"] as const;
 export type MetaKind = (typeof META_KINDS)[number];
 
 /** Un adjunto ya normalizado. `index` es su posición en el array guardado: es el `?i=` del proxy. */
 export type MediaItem =
-  /** Lo mandó el paciente: vive en Meta y se sirve por el proxy. */
-  | { via: "meta"; index: number; kind: MetaKind; filename: string | null; mime: string | null; voice: boolean }
+  /**
+   * Se sirve por el proxy: lo que mandó el paciente (vive en Meta, caduca) y lo
+   * que mandó la clínica con el clip (`stored`: tiene copia nuestra, no caduca).
+   */
+  | {
+      via: "meta";
+      index: number;
+      kind: MetaKind;
+      filename: string | null;
+      mime: string | null;
+      voice: boolean;
+      size: number | null;
+      stored: boolean;
+      /** Ya se guardó en el expediente de un paciente: dónde. */
+      saved: MarcaGuardado | null;
+    }
   /** Lo mandó el panel con una URL propia (Twilio legacy / storage): enlace normal. */
   | { via: "url"; index: number; url: string; name: string | null; mime: string | null; size: number | null }
   /** Solo quedó registro ({name, mime, size}): el PDF de factura que salió por WhatsApp. */
@@ -31,7 +47,7 @@ export function normalizeAttachments(raw: unknown): MediaItem[] | null {
   raw.forEach((entry, index) => {
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) return;
     const a = entry as Record<string, unknown>;
-    if (str(a.mediaId)) {
+    if (str(a.mediaId) || str(a.storageKey)) {
       const kind: MetaKind = (META_KINDS as readonly string[]).includes(String(a.kind))
         ? (a.kind as MetaKind)
         : "document";
@@ -42,6 +58,9 @@ export function normalizeAttachments(raw: unknown): MediaItem[] | null {
         filename: str(a.filename) ?? str(a.name),
         mime: str(a.mime),
         voice: a.voice === true,
+        size: num(a.size),
+        stored: !!str(a.storageKey),
+        saved: leerMarcaGuardado(a.savedTo),
       });
       return;
     }
@@ -229,6 +248,9 @@ const GENERIC_BODIES = [
   "Te mandaron una calcomanía",
 ] as const;
 
+/** Lo que guarda el clip del Inbox cuando se manda un archivo sin pie (lib/inbox/adjuntos-envio.ts → cuerpoSinPie). */
+const SENT_BODIES = ["📷 Foto", "🎥 Video", "🎵 Audio"] as const;
+
 /**
  * El texto que tiene sentido poner DEBAJO de un adjunto que ya se ve.
  *
@@ -245,6 +267,9 @@ export function captionForBubble(body: string, attachments: unknown): string {
   const items = normalizeAttachments(attachments);
   const first = items?.find((it) => it.via === "meta");
   if (!first || first.via !== "meta") return body;
+  // Lo que mandó la clínica sin pie: el cuerpo es solo la etiqueta del archivo.
+  if ((SENT_BODIES as readonly string[]).includes(body)) return "";
+  if (first.filename && body === `📄 ${first.filename}`) return "";
   const prefixes: string[] = [...GENERIC_BODIES];
   if (first.kind === "document") prefixes.push(`📄 Te mandaron el archivo ${first.filename ?? "sin nombre"}`);
   for (const prefix of prefixes) {

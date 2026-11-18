@@ -71,6 +71,7 @@ import {
 import type { InboxTemplateOption } from "@/lib/inbox/composer-templates";
 import { StartConversationModal } from "@/components/dashboard/inbox/start-conversation-modal";
 import { MediaBubble } from "@/components/dashboard/inbox/media-bubble";
+import { MediaAttach } from "@/components/dashboard/inbox/media-attach";
 import styles from "./inbox.module.css";
 
 type Channel = "WHATSAPP" | "EMAIL" | "PORTAL_FORM" | "VALIDATION" | "REMINDER" | "PORTAL";
@@ -1056,6 +1057,29 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
       setSending(false);
     }
   }, [activeThread, composerText, composerMode, sending, t, viewer.firstName, viewer.lastName, pushLiveEvent, setDraftFor]);
+
+  // ws1-t11 — el clip (MediaAttach) ya mandó un archivo: el mensaje entra al
+  // hilo igual que un texto enviado (se sigue al fondo, el bot queda en pausa)
+  // y, si el texto de la caja salió como pie del archivo, se limpia el borrador.
+  const onAttachmentSent = useCallback(
+    (message: unknown, info: { usedCaption: boolean }) => {
+      if (!activeThread) return;
+      const threadId = activeThread.id;
+      const pausedBot = activeThread.botActive;
+      followOwnSendRef.current = true;
+      setActiveThread((prev) =>
+        prev && prev.id === threadId
+          ? { ...prev, messages: [...prev.messages, message as (typeof prev.messages)[number]], botActive: false }
+          : prev,
+      );
+      if (pausedBot) {
+        setThreads((prev) => prev.map((th) => (th.id === threadId ? { ...th, botActive: false } : th)));
+        pushLiveEvent(threadId, t("inbox.client.eventTookOver", { name: `${viewer.firstName} ${viewer.lastName}`.trim() }));
+      }
+      if (info.usedCaption) setDraftFor(threadId, { text: "" });
+    },
+    [activeThread, t, viewer.firstName, viewer.lastName, pushLiveEvent, setDraftFor],
+  );
 
   // Pausa/reactiva el bot de WhatsApp en el hilo activo (PATCH botActive).
   const toggleBot = useCallback(async () => {
@@ -2767,9 +2791,18 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
                   />
                 </div>
                 <div className={styles.composerIcons}>
-                  <button type="button" className={styles.composerIconBtn} disabled title={t("inbox.client.comingSoon")} aria-label={t("inbox.client.attachFile")}>
-                    <Paperclip size={16} strokeWidth={2} aria-hidden />
-                  </button>
+                  {/* ws1-t11 — el clip: elegir/arrastrar/pegar, vista previa y envío viven en MediaAttach. */}
+                  <MediaAttach
+                    threadId={activeThread.id}
+                    channel={activeThread.channel}
+                    windowOpen={!windowClosed}
+                    canSend={canSend}
+                    mode={composerMode === "internal" ? "internal" : "reply"}
+                    patientName={activePatient?.firstName}
+                    caption={composerText}
+                    className={styles.composerIconBtn}
+                    onSent={onAttachmentSent}
+                  />
                   {composerMode === "reply" ? (
                     <>
                       <button type="button" className={styles.composerIconBtn} disabled title={t("inbox.client.comingSoon")} aria-label={t("inbox.client.insertEmoji")}>

@@ -4,6 +4,7 @@ import { getAuthContext } from "@/lib/auth-context";
 import { denyIfMissingPermission } from "@/lib/auth/require-permission";
 import { assertPatientVisible } from "@/lib/patient-visibility";
 import { decryptField } from "@/lib/crypto/envelope";
+import { createSignedFileUrl, esPathDeLaClinica } from "@/lib/storage";
 import { getWhatsAppMediaMeta } from "@/lib/whatsapp";
 import { WhatsAppApiError } from "@/lib/whatsapp/errors";
 import { buildMediaHeaders, pickAttachment, resolveContentType, upstreamFailure } from "@/app/api/whatsapp/media/media-response";
@@ -24,6 +25,13 @@ import { buildMediaHeaders, pickAttachment, resolveContentType, upstreamFailure 
 // Parámetros (ws1-t11, visor de archivos del Inbox):
 //   ?i=N      qué adjunto del mensaje (0 por defecto).
 //   ?dl=1     botón «Descargar»: fuerza la descarga aunque el tipo se pueda pintar.
+//
+// Lo que la clínica MANDÓ desde el panel (clip del Inbox) tiene además una copia
+// en nuestro Storage (`storageKey`): se sirve esa, que no caduca, con el mismo
+// permiso y por esta misma ruta. Nunca se entrega la URL firmada al navegador:
+// se transmite desde aquí, para que un PDF siga abriéndose en el visor (mismo
+// origen) y el tipo sea el que se validó al guardarlo.
+//
 //   ?probe=1  no transmite nada: solo dice si el archivo sigue en Meta, de qué
 //             tipo es y cuánto pesa. El visor lo pide antes de abrir un PDF para
 //             poder decir «caducó» en vez de enseñar un recuadro en blanco.
@@ -76,8 +84,45 @@ export async function GET(req: NextRequest, props: Params) {
     //    servir: los adjuntos que manda el panel llevan `url`, no `mediaId`.
     const stored = pickAttachment(message.attachments, req.nextUrl.searchParams.get("i"));
     if (!stored) return NextResponse.json({ error: "not_found" }, { status: 404 });
-    const mediaId = stored.mediaId;
     const download = req.nextUrl.searchParams.get("dl") === "1";
+    const probe = req.nextUrl.searchParams.get("probe") === "1";
+
+    // 5b) Nuestra copia (lo que mandó el panel). El path lo escribió el
+    //     servidor al enviar, pero igual se exige que sea de ESTA clínica.
+    if (stored.storageKey) {
+      if (!esPathDeLaClinica(stored.storageKey, ctx.clinicId)) {
+        return NextResponse.json({ error: "not_found" }, { status: 404 });
+      }
+      if (probe) {
+        return NextResponse.json(
+          { ok: true, mime: stored.mime, size: stored.size },
+          { headers: { "cache-control": "private, max-age=300" } },
+        );
+      }
+      const range = req.headers.get("range");
+      const propio = await fetch(await createSignedFileUrl(stored.storageKey, 120), {
+        headers: range ? { Range: range } : {},
+      });
+      if (!propio.ok) {
+        if (propio.status === 404 || propio.status === 400) {
+          return NextResponse.json({ error: "not_found" }, { status: 404 });
+        }
+        console.error(`[whatsapp/media] Storage respondió ${propio.status} al leer la copia de ${message.id}`);
+        return NextResponse.json({ error: "upstream" }, { status: 502 });
+      }
+      return new Response(propio.body, {
+        status: propio.status,
+        headers: buildMediaHeaders({
+          upstream: propio.headers,
+          metaMime: stored.mime,
+          stored,
+          download,
+          forceType: stored.mime,
+        }),
+      });
+    }
+
+    const mediaId = stored.mediaId as string;
 
     const accessToken = message.thread.clinic.waAccessToken;
     if (!accessToken) {
@@ -94,7 +139,7 @@ export async function GET(req: NextRequest, props: Params) {
 
     // 6b) Solo preguntar: el archivo existe, es de este tipo y pesa esto. No se
     //     descarga nada de Meta (la consulta de arriba ya es toda la respuesta).
-    if (req.nextUrl.searchParams.get("probe") === "1") {
+    if (probe) {
       return NextResponse.json(
         {
           ok: true,
