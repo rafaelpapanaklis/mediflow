@@ -142,6 +142,37 @@
 
 .row2 > * { flex: 1 1 160px; min-width: 0; }
 
+/* «Recarga automática» (QA ws6-t5, M4): dos campos, cada uno con su ayuda.
+   Etiqueta, cuadro y ayuda comparten renglón de rejilla (subgrid), así los
+   cuadros quedan a la misma altura aunque una etiqueta ocupe dos renglones.
+   Field es de team/admin-ui y lo usan otras pantallas: el ajuste vive aquí. */
+.campos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 5px 10px;
+}
+
+.campos > * {
+  display: grid;
+  grid-row: span 3;
+  grid-template-rows: subgrid;
+  align-content: start;
+  /* Apilados en celular: los 10 px de antes entre un campo y el siguiente. */
+  margin-bottom: 5px;
+}
+
+/* Interruptor «Recargar automáticamente»: mismo arreglo que en el bot. El
+   dibujo sigue en 40×23; crece solo la zona que recibe el toque. */
+.page [role="switch"]::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 48px;
+  height: 48px;
+  transform: translate(-50%, -50%);
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;
