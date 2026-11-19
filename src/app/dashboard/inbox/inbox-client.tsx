@@ -38,10 +38,7 @@ import {
   Play,
   Lock,
   Zap,
-  Paperclip,
-  Smile,
-  Mic,
-  CalendarPlus,
+  SquarePen,
   MoreHorizontal,
   Filter,
   ExternalLink,
@@ -71,6 +68,8 @@ import {
 import type { InboxTemplateOption } from "@/lib/inbox/composer-templates";
 import { StartConversationModal } from "@/components/dashboard/inbox/start-conversation-modal";
 import { MediaBubble } from "@/components/dashboard/inbox/media-bubble";
+import { bubbleLayoutOf, captionForBubble } from "@/components/dashboard/inbox/media-items";
+import { MediaAttach } from "@/components/dashboard/inbox/media-attach";
 import styles from "./inbox.module.css";
 
 type Channel = "WHATSAPP" | "EMAIL" | "PORTAL_FORM" | "VALIDATION" | "REMINDER" | "PORTAL";
@@ -223,21 +222,21 @@ const CANALES_DEL_FILTRO = (Object.keys(CHANNEL_META) as Channel[]).filter(
  */
 function DeliveryTick({
   message,
-  fromStaff,
   channel,
   t,
 }: {
   message: ThreadMessage;
-  fromStaff: boolean;
   channel: Channel;
   t: TFunction;
 }) {
-  const base = fromStaff ? styles.checkSolid : styles.checkSoft;
+  // ws1-t9: todas las salientes van en verde claro, así que la palomita ya no
+  // necesita una variante «sobre morado» para los mensajes del equipo.
+  const base = styles.checkSoft;
 
   if (channel !== "WHATSAPP") {
     return (
       <span className={base}>
-        <CheckCheck size={13} strokeWidth={2.2} aria-hidden />
+        <CheckCheck size={15} strokeWidth={2} aria-hidden />
       </span>
     );
   }
@@ -248,7 +247,7 @@ function DeliveryTick({
     const label = t("inbox.client.deliveryFailed");
     return (
       <span className={styles.checkFailed} title={label} aria-label={label}>
-        <AlertCircle size={13} strokeWidth={2.2} aria-hidden />
+        <AlertCircle size={14} strokeWidth={2.2} aria-hidden />
       </span>
     );
   }
@@ -269,7 +268,7 @@ function DeliveryTick({
       title={label}
       aria-label={label}
     >
-      <Icon size={13} strokeWidth={2.2} aria-hidden />
+      <Icon size={15} strokeWidth={2} aria-hidden />
     </span>
   );
 }
@@ -292,23 +291,14 @@ const SYSTEM_FOLDERS: Array<{ id: string; labelKey: string; icon: typeof InboxIc
   { id: "archived", labelKey: "inbox.client.folderArchived", icon: Archive },
 ];
 
-/* Avatares = iniciales sobre gradientes (paleta del hifi), estables por nombre. */
-const AVATAR_GRADIENTS = [
-  ["#fb7185", "#e11d48"],
-  ["#60a5fa", "#2563eb"],
-  ["#8b5cf6", "#6d28d9"],
-  ["#fbbf24", "#d97706"],
-  ["#94a3b8", "#475569"],
-  ["#2dd4bf", "#0d9488"],
-  ["#a78bfa", "#7c3aed"],
-  ["#f59e0b", "#b45309"],
-];
+/* Avatares = iniciales en tinta sobre un tinte suave, estable por nombre. Los
+   colores viven en inbox.module.css (.tone0…5, con sus tokens --ib-tone-*). */
+const AVATAR_TONES = [styles.tone0, styles.tone1, styles.tone2, styles.tone3, styles.tone4, styles.tone5];
 
-function gradientFor(seed: string): string {
+function toneFor(seed: string): string {
   let h = 0;
   for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) | 0;
-  const pair = AVATAR_GRADIENTS[Math.abs(h) % AVATAR_GRADIENTS.length];
-  return `linear-gradient(135deg, ${pair[0]}, ${pair[1]})`;
+  return AVATAR_TONES[Math.abs(h) % AVATAR_TONES.length];
 }
 
 function getInitials(p: { firstName: string; lastName: string } | null, fallback?: string): string {
@@ -354,6 +344,45 @@ function dayKey(iso: string): string {
   const mm = String(d.getMonth() + 1).padStart(2, "0");
   const dd = String(d.getDate()).padStart(2, "0");
   return `${d.getFullYear()}-${mm}-${dd}`;
+}
+
+/**
+ * Los «no se puede ver» de ANTES de que el webhook guardara el tipo real
+ * (describe-incoming.ts): solo traen este texto, sin adjunto que los marque.
+ * Se les pone la misma marca que llevan los nuevos para que se pinten igual.
+ */
+const LEGACY_UNSUPPORTED_PREFIX = "Te mandaron un mensaje que el panel todavía no sabe mostrar";
+const LEGACY_UNSUPPORTED_MARK = [{ kind: "unsupported", waType: "unknown" }];
+
+/**
+ * Cómo arma el marco de la burbuja lo que lleva dentro (unión ws1-t9 + ws1-t11):
+ *   kind "visual"      → foto, calcomanía o video: casi de orilla a orilla.
+ *   kind "unsupported" → llegó pero WhatsApp no entregó el contenido: punteada.
+ *   kind "card"/"none" → tarjeta (PDF, audio) o solo texto: relleno normal.
+ * `text` es lo que va debajo del adjunto: solo lo que escribió la persona, sin
+ * el «📷 Te mandaron una foto — » que el webhook guarda para la lista.
+ */
+function frameOf(m: ThreadMessage): { kind: "visual" | "card" | "unsupported" | "none"; attachments: unknown; text: string } {
+  const layout = bubbleLayoutOf(m.attachments);
+  if (layout === "none" && m.direction === "IN" && m.body.startsWith(LEGACY_UNSUPPORTED_PREFIX)) {
+    return { kind: "unsupported", attachments: LEGACY_UNSUPPORTED_MARK, text: m.body };
+  }
+  return { kind: layout, attachments: m.attachments, text: captionForBubble(m.body, m.attachments) };
+}
+
+/**
+ * Quién «habla» en un mensaje. Los seguidos de la misma voz se agrupan como en
+ * WhatsApp: van casi pegados y solo el primero lleva colita y etiqueta.
+ */
+function voiceOf(m: ThreadMessage): string {
+  if (m.isInternal) return `note:${m.id}`;              // una nota nunca se agrupa
+  if (m.direction === "IN") return "in";
+  if (m.sentBy) return `staff:${m.sentBy.id}`;
+  const kind = parseSystemKind(m.externalId);
+  if (kind) return `sys:${kind}`;
+  return esRespuestaDelBot({ direction: m.direction, isInternal: m.isInternal, sentById: null, externalId: m.externalId })
+    ? "bot"
+    : "generic";
 }
 
 /** `useLayoutEffect` avisa en SSR; en el servidor no hay scroll que colocar. */
@@ -422,13 +451,19 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
   // el detalle de móvil) y eso sí cambiaría dónde se ven.
   const pageRef = useRef<HTMLDivElement>(null);
   const [narrowPanel, setNarrowPanel] = useState(false);
+  // ws1-t9: «holgado» = cabe la palabra junto a Posponer/Asignar y el rótulo de
+  // los atajos. 1280 de pantalla de Mensajes deja ~650 px a la conversación.
+  const [roomyPanel, setRoomyPanel] = useState(false);
   useIsoLayoutEffect(() => {
     const el = pageRef.current;
     if (!el) return;
     // 1140: por debajo, 264+384 fijos dejan la conversación por debajo de los
     // ~490 px que necesita el composer en modo "Nota interna". Por encima
     // (1159 y 1180) el reparto queda exactamente como hoy.
-    const measure = (w: number) => setNarrowPanel(w > 0 && w < 1140);
+    const measure = (w: number) => {
+      setNarrowPanel(w > 0 && w < 1140);
+      setRoomyPanel(w >= 1280);
+    };
     measure(el.getBoundingClientRect().width);
     if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver((entries) => {
@@ -477,6 +512,14 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
   const messagesRef = useRef<HTMLDivElement>(null);
   /** ¿El usuario está pegado al fondo? Ref: cambia en cada evento de scroll. */
   const atBottomRef = useRef(true);
+  /**
+   * «Quiere seguir viendo el final». No es lo mismo que atBottomRef (que dice
+   * si AHORA MISMO está al final): mientras una bajada suave va de camino, o
+   * cuando una foto recién llegada crece al cargar, ya no se está «al final»
+   * pero la intención sigue siendo ésa. Solo lo apaga la persona al subir.
+   */
+  const stickRef = useRef(true);
+  const lastTopRef = useRef(0);
   /** Id del hilo que YA se posicionó abajo (para no volver a saltar en cada mensaje). */
   const positionedForRef = useRef<string | null>(null);
   /** El propio usuario acaba de enviar: su mensaje sí lo seguimos al fondo. */
@@ -862,6 +905,7 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
     const el = messagesRef.current;
     if (!el) return;
     atBottomRef.current = true;
+    stickRef.current = true;
     setHasNewBelow(false);
 
     const reduced =
@@ -893,6 +937,12 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
     if (!el) return;
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= AT_BOTTOM_SLACK;
     atBottomRef.current = atBottom;
+    // Subió (la posición bajó de número): deja de querer el final. Bajar, o
+    // que el hilo crezca por debajo, no cambia la intención; llegar al final
+    // la vuelve a encender.
+    if (el.scrollTop < lastTopRef.current - 2) stickRef.current = false;
+    if (atBottom) stickRef.current = true;
+    lastTopRef.current = el.scrollTop;
     if (atBottom) setHasNewBelow(false);
   }, []);
 
@@ -901,6 +951,8 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
   useEffect(() => {
     positionedForRef.current = null;
     atBottomRef.current = true;
+    stickRef.current = true;
+    lastTopRef.current = 0;
     setHasNewBelow(false);
   }, [activeThreadId]);
 
@@ -1056,6 +1108,29 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
       setSending(false);
     }
   }, [activeThread, composerText, composerMode, sending, t, viewer.firstName, viewer.lastName, pushLiveEvent, setDraftFor]);
+
+  // ws1-t11 — el clip (MediaAttach) ya mandó un archivo: el mensaje entra al
+  // hilo igual que un texto enviado (se sigue al fondo, el bot queda en pausa)
+  // y, si el texto de la caja salió como pie del archivo, se limpia el borrador.
+  const onAttachmentSent = useCallback(
+    (message: unknown, info: { usedCaption: boolean }) => {
+      if (!activeThread) return;
+      const threadId = activeThread.id;
+      const pausedBot = activeThread.botActive;
+      followOwnSendRef.current = true;
+      setActiveThread((prev) =>
+        prev && prev.id === threadId
+          ? { ...prev, messages: [...prev.messages, message as (typeof prev.messages)[number]], botActive: false }
+          : prev,
+      );
+      if (pausedBot) {
+        setThreads((prev) => prev.map((th) => (th.id === threadId ? { ...th, botActive: false } : th)));
+        pushLiveEvent(threadId, t("inbox.client.eventTookOver", { name: `${viewer.firstName} ${viewer.lastName}`.trim() }));
+      }
+      if (info.usedCaption) setDraftFor(threadId, { text: "" });
+    },
+    [activeThread, t, viewer.firstName, viewer.lastName, pushLiveEvent, setDraftFor],
+  );
 
   // Pausa/reactiva el bot de WhatsApp en el hilo activo (PATCH botActive).
   const toggleBot = useCallback(async () => {
@@ -1411,14 +1486,26 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
     composerRef.current?.focus();
   }, [setComposerText]);
 
+  /* ── La cápsula crece con el texto: un renglón vacía, hasta el tope del CSS ── */
+  useIsoLayoutEffect(() => {
+    const el = composerRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [composerText, composerMode, activeThread?.id]);
+
   /* ── Grupos de mensajes por día ── */
   const messagesByDay = useMemo(() => {
-    if (!activeThread) return [] as Array<{ day: string; items: ThreadMessage[] }>;
-    const groups = new Map<string, ThreadMessage[]>();
+    type Item = { m: ThreadMessage; voice: string; first: boolean };
+    if (!activeThread) return [] as Array<{ day: string; items: Item[] }>;
+    const groups = new Map<string, Item[]>();
     for (const m of activeThread.messages) {
       const k = dayKey(m.sentAt);
       const arr = groups.get(k) ?? [];
-      arr.push(m);
+      const voice = voiceOf(m);
+      // `first`: cambia la voz respecto al mensaje anterior DEL MISMO DÍA (el
+      // separador de día siempre abre tanda nueva).
+      arr.push({ m, voice, first: arr.length === 0 || arr[arr.length - 1].voice !== voice });
       groups.set(k, arr);
     }
     return Array.from(groups.entries()).map(([day, items]) => ({ day, items }));
@@ -1456,6 +1543,54 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
       setHasNewBelow(true);
     }
   }, [activeThread?.id, messageCount, liveCount, loadingDetail, scrollToBottom]);
+
+  /* ── El hilo CRECE sin que llegue nada nuevo → seguir pegado al final ──
+     Unión con los adjuntos (ws1-t11): una foto reserva un 4:3 y al cargar toma
+     su proporción real, así que una conversación recién abierta se quedaba
+     corta justo por lo que mide esa diferencia y el último mensaje no se veía.
+     Lo mismo cuando la caja de escribir crece y le quita alto al hilo.
+     Regla: si la persona estaba mirando el final, sigue mirando el final; si
+     había subido a leer, no se le mueve nada. Los mensajes NUEVOS no pasan por
+     aquí: de ésos se ocupa el efecto de arriba (suave, o el aviso). */
+  const messagesInnerRef = useRef<HTMLDivElement>(null);
+  const totalNowRef = useRef(0);
+  const pinnedTotalRef = useRef(-1);
+  // En efecto de maquetación: tiene que estar al día ANTES de que el
+  // ResizeObserver (que corre tras maquetar) decida si esto fue un mensaje nuevo.
+  useIsoLayoutEffect(() => {
+    totalNowRef.current = messageCount + liveCount;
+  }, [messageCount, liveCount]);
+  useEffect(() => {
+    const box = messagesRef.current;
+    const inner = messagesInnerRef.current;
+    if (!box || !inner || typeof ResizeObserver === "undefined") return;
+    // Al armarse, lo que hay ya está contado: la PRIMERA medición (que llega
+    // enseguida y ya trae el crecimiento de las fotos que estaban en caché)
+    // tiene que re-pegar, no descartarse como si fuera un mensaje nuevo.
+    pinnedTotalRef.current = totalNowRef.current;
+    // «¿Estaba al final?» se contesta contra el alto de ANTES de crecer. No
+    // basta atBottomRef: el evento de scroll de nuestro propio salto al final
+    // se despacha cuando el hilo ya creció, mide contra el alto nuevo y lo deja
+    // en false justo antes de que llegue esta medición.
+    let prevHeight = box.scrollHeight;
+    const ro = new ResizeObserver(() => {
+      const wasAtBottom = prevHeight - box.scrollTop - box.clientHeight <= AT_BOTTOM_SLACK;
+      prevHeight = box.scrollHeight;
+      if (totalNowRef.current !== pinnedTotalRef.current) {
+        pinnedTotalRef.current = totalNowRef.current;
+        return;
+      }
+      // stickRef cubre lo que wasAtBottom no ve: la foto que uno mismo acaba de
+      // mandar crece mientras la bajada suave todavía va de camino.
+      if (wasAtBottom || atBottomRef.current || stickRef.current) {
+        box.scrollTop = box.scrollHeight;
+        atBottomRef.current = true;
+      }
+    });
+    ro.observe(inner);
+    ro.observe(box);
+    return () => ro.disconnect();
+  }, [activeThread?.id, loadingDetail]);
 
   /* ── Ventana 24h del hilo activo (client-side; el server la respeta igual) ── */
   const windowInfo = useMemo(() => {
@@ -1670,6 +1805,7 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
       ref={pageRef}
       className={pulido ? `${styles.page} ${instrumentSans.variable}` : styles.page}
       data-narrow={narrowPanel ? "true" : undefined}
+      data-roomy={roomyPanel ? "true" : undefined}
       data-mobile-sidebar-open={mobileSidebarOpen || undefined}
       data-mobile-detail-open={activeThreadId ? "true" : undefined}
       data-pulido={pulido ? "true" : undefined}
@@ -1692,7 +1828,7 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
       >
         <div className={styles.sidebarTop}>
           <div className={styles.brandRow}>
-            <span className={styles.brandIcon}><InboxIcon size={16} strokeWidth={2} aria-hidden /></span>
+            <span className={styles.brandIcon}><InboxIcon size={18} strokeWidth={1.9} aria-hidden /></span>
             {/* ws1-t1 (C-108): el mismo nombre que el menú. */}
             {t("sidebar.nav.inbox")}
           </div>
@@ -1700,7 +1836,7 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
               pinta en vez de abrir un modal que acabaría en 403. */}
           {canSend && (
             <button type="button" className={styles.composeBtn} onClick={openCompose}>
-              <Plus size={15} strokeWidth={2.2} aria-hidden /> {t("inbox.client.compose")}
+              <SquarePen size={16} strokeWidth={2} aria-hidden /> {t("inbox.client.compose")}
               <kbd>C</kbd>
             </button>
           )}
@@ -1777,7 +1913,7 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
         </div>
 
         <div className={styles.userBlock}>
-          <div className={styles.userAvatar}>{getInitials({ firstName: viewer.firstName, lastName: viewer.lastName })}</div>
+          <div className={`${styles.userAvatar} ${styles.tone0}`}>{getInitials({ firstName: viewer.firstName, lastName: viewer.lastName })}</div>
           <div className={styles.userMeta}>
             <span className={styles.userName}>{`${viewer.firstName} ${viewer.lastName}`.trim()}</span>
             <span className={styles.userRole}>{viewer.clinicName}</span>
@@ -1918,21 +2054,24 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
               className={`${styles.segment} ${segment === "all" ? styles.segmentActive : ""}`}
               onClick={() => handleSegmentClick("all")}
             >
-              {t("inbox.client.segmentAll")}{!(pulido && loadingList) && ` · ${threads.length}`}
+              {t("inbox.client.segmentAll")}
+              {!(pulido && loadingList) && <span className={styles.segmentCount}>{threads.length}</span>}
             </button>
             <button
               type="button"
               className={`${styles.segment} ${segment === "mine" ? styles.segmentActive : ""}`}
               onClick={() => handleSegmentClick("mine")}
             >
-              {t("inbox.client.segmentMine")}{!(pulido && loadingList) && ` · ${mineCount}`}
+              {t("inbox.client.segmentMine")}
+              {!(pulido && loadingList) && <span className={styles.segmentCount}>{mineCount}</span>}
             </button>
             <button
               type="button"
               className={`${styles.segment} ${segment === "unassigned" ? styles.segmentActive : ""}`}
               onClick={() => handleSegmentClick("unassigned")}
             >
-              {t("inbox.client.segmentUnassigned")}{!(pulido && loadingList) && ` · ${unassignedCount}`}
+              {t("inbox.client.segmentUnassigned")}
+              {!(pulido && loadingList) && <span className={styles.segmentCount}>{unassignedCount}</span>}
             </button>
           </div>
 
@@ -2048,7 +2187,7 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
                   }}
                 >
                   <span className={styles.avatarWrap}>
-                    <span className={styles.avatar} style={{ background: gradientFor(name) }}>
+                    <span className={`${styles.avatar} ${toneFor(name)}`}>
                       {getInitials(th.patient, th.subject)}
                     </span>
                     <span
@@ -2077,7 +2216,7 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
                     <span className={styles.rowBottom}>
                       {th.lastMessage?.direction === "OUT" && !waiting && (
                         <span className={styles.rowCheck}>
-                          <CheckCheck size={13} strokeWidth={2.4} aria-hidden />
+                          <CheckCheck size={15} strokeWidth={2} aria-hidden />
                         </span>
                       )}
                       <span className={styles.rowPreview}>{preview}</span>
@@ -2095,17 +2234,22 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
                         </span>
                       )}
                       {showBotChip && (
-                        <span className={`${styles.stateChip} ${styles.stateChipTeal}`}>
+                        <span className={`${styles.stateChip} ${styles.stateChipBot}`}>
                           <Bot size={11} strokeWidth={2.2} aria-hidden />
                           {t("inbox.client.chipBotActive")}
                         </span>
                       )}
-                      {showHumanChip && th.assignedTo && (
-                        <span className={`${styles.stateChip} ${styles.stateChipViolet}`}>
-                          <User size={10} strokeWidth={2.4} aria-hidden />
-                          {th.assignedTo.firstName}
-                        </span>
-                      )}
+                      {showHumanChip && th.assignedTo && (() => {
+                        // A quién está asignada: sus iniciales, como en la lista de
+                        // chats del mockup. El nombre completo va en el title.
+                        const quien = `${th.assignedTo.firstName} ${th.assignedTo.lastName}`.trim();
+                        const rotulo = t("inbox.client.attendedByPill", { name: quien });
+                        return (
+                          <span className={`${styles.rowAssignee} ${toneFor(quien)}`} title={rotulo} aria-label={rotulo} role="img">
+                            {getInitials(th.assignedTo)}
+                          </span>
+                        );
+                      })()}
                       {isUnread && <span className={styles.unreadPill} aria-label={t("inbox.client.unreadAria")} />}
                     </span>
                   </span>
@@ -2146,7 +2290,7 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
 
         {canSend && (
           <button type="button" className={styles.fab} onClick={openCompose} aria-label={t("inbox.client.compose")}>
-            <Plus size={22} strokeWidth={2.2} aria-hidden />
+            <SquarePen size={22} strokeWidth={2} aria-hidden />
           </button>
         )}
       </section>
@@ -2225,7 +2369,7 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
                       const wait = waitingMs(th, now) ?? 0;
                       return (
                         <div key={th.id} className={styles.needRow}>
-                          <span className={styles.needAvatar} style={{ background: gradientFor(name) }}>
+                          <span className={`${styles.needAvatar} ${toneFor(name)}`}>
                             {getInitials(th.patient, th.subject)}
                           </span>
                           <span className={styles.needInfo}>
@@ -2257,7 +2401,7 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
               >
                 <ArrowLeft size={20} strokeWidth={2} aria-hidden />
               </button>
-              <span className={styles.convAvatar} style={{ background: gradientFor(threadName(activeThread)) }}>
+              <span className={`${styles.convAvatar} ${toneFor(threadName(activeThread))}`}>
                 {getInitials(activePatient, activeThread.subject)}
               </span>
               <div className={styles.convHeadInfo}>
@@ -2272,9 +2416,17 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
                     <channelMeta.icon size={12} strokeWidth={2.2} aria-hidden style={{ color: channelMeta.color }} />
                   )}
                   <span>
-                    {channelMeta ? t(channelMeta.labelKey) : ""}
-                    {activeContact ? ` · ${activeContact}` : ""}
-                    {` · ${t("inbox.client.messageCount", { count: activeThread.messages.length })}`}
+                    {/* En celular no cabe todo: el ícono ya dice el canal, así que
+                        ahí manda el contacto (teléfono o correo) y se van el
+                        nombre del canal y el conteo. */}
+                    <span className={activeContact ? styles.convSubExtra : undefined}>
+                      {channelMeta ? t(channelMeta.labelKey) : ""}
+                      {activeContact ? " · " : ""}
+                    </span>
+                    {activeContact ?? ""}
+                    <span className={styles.convSubExtra}>
+                      {` · ${t("inbox.client.messageCount", { count: activeThread.messages.length })}`}
+                    </span>
                   </span>
                 </div>
               </div>
@@ -2288,7 +2440,8 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
                     aria-expanded={openMenu === "snooze"}
                     onClick={() => setOpenMenu((m) => (m === "snooze" ? null : "snooze"))}
                   >
-                    <Clock size={16} strokeWidth={2} aria-hidden />
+                    <Clock size={17} strokeWidth={1.9} aria-hidden />
+                    <span className={styles.iconBtnLabel}>{t("inbox.client.snooze")}</span>
                   </button>
                   {openMenu === "snooze" && (
                     <div className={styles.menu} role="menu">
@@ -2320,7 +2473,8 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
                       void loadTeam();
                     }}
                   >
-                    <UserPlus size={16} strokeWidth={2} aria-hidden />
+                    <UserPlus size={17} strokeWidth={1.9} aria-hidden />
+                    <span className={styles.iconBtnLabel}>{t("inbox.client.assign")}</span>
                   </button>
                   {openMenu === "assign" && (
                     <div className={styles.menu} role="menu">
@@ -2331,7 +2485,7 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
                         onClick={() => assignTo({ id: viewer.id, firstName: viewer.firstName, lastName: viewer.lastName })}
                         role="menuitem"
                       >
-                        <span className={styles.menuAvatar} style={{ background: gradientFor(`${viewer.firstName} ${viewer.lastName}`) }}>
+                        <span className={`${styles.menuAvatar} ${toneFor(`${viewer.firstName} ${viewer.lastName}`)}`}>
                           {getInitials({ firstName: viewer.firstName, lastName: viewer.lastName })}
                         </span>
                         {t("inbox.client.assignMe")}
@@ -2353,8 +2507,12 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
                             role="menuitem"
                           >
                             <span
-                              className={styles.menuAvatar}
-                              style={{ background: m.color || gradientFor(`${m.firstName} ${m.lastName}`) }}
+                              className={
+                                m.color
+                                  ? `${styles.menuAvatar} ${styles.menuAvatarOwn}`
+                                  : `${styles.menuAvatar} ${toneFor(`${m.firstName} ${m.lastName}`)}`
+                              }
+                              style={m.color ? { background: m.color } : undefined}
                             >
                               {getInitials(m)}
                             </span>
@@ -2370,8 +2528,14 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
                     </div>
                   )}
                 </div>
-                <button type="button" className={styles.resolveBtn} onClick={resolveThread}>
-                  <Check size={14} strokeWidth={2.4} aria-hidden />
+                <button
+                  type="button"
+                  className={styles.resolveBtn}
+                  onClick={resolveThread}
+                  title={t("inbox.client.resolve")}
+                  aria-label={t("inbox.client.resolve")}
+                >
+                  <Check size={16} strokeWidth={2.2} aria-hidden />
                   <span className={styles.resolveLabel}>{t("inbox.client.resolve")}</span>
                 </button>
                 <div className={styles.menuWrap}>
@@ -2383,7 +2547,7 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
                     aria-expanded={openMenu === "more"}
                     onClick={() => setOpenMenu((m) => (m === "more" ? null : "more"))}
                   >
-                    <MoreHorizontal size={16} strokeWidth={2.4} aria-hidden />
+                    <MoreHorizontal size={18} strokeWidth={2.2} aria-hidden />
                   </button>
                   {openMenu === "more" && (
                     <div className={styles.menu} role="menu">
@@ -2411,53 +2575,56 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
               />
             )}
 
-            {/* Strip de estado: bot (WhatsApp) + asignado + ventana 24h */}
+            {/* Avisos de sistema: bot (WhatsApp) / quién atiende + ventana de 24 h,
+                juntos y centrados sobre el tapiz. La ventana trae aquí también
+                CUÁNDO cierra: antes eso vivía en una franja verde encima de la
+                caja de escribir, que ya no existe. */}
             <div className={styles.stateStrip}>
               {activeThread.channel === "WHATSAPP" ? (
                 activeThread.botActive ? (
-                  <>
-                    <span className={`${styles.pill} ${styles.pillTeal}`}>
-                      <Bot size={13} strokeWidth={2.2} aria-hidden />
-                      {t("inbox.client.botAutoPill")}
-                    </span>
-                    <button type="button" className={`${styles.pillBtn} ${styles.pillBtnNeutral}`} onClick={toggleBot}>
-                      <Pause size={11} strokeWidth={2.2} aria-hidden />
+                  <span className={`${styles.pill} ${styles.pillWithBtn}`}>
+                    <Bot size={15} strokeWidth={2} aria-hidden className={styles.pillIconBot} />
+                    <strong>{t("inbox.client.botAutoPill")}</strong>
+                    <button type="button" className={styles.pillBtn} onClick={toggleBot}>
+                      <Pause size={12} strokeWidth={2.2} aria-hidden />
                       {t("inbox.client.botPause")}
                     </button>
-                  </>
+                  </span>
                 ) : (
-                  <>
-                    <span className={`${styles.pill} ${styles.pillAmber}`}>
-                      <Pause size={12} strokeWidth={2.2} aria-hidden />
+                  <span className={`${styles.pill} ${styles.pillWithBtn}`}>
+                    <Pause size={14} strokeWidth={2.2} aria-hidden className={styles.pillIconAmber} />
+                    <strong>
                       {activeThread.assignedTo
                         ? t("inbox.client.botPausedByPill", { name: `${activeThread.assignedTo.firstName} ${activeThread.assignedTo.lastName}`.trim() })
                         : t("inbox.client.botPausedPill")}
-                    </span>
+                    </strong>
                     <button type="button" className={styles.pillBtn} onClick={toggleBot}>
-                      <Play size={11} strokeWidth={2.2} aria-hidden />
+                      <Play size={12} strokeWidth={2.2} aria-hidden />
                       {t("inbox.client.botResume")}
                     </button>
-                  </>
+                  </span>
                 )
               ) : (
-                <span className={`${styles.pill} ${activeThread.assignedTo ? styles.pillViolet : styles.pillAmber}`}>
-                  <User size={11} strokeWidth={2.4} aria-hidden />
-                  {activeThread.assignedTo
-                    ? t("inbox.client.attendedByPill", { name: `${activeThread.assignedTo.firstName} ${activeThread.assignedTo.lastName}`.trim() })
-                    : t("inbox.client.assigneeUnassigned")}
+                <span className={styles.pill}>
+                  <User size={14} strokeWidth={2.2} aria-hidden className={activeThread.assignedTo ? styles.pillIconBot : styles.pillIconAmber} />
+                  <strong>
+                    {activeThread.assignedTo
+                      ? t("inbox.client.attendedByPill", { name: `${activeThread.assignedTo.firstName} ${activeThread.assignedTo.lastName}`.trim() })
+                      : t("inbox.client.assigneeUnassigned")}
+                  </strong>
                 </span>
               )}
-              <span className={styles.stripSpacer} />
               {windowInfo && (
                 windowInfo.open ? (
-                  <span className={`${styles.pill} ${styles.pillGreen}`}>
+                  <span className={styles.pill}>
                     <span className={styles.pulseDot} aria-hidden />
-                    {t("inbox.client.windowOpenPill")}
+                    <strong>{t("inbox.client.windowOpenPill")}</strong>
+                    {windowInfo.closesAt && formatCloses(windowInfo.closesAt)}
                   </span>
                 ) : (
-                  <span className={`${styles.pill} ${styles.pillRed}`}>
+                  <span className={`${styles.pill} ${styles.pillWrap}`}>
                     <span className={styles.redDot} aria-hidden />
-                    {t("inbox.client.windowClosedPill")}
+                    <strong>{t("inbox.client.windowStripClosed")}</strong>
                   </span>
                 )
               )}
@@ -2466,125 +2633,166 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
             {/* Mensajes */}
             <div className={styles.messagesWrap}>
               <div className={styles.messages} ref={messagesRef} onScroll={onMessagesScroll}>
-                {loadingDetail ? (
-                  <div className={styles.msgLoading}>{t("inbox.client.loadingMessages")}</div>
-                ) : activeThread.messages.length === 0 && activeLiveEvents.length === 0 ? (
-                  <div className={styles.msgLoading}>{t("inbox.client.noMessagesYet")}</div>
-                ) : (
-                  messagesByDay.map((g) => (
-                    <div key={g.day} style={{ display: "contents" }}>
-                      <div className={styles.dayWrap}>
-                        <span className={styles.dayChip}>{formatDayDivider(g.day)}</span>
-                      </div>
-                      {g.items.map((m) => {
-                        if (m.isInternal) {
-                          return (
-                            <div key={m.id} className={styles.noteCard}>
-                              <div className={styles.noteHead}>
-                                <Lock size={12} strokeWidth={2.2} aria-hidden />
-                                <span className={styles.noteTitle}>{t("inbox.client.internalNote")}</span>
-                                <span className={styles.noteMeta}>
-                                  {m.sentBy ? `${m.sentBy.firstName} ${m.sentBy.lastName}` : t("inbox.client.staff")}
+                {/* Envoltura que mide cuánto ocupa el hilo (ver el ResizeObserver). */}
+                <div className={styles.messagesInner} ref={messagesInnerRef}>
+                  {loadingDetail ? (
+                    <div className={styles.msgLoading}>{t("inbox.client.loadingMessages")}</div>
+                  ) : activeThread.messages.length === 0 && activeLiveEvents.length === 0 ? (
+                    <div className={styles.msgLoading}>{t("inbox.client.noMessagesYet")}</div>
+                  ) : (
+                    messagesByDay.map((g) => (
+                      <div key={g.day} style={{ display: "contents" }}>
+                        <div className={styles.dayWrap}>
+                          <span className={styles.dayChip}>{formatDayDivider(g.day)}</span>
+                        </div>
+                        {g.items.map(({ m, first }) => {
+                          if (m.isInternal) {
+                            // «Ximena no la recibe»: con el nombre cuando lo hay.
+                            return (
+                              <div key={m.id} className={styles.noteCard}>
+                                <div className={styles.noteHead}>
+                                  <Lock size={13} strokeWidth={2.2} aria-hidden />
+                                  <span className={styles.noteTitle}>{t("inbox.client.internalNote")}</span>
+                                  <span>
+                                    {activePatient?.firstName
+                                      ? t("inbox.client.internalNoteOnlyTeam", { name: activePatient.firstName })
+                                      : t("inbox.client.internalNoteOnlyTeamGeneric")}
+                                  </span>
+                                </div>
+                                <div className={styles.noteBody}>{m.body}</div>
+                                <div className={styles.noteFoot}>
+                                  {/* ws1-t11 — una nota que escribió el sistema (externalId `sys:`) la firma DaleControl, no «Equipo». */}
+                                  {m.sentBy
+                                    ? `${m.sentBy.firstName} ${m.sentBy.lastName}`
+                                    : m.externalId?.startsWith("sys:")
+                                    ? t("inbox.client.genericOutLabel")
+                                    : t("inbox.client.staff")}
                                   {" · "}
                                   {formatBubbleTime(m.sentAt)}
-                                </span>
+                                </div>
                               </div>
-                              <div className={styles.noteBody}>{m.body}</div>
-                              <div className={styles.noteFoot}>{t("inbox.client.internalNoteFoot")}</div>
+                            );
+                          }
+                          const groupCls = first ? `${styles.msgGroup} ${styles.msgFirst}` : styles.msgGroup;
+                          // El marco se ajusta a lo que lleva dentro (ver frameOf): foto o
+                          // video casi sin relleno, «no se puede ver» punteada, lo demás normal.
+                          const frame = frameOf(m);
+                          const frameCls =
+                            frame.kind === "visual" ? styles.bubbleVisual : frame.kind === "unsupported" ? styles.bubbleUnsupported : "";
+                          // Texto + hora. Bajo una foto (o en la punteada) van en su
+                          // propio renglón con relleno: la burbuja ahí casi no tiene.
+                          const textAndTime = (time: React.ReactNode) =>
+                            frame.kind === "visual" || frame.kind === "unsupported" ? (
+                              <div className={styles.bubbleCaption}>
+                                {frame.text}
+                                {time}
+                              </div>
+                            ) : (
+                              <>
+                                {frame.text}
+                                {time}
+                              </>
+                            );
+                          if (m.direction === "IN") {
+                            return (
+                              <div key={m.id} className={`${groupCls} ${styles.msgGroupIn}`}>
+                                <div className={`${styles.bubble} ${styles.bubbleIn} ${frameCls}`}>
+                                  {/* La foto / nota de voz / PDF va ENCIMA del texto, que
+                                      queda debajo como pie de foto. Sin adjuntos devuelve
+                                      null y la burbuja se ve igual que siempre. El aviso
+                                      «Este mensaje no se puede ver aquí» también lo pinta
+                                      MediaBubble: aquí solo va la frase que lo explica. */}
+                                  <MediaBubble messageId={m.id} attachments={frame.attachments} />
+                                  {textAndTime(<span className={styles.bubbleTime}>{formatBubbleTime(m.sentAt)}</span>)}
+                                </div>
+                              </div>
+                            );
+                          }
+                          // OUT: staff desde el panel (sentBy) vs automático (sin sentBy).
+                          // Dentro de los automáticos, los envíos de la plataforma
+                          // (recordatorios, reseñas, recetas…) traen su origen en el
+                          // externalId `sys:<kind>:…` y llevan etiqueta precisa; las
+                          // respuestas del bot dicen «DaleBot», y el resto (eco del
+                          // celular de la clínica) queda con el genérico «DaleControl».
+                          const fromStaff = m.sentBy !== null;
+                          const autoKind = fromStaff ? null : parseSystemKind(m.externalId);
+                          const isBotReply = esRespuestaDelBot({ direction: m.direction, isInternal: m.isInternal, sentById: m.sentBy?.id ?? null, externalId: m.externalId });
+                          const autoLabel = autoKind
+                            ? t(`inbox.client.autoLabel.${autoKind}`)
+                            : isBotReply && activeThread.channel === "WHATSAPP"
+                              ? t("inbox.client.botLabel")
+                              : t("inbox.client.genericOutLabel");
+                          // 👍/👎 de «El bot aprende»: solo en respuestas del bot y con permiso.
+                          const canRate = viewer.canTeachBot && activeThread.channel === "WHATSAPP" && isBotReply;
+                          const bubbleEl = (
+                            <div className={`${styles.bubble} ${styles.bubbleOut} ${frameCls}`}>
+                              {/* Quién habla va DENTRO de la burbuja y solo en la
+                                  primera de cada tanda (antes iba encima de cada una). */}
+                              {first && (
+                                fromStaff ? (
+                                  <span className={`${styles.msgLabel} ${styles.msgLabelStaff}`}>
+                                    <User size={13} strokeWidth={2} aria-hidden />
+                                    {t("inbox.client.staffFromPanel", { name: `${m.sentBy!.firstName} ${m.sentBy!.lastName}`.trim() })}
+                                  </span>
+                                ) : activeThread.channel === "WHATSAPP" && (autoKind || isBotReply) ? (
+                                  <span className={styles.msgLabel}>
+                                    {autoKind ? (
+                                      <Clock size={13} strokeWidth={2} aria-hidden />
+                                    ) : (
+                                      <Bot size={13} strokeWidth={2} aria-hidden />
+                                    )}
+                                    {autoLabel}
+                                  </span>
+                                ) : (
+                                  <span className={`${styles.msgLabel} ${styles.msgLabelPlain}`}>{autoLabel}</span>
+                                )
+                              )}
+                              <MediaBubble messageId={m.id} attachments={frame.attachments} />
+                              {textAndTime(
+                                <span className={styles.bubbleTime}>
+                                  {formatBubbleTime(m.sentAt)}
+                                  <DeliveryTick message={m} channel={activeThread.channel} t={t} />
+                                </span>,
+                              )}
                             </div>
                           );
-                        }
-                        if (m.direction === "IN") {
                           return (
-                            <div key={m.id} className={`${styles.msgGroup} ${styles.msgGroupIn}`}>
-                              <div className={`${styles.bubble} ${styles.bubbleIn}`}>
-                                {/* La foto / nota de voz / PDF va ENCIMA del texto, que
-                                    queda debajo como pie de foto. Sin adjuntos devuelve
-                                    null y la burbuja se ve igual que siempre. */}
-                                <MediaBubble messageId={m.id} attachments={m.attachments} />
-                                {m.body}
-                                <span className={styles.bubbleTime}>{formatBubbleTime(m.sentAt)}</span>
-                              </div>
+                            <div key={m.id} className={`${groupCls} ${styles.msgGroupOut}`}>
+                              {/* ws1-t11: la clínica califica al bot (👎 = «así debió ser»).
+                                  ws1-t9: los pulgares ya no van en un renglón propio bajo
+                                  la burbuja (rompían la agrupación): ValorarRespuesta abraza
+                                  la burbuja y los pone en una pastilla pegada a ella. */}
+                              {canRate ? (
+                                <ValorarRespuesta messageId={m.id} puedeEditar variante="burbuja" className={styles.bubbleRate}>
+                                  {bubbleEl}
+                                </ValorarRespuesta>
+                              ) : (
+                                bubbleEl
+                              )}
+                              {/* El motivo del fallo va FUERA de la burbuja: dentro
+                                  competiría con el texto del mensaje y en un hilo
+                                  largo se perdería. */}
+                              {activeThread.channel === "WHATSAPP" && m.deliveryStatus === "FAILED" && (
+                                <span className={styles.deliveryError}>
+                                  <AlertCircle size={12} strokeWidth={2.2} aria-hidden />
+                                  {describeDelivery(m, t)}
+                                </span>
+                              )}
                             </div>
                           );
-                        }
-                        // OUT: staff desde el panel (sentBy) vs automático (sin sentBy).
-                        // Dentro de los automáticos, los envíos de la plataforma
-                        // (recordatorios, reseñas, recetas…) traen su origen en el
-                        // externalId `sys:<kind>:…` y llevan etiqueta precisa; el
-                        // resto (respuestas del bot, echo del celular) queda con el
-                        // label genérico "DaleControl".
-                        const fromStaff = m.sentBy !== null;
-                        const autoKind = fromStaff ? null : parseSystemKind(m.externalId);
-                        const autoLabel = autoKind
-                          ? t(`inbox.client.autoLabel.${autoKind}`)
-                          : t("inbox.client.genericOutLabel");
-                        return (
-                          <div key={m.id} className={`${styles.msgGroup} ${styles.msgGroupOut}`}>
-                            <span className={styles.msgLabel}>
-                              {fromStaff ? (
-                                <>
-                                  <span className={styles.msgLabelIconStaff}>
-                                    <User size={11} strokeWidth={2.2} aria-hidden />
-                                  </span>
-                                  {t("inbox.client.staffFromPanel", { name: `${m.sentBy!.firstName} ${m.sentBy!.lastName}`.trim() })}
-                                </>
-                              ) : activeThread.channel === "WHATSAPP" ? (
-                                <>
-                                  <span className={styles.msgLabelIconBot}>
-                                    <Bot size={12} strokeWidth={2.2} aria-hidden />
-                                  </span>
-                                  {autoLabel}
-                                </>
-                              ) : (
-                                autoLabel
-                              )}
-                            </span>
-                            <div className={`${styles.bubble} ${fromStaff ? styles.bubbleStaff : styles.bubbleBot}`}>
-                              <MediaBubble messageId={m.id} attachments={m.attachments} />
-                              {m.body}
-                              <span className={styles.bubbleTime}>
-                                {formatBubbleTime(m.sentAt)}
-                                <DeliveryTick
-                                  message={m}
-                                  fromStaff={fromStaff}
-                                  channel={activeThread.channel}
-                                  t={t}
-                                />
-                              </span>
-                            </div>
-                            {/* El motivo del fallo va FUERA de la burbuja: dentro
-                                competiría con el texto del mensaje y en un hilo
-                                largo se perdería. */}
-                            {activeThread.channel === "WHATSAPP" && m.deliveryStatus === "FAILED" && (
-                              <span className={styles.deliveryError}>
-                                <AlertCircle size={12} strokeWidth={2.2} aria-hidden />
-                                {describeDelivery(m, t)}
-                              </span>
-                            )}
-                            {/* ws1-t11: la clínica califica al bot (👎 = «así debió ser»). */}
-                            {viewer.canTeachBot && activeThread.channel === "WHATSAPP" &&
-                              esRespuestaDelBot({ direction: m.direction, isInternal: m.isInternal, sentById: m.sentBy?.id ?? null, externalId: m.externalId }) && (
-                                <ValorarRespuesta messageId={m.id} puedeEditar />
-                              )}
-                          </div>
-                        );
-                      })}
+                        })}
+                      </div>
+                    ))
+                  )}
+                  {activeLiveEvents.map((ev) => (
+                    <div key={ev.id} className={styles.sysEvent}>
+                      <span className={styles.sysEventPill}>
+                        <Pause size={11} strokeWidth={2.2} aria-hidden />
+                        {ev.text} · {formatBubbleTime(ev.at)}
+                      </span>
                     </div>
-                  ))
-                )}
-                {activeLiveEvents.map((ev) => (
-                  <div key={ev.id} className={styles.sysEvent}>
-                    <span className={styles.sysEventPill}>
-                      <Pause size={11} strokeWidth={2.2} aria-hidden />
-                      {ev.text} · {formatBubbleTime(ev.at)}
-                    </span>
-                  </div>
-                ))}
-                {/* Respiro al final del hilo (el `gap` del contenedor). Era el
-                    ancla del scrollIntoView de antes; ahora se mueve el
-                    contenedor, pero el hueco se conserva. */}
-                <div aria-hidden />
+                  ))}
+                </div>
               </div>
               {hasNewBelow && (
                 <button
@@ -2598,69 +2806,60 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
               )}
             </div>
 
-            {/* Composer */}
+            {/* Caja de escribir: barra con la cápsula y el botón redondo. El aviso
+                de la ventana de 24 h ya no va aquí: está arriba, con el del bot. */}
             <div className={`${styles.composer} ${composerMode === "internal" ? styles.composerNote : ""}`}>
-              {windowInfo && composerMode === "reply" && (
-                windowInfo.open ? (
-                  <div className={styles.winStrip}>
-                    <span className={styles.pulseDot} aria-hidden />
-                    <span className={styles.winText}>{t("inbox.client.windowStripOpen")}</span>
-                    {windowInfo.closesAt && (
-                      <span className={styles.winCountdown}>{formatCloses(windowInfo.closesAt)}</span>
-                    )}
-                  </div>
-                ) : (
-                  <div className={`${styles.winStrip} ${styles.winStripClosed}`}>
-                    <span className={styles.redDot} aria-hidden />
-                    <span className={styles.winText}>{t("inbox.client.windowStripClosed")}</span>
-                  </div>
-                )
-              )}
-
-              <div className={styles.composerTabs}>
-                <button
-                  type="button"
-                  className={`${styles.composerTab} ${composerMode === "reply" ? styles.composerTabActive : ""}`}
-                  onClick={() => setComposerMode("reply")}
-                >
-                  <MessageCircle size={13} strokeWidth={2.2} aria-hidden />
-                  {t("inbox.client.tabReply")}
-                </button>
-                <button
-                  type="button"
-                  className={`${styles.composerTab} ${composerMode === "internal" ? styles.composerTabNoteActive : ""}`}
-                  onClick={() => setComposerMode("internal")}
-                >
-                  <Lock size={12} strokeWidth={2.2} aria-hidden />
-                  {t("inbox.client.tabInternalNote")}
-                </button>
+              <div className={styles.composerTop}>
+                <div className={styles.composerTabs}>
+                  <button
+                    type="button"
+                    className={`${styles.composerTab} ${composerMode === "reply" ? styles.composerTabActive : ""}`}
+                    onClick={() => setComposerMode("reply")}
+                    aria-pressed={composerMode === "reply"}
+                  >
+                    <MessageCircle size={14} strokeWidth={2} aria-hidden />
+                    {t("inbox.client.tabReply")}
+                  </button>
+                  <button
+                    type="button"
+                    className={`${styles.composerTab} ${composerMode === "internal" ? styles.composerTabNoteActive : ""}`}
+                    onClick={() => setComposerMode("internal")}
+                    aria-pressed={composerMode === "internal"}
+                  >
+                    <Lock size={13} strokeWidth={2.2} aria-hidden />
+                    {t("inbox.client.tabInternalNote")}
+                  </button>
+                </div>
                 {composerMode === "internal" && (
-                  <span className={styles.noteHint}>{t("inbox.client.noteHint")}</span>
+                  <span className={styles.noteHint}>
+                    <Lock size={12} strokeWidth={2.2} aria-hidden />
+                    {t("inbox.client.noteHint")}
+                  </span>
+                )}
+
+                {/* DENTRO de la ventana: los atajos de siempre. Son texto libre
+                    que se pega en el recuadro —ni pasan por Meta ni cuestan— y por
+                    eso ahora se llaman "atajos" y no "plantillas": confundirlos es
+                    lo que hacía creer que el Inbox ya mandaba plantillas. */}
+                {composerMode === "reply" && !windowClosed && (
+                  <div className={`${styles.tplRow} ${styles.tplRowShortcuts}`}>
+                    <span className={styles.tplLabel} title={t("inbox.client.tplShortcuts")}>
+                      <Zap size={13} strokeWidth={2} aria-hidden />
+                      <span className={styles.tplLabelText}>{t("inbox.client.tplShortcuts")}</span>
+                    </span>
+                    {(["tplConfirm", "tplLocation", "tplPostCare"] as const).map((k) => (
+                      <button
+                        key={k}
+                        type="button"
+                        className={styles.tplChip}
+                        onClick={() => insertTemplate(t(`inbox.client.${k}Text`))}
+                      >
+                        {t(`inbox.client.${k}Label`)}
+                      </button>
+                    ))}
+                  </div>
                 )}
               </div>
-
-              {/* DENTRO de la ventana: los atajos de siempre. Son texto libre
-                  que se pega en el recuadro —ni pasan por Meta ni cuestan— y por
-                  eso ahora se llaman "atajos" y no "plantillas": confundirlos es
-                  lo que hacía creer que el Inbox ya mandaba plantillas. */}
-              {composerMode === "reply" && !windowClosed && (
-                <div className={styles.tplRow}>
-                  <span className={styles.tplLabel}>
-                    <Zap size={12} strokeWidth={2.2} aria-hidden />
-                    <span>{t("inbox.client.tplShortcuts")}</span>
-                  </span>
-                  {(["tplConfirm", "tplLocation", "tplPostCare"] as const).map((k) => (
-                    <button
-                      key={k}
-                      type="button"
-                      className={styles.tplChip}
-                      onClick={() => insertTemplate(t(`inbox.client.${k}Text`))}
-                    >
-                      {t(`inbox.client.${k}Label`)}
-                    </button>
-                  ))}
-                </div>
-              )}
 
               {/* FUERA de la ventana: las plantillas aprobadas de Meta, que es lo
                   único que WhatsApp entrega a estas alturas. Aquí SÍ están
@@ -2748,68 +2947,71 @@ export function InboxClient({ viewer, pulido = false }: { viewer: Viewer; pulido
               )}
 
               <div className={styles.composerMain}>
-                <div className={styles.textareaWrap}>
-                  <textarea
-                    ref={composerRef}
-                    className={styles.textarea}
-                    rows={2}
-                    placeholder={
-                      composerMode === "internal"
-                        ? t("inbox.client.placeholderInternalNote")
-                        : activePatient
-                        ? t("inbox.client.placeholderReplyFor", { name: activePatient.firstName })
-                        : t("inbox.client.placeholderReply")
-                    }
-                    value={composerText}
-                    onChange={(e) => setComposerText(e.target.value)}
-                    onKeyDown={handleKey}
-                    disabled={sending || (composerMode === "reply" && windowClosed)}
+                <div className={styles.capsule}>
+                  {/* ws1-t11 — el clip: elegir/arrastrar/pegar, vista previa y envío viven en
+                      MediaAttach; aquí solo se le da el sitio y la clase del botón de la
+                      cápsula. Apagado (ventana cerrada, nota interna, canal sin archivos,
+                      sin permiso) dice por qué al pasar el cursor. Los otros adornos
+                      apagados (emoji, audio, agendar, mencionar) se quitaron: no hacían nada. */}
+                  <MediaAttach
+                    threadId={activeThread.id}
+                    channel={activeThread.channel}
+                    windowOpen={!windowClosed}
+                    canSend={canSend}
+                    mode={composerMode === "internal" ? "internal" : "reply"}
+                    patientName={activePatient?.firstName}
+                    caption={composerText}
+                    className={styles.composerIconBtn}
+                    onSent={onAttachmentSent}
                   />
+                  <div className={styles.textareaWrap}>
+                    <textarea
+                      ref={composerRef}
+                      className={styles.textarea}
+                      rows={1}
+                      placeholder={
+                        composerMode === "internal"
+                          ? t("inbox.client.placeholderInternalNote")
+                          : activePatient
+                          ? t("inbox.client.placeholderReplyFor", { name: activePatient.firstName })
+                          : t("inbox.client.placeholderReply")
+                      }
+                      aria-label={
+                        composerMode === "internal"
+                          ? t("inbox.client.placeholderInternalNote")
+                          : t("inbox.client.placeholderReply")
+                      }
+                      value={composerText}
+                      onChange={(e) => setComposerText(e.target.value)}
+                      onKeyDown={handleKey}
+                      disabled={sending || (composerMode === "reply" && windowClosed)}
+                    />
+                  </div>
                 </div>
-                <div className={styles.composerIcons}>
-                  <button type="button" className={styles.composerIconBtn} disabled title={t("inbox.client.comingSoon")} aria-label={t("inbox.client.attachFile")}>
-                    <Paperclip size={16} strokeWidth={2} aria-hidden />
-                  </button>
-                  {composerMode === "reply" ? (
-                    <>
-                      <button type="button" className={styles.composerIconBtn} disabled title={t("inbox.client.comingSoon")} aria-label={t("inbox.client.insertEmoji")}>
-                        <Smile size={16} strokeWidth={2} aria-hidden />
-                      </button>
-                      <button type="button" className={styles.composerIconBtn} disabled title={t("inbox.client.comingSoon")} aria-label={t("inbox.client.recordAudio")}>
-                        <Mic size={16} strokeWidth={2} aria-hidden />
-                      </button>
-                      <button type="button" className={styles.composerIconBtn} disabled title={t("inbox.client.comingSoon")} aria-label={t("inbox.client.scheduleAppointment")}>
-                        <CalendarPlus size={16} strokeWidth={2} aria-hidden />
-                      </button>
-                    </>
+                <button
+                  type="button"
+                  className={`${styles.sendBtn} ${composerMode === "internal" ? styles.sendBtnNote : ""}`}
+                  onClick={sendReply}
+                  disabled={!composerText.trim() || replyDisabled}
+                  title={
+                    composerMode === "internal"
+                      ? t("inbox.client.saveNote")
+                      : `${t("common.send")} · ${t("inbox.client.enterToSend")}`
+                  }
+                >
+                  {composerMode === "internal" ? (
+                    <Lock size={18} strokeWidth={2} aria-hidden />
                   ) : (
-                    <button type="button" className={styles.mentionBtn} disabled title={t("inbox.client.comingSoon")}>
-                      @ {t("inbox.client.mentionTeam")}
-                    </button>
+                    <Send size={19} strokeWidth={1.9} aria-hidden />
                   )}
-                </div>
-                <div className={styles.sendZone}>
-                  <span className={styles.sendHint}>{t("inbox.client.enterToSend")}</span>
-                  <button
-                    type="button"
-                    className={`${styles.sendBtn} ${composerMode === "internal" ? styles.sendBtnNote : ""}`}
-                    onClick={sendReply}
-                    disabled={!composerText.trim() || replyDisabled}
-                  >
-                    {composerMode === "internal" ? (
-                      <Lock size={13} strokeWidth={2.2} aria-hidden />
-                    ) : (
-                      <Send size={14} strokeWidth={2} aria-hidden />
-                    )}
-                    <span className={styles.sendLabel}>
-                      {sending
-                        ? t("inbox.client.sending")
-                        : composerMode === "internal"
-                        ? t("inbox.client.saveNote")
-                        : t("common.send")}
-                    </span>
-                  </button>
-                </div>
+                  <span className={styles.sendLabel}>
+                    {sending
+                      ? t("inbox.client.sending")
+                      : composerMode === "internal"
+                      ? t("inbox.client.saveNote")
+                      : t("common.send")}
+                  </span>
+                </button>
               </div>
             </div>
           </>

@@ -56,6 +56,8 @@ test("cada tipo de objeto registrado (CBCT ligero, GLB, miniatura, firma, compro
     SIGNATURE: "otros",
     LANDING: "otros",
     SUPPORT: "otros",
+    // ws1-t11: copia de lo que la clínica manda por WhatsApp desde el Inbox.
+    INBOX: "otros",
   };
   assert.deepEqual(Object.keys(esperado).sort(), [...KINDS_OBJETO_ALMACEN].sort());
   for (const k of KINDS_OBJETO_ALMACEN) {
@@ -152,6 +154,7 @@ const RUTAS_QUE_REGISTRAN: Array<[string, string]> = [
   ["src/lib/inventory/comprobante.server.ts", "RECEIPT"],
   ["src/app/api/support/attachments/route.ts", "SUPPORT"],
   ["src/app/api/import/assisted/route.ts", "SUPPORT"],
+  ["src/app/api/inbox/threads/[id]/attachments/send/route.ts", "INBOX"],
 ];
 
 test("cada ruta que sube algo sin columna de tamaño lo registra con su kind", () => {
@@ -172,6 +175,8 @@ const RUTAS_CON_CUOTA_ANTES_DE_SUBIR: Array<[string, RegExp]> = [
   ["src/app/api/ai-wallet/spei/topup/route.ts", /storageQuotaError[\s\S]*\.upload\(path/],
   ["src/app/api/support/attachments/route.ts", /storageQuotaError[\s\S]*\.upload\(path/],
   ["src/app/api/import/assisted/route.ts", /storageQuotaError[\s\S]*\.upload\(path/],
+  // ws1-t11: el clip del Inbox sube directo al bucket con URL firmada; la cuota va antes de firmar.
+  ["src/app/api/inbox/threads/[id]/attachments/sign/route.ts", /storageQuotaError[\s\S]*firmarSubidaDeAdjunto\(path/],
   ["src/lib/inventory/comprobante.server.ts", /storage-quota"\)[\s\S]*storageQuotaError[\s\S]*uploadFileToStorage\(path/],
   ["src/app/api/dental-labs/[labId]/ordenes/[orderId]/files/route.ts", /storageQuotaError[\s\S]*\.upload\(path/],
   ["src/app/api/paciente/documentos/subir/route.ts", /storageQuotaError[\s\S]*uploadFileToStorage\(storageKey/],

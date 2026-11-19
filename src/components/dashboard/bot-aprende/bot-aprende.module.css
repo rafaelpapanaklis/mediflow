@@ -238,6 +238,143 @@
   box-shadow: var(--m2-foco, 0 0 0 3px var(--brand-soft));
 }
 
+/* ── 👍 / 👎 en Mensajes: variante "burbuja" (ws1-t9) ──────────────────────
+   Nada de lo de arriba cambia: estas clases solo las usa ValorarRespuesta con
+   variante="burbuja". Los colores salen de los tokens del Inbox (--ib-*), que
+   llegan por herencia, con el token global de respaldo. */
+
+/* El componente abraza la burbuja: columna alineada a la derecha (las
+   respuestas del bot son salientes) con la burbuja arriba y, si se abre, el
+   recuadro de corrección debajo. */
+.valorarBurbuja {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  min-width: 0;
+}
+
+/* La burbuja y nada más: a ella se ancla la pastilla, así no se mueve de su
+   lado cuando el recuadro de corrección se abre debajo. */
+.anclaBurbuja {
+  position: relative;
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* La pastilla: a la izquierda de la burbuja, pegada a su borde inferior. No
+   ocupa sitio en el hilo. */
+.pulgaresBurbuja {
+  position: absolute;
+  right: calc(100% + 6px);
+  bottom: 3px;
+  display: inline-flex;
+  align-items: center;
+  padding: 1px;
+  border-radius: 999px;
+  background: var(--ib-sys-bg, var(--bg-elev));
+  box-shadow: var(--ib-shadow-sys, 0 1px 1px rgba(11, 20, 26, 0.1));
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+/* Ya votado, con la corrección abierta o guardando: se queda a la vista. */
+.pulgaresBurbuja[data-activo="true"],
+.pulgaresBurbuja:focus-within {
+  opacity: 1;
+}
+
+/* Sin ratón no hay «pasar por encima»: siempre visible. */
+@media (hover: none) {
+  .pulgaresBurbuja {
+    opacity: 1;
+  }
+}
+
+/* Pantalla táctil: el panel agranda todo botón a 36 px para el dedo
+   (globals.css, pointer: coarse) y eso se respeta. Para que siga viéndose
+   chica se le quita el fondo: quedan los dos pulgares solos, y el área que se
+   toca sigue siendo de 36 px. El hueco de 80 px que necesita a la izquierda se
+   lo deja .bubbleRate (inbox.module.css). */
+@media (pointer: coarse) {
+  .pulgaresBurbuja {
+    right: calc(100% + 2px);
+    bottom: 0;
+    padding: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+}
+
+.pulgarChico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ib-text-3, var(--text-3));
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+
+@media (hover: hover) {
+  .pulgarChico:hover:not(:disabled) {
+    background: var(--ib-hover-2, var(--bg-hover));
+    color: var(--ib-text-1, var(--text-1));
+  }
+}
+
+.pulgarChico:focus-visible {
+  outline: none;
+  box-shadow: var(--m2-foco, 0 0 0 3px var(--brand-soft));
+}
+
+.pulgarChico:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Votado: el pulgar relleno y en su color (el relleno lo pone el ícono). */
+.pulgarChicoBien,
+.pulgarChicoBien:hover:not(:disabled) {
+  color: var(--ib-wa, var(--success-strong));
+}
+
+.pulgarChicoMal,
+.pulgarChicoMal:hover:not(:disabled) {
+  color: var(--ib-red, var(--danger-strong));
+}
+
+/* «¿Cómo debió contestar?»: una tarjeta bajo la burbuja, sobre el tapiz. */
+.correccionBurbuja {
+  width: min(340px, 74vw);
+  margin-top: 6px;
+  padding: 10px;
+  border: 1px solid var(--ib-border-2, var(--border));
+  border-radius: 12px;
+  background: var(--ib-surface, var(--bg-elev));
+  box-shadow: var(--ib-shadow-sys, 0 1px 1px rgba(11, 20, 26, 0.1));
+  text-align: left;
+}
+
+/* El «gracias» y el error, legibles sobre el tapiz. */
+.notaBurbuja {
+  max-width: min(340px, 74vw);
+  margin: 4px 0 0;
+  padding: 4px 10px;
+  border-radius: 10px;
+  background: var(--ib-sys-bg, var(--bg-elev));
+  box-shadow: var(--ib-shadow-sys, 0 1px 1px rgba(11, 20, 26, 0.1));
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: left;
+}
+
 .rotulo .cuando {
   text-transform: none;
   letter-spacing: 0;

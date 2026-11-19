@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { describeIncoming } from "@/app/api/whatsapp/webhook/describe-incoming";
 import { prisma } from "@/lib/prisma";
 import { createHmac, timingSafeEqual } from "crypto";
 import { sendWhatsAppInteractive, sendWhatsAppMessage } from "@/lib/whatsapp";
@@ -132,101 +133,34 @@ const BOT_BUTTON_EXPIRED_MSG =
 /** Palabra que el clasificador de recordatorios entiende para cada botón. */
 const PALABRA_DE_BOTON = { confirm: "confirmar", cancel: "cancelar", reschedule: "reagendar" } as const;
 
-/** Adjunto entrante tal y como se guarda en `InboxMessage.attachments` (Json). */
-type IncomingAttachment = {
-  kind: "image" | "video" | "audio" | "document" | "sticker";
-  /** Media id de Meta; el binario se pide con él (api/whatsapp/media). */
-  mediaId: string;
-  mime?: string;
-  filename?: string;
-};
+// describeIncoming() (lo que se guarda cuando llega algo que no es texto) vive
+// en ./describe-incoming.ts: un route.ts no puede exportarla y hay que probarla.
 
 /**
- * Describe en una frase, para el Inbox, un mensaje entrante que NO es texto,
- * y extrae sus adjuntos (por media id: aquí no se descarga nada).
- *
- * Existe porque el webhook tiraba en silencio todo lo que no fuera `text`. El
- * objetivo es que nada vuelva a desaparecer: por eso un tipo desconocido NO
- * devuelve null sino una frase honesta ("el panel todavía no sabe mostrarlo").
- * Solo devuelve null para `text` (ese ya lo cubre rawText; si venía vacío no
- * hay nada que contar).
- *
- * Ubicación, contacto y reacción NO llevan adjunto: dos números o un nombre
- * pesan cero y el texto sirve tal cual.
+ * Nota interna «para ver este mensaje, ábrelo en el WhatsApp de tu celular».
+ * Es la nota interna de siempre del Inbox (`isInternal`): se guarda en el hilo
+ * y NUNCA sale a Meta, así que el paciente no la recibe. Una sola por mensaje:
+ * su externalId sale del wamid del mensaje que no se pudo ver, y el
+ * @@unique [threadId, externalId] descarta el reintento de Meta. El `sys:` la
+ * deja fuera del tope diario de respuestas del bot. Best-effort: una nota no
+ * puede tumbar el webhook.
  */
-function describeIncoming(msg: any): { body: string; attachments: IncomingAttachment[] | null } | null {
-  if (!msg || msg.type === "text") return null;
-
-  const media = (kind: IncomingAttachment["kind"], obj: any): IncomingAttachment[] | null => {
-    if (typeof obj?.id !== "string" || obj.id.length === 0) return null;
-    const att: IncomingAttachment = { kind, mediaId: obj.id };
-    if (typeof obj.mime_type === "string" && obj.mime_type) att.mime = obj.mime_type;
-    if (typeof obj.filename === "string" && obj.filename.trim()) att.filename = obj.filename.trim();
-    return [att];
-  };
-  // El pie de foto que escribió el paciente va detrás de la descripción.
-  const withCaption = (body: string, obj: any): string => {
-    const caption = typeof obj?.caption === "string" ? obj.caption.trim() : "";
-    return caption ? `${body} — ${caption}` : body;
-  };
-
-  switch (msg.type) {
-    case "image":
-      return { body: withCaption("📷 Te mandaron una foto", msg.image), attachments: media("image", msg.image) };
-    case "video":
-      return { body: withCaption("🎥 Te mandaron un video", msg.video), attachments: media("video", msg.video) };
-    case "audio":
-      return {
-        body: msg.audio?.voice === true ? "🎤 Te mandaron una nota de voz" : "🎵 Te mandaron un audio",
-        attachments: media("audio", msg.audio),
-      };
-    case "document": {
-      const filename = typeof msg.document?.filename === "string" ? msg.document.filename.trim() : "";
-      return {
-        body: withCaption(`📄 Te mandaron el archivo ${filename || "sin nombre"}`, msg.document),
-        attachments: media("document", msg.document),
-      };
-    }
-    case "sticker":
-      return { body: "Te mandaron una calcomanía", attachments: media("sticker", msg.sticker) };
-    case "location": {
-      const lat = Number(msg.location?.latitude);
-      const lng = Number(msg.location?.longitude);
-      let body = "📍 Te mandaron su ubicación";
-      if (Number.isFinite(lat) && Number.isFinite(lng)) body += `: https://maps.google.com/?q=${lat},${lng}`;
-      const place = [msg.location?.name, msg.location?.address]
-        .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
-        .map((v) => v.trim())
-        .join(", ");
-      if (place) body += ` — ${place}`;
-      return { body, attachments: null };
-    }
-    case "contacts": {
-      const contacts: any[] = Array.isArray(msg.contacts) ? msg.contacts : [];
-      const names = contacts
-        .map((c) => {
-          const name = typeof c?.name?.formatted_name === "string" ? c.name.formatted_name.trim() : "";
-          // El teléfono es lo que la clínica necesita del contacto: sin él la
-          // tarjeta no sirve de nada desde el panel.
-          const phone = typeof c?.phones?.[0]?.phone === "string" ? c.phones[0].phone.trim() : "";
-          return phone ? `${name || "sin nombre"} (${phone})` : name;
-        })
-        .filter((s) => s.length > 0);
-      return {
-        body: `👤 Te compartieron el contacto de ${names.length > 0 ? names.join(", ") : "alguien"}`,
-        attachments: null,
-      };
-    }
-    case "reaction": {
-      const emoji = typeof msg.reaction?.emoji === "string" ? msg.reaction.emoji.trim() : "";
-      // Emoji vacío = quitó la reacción que había puesto.
-      return { body: emoji ? `Reaccionó ${emoji} a un mensaje` : "Quitó su reacción a un mensaje", attachments: null };
-    }
-    default:
-      return {
-        body: "Te mandaron un mensaje que el panel todavía no sabe mostrar. Ábrelo en el WhatsApp del consultorio.",
-        attachments: null,
-      };
+async function anotarNoEntregado(args: { threadId: string; wamid: string | undefined; nota: string; despuesDe: Date }): Promise<void> {
+  try {
+    await prisma.inboxMessage.create({
+      data: {
+        threadId: args.threadId,
+        direction: "OUT",
+        body: args.nota,
+        isInternal: true,
+        // Un instante después del mensaje, para que quede justo debajo de él.
+        sentAt: new Date(args.despuesDe.getTime() + 1),
+        externalId: buildSystemExternalId("system", args.wamid ? `no-visible:${args.wamid}` : null),
+      },
+    });
+  } catch (err) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") return;
+    console.error("[whatsapp/webhook] no se pudo dejar la nota de mensaje no entregado:", err);
   }
 }
 
@@ -524,6 +458,18 @@ async function procesarMensajeEntrante(value: any, msg: any): Promise<void> {
   }
 
   if (incoming && !transcrita) {
+    // ── Lo que Meta avisa pero NO entrega (ws1-t11, decisión de Rafael) ──
+    // Primer mensaje a un número de la app WhatsApp Business, mensaje editado,
+    // foto de una sola vista, encuesta…: al paciente no se le contesta NADA
+    // (antes salía «Recibí tu archivo…» aunque no fuera un archivo), y al
+    // equipo se le deja una nota interna diciendo dónde verlo. Da igual que el
+    // bot esté activo o en pausa: la nota es para quien abre la conversación.
+    if (incoming.notaInterna !== undefined) {
+      if (incoming.notaInterna) {
+        await anotarNoEntregado({ threadId: thread.id, wamid: msg.id, nota: incoming.notaInterna, despuesDe: now });
+      }
+      return;
+    }
     // Si el bot sigue activo nadie más va a contestar de inmediato: se le
     // dice a la paciente que su archivo llegó (máximo uno por hora por hilo;
     // el dedupe lo hace sendOnceToThread). Sin esto manda su radiografía y

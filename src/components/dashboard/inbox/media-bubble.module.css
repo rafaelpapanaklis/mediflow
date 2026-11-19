@@ -1,0 +1,359 @@
+/* Contenido de adjuntos DENTRO de una burbuja del Inbox (media-bubble.tsx).
+   El marco de la burbuja (fondo, colita, hora, palomitas) vive en
+   inbox.module.css y no se toca desde aquí.
+
+   Para verse bien sobre cualquier burbuja (blanca, de color claro o de color
+   lleno con letra blanca) los grises de estas piezas NO son fijos: salen del
+   color de letra de la burbuja con color-mix. Lo que sí es fijo usa los tokens
+   del Inbox (--ib-*), con el token global de respaldo. */
+
+.stack {
+  --mb-tint: color-mix(in srgb, currentColor 6%, transparent);
+  --mb-tint-2: color-mix(in srgb, currentColor 11%, transparent);
+  --mb-line: color-mix(in srgb, currentColor 16%, transparent);
+  --mb-dash: color-mix(in srgb, currentColor 30%, transparent);
+  --mb-soft: color-mix(in srgb, currentColor 66%, transparent);
+  --mb-surface: var(--ib-surface, var(--bg-elev, #fff));
+  --mb-ink: var(--ib-text-2, var(--text-2, #3f3f46));
+  --mb-dark: #1b2025;
+
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  max-width: 100%;
+  margin-bottom: 4px;
+}
+.pieceWrap { max-width: 100%; min-width: 0; }
+
+/* ── Foto ── */
+.photo {
+  position: relative;
+  display: block;
+  width: 280px;
+  max-width: 100%;
+  aspect-ratio: 4 / 3;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--mb-tint-2);
+  cursor: zoom-in;
+}
+.photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity var(--dur-2, 250ms) ease-out;
+}
+.photo[data-loaded="true"] img { opacity: 1; }
+/* Mientras carga: una franja que cruza el recuadro reservado. */
+.photo[data-loaded="false"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, var(--mb-tint-2) 50%, transparent 70%);
+  background-size: 220% 100%;
+  animation: mbShimmer 1.3s linear infinite;
+}
+@keyframes mbShimmer {
+  from { background-position: 120% 0; }
+  to { background-position: -100% 0; }
+}
+.photo:focus-visible,
+.videoTile:focus-visible,
+.play:focus-visible,
+.docBtn:focus-visible,
+.docIconBtn:focus-visible,
+.retry:focus-visible { outline: none; box-shadow: var(--ring, 0 0 0 3px rgba(124, 58, 237, 0.35)); }
+
+.sticker {
+  width: 128px;
+  aspect-ratio: 1;
+  border-radius: 4px;
+  background: transparent;
+}
+.sticker img { object-fit: contain; }
+
+/* ── Video: recuadro con play; se reproduce en el visor ── */
+.videoTile {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 280px;
+  max-width: 100%;
+  aspect-ratio: 16 / 9;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: var(--mb-dark);
+  color: #fff;
+  cursor: pointer;
+}
+.videoPlay {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  padding-left: 3px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.18);
+  transition: background var(--dur-1, 150ms) var(--ease, ease);
+}
+.videoTile:hover .videoPlay { background: rgba(255, 255, 255, 0.3); }
+.videoLabel {
+  position: absolute;
+  left: 9px;
+  bottom: 7px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+/* ── Audio: play, barra y tiempo ── */
+.audio {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 270px;
+  max-width: 100%;
+  padding: 3px 2px 0;
+}
+.play {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--mb-tint-2);
+  color: inherit;
+  cursor: pointer;
+  transition: background var(--dur-1, 150ms) var(--ease, ease);
+}
+.play:hover { background: var(--mb-line); }
+.playGlyph { margin-left: 2px; }
+.wave {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  border-radius: 4px;
+}
+.wave:focus-within { box-shadow: var(--ring, 0 0 0 3px rgba(124, 58, 237, 0.35)); }
+/* La silueta es la del mockup aprobado: es adorno, no la onda real del audio
+   (sacarla obligaría a bajar el archivo entero antes de que nadie pulse play).
+   Lo que sí es verdad es cuánto se ha escuchado: la parte llena. */
+.waveBase,
+.waveFill {
+  position: absolute;
+  inset: 0;
+  clip-path: polygon(0 40%, 6% 25%, 12% 35%, 18% 10%, 25% 30%, 32% 0, 40% 28%, 47% 15%, 55% 38%, 62% 8%, 70% 30%, 78% 20%, 85% 40%, 92% 30%, 100% 42%, 100% 58%, 92% 70%, 85% 60%, 78% 80%, 70% 70%, 62% 92%, 55% 62%, 47% 85%, 40% 72%, 32% 100%, 25% 70%, 18% 90%, 12% 65%, 6% 75%, 0 60%);
+  -webkit-mask: repeating-linear-gradient(90deg, #000 0 2px, transparent 2px 5px);
+  mask: repeating-linear-gradient(90deg, #000 0 2px, transparent 2px 5px);
+}
+.waveBase { background: color-mix(in srgb, currentColor 34%, transparent); }
+.waveFill {
+  background: currentColor;
+  -webkit-mask:
+    repeating-linear-gradient(90deg, #000 0 2px, transparent 2px 5px),
+    linear-gradient(90deg, #000 var(--mb-progress, 0%), transparent var(--mb-progress, 0%));
+  -webkit-mask-composite: source-in;
+  mask:
+    repeating-linear-gradient(90deg, #000 0 2px, transparent 2px 5px),
+    linear-gradient(90deg, #000 var(--mb-progress, 0%), transparent var(--mb-progress, 0%));
+  mask-composite: intersect;
+}
+/* El control real para adelantar: invisible, encima de la barra, con teclado. */
+.seek {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.seek:disabled { cursor: default; }
+.dur {
+  flex: none;
+  min-width: 34px;
+  font-size: 12px;
+  color: var(--mb-soft);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ── Documento ── */
+.doc {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 360px;
+  max-width: 100%;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--mb-tint);
+}
+.docIcon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 40px;
+  border: 1px solid var(--mb-line);
+  border-radius: 5px;
+  background: var(--mb-surface);
+  color: var(--ib-text-3, var(--text-3, #71717a));
+}
+.docIcon[data-flavor="pdf"] { color: var(--ib-red, #dc2626); }
+.docIcon[data-flavor="word"] { color: var(--ib-read, #1d4ed8); }
+.docIcon[data-flavor="sheet"] { color: var(--ib-green, #15803d); }
+.docIcon[data-flavor="slides"] { color: var(--ib-amber, #b45309); }
+.docIcon[data-flavor="model3d"] { color: var(--ib-teal, #0d9488); }
+.docInfo { flex: 1; min-width: 0; }
+.docInfo b {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.docInfo small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--mb-soft);
+}
+.docActions { display: flex; align-items: center; gap: 4px; flex: none; }
+.docBtn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--mb-line);
+  border-radius: 999px;
+  background: var(--mb-surface);
+  color: var(--mb-ink);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.docIconBtn {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  color: inherit;
+  opacity: 0.75;
+  text-decoration: none;
+}
+.docBtn:hover { border-color: var(--mb-dash); }
+.docIconBtn:hover { background: var(--mb-tint-2); opacity: 1; }
+
+/* ── Avisos: caducó, falló, desconectado ── */
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  width: 300px;
+  max-width: 100%;
+  padding: 8px 11px 9px 10px;
+  border: 1px dashed var(--mb-dash);
+  border-radius: 6px;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.noticeIcon { flex: none; margin-top: 1px; opacity: 0.8; }
+.noticeText { min-width: 0; }
+.noticeText b { display: block; font-size: 13px; font-weight: 600; }
+.noticeText span { display: block; color: var(--mb-soft); }
+.retry {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  margin-top: 6px;
+  padding: 0 10px;
+  border: 1px solid var(--mb-line);
+  border-radius: 999px;
+  background: var(--mb-surface);
+  color: var(--mb-ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+/* El mismo aviso dentro del visor (fondo oscuro, fuera de la burbuja). */
+.noticeDark {
+  --mb-dash: rgba(255, 255, 255, 0.4);
+  --mb-soft: rgba(255, 255, 255, 0.74);
+  --mb-line: rgba(255, 255, 255, 0.3);
+  --mb-surface: #fff;
+  --mb-ink: #18181b;
+  width: 340px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  color: #fff;
+  font-size: 13.5px;
+}
+.noticeDark .noticeText b { font-size: 14.5px; }
+.noticeDark .retry { height: 32px; margin-top: 10px; padding: 0 14px; font-size: 13px; }
+
+/* ── Llegó, pero WhatsApp no entregó el contenido ── */
+.unsupported {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--mb-soft);
+}
+
+/* ── Celular (mismas medidas que el mockup a 390) ── */
+@media (max-width: 720px) {
+  .photo, .videoTile { width: 236px; }
+  .sticker { width: 120px; }
+  .audio { width: 236px; }
+  .doc { width: 270px; }
+  /* En el celular el nombre manda: puede ocupar dos renglones y «Descargar»
+     se queda en su ícono (el nombre accesible lo sigue diciendo). */
+  .docInfo b {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.25;
+  }
+  .docBtnDownload { width: 32px; padding: 0; justify-content: center; }
+  .docBtnDownload span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .play { width: 38px; height: 38px; }
+  .docBtn { height: 32px; }
+  .docIconBtn { width: 32px; height: 32px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .photo img { transition: none; }
+  .photo[data-loaded="false"]::after { animation: none; }
+}

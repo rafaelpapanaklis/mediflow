@@ -52,6 +52,8 @@ export const KINDS_OBJETO_ALMACEN = [
   "RECEIPT",
   "LANDING",
   "SUPPORT",
+  // Copia de lo que la clínica manda por WhatsApp desde el Inbox (ws1-t11). Cae en «otros».
+  "INBOX",
 ] as const;
 export type KindObjetoAlmacen = (typeof KINDS_OBJETO_ALMACEN)[number];
 
