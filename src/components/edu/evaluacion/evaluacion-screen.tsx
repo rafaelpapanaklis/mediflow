@@ -3,7 +3,6 @@
 import { useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { X } from "lucide-react";
 import { EduPersonaLink } from "@/components/edu/persona/persona-link";
 import {
   EDU_ATRASO_DESCRIPTIONS,
@@ -167,6 +166,28 @@ export function EduEvaluacionScreen({
     sinCalcular: medibles.filter((r) => r.estado === null).length,
   };
 
+  /**
+   * Diseño A · cada contador es además el ATAJO a su filtro: tocarlo deja en
+   * la lista solo a los que van así, y volver a tocarlo lo quita. Es el
+   * mismo filtro «Cómo va» de la barra (mismo parámetro, misma URL), no uno
+   * nuevo. «Fuera de la cuenta» no filtra: no es un semáforo.
+   */
+  function kpi(valor: string, rotulo: string, n: number, tono: string, nota: string | null) {
+    const puesto = filters.semaforo === valor;
+    return (
+      <button
+        type="button"
+        className={`edu-kpi edu-ev-kpi ${tono}`}
+        aria-pressed={puesto}
+        onClick={() => aplicar({ semaforo: puesto ? "" : valor })}
+      >
+        <span className="edu-kpi__label">{rotulo}</span>
+        <span className="edu-kpi__value">{n}</span>
+        {nota && <span className="edu-kpi__note">{nota}</span>}
+      </button>
+    );
+  }
+
   if (rows.length === 0 && !hayFiltros) {
     return (
       <div className="edu-empty">
@@ -187,32 +208,20 @@ export function EduEvaluacionScreen({
   return (
     <>
       {!esAlumno && rows.length > 0 && (
-        <div className="edu-kpis">
-          <div className="edu-kpi">
-            <span className="edu-kpi__label">Atrasados</span>
-            <span className="edu-kpi__value">{cuenta.atrasados}</span>
-            <span className="edu-kpi__note">Van muy por debajo de lo esperado.</span>
-          </div>
-          <div className="edu-kpi">
-            <span className="edu-kpi__label">Vigilar</span>
-            <span className="edu-kpi__value">{cuenta.vigilar}</span>
-            <span className="edu-kpi__note">Alcanzan si no se descuidan.</span>
-          </div>
-          <div className="edu-kpi">
-            <span className="edu-kpi__label">Al día</span>
-            <span className="edu-kpi__value">{cuenta.alDia}</span>
-          </div>
-          {cuenta.sinCalcular > 0 && (
-            <div className="edu-kpi">
-              <span className="edu-kpi__label">Sin calcular</span>
-              <span className="edu-kpi__value">{cuenta.sinCalcular}</span>
-              <span className="edu-kpi__note">
-                A su generación le faltan fechas. Captúralas en Especialidades y generaciones.
-              </span>
-            </div>
-          )}
+        <div className="edu-kpis edu-ev-kpis">
+          {kpi("ATRASADO", "Atrasados", cuenta.atrasados, "edu-ev-kpi--danger", "Van muy por debajo de lo esperado.")}
+          {kpi("VIGILAR", "Vigilar", cuenta.vigilar, "edu-ev-kpi--warn", "Alcanzan si no se descuidan.")}
+          {kpi("AL_DIA", "Al día", cuenta.alDia, "edu-ev-kpi--ok", null)}
+          {cuenta.sinCalcular > 0 &&
+            kpi(
+              "SIN_CALCULAR",
+              "Sin calcular",
+              cuenta.sinCalcular,
+              "edu-ev-kpi--muted",
+              "A su generación le faltan fechas. Captúralas en Especialidades y generaciones.",
+            )}
           {noMedibles > 0 && (
-            <div className="edu-kpi">
+            <div className="edu-kpi edu-ev-kpi edu-ev-kpi--muted">
               <span className="edu-kpi__label">Fuera de la cuenta</span>
               <span className="edu-kpi__value">{noMedibles}</span>
               <span className="edu-kpi__note">
@@ -311,12 +320,11 @@ export function EduEvaluacionScreen({
           {hayFiltros && (
             <button
               type="button"
-              className="edu-btn edu-btn--ghost edu-btn--sm"
+              className="edu-btn edu-btn--quiet edu-btn--sm"
               onClick={() =>
                 startNav(() => router.replace("/instituto/evaluacion", { scroll: false }))
               }
             >
-              <X size={15} />
               Limpiar
             </button>
           )}
@@ -406,14 +414,14 @@ export function EduEvaluacionScreen({
               <span>Especialidad</span>
               <span>Cómo va</span>
               <span>Avance</span>
-              <span>Horas</span>
-              <span>Promedio</span>
+              <span className="edu-rowhead__num">Horas</span>
+              <span className="edu-rowhead__num">Promedio</span>
               <span />
             </div>
 
             {rows.map((r) => (
               <div key={r.studentId} className="edu-row">
-                <div className="edu-cell edu-cell--wide">
+                <div className="edu-cell edu-cell--l-pri">
                   <span className="edu-cell__label">Estudiante</span>
                   <span className="edu-cell__value edu-cell__value--strong">
                     <EduPersonaLink kind="estudiante" id={r.studentId}>
@@ -426,13 +434,13 @@ export function EduEvaluacionScreen({
                   </span>
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-oculta">
                   <span className="edu-cell__label">Especialidad</span>
                   <span className="edu-cell__value">{r.programName}</span>
                   <span className="edu-cell__sub">{r.cohortName}</span>
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-etq">
                   <span className="edu-cell__label">Cómo va</span>
                   {r.estado ? (
                     <span
@@ -446,10 +454,29 @@ export function EduEvaluacionScreen({
                   )}
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-linea edu-ev-avance">
                   <span className="edu-cell__label">Avance</span>
-                  <span className="edu-cell__value">
-                    {r.hechos} de {r.totales}
+                  <span className="edu-ev-avance__fila">
+                    <span className="edu-progreso edu-ev-avance__barra" role="presentation">
+                      <span
+                        className="edu-progreso__bar"
+                        style={{
+                          width: `${r.totales > 0 ? Math.min(100, (r.hechos / r.totales) * 100) : 0}%`,
+                        }}
+                      />
+                      {r.fraccion !== null && r.totales > 0 && r.esperados > 0 && (
+                        // La marca de lo ESPERADO a esta altura del ciclo: la
+                        // misma que lleva cada requisito en la bitácora.
+                        <span
+                          className="edu-progreso__meta"
+                          style={{ left: `${Math.min(100, (r.esperados / r.totales) * 100)}%` }}
+                          aria-hidden="true"
+                        />
+                      )}
+                    </span>
+                    <span className="edu-cell__value edu-ev-avance__n">
+                      {r.hechos} de {r.totales}
+                    </span>
                   </span>
                   {r.fraccion !== null && (
                     <span className="edu-cell__sub">
@@ -458,12 +485,12 @@ export function EduEvaluacionScreen({
                   )}
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--num">
                   <span className="edu-cell__label">Horas clínicas</span>
                   <span className="edu-cell__value">{r.hoursLabel}</span>
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--num">
                   <span className="edu-cell__label">Promedio</span>
                   <span className="edu-cell__value">
                     {r.averageLabel ? `${r.averageLabel} / ${r.averageScaleMax}` : "—"}
@@ -478,14 +505,14 @@ export function EduEvaluacionScreen({
                 {/* 🔴 EL PORQUÉ, en la misma tarjeta y siempre visible. Un
                     tooltip o un "ver detalle" lo dejaría sin leer justo
                     cuando hace falta: al hablar con el alumno. */}
-                <div className="edu-cell edu-cell--wide">
+                <div className="edu-cell edu-cell--wide edu-ev-porque">
                   <p className="edu-motivo">{r.motivo}</p>
                 </div>
 
                 <div className="edu-cell__actions">
                   <Link
                     href={`/instituto/evaluacion/${r.studentId}`}
-                    className="edu-btn edu-btn--ghost edu-btn--sm"
+                    className="edu-btn edu-btn--quiet edu-btn--sm"
                   >
                     Ver bitácora
                   </Link>

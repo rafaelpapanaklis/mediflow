@@ -19,3 +19,1146 @@
      repiten también esas variantes: una regla suelta de esta hoja les gana
      a todas.
    ═══════════════════════════════════════════════════════════════════════ */
+
+/* ═══════════════════════════════════════════════════════════════════════
+   1 · EL TURNO  (Mi agenda y Valoración)
+
+   Una cita es UNA tarjeta con tres zonas: cuándo (hora grande y sillón),
+   quién y en qué va, y —solo si hay algo que marcar— los botones. En el
+   teléfono las tres se apilan y los botones ocupan el ancho; a partir de
+   620 px de LISTA (no de ventana: se mide `.edu-slot-lista`) pasan a tres
+   columnas.
+
+   El color no dice el tipo ni el estado: eso lo dicen la etiqueta y su
+   punto. El único filo es el de la cita que está en el sillón AHORA.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+.edu-slot-lista {
+  container-type: inline-size;
+  container-name: edu-slots;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.edu-slot {
+  --edu-slot-borde: var(--edu-line);
+  --edu-slot-fondo: var(--edu-surface);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  padding: 14px;
+  background: var(--edu-slot-fondo);
+  border: 1px solid var(--edu-slot-borde);
+  border-left: 1px solid var(--edu-slot-borde);
+  border-radius: var(--edu-radius);
+  cursor: default;
+}
+
+/* La tarjeta ya no es un botón: no cambia al pasar el ratón. */
+.edu-slot:hover {
+  background: var(--edu-slot-fondo);
+  border-color: var(--edu-slot-borde);
+  border-left-color: var(--edu-slot-borde);
+}
+
+/* La que está en el sillón ahora. */
+.edu-slot--ahora {
+  --edu-slot-borde: var(--edu-500);
+  box-shadow: inset 3px 0 0 var(--edu-600);
+}
+
+/* Terminada: sigue ahí, en segundo plano. */
+.edu-slot--done {
+  --edu-slot-fondo: var(--edu-surface-2);
+  border-left-color: var(--edu-slot-borde);
+}
+
+/* Cancelada o «no llegó»: pasó, pero ya no es trabajo de nadie. */
+.edu-slot--off {
+  --edu-slot-fondo: transparent;
+  --edu-slot-borde: var(--edu-line-strong);
+  border-left-color: var(--edu-slot-borde);
+  border-style: dashed;
+  background: var(--edu-slot-fondo);
+  opacity: 1;
+}
+
+.edu-slot__cuando {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 10px;
+  min-width: 0;
+}
+
+.edu-slot__time {
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  color: var(--edu-text-1);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.edu-slot__sillon {
+  font-size: 13px;
+  color: var(--edu-text-3);
+}
+
+/* «vie 20 nov» → «Vie 20 nov»: solo la primera letra, no cada palabra. */
+.edu-slot__dia {
+  display: inline-block;
+}
+
+.edu-slot__dia::first-letter {
+  text-transform: uppercase;
+}
+
+.edu-slot__cuerpo {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.edu-slot__name {
+  font-size: 15.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--edu-text-1);
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+
+.edu-slot__meta {
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--edu-text-2);
+  overflow-wrap: anywhere;
+}
+
+/* La nota de la cita: lo que hay que saber antes de sentar al paciente. */
+.edu-slot__nota {
+  margin-top: 6px;
+  padding-left: 10px;
+  border-left: 2px solid var(--edu-line-strong);
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--edu-text-2);
+  overflow-wrap: anywhere;
+}
+
+.edu-slot__tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 8px;
+}
+
+/* Los botones de estado. En el teléfono, a lo ancho: el primero (lo que
+   sigue) entero y el otro camino debajo. */
+.edu-slot__acc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.edu-slot__acc > .edu-btn {
+  flex: 1 1 auto;
+}
+
+.edu-slot__acc > .edu-btn:first-child {
+  flex: 1 1 100%;
+}
+
+.edu-slot--done .edu-slot__time,
+.edu-slot--done .edu-slot__name {
+  font-weight: 550;
+  color: var(--edu-text-2);
+}
+
+.edu-slot--off .edu-slot__time,
+.edu-slot--off .edu-slot__name {
+  font-weight: 500;
+  color: var(--edu-text-3);
+}
+
+.edu-slot--off .edu-slot__meta,
+.edu-slot--off .edu-slot__nota {
+  color: var(--edu-text-3);
+}
+
+/* 112 (cuándo) + 18 + contenido + 18 + 148 (botones) + 2 × 18 de relleno:
+   con menos de 620 px el contenido se queda en menos de 290 y los nombres
+   largos parten en tres renglones. */
+@container edu-slots (min-width: 620px) {
+  .edu-slot {
+    grid-template-columns: 112px minmax(0, 1fr) auto;
+    gap: 6px 18px;
+    padding: 16px 18px;
+  }
+
+  .edu-slot__cuando {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: flex-start;
+    gap: 0;
+  }
+
+  .edu-slot__acc {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    min-width: 148px;
+    margin-top: 0;
+  }
+
+  .edu-slot__acc > .edu-btn,
+  .edu-slot__acc > .edu-btn:first-child {
+    flex: none;
+  }
+}
+
+/* El día que se está viendo, bajo el título: «Viernes 20 de noviembre». */
+.edu-slot-dia {
+  margin: 0;
+  font-size: 14px;
+  color: var(--edu-text-2);
+}
+
+.edu-slot-dia::first-letter {
+  text-transform: uppercase;
+}
+
+/* Los renglones del aviso de bloqueos (uno por cierre) y su pie. */
+.edu-slot-aviso__linea {
+  margin: 0;
+}
+
+.edu-slot-aviso__pie {
+  margin: 6px 0 0;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   2 · MI AGENDA · LA SEMANA
+
+   Los siete días en UNA columna, cada uno con su título y sus citas como
+   renglones de una misma caja. Sin rejilla de dos columnas: en la semana
+   se lee de arriba abajo, como un calendario de bolsillo.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* Hoy | Semana son ENLACES dentro del segmentado (se puede compartir «mi
+   semana»): un <a> necesita caja para respetar el alto de la pieza. */
+.edu-semana__vista > .edu-seg__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+
+@media (max-width: 719.98px) {
+  .edu-semana__vista > .edu-seg__btn {
+    flex: 1;
+  }
+}
+
+.edu-semana__nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (max-width: 719.98px) {
+  .edu-semana__nav > .edu-btn {
+    flex: 1 1 auto;
+  }
+}
+
+.edu-semana {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+}
+
+@media (min-width: 900px) {
+  .edu-semana {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.edu-semana__dia {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+
+.edu-semana__dia--hoy {
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.edu-semana__titulo {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--edu-text-1);
+}
+
+.edu-semana__dia--hoy > .edu-semana__titulo {
+  font-weight: 650;
+}
+
+.edu-semana__fecha {
+  display: inline-block;
+}
+
+.edu-semana__fecha::first-letter {
+  text-transform: uppercase;
+}
+
+.edu-semana__sin {
+  margin: 0;
+  font-size: 14px;
+  color: var(--edu-text-3);
+}
+
+/* En la semana las citas de un día son renglones de UNA caja. */
+.edu-semana .edu-slot-lista {
+  gap: 0;
+  background: var(--edu-surface);
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+}
+
+.edu-semana .edu-slot {
+  border: 0;
+  border-bottom: 1px solid var(--edu-line);
+  border-radius: 0;
+  background: none;
+}
+
+.edu-semana .edu-slot:last-child {
+  border-bottom: 0;
+}
+
+.edu-semana .edu-slot__time {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   3 · LA TARJETA DE AUTORIZACIÓN  (.edu-auth-card)
+
+   La usa la bandeja y la heredan plan, casos y recetas (lote 4), caja
+   (lote 6) y datos fiscales (lote 7).
+
+   Forma: a la izquierda lo que se LEE (etapa y espera → qué se propone →
+   de quién → el detalle en dos columnas → el enlace al expediente) y a la
+   derecha lo que se DECIDE, en columna: un botón que autoriza, «Pedir
+   cambios» con borde y «Rechazar» en texto. En angosto las decisiones
+   bajan y ocupan el ancho.
+
+   El ancho se mide en la caja que la contiene, que tiene que declarar
+   `container-name: edu-auth` (ya lo hace `.edu-auth-grupo`). Sin esa caja
+   la tarjeta se queda en la forma apilada, que nunca se rompe.
+
+   Suelta es una tarjeta con su línea; dentro de un grupo es un renglón.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+.edu-auth-grupo {
+  container-type: inline-size;
+  container-name: edu-auth;
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+  background: var(--edu-surface);
+  box-shadow: none;
+  overflow: hidden;
+}
+
+.edu-auth-grupo__head {
+  gap: 10px 16px;
+  padding: 12px 18px;
+  background: var(--edu-surface-2);
+  border-bottom: 1px solid var(--edu-line);
+}
+
+.edu-auth-grupo__quien {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.edu-auth-grupo__avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--edu-gris-100);
+  color: var(--edu-text-2);
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.edu-auth-grupo__name {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.edu-auth-grupo__sub {
+  margin: 0;
+  font-size: 13px;
+  color: var(--edu-text-3);
+}
+
+/* Por qué algunas no entran en el lote: una nota, no una franja de color. */
+.edu-auth-grupo__nota {
+  padding: 9px 18px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--edu-text-2);
+  background: var(--edu-surface);
+  border-bottom: 1px solid var(--edu-line);
+}
+
+.edu-auth-grupo__lista {
+  display: flex;
+  flex-direction: column;
+}
+
+.edu-auth-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  padding: 14px;
+  background: var(--edu-surface);
+  border: 1px solid var(--edu-line);
+  border-left: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+}
+
+.edu-auth-grupo__lista > .edu-auth-card {
+  border: 0;
+  border-radius: 0;
+}
+
+.edu-auth-grupo__lista > .edu-auth-card + .edu-auth-card {
+  border-top: 1px solid var(--edu-line);
+}
+
+/* El filo dice de un vistazo cuál hay que leer con cuidado; el porqué va
+   escrito dentro (la franja de urgencia, el aviso de «lo editó»). */
+.edu-auth-card--urgente {
+  border-left-color: var(--edu-line);
+  box-shadow: inset 3px 0 0 var(--edu-danger-dot);
+}
+
+.edu-auth-card--cambio {
+  border-left-color: var(--edu-line);
+  box-shadow: inset 3px 0 0 var(--edu-warn-dot);
+}
+
+.edu-auth-card--urgente.edu-auth-card--cambio {
+  box-shadow: inset 3px 0 0 var(--edu-danger-dot);
+}
+
+.edu-auth-grupo__lista > .edu-auth-card--urgente,
+.edu-auth-grupo__lista > .edu-auth-card--cambio {
+  border-left: 0;
+}
+
+/* Ya decidida: se queda a la vista, en segundo plano y sin botones. */
+.edu-auth-card--resuelta {
+  background: var(--edu-surface-2);
+  box-shadow: none;
+}
+
+.edu-auth-card--resuelta .edu-auth-card__titulo {
+  font-weight: 500;
+  color: var(--edu-text-2);
+}
+
+.edu-auth-card--resuelta .edu-auth-card__que,
+.edu-auth-card--resuelta .edu-auth-card__urgencia,
+.edu-auth-card--resuelta .edu-auth-card__acciones {
+  display: none;
+}
+
+.edu-auth-card__urgencia {
+  padding: 8px 12px;
+  border-radius: var(--edu-radius-control);
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--edu-danger);
+  background: var(--edu-danger-soft);
+}
+
+.edu-auth-card__urgencia > strong {
+  font-weight: 650;
+}
+
+.edu-auth-card__cuerpo {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.edu-auth-card__head {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 6px 10px;
+}
+
+.edu-auth-card__stage {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--edu-text-3);
+}
+
+.edu-auth-card__titulo {
+  margin: 4px 0 0;
+  font-size: 15.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--edu-text-1);
+  overflow-wrap: anywhere;
+}
+
+.edu-auth-card__quien {
+  font-size: 13.5px;
+  font-weight: 400;
+  color: var(--edu-text-2);
+  overflow-wrap: anywhere;
+}
+
+.edu-auth-card__folio {
+  font-weight: 400;
+  color: var(--edu-text-2);
+}
+
+.edu-auth-card__meta {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--edu-text-3);
+  overflow-wrap: anywhere;
+}
+
+.edu-auth-card__link {
+  color: var(--edu-600);
+  font-weight: 550;
+  text-decoration: none;
+}
+
+.edu-auth-card__link:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* «Lo editó después de mandarlo», «te falta el permiso»: una nota con
+   filo, no una caja de color. */
+.edu-auth-card__aviso {
+  margin: 6px 0 0;
+  padding: 2px 0 2px 10px;
+  border-left: 2px solid var(--edu-warn-dot);
+  border-radius: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--edu-warn);
+  background: none;
+}
+
+/* Lo que se propone. Conserva el tope con scroll propio (un texto cortado
+   con puntos suspensivos se firmaría creyendo que se leyó entero); deja de
+   ser una caja dentro de la caja. */
+.edu-auth-card__que {
+  margin: 10px 0 8px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.edu-auth-card__campos {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.edu-auth-card__campo {
+  display: contents;
+}
+
+.edu-auth-card__campo dt {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--edu-text-3);
+}
+
+.edu-auth-card__campo dd {
+  margin: 0 0 6px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--edu-text-1);
+}
+
+.edu-auth-card__campo:last-child dd {
+  margin-bottom: 0;
+}
+
+/* Las decisiones. En angosto, a lo ancho: la primera se lleva el doble. */
+.edu-auth-card__acciones {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 0;
+}
+
+.edu-auth-btn {
+  flex: 1 1 auto;
+  width: auto;
+  min-height: var(--edu-control-h);
+  font-size: 14px;
+}
+
+.edu-auth-card__acciones > .edu-auth-btn:first-child {
+  flex: 2 1 auto;
+}
+
+@media (min-width: 560px) {
+  .edu-auth-card__acciones {
+    flex-direction: row;
+  }
+
+  .edu-auth-btn {
+    flex: 1 1 auto;
+    width: auto;
+  }
+}
+
+/* El motivo (o la cédula), DENTRO de la tarjeta y a todo su ancho. */
+.edu-auth-card__motivo {
+  gap: 8px;
+  padding: 12px;
+  border-top: 0;
+  border-radius: var(--edu-radius-control);
+  background: var(--edu-surface-2);
+}
+
+.edu-auth-card__motivo > .edu-auth-card__acciones {
+  justify-content: flex-end;
+}
+
+.edu-auth-card__motivo > .edu-auth-card__acciones > .edu-auth-btn,
+.edu-auth-card__motivo > .edu-auth-card__acciones > .edu-auth-btn:first-child {
+  flex: 0 1 auto;
+}
+
+/* 150 (decisiones) + 24 + lectura + 2 × 18 de relleno: con 640 px de caja
+   a la lectura le quedan 430, que es donde el detalle cabe en dos
+   columnas sin partir cada dato. */
+@container edu-auth (min-width: 640px) {
+  .edu-auth-card {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px 24px;
+    padding: 16px 18px;
+  }
+
+  .edu-auth-card__urgencia,
+  .edu-auth-card__motivo {
+    grid-column: 1 / -1;
+  }
+
+  .edu-auth-card__campos {
+    grid-template-columns: fit-content(42%) minmax(0, 1fr);
+    gap: 3px 14px;
+  }
+
+  .edu-auth-card__campo dt {
+    font-size: 14px;
+  }
+
+  .edu-auth-card__campo dd {
+    margin: 0;
+  }
+
+  .edu-auth-card__acciones {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    min-width: 150px;
+  }
+
+  .edu-auth-card__acciones > .edu-auth-btn,
+  .edu-auth-card__acciones > .edu-auth-btn:first-child {
+    flex: none;
+  }
+
+  .edu-auth-card__motivo > .edu-auth-card__acciones {
+    flex-direction: row;
+    min-width: 0;
+  }
+}
+
+/* ── Las puertas y el historial (los pintan otros lotes; aquí se visten) ──
+   Una puerta es una caja con filo: verde si ya pasó, ámbar si falta. El
+   texto dice qué falta; el color solo lo adelanta. */
+.edu-auth-puerta {
+  padding: 10px 12px;
+  border: 1px solid var(--edu-line);
+  border-left: 3px solid var(--edu-line-strong);
+  border-radius: var(--edu-radius-control);
+  background: var(--edu-surface);
+}
+
+.edu-auth-puerta--ok {
+  border-left-color: var(--edu-ok-dot);
+}
+
+.edu-auth-puerta--falta {
+  border-left-color: var(--edu-warn-dot);
+}
+
+.edu-auth-puerta__k {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--edu-text-3);
+}
+
+.edu-auth-puerta__v {
+  font-size: 14px;
+  color: var(--edu-text-1);
+}
+
+.edu-auth-puerta__nota {
+  font-size: 13px;
+  color: var(--edu-warn);
+}
+
+.edu-auth-historial__item {
+  border-left: 2px solid var(--edu-line-strong);
+}
+
+.edu-auth-historial__stage {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--edu-text-1);
+}
+
+.edu-auth-historial__meta {
+  font-size: 13px;
+  color: var(--edu-text-3);
+}
+
+.edu-auth-historial__nota {
+  font-size: 13.5px;
+  font-style: normal;
+  color: var(--edu-text-2);
+}
+
+.edu-auth-historial__marca {
+  padding: 0;
+  border-radius: 0;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--edu-warn);
+  background: none;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   4 · CASOS
+
+   La columna «Esperando» lleva frases («Falta el plan de tratamiento») y
+   con 170 px la etiqueta se salía de la tabla. Se ensancha y se recupera
+   de las demás; la suma sigue por debajo del umbral de la base (1060):
+     140 + 130 + 120 + 120 + 96 + 118 + 214            = 938 px de pistas
+   + 6 huecos × 12 px                                  =  72 px
+   + relleno 14 × 2 y borde                            =  30 px
+   ──────────────────────────────────────────────────────────────────
+                                                        1040 px
+   ═══════════════════════════════════════════════════════════════════════ */
+
+.edu-table--casos {
+  --edu-cols: minmax(140px, 1.5fr) minmax(130px, 1.3fr) minmax(120px, 1fr) minmax(120px, 1.1fr) 96px 118px
+    minmax(214px, 1.5fr);
+}
+
+/* Por si una frase todavía más larga: parte en dos renglones, no se sale. */
+.edu-casos-espera .edu-tag {
+  white-space: normal;
+  padding-top: 3px;
+  padding-bottom: 3px;
+  line-height: 1.3;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   5 · EVALUACIÓN  (la lista, la bitácora, requisitos y rúbricas)
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* ── Los contadores, que además filtran ──
+   En el teléfono cada uno es un renglón (el número a la izquierda); desde
+   720 px, tarjetas en fila. El punto dice el tono del semáforo. */
+.edu-ev-kpi {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 12px;
+  align-items: center;
+  width: 100%;
+  min-height: 56px;
+}
+
+.edu-ev-kpi > .edu-kpi__value {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  min-width: 34px;
+}
+
+.edu-ev-kpi > .edu-kpi__label {
+  grid-column: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.edu-ev-kpi > .edu-kpi__label::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--edu-ev-punto, var(--edu-gris-300));
+}
+
+.edu-ev-kpi > .edu-kpi__note {
+  grid-column: 2;
+}
+
+.edu-ev-kpi--danger {
+  --edu-ev-punto: var(--edu-danger-dot);
+}
+
+.edu-ev-kpi--warn {
+  --edu-ev-punto: var(--edu-warn-dot);
+}
+
+.edu-ev-kpi--ok {
+  --edu-ev-punto: var(--edu-ok-dot);
+}
+
+.edu-ev-kpi--muted {
+  --edu-ev-punto: var(--edu-gris-300);
+}
+
+@media (min-width: 720px) {
+  .edu-ev-kpis {
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  }
+
+  .edu-ev-kpi {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    min-height: 0;
+  }
+}
+
+/* ── La lista de estudiantes ──
+   La barra de avance pide sitio y «Ver bitácora» ya es texto:
+     160 + 120 + 108 + 150 + 100 + 116 + 112           = 866 px de pistas
+   + 6 huecos × 12 px                                  =  72 px
+   + relleno 14 × 2 y borde                            =  30 px
+   ──────────────────────────────────────────────────────────────────
+                                                         968 px  (umbral 980)
+   Las horas llegan como «335 h 30 min»: con 80 px partían en dos renglones. */
+.edu-table--evaluacion {
+  --edu-cols: minmax(160px, 1.6fr) minmax(120px, 1fr) 108px minmax(150px, 1.2fr) 100px 116px 112px;
+}
+
+.edu-ev-avance__fila {
+  display: flex;
+  flex: 1 1 180px;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.edu-ev-avance__barra {
+  flex: 1 1 60px;
+  min-width: 44px;
+  max-width: 280px;
+}
+
+.edu-ev-avance__n {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* El porqué del semáforo: una línea con filo bajo los datos, no una caja. */
+.edu-motivo {
+  padding: 0 0 0 10px;
+  border-left: 2px solid var(--edu-line-strong);
+  border-radius: 0;
+  background: none;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--edu-text-2);
+}
+
+@container edu-tabla (min-width: 980px) {
+  /* En forma tabla el porqué va DEBAJO, a todo el ancho del renglón, y la
+     acción vuelve a su columna (la séptima). */
+  .edu-table--evaluacion .edu-row {
+    row-gap: 4px;
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+
+  .edu-table--evaluacion .edu-ev-porque {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .edu-table--evaluacion .edu-cell__actions {
+    grid-column: 7;
+    grid-row: 1;
+  }
+
+  .edu-table--evaluacion .edu-ev-avance__fila {
+    flex: none;
+  }
+}
+
+/* ── La bitácora ──
+   «Ficha» y «Corregir la calificación» caben en un renglón si la pista de
+   acciones puede crecer (150 de suelo, como antes: la suma no cambia). La
+   fecha («16 de septiembre de 2026») también crece con el ancho. */
+.edu-table--bitacora {
+  --edu-cols: minmax(150px, 1.5fr) minmax(130px, 1.2fr) 118px minmax(128px, 1.2fr) 104px minmax(150px, 1.6fr);
+}
+
+/* Un aviso al pie de los requisitos: nota con filo, sin icono. */
+.edu-ev-ojo {
+  margin: 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--edu-warn-dot);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--edu-text-2);
+}
+
+/* Una calificación. Tarjeta con su línea; la nota grande a la derecha y
+   los criterios en dos columnas (criterio y peso · puntos y comentario). */
+.edu-cal {
+  gap: 10px;
+  padding: 14px;
+  background: var(--edu-surface);
+  border: 1px solid var(--edu-line);
+  border-left: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+  box-shadow: none;
+}
+
+/* Corregida: no se borra, pasa a segundo plano. */
+.edu-cal--vieja {
+  background: var(--edu-surface-2);
+  border-left-color: var(--edu-line);
+  opacity: 1;
+}
+
+.edu-cal--vieja .edu-cal__quien,
+.edu-cal--vieja .edu-cal__valor {
+  font-weight: 550;
+  color: var(--edu-text-2);
+}
+
+.edu-cal__quien {
+  font-size: 15.5px;
+  font-weight: 600;
+}
+
+.edu-cal__folio {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--edu-text-3);
+}
+
+.edu-cal__meta {
+  font-size: 13px;
+  color: var(--edu-text-2);
+}
+
+.edu-cal__valor {
+  font-size: 24px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+
+.edu-cal__escala {
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.edu-cal__aviso {
+  padding: 2px 0 2px 10px;
+  border-left: 2px solid var(--edu-warn-dot);
+  border-radius: 0;
+  background: none;
+  color: var(--edu-warn);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.edu-cal__campos {
+  gap: 8px;
+}
+
+.edu-cal__campo {
+  padding-left: 0;
+  border-left: 0;
+}
+
+.edu-cal__campodt {
+  font-size: 13.5px;
+  font-weight: 400;
+  color: var(--edu-text-3);
+}
+
+.edu-cal__peso {
+  font-weight: 400;
+  color: var(--edu-text-3);
+}
+
+.edu-cal__campodd {
+  font-size: 14px;
+  color: var(--edu-text-1);
+}
+
+.edu-cal__campodd > strong {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.edu-cal__comentario {
+  padding: 0 0 0 10px;
+  border-left: 2px solid var(--edu-line-strong);
+  border-radius: 0;
+  background: none;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--edu-text-2);
+}
+
+/* «Corregir» es texto: se alinea con el borde del contenido, no con su
+   relleno. */
+.edu-cal > .edu-actions {
+  margin-left: -8px;
+}
+
+@media (min-width: 720px) {
+  .edu-cal {
+    padding: 16px 18px;
+  }
+
+  .edu-cal__campos {
+    display: grid;
+    grid-template-columns: fit-content(46%) minmax(0, 1fr);
+    gap: 4px 18px;
+  }
+
+  .edu-cal__campo {
+    display: contents;
+  }
+}
+
+/* Un criterio, al capturar la rúbrica y al calificar. */
+.edu-crit {
+  border-radius: var(--edu-radius-control);
+}
+
+.edu-crit__name {
+  font-weight: 600;
+}
+
+.edu-crit__peso {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.edu-crit__desc {
+  font-size: 13px;
+}
+
+/* Los traspasos: renglones de una misma caja. */
+.edu-traspaso-lista {
+  display: flex;
+  flex-direction: column;
+  background: var(--edu-surface);
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+}
+
+.edu-traspaso {
+  padding: 12px 16px;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--edu-line);
+  border-radius: 0;
+}
+
+.edu-traspaso:last-child {
+  border-bottom: 0;
+}
+
+.edu-traspaso__linea {
+  font-size: 14.5px;
+}
+
+.edu-traspaso__linea > strong {
+  font-weight: 600;
+}
+
+.edu-traspaso__meta {
+  font-size: 13px;
+}
+
+.edu-traspaso__motivo {
+  margin: 4px 0 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--edu-line-strong);
+  font-size: 13px;
+  font-style: normal;
+  color: var(--edu-text-2);
+}
+
+/* ── Requisitos ──
+   Tres acciones de texto en la fila («Editar · Versiones (2) · Desactivar»
+   ≈ 270 px): la pista crece con el ancho en vez de apilar tres renglones.
+     150 + 104 + 130 + 96 + 136 + 170                  = 786 px de pistas
+   + 5 huecos × 12 px                                  =  60 px
+   + relleno 14 × 2 y borde                            =  30 px
+   ──────────────────────────────────────────────────────────────────
+                                                         876 px  (umbral 880) */
+.edu-table--requisitos {
+  --edu-cols: minmax(150px, 1.6fr) minmax(104px, 1fr) minmax(130px, 1.3fr) 96px 136px minmax(170px, 2fr);
+}

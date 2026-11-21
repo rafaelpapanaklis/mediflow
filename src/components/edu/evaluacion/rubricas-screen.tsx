@@ -2,7 +2,6 @@
 
 import { useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, Trash2 } from "lucide-react";
 import { EduModal } from "@/components/edu/edu-modal";
 import { eduRequest } from "@/components/edu/edu-http";
 import {
@@ -100,13 +99,12 @@ export function EduRubricasScreen({ rows, programs, procedures }: EduRubricasScr
         </span>
         <button
           type="button"
-          className="edu-btn edu-btn--primary edu-btn--sm"
+          className="edu-btn edu-btn--primary"
           onClick={() => {
             setFlash(null);
             setCreando(true);
           }}
         >
-          <Plus size={16} />
           Nueva rúbrica
         </button>
       </div>
@@ -140,26 +138,26 @@ export function EduRubricasScreen({ rows, programs, procedures }: EduRubricasScr
 
             {rows.map((r) => (
               <div key={r.id} className={`edu-row ${r.isActive ? "" : "edu-row--off"}`}>
-                <div className="edu-cell edu-cell--wide">
+                <div className="edu-cell edu-cell--l-pri">
                   <span className="edu-cell__label">Rúbrica</span>
                   <span className="edu-cell__value edu-cell__value--strong">{r.name}</span>
                   {r.notes && <span className="edu-cell__sub">{r.notes}</span>}
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-linea">
                   <span className="edu-cell__label">Para</span>
                   <span className="edu-cell__value">{r.programName ?? "Todas las especialidades"}</span>
                   {r.procedureName && <span className="edu-cell__sub">{r.procedureName}</span>}
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-linea">
                   <span className="edu-cell__label">Escala</span>
                   <span className="edu-cell__value">
                     {r.scaleMin} – {r.scaleMax}
                   </span>
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-linea">
                   <span className="edu-cell__label">Criterios</span>
                   {/* 🔴 OLA C·2 · H-93 — SE CUENTAN LOS VIGENTES, y los
                       retirados se dicen aparte. Antes un criterio quitado se
@@ -187,7 +185,7 @@ export function EduRubricasScreen({ rows, programs, procedures }: EduRubricasScr
                   )}
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-linea">
                   <span className="edu-cell__label">Usada en</span>
                   <span className="edu-cell__value">
                     {r.usedIn} {r.usedIn === 1 ? "calificación" : "calificaciones"}
@@ -198,7 +196,7 @@ export function EduRubricasScreen({ rows, programs, procedures }: EduRubricasScr
                 <div className="edu-cell__actions">
                   <button
                     type="button"
-                    className="edu-btn edu-btn--ghost edu-btn--sm"
+                    className="edu-btn edu-btn--quiet edu-btn--sm"
                     onClick={() => {
                       setFlash(null);
                       setEditando(r);
@@ -559,7 +557,6 @@ function EditorRubrica({
                 className="edu-btn edu-btn--quiet edu-btn--sm"
                 onClick={() => setCriterios((cs) => cs.filter((x) => x.key !== c.key))}
               >
-                <Trash2 size={14} />
                 Quitar
               </button>
             )}
@@ -574,7 +571,6 @@ function EditorRubrica({
           onClick={agregar}
           disabled={criterios.length >= EDU_RUBRIC_MAX_CRITERIA}
         >
-          <Plus size={15} />
           Agregar criterio
         </button>
       </div>

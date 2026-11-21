@@ -2,10 +2,10 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Stethoscope } from "lucide-react";
 import { EduModal } from "@/components/edu/edu-modal";
 import { eduRequest } from "@/components/edu/edu-http";
 import { EduPersonaLink } from "@/components/edu/persona/persona-link";
+import { EDU_SLOT_TAG_BY_STATUS } from "@/components/edu/clinica/mi-dia-screen";
 import {
   EduPacienteSelector,
   type EduPacienteOpcion,
@@ -77,13 +77,12 @@ export function EduTamizajeScreen({
         </span>
         <button
           type="button"
-          className="edu-btn edu-btn--primary edu-btn--sm"
+          className="edu-btn edu-btn--primary"
           onClick={() => {
             setFlash(null);
             setAbierto("libre");
           }}
         >
-          <Stethoscope size={16} />
           Valorar sin cita
         </button>
       </div>
@@ -98,33 +97,39 @@ export function EduTamizajeScreen({
           </p>
         </div>
       ) : (
-        <div className="edu-stack edu-stack--tight">
+        <div className="edu-slot-lista">
           {pendientes.map((a) => (
-            <article key={a.id} className="edu-slot edu-slot--tamizaje" style={{ cursor: "default" }}>
-              <span className="edu-slot__time">
-                {eduFormatDayShort(a.dayISO)} {a.startLabel}–{a.endLabel} · {a.chairName}
-              </span>
-              <span className="edu-slot__name">
-                <EduPersonaLink kind="paciente" id={a.patientId}>
-                  {a.patientName}
-                </EduPersonaLink>
-              </span>
-              <span className="edu-slot__meta">
-                Folio {a.patientFolio} · valora{" "}
-                <EduPersonaLink kind="estudiante" id={a.studentId}>
-                  {a.studentMatricula}
-                </EduPersonaLink>
-                {a.caseId ? " · ya tiene caso abierto" : ""}
-              </span>
-              <span className="edu-slot__tags">
-                <span className="edu-tag edu-tag--muted">
-                  {EDU_APPOINTMENT_STATUS_LABELS[a.status]}
+            <article key={a.id} className="edu-slot">
+              <div className="edu-slot__cuando">
+                <span className="edu-slot__time">
+                  {a.startLabel}–{a.endLabel}
                 </span>
-              </span>
-              <div className="edu-actions" style={{ marginTop: 8 }}>
+                <span className="edu-slot__sillon edu-slot__dia">{eduFormatDayShort(a.dayISO)}</span>
+                <span className="edu-slot__sillon">{a.chairName}</span>
+              </div>
+              <div className="edu-slot__cuerpo">
+                <span className="edu-slot__name">
+                  <EduPersonaLink kind="paciente" id={a.patientId}>
+                    {a.patientName}
+                  </EduPersonaLink>
+                </span>
+                <span className="edu-slot__meta">
+                  Folio {a.patientFolio} · valora{" "}
+                  <EduPersonaLink kind="estudiante" id={a.studentId}>
+                    {a.studentMatricula}
+                  </EduPersonaLink>
+                  {a.caseId ? " · ya tiene caso abierto" : ""}
+                </span>
+                <span className="edu-slot__tags">
+                  <span className={`edu-tag ${EDU_SLOT_TAG_BY_STATUS[a.status]}`}>
+                    {EDU_APPOINTMENT_STATUS_LABELS[a.status]}
+                  </span>
+                </span>
+              </div>
+              <div className="edu-slot__acc">
                 <button
                   type="button"
-                  className="edu-btn edu-btn--primary edu-btn--sm"
+                  className="edu-btn edu-btn--tonal"
                   onClick={() => {
                     setFlash(null);
                     setAbierto(a);

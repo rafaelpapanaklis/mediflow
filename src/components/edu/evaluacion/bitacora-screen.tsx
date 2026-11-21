@@ -3,13 +3,7 @@
 import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import {
-  ArrowLeftRight,
-  CalendarRange,
-  Download,
-  GraduationCap,
-  Layers,
-} from "lucide-react";
+import { CalendarRange, GraduationCap, Layers } from "lucide-react";
 import { EduModal } from "@/components/edu/edu-modal";
 import { EduPersonaLink, useEduPersonaLinks } from "@/components/edu/persona/persona-link";
 import { eduRequest } from "@/components/edu/edu-http";
@@ -282,19 +276,17 @@ export function EduBitacoraScreen({
           className="edu-btn edu-btn--ghost edu-btn--sm"
           href={`/api/instituto/evaluacion/${page.studentId}/export`}
         >
-          <Download size={15} />
           Exportar la bitácora
         </a>
         {canTransfer && traspasables.length > 0 && (
           <button
             type="button"
-            className="edu-btn edu-btn--primary edu-btn--sm"
+            className="edu-btn edu-btn--ghost edu-btn--sm"
             onClick={() => {
               setFlash(null);
               setTraspasando(true);
             }}
           >
-            <ArrowLeftRight size={15} />
             Traspasar casos ({traspasables.length})
           </button>
         )}
@@ -302,11 +294,9 @@ export function EduBitacoraScreen({
 
       {/* ── Lo que le falta ─────────────────────────────────────────── */}
       <section className="edu-section">
-        <div className="edu-section__head">
-          <h3 className="edu-section__title">
-            {esPropia ? "Lo que te falta" : "Requisitos del plan de estudios"}
-          </h3>
-        </div>
+        <h3 className="edu-section__title">
+          {esPropia ? "Lo que te falta" : "Requisitos del plan de estudios"}
+        </h3>
         {page.requirements.length === 0 ? (
           <p className="edu-note">
             Su especialidad todavía no tiene requisitos capturados, así que no hay nada contra qué
@@ -346,8 +336,8 @@ export function EduBitacoraScreen({
           </div>
         )}
         {page.casesWithoutProcedure > 0 && (
-          <p className="edu-note">
-            ⚠️ {page.casesWithoutProcedure}{" "}
+          <p className="edu-ev-ojo">
+            {page.casesWithoutProcedure}{" "}
             {page.casesWithoutProcedure === 1
               ? "caso no tiene procedimiento capturado y no cuenta"
               : "casos no tienen procedimiento capturado y no cuentan"}{" "}
@@ -359,7 +349,9 @@ export function EduBitacoraScreen({
       {/* ── Los casos ───────────────────────────────────────────────── */}
       <section className="edu-section">
         <div className="edu-section__head">
-          <h3 className="edu-section__title">Casos ({page.casesTotal})</h3>
+          <h3 className="edu-section__title">
+            Casos<span className="edu-section__n">{page.casesTotal}</span>
+          </h3>
           <p className="edu-section__lead">
             {abiertos.length} {abiertos.length === 1 ? "abierto" : "abiertos"}
             {/* H-85: el avance y el semáforo se cuentan sobre TODOS los
@@ -396,7 +388,7 @@ export function EduBitacoraScreen({
                   key={c.id}
                   className={`edu-row ${c.status === "TRANSFERRED" ? "edu-row--off" : ""}`}
                 >
-                  <div className="edu-cell edu-cell--wide">
+                  <div className="edu-cell edu-cell--l-pri">
                     <span className="edu-cell__label">Paciente</span>
                     <span className="edu-cell__value edu-cell__value--strong">
                       <EduPersonaLink kind="paciente" id={c.patientId}>
@@ -409,7 +401,7 @@ export function EduBitacoraScreen({
                     </span>
                   </div>
 
-                  <div className="edu-cell">
+                  <div className="edu-cell edu-cell--l-linea">
                     <span className="edu-cell__label">Procedimiento</span>
                     <span className="edu-cell__value">
                       {c.procedureName ?? <em className="edu-sin">sin capturar</em>}
@@ -419,14 +411,14 @@ export function EduBitacoraScreen({
                     )}
                   </div>
 
-                  <div className="edu-cell">
+                  <div className="edu-cell edu-cell--l-etq">
                     <span className="edu-cell__label">Estado</span>
                     <span className={`edu-tag ${TAG_BY_CASE[c.status]}`}>
                       {EDU_CASE_STATUS_LABELS[c.status]}
                     </span>
                   </div>
 
-                  <div className="edu-cell">
+                  <div className="edu-cell edu-cell--l-linea">
                     <span className="edu-cell__label">Abierto</span>
                     <span className="edu-cell__value">{c.openedLabel}</span>
                     {c.closedLabel && (
@@ -434,7 +426,7 @@ export function EduBitacoraScreen({
                     )}
                   </div>
 
-                  <div className="edu-cell">
+                  <div className="edu-cell edu-cell--l-linea">
                     <span className="edu-cell__label">Calificación</span>
                     <span className="edu-cell__value edu-precio">
                       {c.gradeLabel ? `${c.gradeLabel} / ${c.gradeScaleMax}` : "—"}
@@ -452,7 +444,7 @@ export function EduBitacoraScreen({
                     {canGrade && (
                       <button
                         type="button"
-                        className="edu-btn edu-btn--ghost edu-btn--sm"
+                        className="edu-btn edu-btn--quiet edu-btn--sm"
                         onClick={() => {
                           setFlash(null);
                           setCalificando({
@@ -463,7 +455,6 @@ export function EduBitacoraScreen({
                           });
                         }}
                       >
-                        <GraduationCap size={15} />
                         {c.gradeLabel ? "Corregir la calificación" : "Calificar"}
                       </button>
                     )}
@@ -477,9 +468,9 @@ export function EduBitacoraScreen({
 
       {/* ── Las calificaciones ──────────────────────────────────────── */}
       <section className="edu-section">
-        <div className="edu-section__head">
-          <h3 className="edu-section__title">Calificaciones ({page.grades.length})</h3>
-        </div>
+        <h3 className="edu-section__title">
+          Calificaciones<span className="edu-section__n">{page.grades.length}</span>
+        </h3>
 
         {page.grades.length === 0 ? (
           <p className="edu-note">
@@ -558,14 +549,16 @@ export function EduBitacoraScreen({
       {/* ── Los traspasos ───────────────────────────────────────────── */}
       {page.transfers.length > 0 && (
         <section className="edu-section">
-          <div className="edu-section__head">
-            <h3 className="edu-section__title">Traspasos ({page.transfers.length})</h3>
+          <div>
+            <h3 className="edu-section__title">
+              Traspasos<span className="edu-section__n">{page.transfers.length}</span>
+            </h3>
             <p className="edu-section__lead">
               Un caso traspasado no se reasigna: el viejo se cierra y se abre uno nuevo que apunta a
               él. El expediente de cada uno se queda donde ocurrió.
             </p>
           </div>
-          <div className="edu-stack edu-stack--tight">
+          <div className="edu-traspaso-lista">
             {page.transfers.map((t) => (
               <div key={t.caseId} className="edu-traspaso">
                 <p className="edu-traspaso__linea">
