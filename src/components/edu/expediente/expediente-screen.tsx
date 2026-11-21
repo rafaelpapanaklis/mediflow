@@ -2,7 +2,6 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { FilePlus2, PenLine, Send, Signature, Trash2, Undo2 } from "lucide-react";
 import { EduModal } from "@/components/edu/edu-modal";
 import { EduRetirados } from "@/components/edu/estudios/retirados";
 import type { EduRetiradoRow } from "@/lib/edu/estudios-core";
@@ -98,8 +97,8 @@ export interface EduExpedienteScreenProps {
 }
 
 const TAG_BY_STATUS: Record<EduRecordStatus, string> = {
-  BORRADOR: "edu-tag--muted",
-  ENVIADA: "edu-tag--warn",
+  BORRADOR: "edu-tag--muted edu-tag--hueca",
+  ENVIADA: "edu-tag--warn edu-tag--hueca",
   FIRMADA: "edu-tag--ok",
 };
 
@@ -305,7 +304,6 @@ export function EduExpedienteScreen({
             // borrador" quedaba muerto para siempre, sin un solo mensaje.
             disabled={casosAbiertos.length === 0}
           >
-            <FilePlus2 size={16} />
             Nota nueva
           </button>
         )}
@@ -400,8 +398,8 @@ export function EduExpedienteScreen({
 
             {n.diagnostico && (
               <div className="edu-nota__dx">
-                <span className="edu-kv__k">Diagnóstico</span>
-                <span className="edu-kv__v">{n.diagnostico}</span>
+                <span className="edu-nota__dxk">Diagnóstico</span>
+                <span className="edu-nota__dxv">{n.diagnostico}</span>
               </div>
             )}
 
@@ -434,7 +432,7 @@ export function EduExpedienteScreen({
                   {n.status !== "FIRMADA" && (
                     <button
                       type="button"
-                      className="edu-btn edu-btn--ghost edu-btn--sm"
+                      className="edu-btn edu-btn--quiet edu-btn--sm"
                       onClick={() => {
                         setFlash(null);
                         setError(null);
@@ -442,7 +440,6 @@ export function EduExpedienteScreen({
                       }}
                       disabled={trabajando}
                     >
-                      <PenLine size={15} />
                       Editar
                     </button>
                   )}
@@ -450,11 +447,11 @@ export function EduExpedienteScreen({
                   {eduRecordCanTransition(n.status, "ENVIADA") && (
                     <button
                       type="button"
-                      className="edu-btn edu-btn--ghost edu-btn--sm"
+                      // Para quien no firma, entregar ES lo que sigue.
+                      className={`edu-btn edu-btn--sm ${canSign ? "edu-btn--quiet" : "edu-btn--tonal"}`}
                       onClick={() => mover(n, "ENVIADA", "La nota quedó entregada para revisión.")}
                       disabled={trabajando}
                     >
-                      <Send size={15} />
                       Entregar
                     </button>
                   )}
@@ -462,11 +459,10 @@ export function EduExpedienteScreen({
                   {n.status === "ENVIADA" && (
                     <button
                       type="button"
-                      className="edu-btn edu-btn--ghost edu-btn--sm"
+                      className="edu-btn edu-btn--quiet edu-btn--sm"
                       onClick={() => mover(n, "BORRADOR", "La nota volvió a borrador.")}
                       disabled={trabajando}
                     >
-                      <Undo2 size={15} />
                       Devolver
                     </button>
                   )}
@@ -494,11 +490,10 @@ export function EduExpedienteScreen({
                     (n.status === "ENVIADA" || mia) && (
                     <button
                       type="button"
-                      className="edu-btn edu-btn--primary edu-btn--sm"
+                      className="edu-btn edu-btn--tonal edu-btn--sm"
                       onClick={() => confirmarFirma(n)}
                       disabled={trabajando}
                     >
-                      <Signature size={15} />
                       Firmar
                     </button>
                   )}
@@ -506,7 +501,7 @@ export function EduExpedienteScreen({
                   {n.status === "FIRMADA" && (
                     <button
                       type="button"
-                      className="edu-btn edu-btn--ghost edu-btn--sm"
+                      className="edu-btn edu-btn--quiet edu-btn--sm"
                       onClick={() => {
                         setFlash(null);
                         setError(null);
@@ -514,7 +509,6 @@ export function EduExpedienteScreen({
                       }}
                       disabled={trabajando}
                     >
-                      <PenLine size={15} />
                       Corregir
                     </button>
                   )}
@@ -529,11 +523,10 @@ export function EduExpedienteScreen({
                   {eduRecordCanWithdraw(n.status) && (
                     <button
                       type="button"
-                      className="edu-btn edu-btn--ghost edu-btn--sm edu-btn--danger"
+                      className="edu-btn edu-btn--danger edu-btn--sm"
                       onClick={() => confirmarRetiro(n)}
                       disabled={trabajando}
                     >
-                      <Trash2 size={15} />
                       Retirar
                     </button>
                   )}
@@ -591,7 +584,6 @@ export function EduExpedienteScreen({
                 }}
                 disabled={busyId === firmando.id}
               >
-                <Signature size={15} />
                 Sí, firmarla
               </button>
             </>
@@ -649,7 +641,6 @@ export function EduExpedienteScreen({
                 }}
                 disabled={busyId === retirando.id}
               >
-                <Trash2 size={15} />
                 Sí, retirarla
               </button>
             </>

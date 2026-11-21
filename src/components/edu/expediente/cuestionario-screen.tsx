@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { eduRequest } from "@/components/edu/edu-http";
 import {
   EDU_CUESTIONARIO_BLOQUES,
@@ -149,7 +149,7 @@ export function EduCuestionarioScreen({
           {canEdit ? (
             <button
               type="button"
-              className="edu-btn edu-btn--primary edu-btn--sm"
+              className={`edu-btn edu-btn--sm ${abierto ? "edu-btn--ghost" : "edu-btn--primary"}`}
               onClick={() => {
                 setFlash(null);
                 setError(null);
@@ -177,7 +177,7 @@ export function EduCuestionarioScreen({
             paciente en el sillón lee la primera línea y a veces solo ésa.
             El orden llega ya resuelto del servidor. */}
         {vigente && vigente.riskFlags.length > 0 && (
-          <div className="edu-fichahero__chips" role="group" aria-label="Banderas de riesgo">
+          <div className="edu-cuest__banderas" role="group" aria-label="Banderas de riesgo">
             {vigente.riskFlags.map((f) => {
               const critica = (EDU_RISK_FLAGS_CRITICAS as string[]).includes(f);
               return (
@@ -190,7 +190,6 @@ export function EduCuestionarioScreen({
                       : "A tener en cuenta durante el tratamiento."
                   }
                 >
-                  <AlertTriangle size={12} strokeWidth={1.75} aria-hidden />
                   {EDU_RISK_FLAG_LABELS[f as EduRiskFlag] ?? f}
                 </span>
               );
@@ -205,13 +204,25 @@ export function EduCuestionarioScreen({
         )}
 
         {vigente && (
-          <div className="edu-kv">
-            {EDU_CUESTIONARIO_BLOQUES.flatMap((b) => b.preguntas).map((p) => (
-              <div key={p.clave}>
-                <span className="edu-kv__k">{p.etiqueta}</span>
-                <span className="edu-kv__v">
-                  {eduCuestionarioTexto((vigente.answers as Respuestas | null)?.[p.clave])}
-                </span>
+          <div className="edu-cuest">
+            {EDU_CUESTIONARIO_BLOQUES.map((b) => (
+              <div key={b.id} className="edu-cuest__bloque">
+                <p className="edu-cuest__bloque-tit">{b.titulo}</p>
+                <div className="edu-cuest__respuestas">
+                  {b.preguntas.map((p) => {
+                    const texto = eduCuestionarioTexto(
+                      (vigente.answers as Respuestas | null)?.[p.clave],
+                    );
+                    return (
+                      <div key={p.clave} className="edu-cuest__respuesta">
+                        <span className="edu-kv__k">{p.etiqueta}</span>
+                        <span className={`edu-kv__v ${texto === "—" ? "edu-sin" : "edu-cuest__valor"}`}>
+                          {texto}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             ))}
           </div>
@@ -234,10 +245,10 @@ export function EduCuestionarioScreen({
           </div>
 
           {EDU_CUESTIONARIO_BLOQUES.map((b) => (
-            <div key={b.id} className="edu-fichab-grupo">
-              <p className="edu-fichab-grupo__title">{b.titulo}</p>
-              <p className="edu-fichab-grupo__lead">{b.lead}</p>
-              <div className="edu-formgrid">
+            <div key={b.id} className="edu-cuest__grupo">
+              <p className="edu-cuest__grupo-tit">{b.titulo}</p>
+              <p className="edu-cuest__grupo-lead">{b.lead}</p>
+              <div className="edu-formgrid edu-formgrid--2">
                 {b.preguntas.map((p) => (
                   <Campo
                     key={p.clave}
@@ -270,7 +281,15 @@ export function EduCuestionarioScreen({
             medicación se SUMAN a las que ya tenía. Contestar a medias no le borra nada a nadie.
           </p>
 
-          <div className="edu-form-acciones">
+          <div className="edu-cuest__acciones">
+            <button
+              type="button"
+              className="edu-btn edu-btn--ghost"
+              onClick={() => setAbierto(false)}
+              disabled={busy}
+            >
+              Cancelar
+            </button>
             <button
               type="button"
               className="edu-btn edu-btn--primary"
@@ -278,14 +297,6 @@ export function EduCuestionarioScreen({
               disabled={busy}
             >
               {busy ? "Guardando…" : "Guardar esta versión"}
-            </button>
-            <button
-              type="button"
-              className="edu-btn edu-btn--quiet"
-              onClick={() => setAbierto(false)}
-              disabled={busy}
-            >
-              Cancelar
             </button>
           </div>
         </section>
@@ -295,11 +306,12 @@ export function EduCuestionarioScreen({
       {rows.length > 0 && (
         <section className="edu-section">
           <div className="edu-section__head">
-            <h2 className="edu-section__title">Historial</h2>
-            <span className="edu-count">{rows.length}</span>
+            <h2 className="edu-section__title">
+              Historial <span className="edu-section__n">{rows.length}</span>
+            </h2>
             <button
               type="button"
-              className="edu-btn edu-btn--ghost edu-btn--sm"
+              className="edu-btn edu-btn--quiet edu-btn--sm"
               onClick={() => setVerHistorial((v) => !v)}
               aria-expanded={verHistorial}
             >
@@ -344,21 +356,21 @@ export function EduCuestionarioScreen({
                     </div>
 
                     {v.riskFlags.length > 0 && (
-                      <p className="edu-estudio__meta">
+                      <p className="edu-nota__meta">
                         Banderas:{" "}
                         {v.riskFlags
                           .map((f) => EDU_RISK_FLAG_LABELS[f as EduRiskFlag] ?? f)
                           .join(" · ")}
                       </p>
                     )}
-                    {v.notes && <p className="edu-estudio__meta">“{v.notes}”</p>}
+                    {v.notes && <p className="edu-nota__meta">“{v.notes}”</p>}
 
                     {anterior ? (
                       <>
-                        <div className="edu-receta__acciones">
+                        <div className="edu-nota__acciones">
                           <button
                             type="button"
-                            className="edu-btn edu-btn--ghost edu-btn--sm"
+                            className="edu-btn edu-btn--quiet edu-btn--sm"
                             onClick={() => setComparando(abiertoAqui ? null : v.id)}
                           >
                             {abiertoAqui
@@ -440,7 +452,7 @@ function Campo({
       <label className="edu-field__label" htmlFor={id}>
         {pregunta.etiqueta}
         {pregunta.critica && (
-          <span className="edu-tag edu-tag--danger" title="Enciende una bandera crítica.">
+          <span className="edu-tag edu-tag--danger edu-cuest__critica" title="Enciende una bandera crítica.">
             crítica
           </span>
         )}
@@ -449,7 +461,7 @@ function Campo({
       {pregunta.tipo === "SI_NO" && (
         <select
           id={id}
-          className="edu-input edu-input--sm"
+          className="edu-input"
           value={valor === true ? "si" : valor === false ? "no" : ""}
           onChange={(e) => onChange(e.target.value === "" ? undefined : e.target.value === "si")}
         >
@@ -467,7 +479,7 @@ function Campo({
       {pregunta.tipo === "HABITO" && (
         <select
           id={id}
-          className="edu-input edu-input--sm"
+          className="edu-input"
           value={texto}
           onChange={(e) => onChange(e.target.value || undefined)}
         >
@@ -483,7 +495,7 @@ function Campo({
       {pregunta.tipo === "EMBARAZO" && (
         <select
           id={id}
-          className="edu-input edu-input--sm"
+          className="edu-input"
           value={texto}
           onChange={(e) => onChange(e.target.value || undefined)}
         >
@@ -499,7 +511,7 @@ function Campo({
       {(pregunta.tipo === "TEXTO" || pregunta.tipo === "LISTA") && (
         <input
           id={id}
-          className="edu-input edu-input--sm"
+          className="edu-input"
           type="text"
           value={texto}
           maxLength={500}

@@ -253,13 +253,14 @@ export function EduPlanScreen(props: EduPlanScreenProps) {
       <section className="edu-section">
         <div className="edu-section__head">
           <div>
-            <h2 className="edu-section__title">Planes de tratamiento</h2>
+            <h2 className="edu-section__title">
+              Planes de tratamiento <span className="edu-section__n">{props.rows.length}</span>
+            </h2>
             <p className="edu-section__lead">
               Cuántas sesiones lleva y cuántas le faltan. El avance se CUENTA sobre las sesiones
               marcadas; no hay ningún número que alguien tenga que mantener a mano.
             </p>
           </div>
-          <span className="edu-count">{props.rows.length}</span>
           {props.canEdit ? (
             <button
               type="button"
@@ -310,7 +311,7 @@ export function EduPlanScreen(props: EduPlanScreenProps) {
               return (
                 <article
                   key={plan.id}
-                  className={`edu-nota ${cerrado ? "edu-nota--borrador" : ""}`}
+                  className={`edu-nota ${cerrado ? "edu-nota--cerrada" : ""}`}
                 >
                   <div className="edu-nota__head">
                     <div>
@@ -334,32 +335,36 @@ export function EduPlanScreen(props: EduPlanScreenProps) {
                     </span>
                   </div>
 
-                  {plan.descripcion && <p className="edu-nota__soap">{plan.descripcion}</p>}
+                  {plan.descripcion && <p className="edu-nota__texto">{plan.descripcion}</p>}
 
                   {/* ── LOS KPI ─────────────────────────────────────── */}
-                  <div className="edu-kpis">
-                    <div className="edu-kpi">
-                      <span className="edu-kpi__label">Avance</span>
-                      <span className="edu-kpi__value">{plan.kpis.avance}%</span>
-                      <span className="edu-kpi__sub">
+                  <div className="edu-nota-cifras">
+                    <div className="edu-nota-cifra">
+                      <span className="edu-nota-cifra__k">Avance</span>
+                      <span className="edu-nota-cifra__v">{plan.kpis.avance}%</span>
+                      <span className="edu-nota-cifra__sub">
                         {plan.kpis.hechas} de {plan.kpis.total} sesiones
                       </span>
                     </div>
-                    <div className="edu-kpi">
-                      <span className="edu-kpi__label">Siguiente</span>
-                      <span className="edu-kpi__value edu-kpi__value--texto">
+                    <div className="edu-nota-cifra">
+                      <span className="edu-nota-cifra__k">Siguiente</span>
+                      <span className="edu-nota-cifra__v edu-nota-cifra__v--texto">
                         {plan.kpis.siguienteNumero === null
                           ? "Ninguna"
                           : `Sesión ${plan.kpis.siguienteNumero}`}
                       </span>
                     </div>
-                    <div className={`edu-kpi ${plan.kpis.atrasado ? "edu-kpi--alerta" : ""}`}>
-                      <span className="edu-kpi__label">Se esperaba</span>
-                      <span className="edu-kpi__value edu-kpi__value--texto">
+                    {/* El atraso se dice con una etiqueta, no pintando la caja
+                        entera de ámbar (guía §7). */}
+                    <div className="edu-nota-cifra">
+                      <span className="edu-nota-cifra__k">Se esperaba</span>
+                      <span className="edu-nota-cifra__v edu-nota-cifra__v--texto">
                         {plan.nextExpectedLabel ?? "—"}
                       </span>
                       {plan.kpis.atrasado && (
-                        <span className="edu-kpi__sub">Atrasado</span>
+                        <span className="edu-nota-cifra__sub">
+                          <span className="edu-tag edu-tag--warn">Atrasado</span>
+                        </span>
                       )}
                     </div>
                     {/* 🔴 EL IMPORTE, SOLO CON `caja.view`. Un residente
@@ -367,16 +372,16 @@ export function EduPlanScreen(props: EduPlanScreenProps) {
                         paciente sabe cuánto vale su propia lista de espera
                         (visibility.ts). */}
                     {props.veDinero && (
-                      <div className="edu-kpi">
-                        <span className="edu-kpi__label">Importe</span>
-                        <span className="edu-kpi__value">{eduMoney(plan.totalCents)}</span>
+                      <div className="edu-nota-cifra">
+                        <span className="edu-nota-cifra__k">Importe</span>
+                        <span className="edu-nota-cifra__v">{eduMoney(plan.totalCents)}</span>
                       </div>
                     )}
                   </div>
 
-                  <div className="edu-progress">
+                  <div className="edu-progreso">
                     <div
-                      className="edu-progress__bar"
+                      className="edu-progreso__bar"
                       style={{ width: `${plan.kpis.avance}%` }}
                       role="progressbar"
                       aria-valuenow={plan.kpis.avance}
@@ -404,7 +409,7 @@ export function EduPlanScreen(props: EduPlanScreenProps) {
                   )}
 
                   {/* ── LAS SESIONES ────────────────────────────────── */}
-                  <ul className="edu-chiplist">
+                  <ul className="edu-nota-lista">
                     {plan.sesiones.map((s) => (
                       /* ⚠️ SIN `edu-assign--baja` EN LAS PENDIENTES. Ese
                          modificador TACHA el texto —lo estrenó el
@@ -412,29 +417,35 @@ export function EduPlanScreen(props: EduPlanScreenProps) {
                          sesión que todavía no se ha hecho no está retirada:
                          está por hacer. Tachada se lee como cancelada, que
                          es lo contrario. Lo que las distingue es lo que
-                         dicen y su botón. */
-                      <li key={s.id} className="edu-assign">
-                        <span>
+                         dicen y su botón.
+
+                         Diseño A: la pendiente lo dice UNA vez, con su
+                         etiqueta de punto hueco («todavía no»); antes lo
+                         decía también el renglón. */
+                      <li key={s.id} className="edu-nota-lista__item">
+                        <span className="edu-nota-lista__que">
                           <strong>Sesión {s.sessionNumber}</strong>
-                          {s.completedAt ? (
-                            <>
-                              {" · "}
+                          {s.completedAt && (
+                            <span className="edu-nota-lista__det">
                               {s.completedLabel}
                               {s.completedByName ? ` · ${s.completedByName}` : ""}
                               {s.appointmentLabel ? ` · cita del ${s.appointmentLabel}` : ""}
                               {s.notes ? ` · ${s.notes}` : ""}
-                            </>
-                          ) : (
-                            " · pendiente"
+                            </span>
                           )}
                         </span>
                         {!s.completedAt && (
-                          <span className="edu-tag edu-tag--muted">Pendiente</span>
+                          <span className="edu-tag edu-tag--muted edu-tag--hueca">Pendiente</span>
                         )}
                         {props.canEdit && !cerrado && (
                           <button
                             type="button"
-                            className="edu-btn edu-btn--ghost edu-btn--sm"
+                            // La que sigue es la que toca: suave. Las demás, texto.
+                            className={`edu-btn edu-btn--sm ${
+                              !s.completedAt && s.sessionNumber === plan.kpis.siguienteNumero
+                                ? "edu-btn--tonal"
+                                : "edu-btn--quiet"
+                            }`}
                             onClick={() =>
                               s.completedAt
                                 ? void desmarcar(plan.id, s.id)
@@ -454,7 +465,7 @@ export function EduPlanScreen(props: EduPlanScreenProps) {
                   </ul>
 
                   {cerrado && (
-                    <p className="edu-receta__anulada">
+                    <p className="edu-nota__cierre">
                       {plan.status === "COMPLETADO" ? "Terminado" : "Abandonado"}
                       {plan.closedLabel ? ` el ${plan.closedLabel}` : ""}
                       {plan.closeReason ? `. Motivo: ${plan.closeReason}` : "."} Un plan cerrado no
@@ -463,14 +474,36 @@ export function EduPlanScreen(props: EduPlanScreenProps) {
                   )}
 
                   {/* ── LAS ACCIONES ────────────────────────────────── */}
-                  <div className="edu-receta__acciones">
+                  <div className="edu-nota__acciones">
+                    {/* 🔴 CONVERTIR EN PRESUPUESTO. Aquí SOLO está el
+                        botón: la pantalla de presupuestos y la función que
+                        los arma son de otra casilla. Pide `caja.charge`
+                        porque crear un presupuesto es armar dinero, y por
+                        eso a un alumno ni se le pinta. */}
+                    {props.canPresupuestar && !cerrado && (
+                      <button
+                        type="button"
+                        className="edu-btn edu-btn--quiet edu-btn--sm"
+                        onClick={() => void convertir(plan)}
+                        disabled={busy === plan.id}
+                      >
+                        Convertir en presupuesto
+                      </button>
+                    )}
+
                     {props.canEdit &&
                       destinos.map((d) => (
                         <button
                           key={d}
                           type="button"
                           className={`edu-btn edu-btn--sm ${
-                            d === "ABANDONADO" ? "edu-btn--danger" : "edu-btn--ghost"
+                            d === "ABANDONADO"
+                              ? "edu-btn--danger"
+                              : d === "ACTIVO"
+                                ? "edu-btn--tonal"
+                                : d === "COMPLETADO"
+                                  ? "edu-btn--ghost"
+                                  : "edu-btn--quiet"
                           }`}
                           title={EDU_PLAN_STATUS_DESCRIPTIONS[d]}
                           onClick={() => {
@@ -498,26 +531,10 @@ export function EduPlanScreen(props: EduPlanScreenProps) {
                                 : "Marcar abandonado"}
                         </button>
                       ))}
-
-                    {/* 🔴 CONVERTIR EN PRESUPUESTO. Aquí SOLO está el
-                        botón: la pantalla de presupuestos y la función que
-                        los arma son de otra casilla. Pide `caja.charge`
-                        porque crear un presupuesto es armar dinero, y por
-                        eso a un alumno ni se le pinta. */}
-                    {props.canPresupuestar && !cerrado && (
-                      <button
-                        type="button"
-                        className="edu-btn edu-btn--ghost edu-btn--sm"
-                        onClick={() => void convertir(plan)}
-                        disabled={busy === plan.id}
-                      >
-                        Convertir en presupuesto
-                      </button>
-                    )}
                   </div>
 
                   {cerrandoAqui && cerrando && (
-                    <div className="edu-auth-card__motivo">
+                    <div className="edu-nota__motivo">
                       <label className="edu-field__label" htmlFor={`cerrar-${plan.id}`}>
                         {cerrando.destino === "ABANDONADO"
                           ? "¿Por qué se abandona? (obligatorio)"
@@ -536,10 +553,13 @@ export function EduPlanScreen(props: EduPlanScreenProps) {
                             : "Ej.: se terminó la rehabilitación completa."
                         }
                       />
-                      <div className="edu-receta__acciones">
+                      <div className="edu-nota__acciones">
                         <button
                           type="button"
-                          className="edu-btn edu-btn--danger edu-btn--sm"
+                          // Terminar no es un peligro: solo abandonar va en rojo.
+                          className={`edu-btn edu-btn--sm ${
+                            cerrando.destino === "ABANDONADO" ? "edu-btn--danger" : "edu-btn--tonal"
+                          }`}
                           onClick={() => void cambiarEstado(plan.id, cerrando.destino)}
                           disabled={busy === plan.id}
                         >
@@ -686,7 +706,7 @@ function NuevoPlan({
       onClose={onClose}
       footer={
         <>
-          <button type="button" className="edu-btn edu-btn--quiet" onClick={onClose} disabled={busy}>
+          <button type="button" className="edu-btn edu-btn--ghost" onClick={onClose} disabled={busy}>
             Cancelar
           </button>
           <button
@@ -706,14 +726,14 @@ function NuevoPlan({
         </div>
       )}
 
-      <div className="edu-formgrid">
+      <div className="edu-formgrid edu-formgrid--2">
         <div className="edu-field">
           <label className="edu-field__label" htmlFor="plan-nombre">
             Nombre del plan
           </label>
           <input
             id="plan-nombre"
-            className="edu-input edu-input--sm"
+            className="edu-input"
             value={name}
             maxLength={160}
             onChange={(e) => setName(e.target.value)}
@@ -728,7 +748,7 @@ function NuevoPlan({
           </label>
           <select
             id="plan-caso"
-            className="edu-input edu-input--sm"
+            className="edu-input"
             value={caseId}
             onChange={(e) => setCaseId(e.target.value)}
           >
@@ -755,7 +775,7 @@ function NuevoPlan({
           </label>
           <input
             id="plan-sesiones"
-            className="edu-input edu-input--sm"
+            className="edu-input"
             type="number"
             min={1}
             max={EDU_PLAN_MAX_SESIONES}
@@ -774,7 +794,7 @@ function NuevoPlan({
           </label>
           <input
             id="plan-intervalo"
-            className="edu-input edu-input--sm"
+            className="edu-input"
             type="number"
             min={1}
             max={365}
@@ -799,22 +819,22 @@ function NuevoPlan({
 
       {/* ── LAS PARTIDAS DEL TARIFARIO ─────────────────────────────── */}
       {veDinero ? (
-        <div className="edu-fichab-grupo">
-          <p className="edu-fichab-grupo__title">Partidas del tarifario</p>
-          <p className="edu-fichab-grupo__lead">
+        <div className="edu-nota-grupo">
+          <p className="edu-nota-grupo__tit">Partidas del tarifario</p>
+          <p className="edu-nota-grupo__lead">
             El precio de cada una sale de la lista que le toca a ESTE paciente y lo resuelve el
             servidor: aquí solo se elige qué y cuánto.
           </p>
 
           {partidas.map((p, i) => (
-            <div key={i} className="edu-receta-itemgrid">
+            <div key={i} className="edu-nota-partida">
               <div className="edu-field">
                 <label className="edu-field__label" htmlFor={`plan-proc-${i}`}>
                   Procedimiento {i + 1}
                 </label>
                 <select
                   id={`plan-proc-${i}`}
-                  className="edu-input edu-input--sm"
+                  className="edu-input"
                   value={p.procedureId}
                   onChange={(e) =>
                     setPartidas((prev) =>
@@ -836,7 +856,7 @@ function NuevoPlan({
                 </label>
                 <input
                   id={`plan-cant-${i}`}
-                  className="edu-input edu-input--sm"
+                  className="edu-input"
                   type="number"
                   min={1}
                   max={999}
@@ -866,7 +886,7 @@ function NuevoPlan({
               precio en Tarifarios y el plan podrá llevar importe.
             </p>
           ) : (
-            <div className="edu-form-acciones">
+            <div className="edu-nota__acciones">
               <button
                 type="button"
                 className="edu-btn edu-btn--ghost edu-btn--sm"
@@ -882,7 +902,7 @@ function NuevoPlan({
                 Añadir partida
               </button>
               {partidas.length > 0 && (
-                <span className="edu-fichaform__motivo">
+                <span className="edu-note">
                   Suma estimada: {eduMoney(total)}. El servidor la vuelve a calcular con el
                   tarifario.
                 </span>
@@ -956,7 +976,7 @@ function RegistrarSesion({
       onClose={onClose}
       footer={
         <>
-          <button type="button" className="edu-btn edu-btn--quiet" onClick={onClose} disabled={busy}>
+          <button type="button" className="edu-btn edu-btn--ghost" onClick={onClose} disabled={busy}>
             Cancelar
           </button>
           <button
@@ -995,14 +1015,14 @@ function RegistrarSesion({
         </span>
       </div>
 
-      <div className="edu-formgrid">
+      <div className="edu-formgrid edu-formgrid--2">
         <div className="edu-field">
           <label className="edu-field__label" htmlFor="ses-fecha">
             Cuándo se hizo
           </label>
           <input
             id="ses-fecha"
-            className="edu-input edu-input--sm"
+            className="edu-input"
             type="date"
             value={fecha}
             onChange={(e) => setFecha(e.target.value)}
@@ -1020,7 +1040,7 @@ function RegistrarSesion({
             </label>
             <select
               id="ses-cita"
-              className="edu-input edu-input--sm"
+              className="edu-input"
               value={appointmentId}
               onChange={(e) => setAppointmentId(e.target.value)}
             >
