@@ -29,6 +29,21 @@ import { EduCasoRecetas } from "@/components/edu/recetas/caso-recetas";
 import { listEduCaseRecetas } from "@/lib/edu/recetas";
 
 /**
+ * Diseño A · el estado de una cita, con el punto de la guía: hueco = «todavía
+ * no», lleno = «ya». Es solo cómo se pinta; el rótulo sigue saliendo de
+ * EDU_APPOINTMENT_STATUS_LABELS.
+ */
+const TAG_CITA: Record<string, string> = {
+  SCHEDULED: "edu-tag--info edu-tag--hueca",
+  CHECKED_IN: "edu-tag--info",
+  IN_CHAIR: "edu-tag--warn edu-tag--hueca",
+  IN_PROGRESS: "edu-tag--warn",
+  COMPLETED: "edu-tag--ok",
+  CANCELLED: "edu-tag--muted",
+  NO_SHOW: "edu-tag--danger",
+};
+
+/**
  * Pestaña CASOS: los casos del paciente y sus últimas citas.
  *
  * 🔴 CAJA NO LLEGA AQUÍ. No por la pestaña escondida (eso no cierra nada)
@@ -165,8 +180,9 @@ export default async function PacienteCasosPage(props: { params: Promise<{ id: s
     <div className="edu-stack">
       <section className="edu-section">
         <div className="edu-section__head">
-          <h2 className="edu-section__title">Casos</h2>
-          <span className="edu-count">{casos.length}</span>
+          <h2 className="edu-section__title">
+            Casos <span className="edu-section__n">{casos.length}</span>
+          </h2>
         </div>
 
         {scope.kind !== "all" && casos.length > 0 && (
@@ -190,7 +206,7 @@ export default async function PacienteCasosPage(props: { params: Promise<{ id: s
               const cerrado = (EDU_CASE_CLOSED_STATUSES as string[]).includes(c.status);
               const auth = autorizaciones[i] ?? null;
               return (
-                <div key={c.id} className={`edu-nota ${cerrado ? "edu-nota--borrador" : ""}`}>
+                <div key={c.id} className={`edu-nota ${cerrado ? "edu-nota--cerrada" : ""}`}>
                   <div className="edu-nota__head">
                     <div>
                       <span className="edu-nota__when">{c.programName}</span>
@@ -214,7 +230,7 @@ export default async function PacienteCasosPage(props: { params: Promise<{ id: s
                       {EDU_CASE_STATUS_LABELS[c.status]}
                     </span>
                   </div>
-                  <p className="edu-estudio__meta">
+                  <p className="edu-nota__meta">
                     {c.appointments} {c.appointments === 1 ? "sesión" : "sesiones"}
                     {c.notes ? ` · ${c.notes}` : ""}
                     {c.transferredFromCaseId
@@ -294,21 +310,27 @@ export default async function PacienteCasosPage(props: { params: Promise<{ id: s
 
       <section className="edu-section">
         <div className="edu-section__head">
-          <h2 className="edu-section__title">Últimas citas</h2>
-          <span className="edu-count">{citas.length}</span>
+          <h2 className="edu-section__title">
+            Últimas citas <span className="edu-section__n">{citas.length}</span>
+          </h2>
         </div>
         {citas.length === 0 ? (
           <p className="edu-note">Todavía no tiene citas que te toquen.</p>
         ) : (
-          <ul className="edu-chiplist">
+          <ul className="edu-nota-lista">
             {citas.slice(0, 12).map((a) => (
-              <li key={a.id} className="edu-assign">
-                <span>
+              <li key={a.id} className="edu-nota-lista__item">
+                <span className="edu-nota-lista__que">
                   {/* El día viene YA calculado en la zona del instituto
                       (dayISO). Formatear el instante aquí lo pintaría en la
                       zona del navegador, y una cita de las 19:00 en Tijuana
                       saldría al día siguiente. */}
-                  {eduFormatDayShort(a.dayISO)} {a.startLabel} · {a.chairName} ·{" "}
+                  <strong>
+                    {eduFormatDayShort(a.dayISO)} {a.startLabel}
+                  </strong>
+                  <span className="edu-nota-lista__det">{a.chairName}</span>
+                </span>
+                <span className={`edu-tag ${TAG_CITA[a.status] ?? "edu-tag--muted"}`}>
                   {EDU_APPOINTMENT_STATUS_LABELS[a.status]}
                 </span>
               </li>

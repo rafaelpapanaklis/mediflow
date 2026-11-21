@@ -17,8 +17,8 @@ export interface EduCasoRecetasProps {
 }
 
 const TAG_POR_ESTADO: Record<string, string> = {
-  BORRADOR: "edu-tag--muted",
-  PENDIENTE: "edu-tag--info",
+  BORRADOR: "edu-tag--muted edu-tag--hueca",
+  PENDIENTE: "edu-tag--info edu-tag--hueca",
   EXPEDIDA: "edu-tag--ok",
   RECHAZADA: "edu-tag--danger",
   ANULADA: "edu-tag--danger",
@@ -31,7 +31,7 @@ export function EduCasoRecetas({ patientId, rows }: EduCasoRecetasProps) {
     <div className="edu-caso-recetas">
       <p className="edu-caso-recetas__title">
         {rows.length === 1 ? "1 receta" : `${rows.length} recetas`} ·{" "}
-        <Link href={`/instituto/pacientes/${patientId}/recetas`} className="edu-auth-card__link">
+        <Link href={`/instituto/pacientes/${patientId}/recetas`} className="edu-link">
           Abrir la pestaña Recetas
         </Link>
       </p>

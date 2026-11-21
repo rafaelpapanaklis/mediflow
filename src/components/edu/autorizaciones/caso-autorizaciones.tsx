@@ -49,7 +49,7 @@ interface CasoPayload {
 }
 
 const TAG_POR_ESTADO: Record<string, string> = {
-  PENDING: "edu-tag--info",
+  PENDING: "edu-tag--info edu-tag--hueca",
   APPROVED: "edu-tag--ok",
   CHANGES_REQUESTED: "edu-tag--warn",
   REJECTED: "edu-tag--danger",
@@ -219,9 +219,11 @@ export function EduCasoAutorizaciones({
       )}
 
       {canRequest && (
-        <button type="button" className="edu-btn edu-btn--primary edu-btn--sm" onClick={abrir}>
-          Enviar a autorización
-        </button>
+        <div className="edu-caso-acciones__fila">
+          <button type="button" className="edu-btn edu-btn--tonal edu-btn--sm" onClick={abrir}>
+            Enviar a autorización
+          </button>
+        </div>
       )}
 
       {abierto && (
@@ -234,7 +236,7 @@ export function EduCasoAutorizaciones({
             <>
               <button
                 type="button"
-                className="edu-btn edu-btn--quiet"
+                className="edu-btn edu-btn--ghost"
                 onClick={() => setAbierto(false)}
                 disabled={guardando}
               >

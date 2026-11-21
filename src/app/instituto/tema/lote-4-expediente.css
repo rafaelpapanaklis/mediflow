@@ -9,7 +9,7 @@
    de la pantalla se vuelve a declarar aquí, no se edita allá.
 
    Clases de este lote (prefijo `edu-` + …):
-   nota, nota-*, nueva, editar, mic, exp-filtro, integ-*, consent, cons-*, receta, receta-*, cuest, cuest-*, caso-acciones, caso-firmas, caso-proc, caso-recetas, sin
+   nota, nota-*, nueva, editar, mic, exp-filtro, integ-*, consent, cons-*, receta, receta-*, cuest, cuest-*, auth-caso, caso-acciones, caso-firmas, caso-proc, caso-recetas, sin
 
    Reglas (la guía completa es GUIA-DISENO-A.md):
    · solo var(--edu-…): ni un hex, ni un rgba con números a mano;
@@ -19,3 +19,966 @@
      repiten también esas variantes: una regla suelta de esta hoja les gana
      a todas.
    ═══════════════════════════════════════════════════════════════════════ */
+
+/* ═══════════════════════════════════════════════════════════════════════
+   1 · LA TARJETA DEL EXPEDIENTE  (.edu-nota)
+   La usan las cinco pestañas: una nota SOAP, un plan, un caso, una receta
+   y una versión del cuestionario son la misma caja — título y contexto
+   arriba, la etiqueta de estatus a la derecha, el contenido y, al pie, las
+   acciones. El estatus lo dice la ETIQUETA; el filo de color se queda solo
+   para «está esperando a alguien».
+   ═══════════════════════════════════════════════════════════════════════ */
+.edu-nota {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px 18px;
+  background: var(--edu-surface);
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+  box-shadow: none;
+}
+
+@media (max-width: 719.98px) {
+  .edu-nota {
+    padding: 14px;
+  }
+}
+
+/* La base pintaba un filo de 4 px por estado. Aquí el borde vuelve a ser
+   la línea de todas las tarjetas. */
+.edu-nota--firmada,
+.edu-nota--borrador,
+.edu-nota--enviada {
+  border-left: 1px solid var(--edu-line);
+}
+
+/* Una corrección cuelga de otra nota: va sangrada y con un filo gris. */
+.edu-nota--correccion {
+  margin-left: 12px;
+  border-left: 1px solid var(--edu-line);
+}
+
+@media (min-width: 720px) {
+  .edu-nota--correccion {
+    margin-left: 28px;
+  }
+}
+
+.edu-nota--correccion::before,
+.edu-nota--enviada::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 12px;
+  bottom: 12px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--edu-line-strong);
+}
+
+/* Entregada = espera la firma del docente. Es el único estado con filo. */
+.edu-nota--enviada::before {
+  background: var(--edu-warn-dot);
+}
+
+/* Cerrada (plan terminado, caso cerrado, receta archivada): apagada. */
+.edu-nota--cerrada {
+  background: var(--edu-surface-2);
+}
+
+.edu-nota__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.edu-nota__head > div {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.edu-nota__when {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--edu-text-1);
+  overflow-wrap: anywhere;
+}
+
+.edu-nota--cerrada .edu-nota__when {
+  color: var(--edu-text-2);
+}
+
+.edu-nota__who {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--edu-text-3);
+  overflow-wrap: anywhere;
+}
+
+/* Un renglón de contexto bajo la cabecera (sesiones, banderas, traspaso). */
+.edu-nota__meta {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--edu-text-2);
+  overflow-wrap: anywhere;
+}
+
+/* Un párrafo de texto libre (la descripción de un plan). */
+.edu-nota__texto {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--edu-text-1);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.edu-nota__dx {
+  display: grid;
+  gap: 1px;
+  padding: 10px 12px;
+  background: var(--edu-surface-2);
+  border: 0;
+  border-radius: var(--edu-radius-control);
+}
+
+.edu-nota__dxk {
+  font-size: 12.5px;
+  color: var(--edu-text-3);
+}
+
+.edu-nota__dxv {
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--edu-text-1);
+  overflow-wrap: anywhere;
+}
+
+.edu-nota__soap {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px 24px;
+  margin: 0;
+}
+
+@media (min-width: 720px) {
+  .edu-nota__soap {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.edu-nota__campo {
+  min-width: 0;
+}
+
+.edu-nota__campo dt {
+  margin: 0 0 2px;
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--edu-text-3);
+}
+
+.edu-nota__campo dd {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--edu-text-1);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.edu-nota__foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 12px;
+  border-top: 1px solid var(--edu-line);
+}
+
+.edu-nota__firma {
+  flex: 1 1 220px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--edu-text-3);
+}
+
+/* La fila de acciones de una tarjeta. `edu-receta__acciones` es la misma
+   fila con su nombre viejo (Recetas la sigue usando). */
+.edu-nota__acciones,
+.edu-receta__acciones {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+/* Quien solo mira no recibe ningún botón: la fila no deja su hueco. */
+.edu-nota__acciones:empty,
+.edu-receta__acciones:empty {
+  display: none;
+}
+
+/* Como pie de la tarjeta lleva su línea, igual que el pie de una nota. */
+.edu-nota > .edu-nota__acciones,
+.edu-nota > .edu-receta__acciones,
+.edu-consent > .edu-nota__acciones {
+  padding-top: 12px;
+  border-top: 1px solid var(--edu-line);
+}
+
+/* El «¿por qué?» que se abre dentro de la tarjeta (cerrar un plan, anular
+   o archivar una receta). */
+.edu-nota__motivo {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: var(--edu-surface-2);
+  border-radius: var(--edu-radius-control);
+}
+
+.edu-nota--cerrada .edu-nota__motivo {
+  background: var(--edu-surface);
+}
+
+/* Cómo terminó: una nota neutra con filo. El rojo se queda para lo que de
+   verdad es un aviso (una receta anulada); un plan terminado no lo es. */
+.edu-nota__cierre,
+.edu-receta__anulada,
+.edu-receta__firma {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--edu-radius-control);
+  background: var(--edu-surface-2);
+  box-shadow: inset 3px 0 0 var(--edu-line-strong);
+  color: var(--edu-text-2);
+  font-size: 13.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.edu-receta__anulada {
+  box-shadow: inset 3px 0 0 var(--edu-danger-dot);
+}
+
+.edu-receta__firma {
+  box-shadow: inset 3px 0 0 var(--edu-ok-dot);
+}
+
+.edu-receta__firma strong {
+  font-weight: 600;
+  color: var(--edu-text-1);
+}
+
+.edu-nota--cerrada .edu-nota__cierre,
+.edu-nota--cerrada .edu-receta__anulada {
+  background: var(--edu-surface);
+}
+
+/* ── Cifras dentro de una tarjeta (el plan): dato grande, contexto chico,
+   sin cajas dentro de la caja. ───────────────────────────────────────── */
+.edu-nota-cifras {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 24px;
+}
+
+@media (min-width: 720px) {
+  .edu-nota-cifras {
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  }
+}
+
+.edu-nota-cifra {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  min-width: 0;
+}
+
+.edu-nota-cifra__k {
+  font-size: 12.5px;
+  color: var(--edu-text-3);
+}
+
+.edu-nota-cifra__v {
+  font-size: 22px;
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+  font-variant-numeric: tabular-nums;
+  color: var(--edu-text-1);
+  overflow-wrap: anywhere;
+}
+
+.edu-nota-cifra__v--texto {
+  padding: 3px 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.45;
+  letter-spacing: 0;
+}
+
+.edu-nota-cifra__sub {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--edu-text-3);
+}
+
+/* ── Una lista con renglones dentro de la tarjeta (sesiones del plan,
+   últimas citas). Sustituye a las píldoras. ─────────────────────────── */
+.edu-nota-lista {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius-control);
+  background: var(--edu-surface);
+}
+
+.edu-nota-lista__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  min-height: 46px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--edu-line);
+  font-size: 14px;
+}
+
+.edu-nota-lista__item:last-child {
+  border-bottom: 0;
+}
+
+/* La etiqueta de la base se alinea arriba (`align-self: flex-start`); en un
+   renglón de lista va centrada con su texto. Solo colocación. */
+.edu-nota-lista__item > .edu-tag {
+  align-self: center;
+}
+
+.edu-nota-lista__que {
+  display: flex;
+  flex: 1 1 200px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 1px 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.edu-nota-lista__que > strong {
+  font-weight: 600;
+  color: var(--edu-text-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.edu-nota-lista__det {
+  min-width: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--edu-text-2);
+}
+
+/* ── Un grupo dentro de un formulario (las partidas del plan nuevo). ── */
+.edu-nota-grupo {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--edu-line);
+}
+
+.edu-nota-grupo__tit {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--edu-text-1);
+}
+
+.edu-nota-grupo__lead {
+  margin: -6px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--edu-text-3);
+}
+
+.edu-nota-partida {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px 10px;
+  align-items: end;
+}
+
+@media (min-width: 560px) {
+  .edu-nota-partida {
+    grid-template-columns: minmax(0, 1fr) 110px auto;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   2 · EXPEDIENTE · el filtro por caso y el dictado
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* El conteo a la izquierda; el filtro y «Nota nueva», juntos a la derecha. */
+.edu-integ-filtro {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-left: auto;
+}
+
+/* Solo colocación: el desplegable mide lo que su texto, no el renglón. */
+.edu-integ-filtro > .edu-input {
+  flex: 0 1 auto;
+  width: auto;
+  min-width: 0;
+  max-width: 280px;
+}
+
+/* En celular el filtro baja a su propio renglón y ocupa el ancho. */
+@media (max-width: 719.98px) {
+  .edu-integ-filtro {
+    order: 3;
+    flex: 1 1 100%;
+    margin-left: 0;
+  }
+
+  .edu-integ-filtro > .edu-input {
+    flex: 1 1 auto;
+    max-width: none;
+  }
+}
+
+.edu-mic__wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-shrink: 8;
+  color: var(--edu-text-3);
+}
+
+.edu-mic {
+  min-width: 32px;
+  height: 32px;
+  padding: 0 6px;
+  border-radius: var(--edu-radius-tag);
+}
+
+.edu-mic--off {
+  border-style: dashed;
+  border-color: var(--edu-line-strong);
+}
+
+.edu-mic--rec {
+  color: var(--edu-danger);
+  background: var(--edu-danger-soft);
+  border-color: transparent;
+}
+
+.edu-mic__reloj,
+.edu-mic__error {
+  font-size: 12.5px;
+}
+
+/* En pantalla táctil el micrófono mide lo que un dedo: globals.css fuerza
+   36 px a todo botón con (0,2,1); esto le gana con (0,3,0). */
+@media (pointer: coarse) {
+  .edu-shell .edu-main .edu-mic {
+    min-width: 44px;
+    min-height: 44px;
+    height: 44px;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   3 · CASOS · los bloques de la tarjeta de un caso
+   Procedimiento → autorizaciones → recetas → acciones. Se separan con la
+   línea de siempre (antes, punteada).
+   ═══════════════════════════════════════════════════════════════════════ */
+.edu-caso-proc {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--edu-text-2);
+}
+
+.edu-caso-proc--editar {
+  max-width: 460px;
+}
+
+.edu-sin {
+  font-style: normal;
+  color: var(--edu-text-3);
+}
+
+.edu-auth-caso {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--edu-line);
+}
+
+.edu-caso-recetas {
+  margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--edu-line);
+}
+
+.edu-caso-recetas__title {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: var(--edu-text-2);
+}
+
+.edu-caso-recetas__list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.edu-caso-recetas__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.edu-caso-recetas__meta {
+  min-width: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--edu-text-2);
+  overflow-wrap: anywhere;
+}
+
+.edu-caso-acciones {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--edu-line);
+}
+
+.edu-caso-acciones__fila {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.edu-caso-acciones__fila--fin {
+  justify-content: flex-end;
+}
+
+/* El «por qué todavía no» de un botón que falta ocupa su renglón: junto a
+   cinco botones se leía como una columna de tres palabras. */
+.edu-caso-acciones__fila > .edu-note {
+  flex: 0 0 100%;
+}
+
+.edu-caso-acciones__confirm {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--edu-radius-control);
+  background: var(--edu-surface-2);
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--edu-text-2);
+}
+
+.edu-nota--cerrada .edu-caso-acciones__confirm {
+  background: var(--edu-surface);
+}
+
+/* Lo que espera firma en este caso: caja blanca con filo ámbar (antes,
+   toda la caja en ámbar). */
+.edu-caso-firmas {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.edu-caso-firmas__item {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius-control);
+  background: var(--edu-surface);
+}
+
+.edu-caso-firmas__item::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--edu-warn-dot);
+}
+
+.edu-caso-firmas__que {
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--edu-text-1);
+  overflow-wrap: anywhere;
+}
+
+.edu-caso-firmas__que > strong {
+  font-weight: 600;
+}
+
+.edu-caso-firmas__detalle {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--edu-text-2);
+}
+
+.edu-caso-firmas__decidir {
+  display: grid;
+  gap: 8px;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   4 · CONSENTIMIENTOS · la carta y lo que se relee de ella
+   ═══════════════════════════════════════════════════════════════════════ */
+.edu-consent {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px 18px;
+  border: 1px solid var(--edu-line);
+  border-left: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+  background: var(--edu-surface);
+  box-shadow: none;
+}
+
+@media (max-width: 719.98px) {
+  .edu-consent {
+    padding: 14px;
+  }
+}
+
+.edu-consent--firmado,
+.edu-consent--pendiente,
+.edu-consent--revocado,
+.edu-consent--vencido {
+  border-left-color: var(--edu-line);
+}
+
+/* Pendiente = espera la firma del paciente: el único con filo. */
+.edu-consent--pendiente::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 12px;
+  bottom: 12px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--edu-warn-dot);
+}
+
+.edu-consent--vencido {
+  background: var(--edu-surface-2);
+}
+
+.edu-consent__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.edu-consent__head > div {
+  display: flex;
+  flex: 1 1 220px;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.edu-consent__proc {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--edu-text-1);
+  overflow-wrap: anywhere;
+}
+
+.edu-consent__estado {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--edu-text-2);
+}
+
+.edu-consent__firmas {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px 24px;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--edu-radius-control);
+  background: var(--edu-surface-2);
+}
+
+@media (min-width: 700px) {
+  .edu-consent__firmas {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.edu-consent--vencido .edu-consent__firmas {
+  background: var(--edu-surface);
+}
+
+.edu-consent__firmas dt {
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--edu-text-3);
+}
+
+.edu-consent__firmas dd {
+  margin: 1px 0 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--edu-text-1);
+  overflow-wrap: anywhere;
+}
+
+.edu-consent__editor {
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+/* Lo que hay que leer dentro de una nota al pie (la fecha en que caduca). */
+.edu-cons-fuerte {
+  font-weight: 600;
+  color: var(--edu-text-2);
+}
+
+.edu-integ-carta__texto {
+  border-radius: var(--edu-radius-control);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.edu-integ-firma {
+  gap: 3px;
+  padding: 10px;
+  border-radius: var(--edu-radius-control);
+}
+
+.edu-integ-firma__quien {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--edu-text-1);
+}
+
+.edu-integ-firma__cuando {
+  font-size: 12.5px;
+  color: var(--edu-text-3);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   5 · RECETAS · la receta en pantalla (la hoja que se imprime no se toca)
+   ═══════════════════════════════════════════════════════════════════════ */
+.edu-receta__dx {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--edu-text-1);
+  overflow-wrap: anywhere;
+}
+
+.edu-receta__meds {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 22px;
+  list-style: decimal;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--edu-text-1);
+}
+
+.edu-receta__meds li::marker {
+  color: var(--edu-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.edu-receta__meds strong {
+  font-weight: 600;
+}
+
+.edu-receta__mednotas {
+  color: var(--edu-text-3);
+}
+
+.edu-receta__indicaciones {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--edu-text-2);
+  overflow-wrap: anywhere;
+}
+
+/* Lo que dijo el docente al devolverla o rechazarla: una cita, no cursiva. */
+.edu-receta__decision {
+  margin: 0;
+  padding-left: 12px;
+  border-left: 2px solid var(--edu-line-strong);
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--edu-text-2);
+  overflow-wrap: anywhere;
+}
+
+.edu-receta-item {
+  min-width: 0;
+  margin: 0;
+  padding: 12px 14px 14px;
+  border-radius: var(--edu-radius-control);
+}
+
+.edu-receta-item__num {
+  font-size: 13px;
+  color: var(--edu-text-2);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   6 · SALUD · el cuestionario
+   Las respuestas van por bloque (los mismos títulos del formulario) y en
+   columnas: de corrido eran veinticinco renglones pegados.
+   ═══════════════════════════════════════════════════════════════════════ */
+.edu-cuest {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+  background: var(--edu-surface);
+}
+
+.edu-cuest__bloque {
+  padding: 14px 18px 16px;
+  border-bottom: 1px solid var(--edu-line);
+}
+
+.edu-cuest__bloque:last-child {
+  border-bottom: 0;
+}
+
+.edu-cuest__bloque-tit {
+  margin: 0 0 10px;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--edu-text-1);
+}
+
+.edu-cuest__respuestas {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px 24px;
+}
+
+@media (min-width: 720px) {
+  .edu-cuest__respuestas {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1280px) {
+  .edu-cuest__respuestas {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.edu-cuest__respuesta {
+  min-width: 0;
+}
+
+/* Lo contestado, en tinta; lo que nadie contestó (`edu-sin`), en gris. */
+.edu-cuest__valor {
+  font-weight: 550;
+  color: var(--edu-text-1);
+}
+
+.edu-cuest__banderas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.edu-cuest__grupo {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+  background: var(--edu-surface);
+}
+
+.edu-cuest__grupo-tit {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--edu-text-1);
+}
+
+.edu-cuest__grupo-lead {
+  margin: -6px 0 2px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--edu-text-3);
+}
+
+.edu-cuest__critica {
+  margin-left: 6px;
+}
+
+.edu-cuest__acciones {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}

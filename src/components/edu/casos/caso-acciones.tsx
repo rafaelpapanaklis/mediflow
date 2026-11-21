@@ -404,7 +404,7 @@ export function EduCasoAcciones({
                     onChange={(e) => setNota(e.target.value)}
                     placeholder="Motivo (obligatorio para pedir cambios o rechazar)"
                   />
-                  <div className="edu-form-acciones">
+                  <div className="edu-caso-acciones__fila edu-caso-acciones__fila--fin">
                     <button
                       type="button"
                       className="edu-btn edu-btn--quiet edu-btn--sm"
@@ -418,7 +418,7 @@ export function EduCasoAcciones({
                     </button>
                     <button
                       type="button"
-                      className="edu-btn edu-btn--ghost edu-btn--sm"
+                      className="edu-btn edu-btn--danger edu-btn--sm"
                       disabled={busy}
                       onClick={() => decidir(p.id, "REJECTED")}
                     >
@@ -434,7 +434,7 @@ export function EduCasoAcciones({
                     </button>
                     <button
                       type="button"
-                      className="edu-btn edu-btn--primary edu-btn--sm"
+                      className="edu-btn edu-btn--tonal edu-btn--sm"
                       disabled={busy}
                       onClick={() => decidir(p.id, "APPROVED")}
                     >
@@ -443,18 +443,20 @@ export function EduCasoAcciones({
                   </div>
                 </div>
               ) : (
-                <button
-                  type="button"
-                  className="edu-btn edu-btn--primary edu-btn--sm"
-                  disabled={busy}
-                  onClick={() => {
-                    setDecidiendo(p.id);
-                    setNota("");
-                    setError(null);
-                  }}
-                >
-                  Firmar / decidir
-                </button>
+                <div className="edu-caso-acciones__fila">
+                  <button
+                    type="button"
+                    className="edu-btn edu-btn--tonal edu-btn--sm"
+                    disabled={busy}
+                    onClick={() => {
+                      setDecidiendo(p.id);
+                      setNota("");
+                      setError(null);
+                    }}
+                  >
+                    Firmar / decidir
+                  </button>
+                </div>
               )}
             </li>
           ))}
@@ -469,7 +471,7 @@ export function EduCasoAcciones({
               {gatePlanOk ? (
                 <button
                   type="button"
-                  className="edu-btn edu-btn--primary edu-btn--sm"
+                  className="edu-btn edu-btn--tonal edu-btn--sm"
                   disabled={busy}
                   onClick={() =>
                     moverEstado("IN_TREATMENT", "El caso pasó a EN TRATAMIENTO con su plan firmado.")
@@ -499,7 +501,7 @@ export function EduCasoAcciones({
               {gateAltaOk ? (
                 <button
                   type="button"
-                  className="edu-btn edu-btn--primary edu-btn--sm"
+                  className="edu-btn edu-btn--tonal edu-btn--sm"
                   disabled={busy}
                   onClick={() =>
                     moverEstado("COMPLETED", "Caso TERMINADO. Su alta quedó firmada y con fecha.")
@@ -516,7 +518,7 @@ export function EduCasoAcciones({
               )}
               <button
                 type="button"
-                className="edu-btn edu-btn--ghost edu-btn--sm"
+                className="edu-btn edu-btn--quiet edu-btn--sm"
                 disabled={busy}
                 onClick={() => moverEstado("ON_HOLD", "El caso quedó EN PAUSA.")}
               >
@@ -528,7 +530,7 @@ export function EduCasoAcciones({
           {canMoverEstado && status === "ON_HOLD" && (
             <button
               type="button"
-              className="edu-btn edu-btn--primary edu-btn--sm"
+              className="edu-btn edu-btn--tonal edu-btn--sm"
               disabled={busy}
               onClick={() => moverEstado("IN_TREATMENT", "El caso volvió a EN TRATAMIENTO.")}
             >
@@ -536,6 +538,70 @@ export function EduCasoAcciones({
             </button>
           )}
 
+          {canRegistrarSesion && (
+            <button
+              type="button"
+              className="edu-btn edu-btn--ghost edu-btn--sm"
+              disabled={busy}
+              onClick={() => {
+                setModalSesion(true);
+                setError(null);
+              }}
+            >
+              Registrar sesión
+            </button>
+          )}
+
+          {canTraspasar && (
+            <button
+              type="button"
+              className="edu-btn edu-btn--quiet edu-btn--sm"
+              disabled={busy}
+              onClick={() => {
+                setModalTraspaso(true);
+                setDestino("");
+                setMotivoTraspaso("");
+                setError(null);
+              }}
+            >
+              Traspasar
+            </button>
+          )}
+
+          {/* Presupuestar el caso. Va junto a Traspasar y no arriba con
+              los estados: no mueve el caso, abre un papel al lado. */}
+          {canPresupuestar && (
+            <button
+              type="button"
+              className="edu-btn edu-btn--quiet edu-btn--sm"
+              disabled={busy}
+              onClick={() => void presupuestar()}
+            >
+              Presupuestar
+            </button>
+          )}
+
+          {/* H-34 · el docente responsable, corregible. El rótulo dice
+              "Cambiar docente" y no "Reasignar": reasignar es lo que se
+              hace en Estudiantes con la supervisión del ALUMNO, y son dos
+              cosas distintas — un caso puede tener otro responsable que el
+              titular del alumno. */}
+          {puedeCambiarDocente && (
+            <button
+              type="button"
+              className="edu-btn edu-btn--quiet edu-btn--sm"
+              disabled={busy}
+              onClick={() => {
+                setModalDocente(true);
+                setDocenteNuevo(supervisorUserId ?? "");
+                setError(null);
+              }}
+            >
+              Cambiar docente
+            </button>
+          )}
+
+          {/* Diseño A · la acción en rojo va la última de la fila. */}
           {canMoverEstado &&
             (confirmando === "ABANDONED" ? (
               <span className="edu-caso-acciones__confirm">
@@ -562,76 +628,13 @@ export function EduCasoAcciones({
             ) : (
               <button
                 type="button"
-                className="edu-btn edu-btn--quiet edu-btn--sm"
+                className="edu-btn edu-btn--danger edu-btn--sm"
                 disabled={busy}
                 onClick={() => setConfirmando("ABANDONED")}
               >
                 Marcar abandonado
               </button>
             ))}
-
-          {canRegistrarSesion && (
-            <button
-              type="button"
-              className="edu-btn edu-btn--ghost edu-btn--sm"
-              disabled={busy}
-              onClick={() => {
-                setModalSesion(true);
-                setError(null);
-              }}
-            >
-              Registrar sesión
-            </button>
-          )}
-
-          {canTraspasar && (
-            <button
-              type="button"
-              className="edu-btn edu-btn--ghost edu-btn--sm"
-              disabled={busy}
-              onClick={() => {
-                setModalTraspaso(true);
-                setDestino("");
-                setMotivoTraspaso("");
-                setError(null);
-              }}
-            >
-              Traspasar
-            </button>
-          )}
-
-          {/* Presupuestar el caso. Va junto a Traspasar y no arriba con
-              los estados: no mueve el caso, abre un papel al lado. */}
-          {canPresupuestar && (
-            <button
-              type="button"
-              className="edu-btn edu-btn--ghost edu-btn--sm"
-              disabled={busy}
-              onClick={() => void presupuestar()}
-            >
-              Presupuestar
-            </button>
-          )}
-
-          {/* H-34 · el docente responsable, corregible. El rótulo dice
-              "Cambiar docente" y no "Reasignar": reasignar es lo que se
-              hace en Estudiantes con la supervisión del ALUMNO, y son dos
-              cosas distintas — un caso puede tener otro responsable que el
-              titular del alumno. */}
-          {puedeCambiarDocente && (
-            <button
-              type="button"
-              className="edu-btn edu-btn--ghost edu-btn--sm"
-              disabled={busy}
-              onClick={() => {
-                setModalDocente(true);
-                setDocenteNuevo(supervisorUserId ?? "");
-                setError(null);
-              }}
-            >
-              Cambiar docente
-            </button>
-          )}
         </div>
       )}
 
@@ -658,7 +661,7 @@ export function EduCasoAcciones({
               «en tratamiento» hace falta el plan autorizado, como la primera vez.
               <button
                 type="button"
-                className="edu-btn edu-btn--primary edu-btn--sm"
+                className="edu-btn edu-btn--tonal edu-btn--sm"
                 disabled={busy}
                 onClick={() =>
                   moverEstado("ASSIGNED", "El caso se reabrió: está ASIGNADO otra vez.")
@@ -698,7 +701,7 @@ export function EduCasoAcciones({
             <>
               <button
                 type="button"
-                className="edu-btn edu-btn--quiet"
+                className="edu-btn edu-btn--ghost"
                 onClick={() => setModalSesion(false)}
                 disabled={busy}
               >
@@ -780,7 +783,7 @@ export function EduCasoAcciones({
             <>
               <button
                 type="button"
-                className="edu-btn edu-btn--quiet"
+                className="edu-btn edu-btn--ghost"
                 onClick={() => setModalTraspaso(false)}
                 disabled={busy}
               >
@@ -856,7 +859,7 @@ export function EduCasoAcciones({
             <>
               <button
                 type="button"
-                className="edu-btn edu-btn--quiet"
+                className="edu-btn edu-btn--ghost"
                 onClick={() => setModalDocente(false)}
                 disabled={busy}
               >
