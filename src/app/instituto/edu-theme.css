@@ -1058,6 +1058,47 @@ body:has(.edu-auth) {
   box-shadow: none;
 }
 
+/* ── PANTALLA TÁCTIL: el alto de los controles es el NUESTRO ──────────
+   🔴 globals.css trae, para el panel dental, una regla de pantalla táctil
+   que le pone `min-height: 36px` a todo botón, select y pestaña que viva
+   dentro de un <main>. Su selector pesa más que una clase sola, así que en
+   un teléfono de verdad le ganaba a `.edu-btn` y a `select.edu-input`: los
+   botones del Instituto medían 36 px y los selects quedaban más bajos que
+   los campos de al lado. (En una ventana angosta de computadora no se ve:
+   solo pasa con el dedo. Medido con Chromium en modo táctil, 20-nov-2026.)
+
+   Aquí se vuelve a pedir el alto de cada pieza con un selector que pesa
+   más que el suyo. Va SOLO dentro de `pointer: coarse` a propósito: fuera
+   de ahí aquella regla no existe y estas no hacen falta. */
+@media (pointer: coarse) {
+  .edu-shell .edu-main .edu-btn,
+  .edu-shell .edu-main .edu-tab {
+    min-height: var(--edu-control-h);
+  }
+
+  .edu-shell .edu-main .edu-btn--sm {
+    min-height: var(--edu-control-h-sm);
+  }
+
+  .edu-shell .edu-main select.edu-input {
+    min-height: var(--edu-control-h);
+  }
+
+  .edu-shell .edu-main select.edu-input--sm {
+    min-height: max(36px, var(--edu-control-h-sm));
+  }
+
+  .edu-shell .edu-main .edu-seg__btn {
+    min-height: calc(var(--edu-control-h) - 6px);
+  }
+}
+
+@media (pointer: coarse) and (max-width: 719.98px) {
+  .edu-shell .edu-main .edu-seg__btn {
+    min-height: var(--edu-control-h);
+  }
+}
+
 /* ═══════════════════════════════════════════════════════════════════════
    3 · Pantallas sin sesión: login, cambiar contraseña, no encontrada
    Una columna en el teléfono; el panel de marca aparece en escritorio.
@@ -3267,8 +3308,11 @@ select.edu-input[size] {
   color: var(--edu-text-1);
 }
 
+/* En el teléfono cada opción es un objetivo de 44 px entero (la pista
+   crece a 50): con 38 se toca la de al lado. */
 @media (max-width: 719.98px) {
   .edu-seg__btn {
+    min-height: var(--edu-control-h);
     font-size: 15px;
   }
 }
