@@ -534,7 +534,7 @@ export function EduPacienteArco(props: EduPacienteArcoProps) {
                 </button>
                 <button
                   type="button"
-                  className="edu-btn edu-btn--danger"
+                  className="edu-btn edu-btn--danger-lleno"
                   onClick={() => void anonimizar()}
                   disabled={busy || folioTecleado.trim() !== props.folio}
                 >
@@ -683,7 +683,7 @@ export function EduPacienteArco(props: EduPacienteArcoProps) {
                 </button>
                 <button
                   type="button"
-                  className="edu-btn edu-btn--danger"
+                  className="edu-btn edu-btn--danger-lleno"
                   onClick={() => void fusionar()}
                   disabled={busy || Boolean(preview.bloqueo)}
                 >

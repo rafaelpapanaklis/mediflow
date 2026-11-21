@@ -149,10 +149,13 @@ export function EduPacienteAcciones(props: EduPacienteAccionesProps) {
       )}
 
       <div className="edu-acciones-ficha" role="group" aria-label="Acciones del paciente">
+        {/* UNIÓN: «Agendar cita» va SUAVE (tonal), no lleno. La cabecera sale en
+            todas las pestañas y cada pestaña trae su propio botón lleno (Nota
+            nueva, Nuevo plan, Subir estudio…): con este lleno había dos. */}
         {props.canAgendar && (
           <button
             type="button"
-            className="edu-btn edu-btn--primary edu-btn--sm"
+            className="edu-btn edu-btn--tonal edu-btn--sm"
             onClick={() => {
               setFlash(null);
               setAgendar(true);

@@ -896,10 +896,19 @@ body:has(.edu-auth) {
   margin-top: 2px;
 }
 
+/* UNIÓN (pedido de los lotes 3 y 9): el aviso de atención es una caja
+   blanca con FILO ámbar, no una franja ámbar entera (guía §7). El icono
+   lleva el tono; el título va en tinta y el detalle en gris. */
 .edu-banner--warn {
-  border-color: transparent;
-  background: var(--edu-warn-soft);
-  color: var(--edu-warn);
+  padding-left: 12px;
+  border-color: var(--edu-line);
+  border-left: 3px solid var(--edu-warn-dot);
+  background: var(--edu-surface);
+  color: var(--edu-text-2);
+}
+
+.edu-banner--warn > svg {
+  color: var(--edu-warn-dot);
 }
 
 .edu-banner__title {
@@ -910,7 +919,7 @@ body:has(.edu-auth) {
 }
 
 .edu-banner--warn .edu-banner__title {
-  color: var(--edu-warn);
+  color: var(--edu-text-1);
 }
 
 .edu-banner__detail {
@@ -920,7 +929,7 @@ body:has(.edu-auth) {
 }
 
 .edu-banner--warn .edu-banner__detail {
-  color: var(--edu-warn);
+  color: var(--edu-text-2);
 }
 
 /* ── Botones ──
@@ -1000,10 +1009,13 @@ body:has(.edu-auth) {
   color: var(--edu-text-1);
 }
 
+/* UNIÓN (pedido del lote 3): el mismo relleno que el otro botón de texto
+   (`--quiet`, 8 px); con 8 y 11 no alineaban en una misma fila. */
 .edu-btn--danger {
   background: transparent;
   border-color: transparent;
   color: var(--edu-danger);
+  padding: 0 8px;
 }
 
 .edu-btn--danger:hover {
@@ -1549,6 +1561,13 @@ select.edu-input[size] {
 .edu-row--off,
 .edu-table > .edu-row--off {
   background: var(--edu-surface-2);
+}
+
+/* UNIÓN (pedido de los lotes 1 y 2): en forma LISTA la última fila apagada
+   enseñaba sus esquinas cuadradas por fuera del redondeo de la caja. La
+   forma tabla ya trae su propio radio, que gana por ir después. */
+.edu-table > .edu-row--off:last-child {
+  border-radius: 0 0 calc(var(--edu-radius) - 1px) calc(var(--edu-radius) - 1px);
 }
 
 .edu-cell {
@@ -2988,6 +3007,14 @@ select.edu-input[size] {
     flex: 1 1 auto;
     font-size: 15px;
   }
+
+  /* UNIÓN (pedido de los lotes 3, 4, 6, 7 y 9): crecer es para los que
+     llevan caja. Un botón de TEXTO que crece reparte palabras sueltas por
+     el ancho de la fila («Editar        Fusionar»). */
+  .edu-btn--quiet.edu-btn--sm,
+  .edu-btn--danger.edu-btn--sm {
+    flex: 0 0 auto;
+  }
 }
 
 .edu-btn--quiet {
@@ -2995,6 +3022,28 @@ select.edu-input[size] {
   border-color: transparent;
   color: var(--edu-600);
   padding: 0 8px;
+}
+
+/* UNIÓN (pedido del lote 3): `.edu-btn--sm` (arriba) trae 11 px de relleno
+   y va después de `.edu-btn--danger`; el rojo chico vuelve a los 8 del
+   botón de texto, igual que `--quiet`. */
+.edu-btn--sm.edu-btn--danger {
+  padding: 0 8px;
+}
+
+/* UNIÓN (pedido del lote 3): confirmar lo IRREVERSIBLE dentro de un modal
+   (anonimizar, fusionar). Lleno y rojo: es el único botón lleno de ese
+   modal. Fuera de un modal de confirmación no se usa. */
+.edu-btn--danger-lleno {
+  padding: 0 16px;
+  background: var(--edu-danger);
+  border-color: var(--edu-danger);
+  color: var(--edu-on-accent);
+}
+
+.edu-btn--danger-lleno:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--edu-danger) 88%, var(--edu-gris-900));
+  border-color: color-mix(in srgb, var(--edu-danger) 88%, var(--edu-gris-900));
 }
 
 .edu-btn--quiet:hover:not(:disabled) {
@@ -3052,6 +3101,24 @@ select.edu-input[size] {
     max-width: 560px;
     max-height: 86dvh;
     border-radius: 14px;
+  }
+}
+
+/* UNIÓN (pedido del lote 3): la hoja LATERAL (`<EduModal lado>`). Solo en
+   computadora: se pega al borde derecho y ocupa el alto entero, como la
+   «hoja» del mockup A. En el teléfono es la misma hoja inferior de siempre. */
+@media (min-width: 720px) {
+  .edu-modal--lado {
+    align-items: stretch;
+    justify-content: flex-end;
+    padding: 0;
+  }
+
+  .edu-modal--lado > .edu-modal__card {
+    max-width: 520px;
+    max-height: none;
+    border-radius: 0;
+    border-left: 1px solid var(--edu-line);
   }
 }
 
@@ -3290,7 +3357,14 @@ select.edu-input[size] {
   background: var(--edu-gris-100);
 }
 
+/* UNIÓN (pedido de los lotes 2 y 3): la opción puede ser un <a> (Hoy /
+   Semana, el filtro de ARCO): con caja flexible toma el alto de la pieza
+   igual que un <button>. */
 .edu-seg__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -3408,6 +3482,13 @@ select.edu-input[size] {
 /* En una columna, cada rótulo va pegado a SU valor y separado del anterior. */
 .edu-kv__v + .edu-kv__k {
   margin-top: 10px;
+}
+
+/* UNIÓN (pedido de los lotes 3, 4 y 9): lo mismo cuando cada par va
+   envuelto en su <div>; sin esto los pares quedaban pegados. Va por
+   `row-gap` y no por margen para que valga igual con dos columnas. */
+.edu-kv:where(:has(> div)) {
+  row-gap: 10px;
 }
 
 @media (min-width: 560px) {
@@ -4452,6 +4533,22 @@ a.edu-fichadato:hover {
 @media (min-width: 720px) {
   .edu-kpis {
     grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  }
+}
+
+/* UNIÓN (pedido del lote 6): en el teléfono las cifras van de DOS EN DOS.
+   De una en una, tres o cuatro cifras empujaban la lista dos pantallas
+   abajo. Con número impar, la primera ocupa el renglón para no dejar hueco.
+   (Caja ya lo hacía con su modificador `.edu-caja-cifras`, que sigue
+   valiendo; aquí queda igual para Facturación, las fichas y la bitácora.) */
+@media (max-width: 719.98px) {
+  .edu-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  :where(.edu-kpis) > .edu-kpi:first-child:nth-last-child(odd) {
+    grid-column: 1 / -1;
   }
 }
 
@@ -5583,24 +5680,27 @@ a.edu-kpi:hover {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
-  font-weight: 700;
+  font-size: 13.5px;
+  font-weight: 600;
   color: var(--edu-text-1);
 }
 
 /* 🔴 El aviso de "apoyo, no diagnóstico" NO se puede cerrar y no va en
-   letra chica: 12.5px sobre ámbar, con el icono fijo arriba a la
-   izquierda para que el texto largo no se meta debajo. */
+   letra chica: 12.5px, con el icono fijo arriba a la izquierda para que el
+   texto largo no se meta debajo.
+   UNIÓN (pedido del lote 5): como todo aviso del diseño A, caja blanca con
+   filo ámbar y el icono en el tono; el texto, en tinta. */
 .edu-ia__aviso {
   display: flex;
   align-items: flex-start;
   gap: 8px;
   margin: 0;
   padding: 10px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--edu-amber-300);
-  background: var(--edu-amber-50);
-  color: var(--edu-amber-900);
+  border-radius: var(--edu-radius-control);
+  border: 1px solid var(--edu-line);
+  border-left: 3px solid var(--edu-warn-dot);
+  background: var(--edu-surface);
+  color: var(--edu-text-1);
   font-size: 12.5px;
   line-height: 1.5;
 }
@@ -5608,6 +5708,7 @@ a.edu-kpi:hover {
 .edu-ia__aviso svg {
   flex-shrink: 0;
   margin-top: 2px;
+  color: var(--edu-warn-dot);
 }
 
 .edu-ia__card {
@@ -7664,9 +7765,11 @@ button.edu-dir-money__fila:hover {
 
 /* El mismo ámbar del banner de aviso: "sin próxima cita" y "saldo
    pendiente" tienen que llamar la vista sin gritar en rojo. */
+/* UNIÓN (pedido del lote 3): filo ámbar a la izquierda, no el fondo
+   entero (guía §7). */
 .edu-kpi--alerta {
-  border-color: transparent;
-  background: var(--edu-warn-soft);
+  padding-left: 12px;
+  border-left: 3px solid var(--edu-warn-dot);
 }
 
 .dark .edu-kpi--alerta {

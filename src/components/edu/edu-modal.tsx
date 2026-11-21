@@ -51,9 +51,17 @@ export interface EduModalProps {
   footer?: React.ReactNode;
   /** Se bloquea el cierre mientras hay una escritura en vuelo. */
   busy?: boolean;
+  /**
+   * Hoja LATERAL en computadora: se pega al borde derecho y ocupa todo el
+   * alto, para consultar o editar una ficha sin perder de vista la lista de
+   * atrás (la «ficha rápida» del diseño A). En el teléfono no cambia nada:
+   * sigue subiendo desde abajo. Solo cambia la colocación (edu-theme.css);
+   * foco, Escape, cortina y `busy` son los mismos.
+   */
+  lado?: boolean;
 }
 
-export function EduModal({ title, subtitle, onClose, children, footer, busy }: EduModalProps) {
+export function EduModal({ title, subtitle, onClose, children, footer, busy, lado }: EduModalProps) {
   const cardRef = useRef<HTMLDivElement | null>(null);
   const returnTo = useRef<HTMLElement | null>(null);
   // useId y no un contador propio: React garantiza que es único y estable
@@ -86,7 +94,7 @@ export function EduModal({ title, subtitle, onClose, children, footer, busy }: E
 
   return (
     <div
-      className="edu-modal"
+      className={lado ? "edu-modal edu-modal--lado" : "edu-modal"}
       onMouseDown={(e) => {
         // Solo la cortina cierra: un arrastre que empieza dentro de la
         // tarjeta y termina fuera no debe tirar lo que se está escribiendo.

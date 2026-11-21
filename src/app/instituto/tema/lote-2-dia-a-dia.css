@@ -738,6 +738,14 @@
   border-left-color: var(--edu-warn-dot);
 }
 
+/* UNIÓN: datos fiscales (lote 7) pinta rótulo y valor con <span>, no con
+   <p> como la ficha del caso; sin caja de bloque salían pegados en un
+   renglón («…ante el SATFalta subir…»). */
+.edu-auth-puerta__k,
+.edu-auth-puerta__v {
+  display: block;
+}
+
 .edu-auth-puerta__k {
   font-size: 13px;
   font-weight: 600;

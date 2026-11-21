@@ -1272,6 +1272,7 @@ function FichaModal({
       onClose={onClose}
       busy={busy}
       footer={null}
+      lado
     >
       {errorCarga && (
         <div className="edu-alert" role="alert">

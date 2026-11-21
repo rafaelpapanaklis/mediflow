@@ -312,7 +312,8 @@ a.edu-fichadato:focus-visible {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .edu-acciones-ficha:not(.edu-acciones-ficha--arco) > .edu-btn--primary {
+  .edu-acciones-ficha:not(.edu-acciones-ficha--arco) > .edu-btn--primary,
+  .edu-acciones-ficha:not(.edu-acciones-ficha--arco) > .edu-btn--tonal {
     grid-column: 1 / -1;
   }
 
