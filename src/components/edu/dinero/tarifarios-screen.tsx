@@ -171,7 +171,7 @@ export function EduTarifariosScreen({
                 {canManage && (
                   <button
                     type="button"
-                    className="edu-btn edu-btn--ghost edu-btn--sm"
+                    className="edu-btn edu-btn--quiet edu-btn--sm"
                     onClick={() => {
                       setFlash(null);
                       setEditarLista(s);
@@ -243,62 +243,64 @@ export function EduTarifariosScreen({
             </p>
           </div>
         ) : (
-          <div
-            className="edu-table edu-table--tarifas"
-            style={{ ["--edu-cols" as string]: cols }}
-          >
-            <div className="edu-rowhead" aria-hidden="true">
-              <span>Procedimiento</span>
-              {schedules.map((s) => (
-                <span key={s.id}>{s.name}</span>
-              ))}
-              <span />
-            </div>
+          <div className="edu-tablewrap">
+            <div
+              className="edu-table edu-table--tarifas"
+              style={{ ["--edu-cols" as string]: cols }}
+            >
+              <div className="edu-rowhead" aria-hidden="true">
+                <span>Procedimiento</span>
+                {schedules.map((s) => (
+                  <span key={s.id} className="edu-rowhead__num">{s.name}</span>
+                ))}
+                <span />
+              </div>
 
-            {visibles.map((r) => (
-              <div
-                key={r.procedure.id}
-                className={`edu-row ${r.procedure.isActive ? "" : "edu-row--off"}`}
-              >
-                <div className="edu-cell edu-cell--wide">
-                  <span className="edu-cell__label">Procedimiento</span>
-                  <span className="edu-cell__value edu-cell__value--strong">
-                    {r.procedure.name}
-                  </span>
-                  <span className="edu-cell__sub">
-                    {r.procedure.code}
-                    {r.procedure.category ? ` · ${r.procedure.category}` : ""}
-                    {r.procedure.isActive ? "" : " · dado de baja"}
-                  </span>
-                </div>
+              {visibles.map((r) => (
+                <div
+                  key={r.procedure.id}
+                  className={`edu-row ${r.procedure.isActive ? "" : "edu-row--off"}`}
+                >
+                  <div className="edu-cell edu-cell--wide edu-cell--l-pri">
+                    <span className="edu-cell__label">Procedimiento</span>
+                    <span className="edu-cell__value edu-cell__value--strong">
+                      {r.procedure.name}
+                    </span>
+                    <span className="edu-cell__sub">
+                      {r.procedure.code}
+                      {r.procedure.category ? ` · ${r.procedure.category}` : ""}
+                      {r.procedure.isActive ? "" : " · dado de baja"}
+                    </span>
+                  </div>
 
-                {r.cells.map((c, i) => (
-                  <div className="edu-cell" key={c.feeScheduleId}>
-                    <span className="edu-cell__label">{schedules[i]?.name}</span>
-                    {c.priceCents === null ? (
-                      <span className="edu-cell__value edu-precio--vacio">—</span>
-                    ) : (
-                      <span className="edu-cell__value edu-precio">{eduMoney(c.priceCents)}</span>
+                  {r.cells.map((c, i) => (
+                    <div className="edu-cell edu-cell--l-linea edu-cell--num" key={c.feeScheduleId}>
+                      <span className="edu-cell__label">{schedules[i]?.name}</span>
+                      {c.priceCents === null ? (
+                        <span className="edu-cell__value edu-precio--vacio">—</span>
+                      ) : (
+                        <span className="edu-cell__value edu-precio">{eduMoney(c.priceCents)}</span>
+                      )}
+                    </div>
+                  ))}
+
+                  <div className="edu-cell__actions">
+                    {canManage && (
+                      <button
+                        type="button"
+                        className="edu-btn edu-btn--quiet edu-btn--sm"
+                        onClick={() => {
+                          setFlash(null);
+                          setPrecios(r.procedure.id);
+                        }}
+                      >
+                        Precios
+                      </button>
                     )}
                   </div>
-                ))}
-
-                <div className="edu-cell__actions">
-                  {canManage && (
-                    <button
-                      type="button"
-                      className="edu-btn edu-btn--ghost edu-btn--sm"
-                      onClick={() => {
-                        setFlash(null);
-                        setPrecios(r.procedure.id);
-                      }}
-                    >
-                      Precios
-                    </button>
-                  )}
                 </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
         )}
       </section>

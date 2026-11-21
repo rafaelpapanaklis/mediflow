@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Download, FileText, Plus, Search } from "lucide-react";
+import { Download, Plus, Search } from "lucide-react";
 import { EduModal } from "@/components/edu/edu-modal";
 import { eduRequest } from "@/components/edu/edu-http";
 import { eduMoney } from "@/lib/edu/dinero-core";
@@ -195,9 +195,9 @@ export function EduFacturacionScreen({
         </div>
       </div>
 
-      <div className="edu-toolbar">
+      <div className="edu-toolbar edu-fac-barra">
         <form
-          className="edu-input-wrap"
+          className="edu-field edu-fac-buscar"
           onSubmit={(e) => {
             e.preventDefault();
             aplicarFiltros(q, filtroEstado);
@@ -255,7 +255,7 @@ export function EduFacturacionScreen({
           <span className="edu-field__hint">Los dos días entran en el rango.</span>
         </div>
 
-        <div className="edu-seg" role="group" aria-label="Estado de la factura">
+        <div className="edu-seg edu-fac-seg" role="group" aria-label="Estado de la factura">
           <button
             type="button"
             className={`edu-seg__btn ${filtroEstado === null ? "edu-seg__btn--on" : ""}`}
@@ -299,6 +299,7 @@ export function EduFacturacionScreen({
             manda `Content-Disposition`, y un blob en el navegador se
             saltaría el renglón de bitácora que la ruta escribe (la
             NOM-024 pregunta cuándo SALIÓ un dato de la escuela). */}
+        <div className="edu-fac-acciones">
         <a
           className="edu-btn edu-btn--ghost edu-btn--sm"
           href={csvHref}
@@ -344,6 +345,7 @@ export function EduFacturacionScreen({
             Facturar un cobro
           </button>
         )}
+        </div>
       </div>
 
       {page.rows.length === 0 ? (
@@ -368,7 +370,7 @@ export function EduFacturacionScreen({
               <span>Folio</span>
               <span>Receptor</span>
               <span>Cobro</span>
-              <span>Total</span>
+              <span className="edu-rowhead__num">Total</span>
               <span>Estado</span>
               <span />
             </div>
@@ -378,7 +380,7 @@ export function EduFacturacionScreen({
                 key={f.id}
                 className={`edu-row ${f.status === "CANCELLED" || f.status === "FAILED" ? "edu-row--off" : ""}`}
               >
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-linea">
                   <span className="edu-cell__label">Folio</span>
                   <span className="edu-cell__value edu-cell__value--strong">{f.folio}</span>
                   {/* 🔴 El ambiente, factura por factura: el instituto puede
@@ -390,7 +392,7 @@ export function EduFacturacionScreen({
                   </span>
                 </div>
 
-                <div className="edu-cell edu-cell--wide">
+                <div className="edu-cell edu-cell--wide edu-cell--l-pri">
                   <span className="edu-cell__label">Receptor</span>
                   <span className="edu-cell__value edu-cell__value--strong">
                     {f.receptorLegalName}
@@ -403,7 +405,7 @@ export function EduFacturacionScreen({
                   </span>
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-linea">
                   <span className="edu-cell__label">Cobro</span>
                   <span className="edu-cell__value">{f.chargeFolio}</span>
                   {/* H-81 · la FECHA DE EMISIÓN. No estaba en ninguna
@@ -412,12 +414,12 @@ export function EduFacturacionScreen({
                   <span className="edu-cell__sub">{f.issuedAtLabel}</span>
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-linea edu-cell--num">
                   <span className="edu-cell__label">Total</span>
                   <span className="edu-cell__value edu-precio">{eduMoney(f.totalCents)}</span>
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-etq">
                   <span className="edu-cell__label">Estado</span>
                   <span className={`edu-tag ${TAG_BY_STATUS[f.status]}`}>
                     {EDU_INVOICE_STATUS_LABELS[f.status]}
@@ -427,13 +429,12 @@ export function EduFacturacionScreen({
                 <div className="edu-cell__actions">
                   <button
                     type="button"
-                    className="edu-btn edu-btn--ghost edu-btn--sm"
+                    className="edu-btn edu-btn--quiet edu-btn--sm"
                     onClick={() => {
                       setFlash(null);
                       setDetalle(f);
                     }}
                   >
-                    <FileText size={15} />
                     Ver
                   </button>
                 </div>

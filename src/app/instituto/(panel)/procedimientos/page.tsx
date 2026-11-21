@@ -69,7 +69,7 @@ export default async function InstitutoProcedimientosPage() {
         <div className="edu-pagehead__actions">
           <Link
             href="/instituto/procedimientos/categorias"
-            className="edu-btn edu-btn--ghost edu-btn--sm"
+            className="edu-btn edu-btn--ghost"
           >
             Categorías
           </Link>
