@@ -862,14 +862,16 @@ a.edu-fichadato:focus-visible {
    pegado al pie del cuerpo que se desplaza: siempre a la vista. El pie va
    dentro del cuerpo y no en el `footer` del modal porque depende del
    formulario (lo explica `FichaCuerpo`); eso no cambia, solo se pega.
-   El margen negativo se come el relleno de abajo del cuerpo (16 px) para
-   que al llegar al final no dé un salto. ── */
+   Baja hasta el borde del cuerpo (un `bottom` negativo = su relleno de 16 px)
+   y la sombra SIN desenfoque es una tapa del color de la hoja: sin ella, lo
+   que se desplaza asomaba por debajo del renglón. No es una sombra de
+   «levantar»: no se ve. ── */
 .edu-modal__body > .edu-pac-pie {
   position: sticky;
-  bottom: 0;
+  bottom: -16px;
   z-index: 2;
-  margin-bottom: -16px;
   padding: 10px 0 12px;
   background: var(--edu-surface);
   border-top: 1px solid var(--edu-line);
+  box-shadow: 0 40px 0 0 var(--edu-surface);
 }
