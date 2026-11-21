@@ -373,9 +373,15 @@
   align-self: center;
 }
 
+/* En celular la base estira los botones chicos a todo el renglón; en un
+   renglón de lista el botón se queda a la derecha de su dato. Solo colocación. */
+.edu-nota-lista__item > .edu-btn {
+  flex: 0 0 auto;
+}
+
 .edu-nota-lista__que {
   display: flex;
-  flex: 1 1 200px;
+  flex: 1 1 120px;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 1px 10px;
