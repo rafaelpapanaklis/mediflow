@@ -19,3 +19,2024 @@
      repiten también esas variantes: una regla suelta de esta hoja les gana
      a todas.
    ═══════════════════════════════════════════════════════════════════════ */
+
+/* ═══════════════════════════════════════════════════════════════════════
+   1 · DIRECCIÓN — /instituto/direccion
+
+   La referencia es Inicio: dato grande con su contexto chico, el semáforo
+   en un FILO a la izquierda (nunca en el fondo entero) y, al lado del
+   número, la etiqueta que dice con palabras lo que el filo dice con color.
+   Ni una cifra ni una consulta cambian: solo cómo se ven.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* ── La barra: periodo · especialidad · rango · acciones ─────────────────
+   El envoltorio ya no es la tarjeta: la tarjeta es __barra, y debajo va
+   una línea suelta con la franja que se mira y la leyenda del color. */
+.edu-dir-filtros {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.edu-dir-filtros__barra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 12px;
+  padding: 10px;
+  background: var(--edu-surface);
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+}
+
+.edu-dir-filtros__esp {
+  flex: 0 1 230px;
+  min-width: 170px;
+}
+
+.edu-dir-rango {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.edu-dir-rango .edu-field {
+  min-width: 150px;
+}
+
+.edu-dir-filtros__acciones {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.edu-dir-filtros__pie {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 24px;
+  padding: 0 2px;
+}
+
+@media (max-width: 719.98px) {
+  .edu-dir-filtros__barra > .edu-seg {
+    width: 100%;
+  }
+
+  .edu-dir-filtros__barra > .edu-seg > .edu-seg__btn {
+    flex: 1 1 auto;
+    padding: 0 8px;
+  }
+
+  .edu-dir-filtros__esp,
+  .edu-dir-rango {
+    flex: 1 1 100%;
+  }
+
+  .edu-dir-rango .edu-field {
+    flex: 1 1 140px;
+    min-width: 0;
+  }
+
+  .edu-dir-filtros__acciones {
+    width: 100%;
+    margin-left: 0;
+  }
+}
+
+.edu-dir-ventana {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  font-size: 13.5px;
+  color: var(--edu-text-2);
+}
+
+.edu-dir-ventana__label {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--edu-text-1);
+}
+
+.edu-dir-leyenda {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  font-size: 12.5px;
+  color: var(--edu-text-3);
+}
+
+.edu-dir-leyenda__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.edu-dir-punto {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--edu-gris-300);
+}
+
+.edu-dir-punto--actuar {
+  background: var(--edu-danger-dot);
+}
+
+.edu-dir-punto--vigilar {
+  background: var(--edu-warn-dot);
+}
+
+.edu-dir-punto--ok {
+  background: var(--edu-ok-dot);
+}
+
+/* ── Un bloque del tablero: el mismo título y la misma frase que una
+   sección de Inicio ── */
+.edu-dir-bloque {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.edu-dir-bloque__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+}
+
+.edu-dir-bloque__lead {
+  margin: -8px 0 0;
+  font-size: 14px;
+  color: var(--edu-text-2);
+  max-width: 78ch;
+}
+
+/* Un subtítulo dentro de un bloque («El desglose que es un control»). */
+.edu-dir-bloque__sub {
+  margin: 10px 0 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--edu-text-1);
+}
+
+.edu-dir-vivo {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  color: var(--edu-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.edu-dir-vivo__punto {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--edu-ok-dot);
+  animation: edu-dir-latido 2.4s ease-in-out infinite;
+}
+
+.edu-dir-vivo__punto--parado {
+  background: var(--edu-gris-300);
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .edu-dir-vivo__punto {
+    animation: none;
+  }
+}
+
+/* ── La cifra ────────────────────────────────────────────────────────────
+     rótulo ........................ ›     (la flecha solo si abre una lista)
+     28 px  ● Hay que actuar               (la etiqueta solo si avisa)
+     variación
+     contexto                                                              */
+.edu-dir-cifras {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+/* Cuatro en un renglón cuando caben de verdad: el contenido mide la ventana
+   menos el menú (252) y el relleno (64), así que 4 × 210 + 3 huecos piden
+   1192 px de ventana. Antes de eso, dos y dos: con `auto-fit` entre 720 y
+   1190 salían tres arriba y una huérfana abajo. */
+@media (min-width: 720px) {
+  .edu-dir-cifras {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1200px) {
+  .edu-dir-cifras {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  /* Seis cifras: tres y tres, no cinco y una. */
+  .edu-dir-cifras--3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .edu-dir-cifras--2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.edu-dir-cifra {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 16px 18px;
+  text-align: left;
+  font: inherit;
+  color: var(--edu-text-1);
+  background: var(--edu-surface);
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+  box-shadow: none;
+}
+
+/* El filo de Inicio (.edu-espera): una barra corta y redondeada, no el
+   borde entero de la tarjeta. */
+.edu-dir-cifra::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--edu-cifra-filo, transparent);
+}
+
+button.edu-dir-cifra {
+  cursor: pointer;
+  transition: border-color 150ms ease;
+}
+
+button.edu-dir-cifra:hover,
+.edu-dir-cifra:has(> .edu-dir-cifra__abrir:hover) {
+  border-color: var(--edu-line-strong);
+}
+
+/* El botón de dentro, cuando la tarjeta lleva DOS cifras que abren listas
+   distintas (iniciados · terminados). */
+.edu-dir-cifra__abrir {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.edu-dir-cifra__label {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--edu-text-1);
+}
+
+.edu-dir-cifra__abre {
+  flex: none;
+  margin-top: 2px;
+  color: var(--edu-text-3);
+}
+
+button.edu-dir-cifra:hover .edu-dir-cifra__abre,
+.edu-dir-cifra__abrir:hover .edu-dir-cifra__abre {
+  color: var(--edu-600);
+}
+
+.edu-dir-cifra__fila {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.edu-dir-cifra__fila > .edu-tag {
+  align-self: center;
+}
+
+.edu-dir-cifra__n {
+  font-size: 28px;
+  line-height: 1.15;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--edu-text-1);
+  overflow-wrap: anywhere;
+}
+
+.edu-dir-cifra__n--dinero {
+  font-size: 26px;
+}
+
+.edu-dir-cifra__var {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  margin-top: 2px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--edu-text-2);
+}
+
+.edu-dir-cifra__var > svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.edu-dir-cifra__note {
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--edu-text-3);
+}
+
+.edu-dir-cifra__sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  margin-top: 10px;
+  padding: 10px 0 0;
+  border: 0;
+  border-top: 1px solid var(--edu-line);
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+.edu-dir-cifra__subn {
+  font-size: 17px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.edu-dir-cifra__sublabel {
+  font-size: 12.5px;
+  color: var(--edu-text-2);
+}
+
+@media (max-width: 719.98px) {
+  .edu-dir-cifra {
+    padding: 14px;
+  }
+
+  .edu-dir-cifra__n {
+    font-size: 26px;
+  }
+
+  /* «$63,100.00» en media pantalla de teléfono: que quepa sin partirse. */
+  .edu-dir-cifra__n--dinero {
+    font-size: 21px;
+  }
+
+  /* La segunda cifra es un botón: el dedo necesita sus 44 px. */
+  .edu-dir-cifra__sub {
+    min-height: 44px;
+    align-items: center;
+    padding-top: 6px;
+  }
+}
+
+/* ── Los sillones, ahora ─────────────────────────────────────────────────
+   Blanco = hay alguien sentado; gris = libre. El estado va en un filo y en
+   su renglón de texto con punto; el fondo no se tiñe. */
+.edu-dir-sillones {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+}
+
+@media (min-width: 720px) {
+  .edu-dir-sillones {
+    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+    gap: 10px;
+  }
+}
+
+.edu-dir-sillon {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 12px 14px;
+  background: var(--edu-surface);
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+  box-shadow: none;
+}
+
+.edu-dir-sillon::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--edu-sillon-filo, transparent);
+}
+
+.edu-dir-sillon--libre {
+  background: var(--edu-surface-2);
+  border-top-color: var(--edu-line);
+}
+
+.edu-dir-sillon--atendiendo {
+  --edu-sillon-filo: var(--edu-ok-dot);
+  border-top-color: var(--edu-line);
+}
+
+.edu-dir-sillon--espera {
+  --edu-sillon-filo: var(--edu-warn-dot);
+  border-top-color: var(--edu-line);
+  background: var(--edu-surface);
+}
+
+.edu-dir-sillon--espera-larga {
+  --edu-sillon-filo: var(--edu-danger-dot);
+  border-top-color: var(--edu-line);
+  background: var(--edu-surface);
+}
+
+.edu-dir-sillon__n {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--edu-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.edu-dir-sillon__quien {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--edu-text-1);
+  overflow-wrap: anywhere;
+}
+
+.edu-dir-sillon--libre .edu-dir-sillon__quien {
+  font-weight: 500;
+  color: var(--edu-text-2);
+}
+
+.edu-dir-sillon__meta {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--edu-text-2);
+  overflow-wrap: anywhere;
+}
+
+.edu-dir-sillon__estado {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+
+.edu-dir-sillon__estado::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--edu-sillon-filo, transparent);
+}
+
+.edu-dir-sillon--espera .edu-dir-sillon__estado {
+  color: var(--edu-warn);
+}
+
+.edu-dir-sillon--espera-larga .edu-dir-sillon__estado {
+  color: var(--edu-danger);
+}
+
+.edu-dir-sillon--atendiendo .edu-dir-sillon__estado {
+  color: var(--edu-ok);
+}
+
+.edu-dir-sillon--libre .edu-dir-sillon__estado {
+  margin-top: 0;
+  font-weight: 500;
+  color: var(--edu-text-3);
+}
+
+.edu-dir-sillon--libre .edu-dir-sillon__estado::before {
+  display: none;
+}
+
+/* ── Por especialidad ────────────────────────────────────────────────────
+   Pistas vueltas a medir con Instrument Sans (regla 6 de la base):
+     170 + 96 + 112 + 88 + 116 + 170 + 124            = 876 px de pistas
+   + 6 huecos × 12 px                                 =  72 px
+   + relleno 14 + 14 y borde 1 + 1                    =  30 px
+   ───────────────────────────────────────────────────────────────────
+                                                        978 px  ≤ 980 (su cubo en la base) */
+.edu-table--especialidades {
+  --edu-cols: minmax(170px, 1.6fr) 96px 112px 88px 116px minmax(170px, 1.4fr) 124px;
+}
+
+/* Cada renglón es un BOTÓN que filtra el tablero. El renglón de dentro no
+   es hijo directo de la tabla, así que la línea que separa la pone el botón. */
+.edu-dir-fila-click {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.edu-dir-fila-click + .edu-dir-fila-click {
+  border-top: 1px solid var(--edu-line);
+}
+
+.edu-dir-fila-click > .edu-row {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.edu-dir-fila-click:hover .edu-row,
+.edu-dir-fila-click:focus-visible .edu-row {
+  background: transparent;
+}
+
+.edu-dir-fila-click:hover,
+.edu-dir-fila-click:focus-visible {
+  background: var(--edu-hover);
+}
+
+.edu-dir-fila-click:first-of-type {
+  border-radius: var(--edu-radius) var(--edu-radius) 0 0;
+}
+
+.edu-dir-fila-click:last-child {
+  border-radius: 0 0 var(--edu-radius) var(--edu-radius);
+}
+
+.edu-dir-fila-click:first-of-type:last-child {
+  border-radius: var(--edu-radius);
+}
+
+@container edu-tabla (min-width: 980px) {
+  /* Con encabezado encima, el primero ya no redondea arriba. */
+  .edu-dir-fila-click:first-of-type,
+  .edu-dir-fila-click:first-of-type:last-child {
+    border-radius: 0;
+  }
+
+  .edu-dir-fila-click:last-child,
+  .edu-dir-fila-click:first-of-type:last-child {
+    border-radius: 0 0 var(--edu-radius) var(--edu-radius);
+  }
+
+  /* El porqué del estado va debajo, a todo el ancho: en una sola pista de
+     170 px se partía en tres renglones. */
+  .edu-table--especialidades .edu-dir-esp__motivo {
+    grid-column: 1 / -1;
+    margin-top: -8px;
+  }
+}
+
+.edu-dir-avance {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.edu-dir-avance__cifra {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--edu-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── El dinero: una lista de renglones, el importe a la derecha ────────── */
+.edu-dir-money {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  background: var(--edu-surface);
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+  box-shadow: none;
+  overflow: hidden;
+}
+
+.edu-dir-money__fila {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px 16px;
+  width: 100%;
+  padding: 12px 16px;
+  border: 0;
+  border-bottom: 1px solid var(--edu-line);
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+}
+
+.edu-dir-money__fila:last-child {
+  border-bottom: 0;
+}
+
+/* Un renglón que abre su lista lleva una flecha a la derecha. */
+button.edu-dir-money__fila {
+  padding-right: 40px;
+  cursor: pointer;
+}
+
+button.edu-dir-money__fila::after {
+  content: "";
+  position: absolute;
+  right: 18px;
+  top: 19px;
+  width: 7px;
+  height: 7px;
+  border-top: 1.5px solid var(--edu-text-3);
+  border-right: 1.5px solid var(--edu-text-3);
+  transform: rotate(45deg);
+}
+
+button.edu-dir-money__fila:hover {
+  background: var(--edu-hover);
+}
+
+button.edu-dir-money__fila:hover::after {
+  border-color: var(--edu-600);
+}
+
+.edu-dir-money__fila::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background: var(--edu-money-filo, transparent);
+}
+
+.edu-dir-money__k {
+  min-width: 0;
+  font-size: 14px;
+  color: var(--edu-text-1);
+  overflow-wrap: anywhere;
+}
+
+.edu-dir-money__v {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--edu-text-1);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.edu-dir-money__nota {
+  grid-column: 1 / -1;
+  max-width: 92ch;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--edu-text-3);
+}
+
+/* La fila de control: filo rojo e importe en rojo. El fondo se queda blanco. */
+.edu-dir-money__fila--control {
+  --edu-money-filo: var(--edu-danger-dot);
+  background: transparent;
+}
+
+.edu-dir-money__fila--control .edu-dir-money__k {
+  color: var(--edu-text-1);
+  font-weight: 600;
+}
+
+.edu-dir-money__fila--control .edu-dir-money__v {
+  color: var(--edu-danger);
+  font-weight: 600;
+}
+
+.edu-dir-money__fila--vigilar {
+  --edu-money-filo: var(--edu-warn-dot);
+  background: transparent;
+}
+
+.edu-dir-money__fila--vigilar .edu-dir-money__v {
+  color: var(--edu-warn);
+}
+
+.edu-dir-money__fila--fuerte {
+  background: transparent;
+}
+
+.edu-dir-money__fila--fuerte .edu-dir-money__k {
+  font-weight: 600;
+}
+
+.edu-dir-money__fila--fuerte .edu-dir-money__v {
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+
+button.edu-dir-money__fila--control:hover,
+button.edu-dir-money__fila--vigilar:hover,
+button.edu-dir-money__fila--fuerte:hover {
+  background: var(--edu-hover);
+}
+
+/* ── Los estudiantes: dos listas lado a lado ───────────────────────────── */
+.edu-dir-alumnos {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+@media (min-width: 1024px) {
+  .edu-dir-alumnos {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+}
+
+.edu-dir-caja {
+  background: var(--edu-surface);
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+  box-shadow: none;
+  overflow: hidden;
+}
+
+.edu-dir-caja__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 12px;
+  padding: 12px 16px;
+  background: transparent;
+  border-bottom: 1px solid var(--edu-line);
+}
+
+.edu-dir-caja__title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--edu-text-1);
+}
+
+.edu-dir-caja__lead {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--edu-text-3);
+}
+
+.edu-dir-caja__vacio {
+  padding: 14px 16px;
+}
+
+.edu-dir-alumno {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--edu-line);
+}
+
+.edu-dir-alumno:last-child {
+  border-bottom: 0;
+}
+
+.edu-dir-alumno__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+}
+
+.edu-dir-alumno__name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--edu-text-1);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.edu-dir-alumno__name:hover {
+  color: var(--edu-600);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.edu-dir-alumno__meta {
+  font-size: 12.5px;
+  color: var(--edu-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.edu-dir-alumno__motivo {
+  margin-top: 4px;
+  max-width: 92ch;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--edu-text-2);
+}
+
+/* ── La hoja de detalle: UNA lista con renglones, no una pila de tarjetas ── */
+.edu-dir-detalle {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  background: var(--edu-surface);
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+}
+
+.edu-dir-detalle > .edu-note {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--edu-line);
+}
+
+.edu-dir-detalle__fila {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 11px 14px;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--edu-line);
+  border-radius: 0;
+}
+
+.edu-dir-detalle__fila:last-child {
+  border-bottom: 0;
+}
+
+.edu-dir-detalle__fila::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--edu-detalle-filo, transparent);
+}
+
+.edu-dir-detalle__fila--actuar {
+  --edu-detalle-filo: var(--edu-danger-dot);
+}
+
+.edu-dir-detalle__fila--vigilar {
+  --edu-detalle-filo: var(--edu-warn-dot);
+}
+
+.edu-dir-detalle__titulo {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--edu-text-1);
+  overflow-wrap: anywhere;
+}
+
+/* El título que lleva a una ficha es un enlace: índigo, como todos. */
+.edu-dir-detalle__titulo a {
+  color: var(--edu-600);
+  text-decoration: none;
+}
+
+.edu-dir-detalle__titulo a:hover {
+  color: var(--edu-700);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.edu-dir-detalle__sub {
+  font-size: 13px;
+  color: var(--edu-text-2);
+  overflow-wrap: anywhere;
+}
+
+.edu-dir-detalle__campos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin-top: 2px;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.edu-dir-detalle__campo span {
+  color: var(--edu-text-3);
+}
+
+.edu-dir-detalle__campo b {
+  font-weight: 550;
+  color: var(--edu-text-2);
+}
+
+/* ── El papel ────────────────────────────────────────────────────────────
+   Las variantes de impresión de la base se repiten aquí: una regla suelta
+   de esta hoja les ganaría (va después). */
+@media print {
+  .edu-dir-bloque {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .edu-dir-sillones {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .edu-dir-cifras {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .edu-dir-cifra__n {
+    font-size: 26px;
+  }
+
+  .edu-dir-cifra__abre,
+  button.edu-dir-money__fila::after {
+    display: none;
+  }
+
+  .edu-dir-cifra::before,
+  .edu-dir-sillon::before,
+  .edu-dir-sillon__estado::before,
+  .edu-dir-money__fila::before,
+  .edu-dir-detalle__fila::before,
+  .edu-dir-punto {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   2 · BITÁCORA — /instituto/direccion/bitacora
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* El «volver» de encima del título: texto, pegado a la cabecera. */
+.edu-dir-volver {
+  margin: 0 0 -14px -8px;
+}
+
+/* La tabla de la bitácora. Nunca tuvo forma tabla (era `edu-table` a
+   secas y en computadora se quedaba en lista): aquí la pide desde su
+   ancho, sumado pista a pista (regla 3 de la base):
+     132 (cuándo) + 170 (quién) + 132 (qué hizo) + 180 (sobre qué)
+   + 128 (desde)                                      = 742 px de pistas
+   + 4 huecos × 12 px                                 =  48 px
+   + relleno 14 + 14 y borde 1 + 1                    =  30 px
+   ───────────────────────────────────────────────────────────────────
+                                                        820 px
+   A 1180 px de ventana el contenido mide 849 (con barra de scroll): cabe. */
+.edu-dir-bitacora {
+  --edu-cols: 132px minmax(170px, 1.2fr) 132px minmax(180px, 1.3fr) 128px;
+}
+
+/* El antes → después de cada campo que cambió: rótulo y valores en una
+   línea. (`.edu-kv` en una columna no separa los pares cuando cada par va
+   en su <div>.) */
+.edu-dir-cambios {
+  gap: 6px;
+}
+
+.edu-dir-cambios > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  min-width: 0;
+}
+
+.edu-dir-cambios .edu-kv__k {
+  flex: 0 0 auto;
+  min-width: 120px;
+}
+
+.edu-dir-cambios .edu-kv__v {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.edu-dir-bitacora__nota {
+  flex: 1 1 280px;
+  align-self: center;
+}
+
+@container edu-tabla (min-width: 820px) {
+  .edu-dir-bitacora {
+    gap: 0;
+    min-width: fit-content;
+    background: var(--edu-surface);
+    border: 1px solid var(--edu-line);
+    border-radius: var(--edu-radius);
+  }
+
+  .edu-dir-bitacora .edu-rowhead {
+    display: grid;
+    grid-template-columns: var(--edu-cols);
+    gap: 12px;
+    align-items: center;
+    padding: 10px 14px;
+    background: var(--edu-surface-2);
+    border-radius: var(--edu-radius) var(--edu-radius) 0 0;
+    border-bottom: 1px solid var(--edu-line);
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--edu-text-3);
+  }
+
+  .edu-dir-bitacora .edu-row {
+    grid-template-columns: var(--edu-cols);
+    gap: 4px 12px;
+    align-items: start;
+    min-height: 54px;
+    padding: 10px 14px;
+    border: 0;
+    border-bottom: 1px solid var(--edu-line);
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .edu-dir-bitacora .edu-row:last-child {
+    border-bottom: 0;
+    border-radius: 0 0 var(--edu-radius) var(--edu-radius);
+  }
+
+  .edu-dir-bitacora .edu-cell__label {
+    display: none;
+  }
+
+  /* forma TABLA: las ayudas de la lista (--l-) se apagan */
+  .edu-dir-bitacora [class*="edu-cell--l-"] {
+    grid-column: auto;
+    grid-row: auto;
+    justify-self: auto;
+  }
+
+  .edu-dir-bitacora .edu-cell--l-linea {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 1px;
+  }
+
+  .edu-dir-bitacora .edu-cell__value {
+    font-size: 13.5px;
+  }
+
+  .edu-dir-bitacora .edu-cell__value--strong {
+    font-size: 14px;
+  }
+
+  /* Lo que cambió y la nota de una lectura van debajo, a todo el ancho,
+     alineados con la columna de «Quién». Aquí el rótulo «Qué cambió» sí se
+     queda: no tiene encabezado de columna. */
+  .edu-dir-bitacora .edu-cell--wide {
+    grid-column: 2 / -1;
+  }
+
+  .edu-dir-bitacora .edu-cell--wide > .edu-cell__label {
+    display: block;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   3 · DATOS DEL INSTITUTO — /instituto/direccion/instituto
+   ═══════════════════════════════════════════════════════════════════════ */
+
+.edu-inst {
+  gap: 16px;
+}
+
+/* Cada bloque del formulario es una tarjeta (una sección de la base, con
+   caja). */
+.edu-inst-bloque {
+  gap: 14px;
+  padding: 18px;
+  background: var(--edu-surface);
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+}
+
+.edu-inst-fijos {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+
+.edu-inst-fijo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px 16px;
+  padding: 12px 0;
+  border-top: 1px solid var(--edu-line);
+}
+
+.edu-inst-fijo:last-child {
+  padding-bottom: 0;
+}
+
+.edu-inst-fijo__k {
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--edu-text-3);
+}
+
+.edu-inst-fijo__v {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 550;
+  color: var(--edu-text-1);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.edu-inst-fijo__nota {
+  margin: 2px 0 0;
+  max-width: 78ch;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--edu-text-2);
+}
+
+@media (min-width: 720px) {
+  .edu-inst-fijo {
+    grid-template-columns: 200px minmax(0, 1fr);
+  }
+
+  .edu-inst-fijo__k {
+    grid-row: 1 / span 2;
+    padding-top: 2px;
+    font-size: 13.5px;
+    color: var(--edu-text-2);
+  }
+
+  .edu-inst-fijo__v,
+  .edu-inst-fijo__nota {
+    grid-column: 2;
+  }
+}
+
+/* El pie: cuántos cambios hay sin guardar y el botón. */
+.edu-inst-pie {
+  padding-top: 2px;
+}
+
+@media (max-width: 719.98px) {
+  .edu-inst-pie > .edu-btn {
+    flex: 1 1 100%;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   4 · CONSUMO DE IA — /instituto/ia
+
+   OJO: `.edu-ia` y `.edu-ia__*` son el panel de análisis radiográfico de
+   la ficha (analisis-ia.tsx, del lote 5). Aquí no se tocan: las clases de
+   esta pantalla son `edu-ia-…`, con guion.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+.edu-ia-pantalla {
+  gap: 22px;
+}
+
+/* ── La tarjeta del cupo: dato grande, contexto chico ──────────────────── */
+.edu-ia-cupo {
+  position: relative;
+  gap: 10px;
+  padding: 18px;
+  border-color: var(--edu-line);
+}
+
+/* Agotado = la IA no funciona: filo rojo, como cualquier cifra que pide
+   actuar. El fondo se queda blanco. */
+.edu-ia-cupo--agotado::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 12px;
+  bottom: 12px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--edu-danger-dot);
+}
+
+.edu-ia-cupo__head {
+  align-items: center;
+}
+
+/* La base estira los botones chicos en el teléfono; aquí va junto al título. */
+.edu-ia-cupo__head > .edu-btn {
+  flex: 0 0 auto;
+}
+
+.edu-ia-cupo__num {
+  margin: -2px 0 2px;
+  font-size: 28px;
+  font-weight: 650;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--edu-text-1);
+}
+
+.edu-ia-cupo__de {
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--edu-text-3);
+}
+
+/* Rótulo a la izquierda y valor a la derecha cuando hay sitio; apilados en
+   el teléfono (ahí manda `.edu-kv` de la base). */
+.edu-ia-kv,
+.edu-wa-kv {
+  margin: 4px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--edu-line);
+}
+
+@media (min-width: 720px) {
+  .edu-ia-kv,
+  .edu-wa-kv {
+    grid-template-columns: minmax(150px, 220px) minmax(0, 1fr);
+    gap: 8px 20px;
+    align-items: baseline;
+  }
+
+  .edu-ia-kv > .edu-kv__v + .edu-kv__k,
+  .edu-wa-kv > .edu-kv__v + .edu-kv__k {
+    margin-top: 0;
+  }
+
+  .edu-ia-kv > .edu-kv__k,
+  .edu-wa-kv > .edu-kv__k {
+    font-size: 13.5px;
+    color: var(--edu-text-2);
+  }
+
+  .edu-ia-kv > .edu-kv__v,
+  .edu-wa-kv > .edu-kv__v {
+    margin: 0;
+    color: var(--edu-text-1);
+  }
+}
+
+/* ── Las dos funciones ─────────────────────────────────────────────────── */
+.edu-ia-funciones {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+@media (min-width: 860px) {
+  .edu-ia-funciones {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.edu-ia-funcion {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 16px 18px;
+  background: var(--edu-surface);
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+}
+
+.edu-ia-funcion--off {
+  background: var(--edu-surface-2);
+}
+
+.edu-ia-funcion__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.edu-ia-funcion__name {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--edu-text-1);
+}
+
+.edu-ia-funcion__sub {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--edu-text-3);
+}
+
+.edu-ia-funcion__detail {
+  margin: 6px 0 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--edu-text-2);
+}
+
+.edu-ia-funcion__detail strong {
+  color: var(--edu-text-1);
+  font-weight: 600;
+}
+
+/* ── En qué se fue, por función ────────────────────────────────────────── */
+.edu-ia-gasto {
+  align-items: stretch;
+  gap: 6px;
+  padding: 16px 18px;
+}
+
+.edu-ia-gasto__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 12px;
+}
+
+.edu-ia-gasto__name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--edu-text-1);
+}
+
+.edu-ia-gasto__num {
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  font-variant-numeric: tabular-nums;
+  color: var(--edu-text-1);
+  white-space: nowrap;
+}
+
+.edu-ia-gasto__sub {
+  margin: -2px 0 4px;
+  font-size: 13px;
+  color: var(--edu-text-3);
+}
+
+/* ── Las tablas ──────────────────────────────────────────────────────────
+   Pistas vueltas a medir con Instrument Sans. Ninguna pasa de su cubo en
+   la base, así que los umbrales no cambian:
+     iapersonas  170 + 110 + 72 + 110 + 130 = 592 + 48 + 30 = 670  (cubo 700)
+     iausos      120 + 150 + 140 + 150 + 112 + 96 = 768 + 60 + 30 = 858 (cubo 880) */
+.edu-table--iapersonas {
+  --edu-cols: minmax(170px, 1.8fr) 110px 72px 110px minmax(130px, 1fr);
+}
+
+.edu-table--iausos {
+  --edu-cols: 120px minmax(150px, 1.4fr) minmax(140px, 1.2fr) minmax(150px, 1.4fr) 112px 96px;
+}
+
+.edu-ia-parte {
+  gap: 4px;
+}
+
+/* La nota del modal: el icono al lado del texto, no encima. */
+.edu-ia-nota > svg {
+  display: inline-block;
+  vertical-align: -2px;
+  margin-right: 4px;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   5 · SEDES — /instituto/sedes
+   ═══════════════════════════════════════════════════════════════════════ */
+
+.edu-sedes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+@media (min-width: 860px) {
+  .edu-sedes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* La misma tarjeta que «Tus sedes hoy» de Inicio: clave chica arriba,
+   nombre fuerte, datos en gris. */
+.edu-sede {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+  background: var(--edu-surface);
+}
+
+/* Cerrada: tarjeta apagada y su etiqueta. Sin `opacity`: bajaba el
+   contraste del texto que hay que poder leer. */
+.edu-sede--off {
+  opacity: 1;
+  background: var(--edu-surface-2);
+}
+
+.edu-sede__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.edu-sede__titulo {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.edu-sede__name {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: 0;
+  color: var(--edu-text-1);
+  overflow-wrap: break-word;
+}
+
+.edu-sede--off .edu-sede__name {
+  color: var(--edu-text-2);
+}
+
+.edu-sede__code {
+  font-size: 12.5px;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--edu-text-3);
+}
+
+.edu-sede__data {
+  display: grid;
+  gap: 2px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--edu-text-2);
+  overflow-wrap: anywhere;
+}
+
+.edu-sede__data strong {
+  font-weight: 550;
+  color: var(--edu-text-1);
+}
+
+.edu-sede__nums {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Las acciones de la tarjeta: texto, al pie, tras una línea. */
+.edu-sede__acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: auto -8px -6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--edu-line);
+}
+
+@media (max-width: 719px) {
+  /* La base estira los botones chicos en el teléfono; con texto suelto
+     repartía dos palabras por el ancho. */
+  .edu-sede__acciones > .edu-btn {
+    flex: 0 0 auto;
+  }
+}
+
+/* Dentro del modal de edición: cerrar o reabrir, aparte del formulario. */
+.edu-sede-cierre {
+  gap: 8px;
+  margin-top: 4px;
+  padding-top: 14px;
+  border-top: 1px solid var(--edu-line);
+}
+
+/* ── Quién entra a una sede ────────────────────────────────────────────── */
+.edu-acceso {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  max-height: 46vh;
+  overflow-y: auto;
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+}
+
+.edu-acceso__fila {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--edu-line);
+}
+
+.edu-acceso__fila:last-child {
+  border-bottom: 0;
+}
+
+.edu-acceso__quien {
+  flex: 1;
+  min-width: 0;
+}
+
+.edu-acceso__nombre {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--edu-text-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.edu-acceso__detalle {
+  font-size: 12.5px;
+  color: var(--edu-text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* El interruptor de cada persona: ancho fijo para que la columna no baile
+   entre «Entra» y «No entra». */
+.edu-acceso__btn {
+  flex: 0 0 auto;
+  min-width: 92px;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   6 · WHATSAPP — /instituto/whatsapp y la pestaña WhatsApp de la ficha
+   (es el mismo componente; la pestaña añade los documentos por mandar)
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* ── La conexión ─────────────────────────────────────────────────────────
+   El estado lo dice la etiqueta; el color va en un filo, no en el fondo. */
+.edu-wa-conn {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px;
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+  background: var(--edu-surface);
+  box-shadow: none;
+}
+
+.edu-wa-conn::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 12px;
+  bottom: 12px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--edu-wa-filo, transparent);
+}
+
+.edu-wa-conn--conectado {
+  --edu-wa-filo: var(--edu-ok-dot);
+  border-left-color: var(--edu-line);
+}
+
+.edu-wa-conn--sin_metodo_de_pago,
+.edu-wa-conn--token_caido {
+  --edu-wa-filo: var(--edu-danger-dot);
+  border-left-color: var(--edu-line);
+  background: var(--edu-surface);
+}
+
+.edu-wa-conn--sin_conectar {
+  --edu-wa-filo: var(--edu-warn-dot);
+  border-left-color: var(--edu-line);
+}
+
+.edu-wa-conn__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.edu-wa-conn__phone {
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  color: var(--edu-text-1);
+}
+
+.edu-wa-conn__detail {
+  max-width: 82ch;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--edu-text-2);
+}
+
+.edu-wa-conn__meta {
+  font-size: 13px;
+  color: var(--edu-text-3);
+  overflow-wrap: anywhere;
+}
+
+.edu-wa-conn > .edu-actions {
+  margin-top: 2px;
+}
+
+/* ── Los tres avisos ───────────────────────────────────────────────────── */
+.edu-wa-avisos {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+@media (min-width: 760px) {
+  .edu-wa-avisos {
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  }
+}
+
+.edu-wa-aviso {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 16px 18px;
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+  background: var(--edu-surface);
+}
+
+/* Encendido ya lo dice su etiqueta: la tarjeta no cambia de color. */
+.edu-wa-aviso--on {
+  border-color: var(--edu-line);
+  background: var(--edu-surface);
+}
+
+.edu-wa-aviso__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+}
+
+.edu-wa-aviso__name {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--edu-text-1);
+}
+
+.edu-wa-aviso__desc,
+.edu-wa-aviso__meta {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--edu-text-2);
+}
+
+.edu-wa-aviso__tpl {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  font-size: 12.5px;
+  color: var(--edu-text-3);
+  overflow-wrap: anywhere;
+}
+
+/* El porqué de que un aviso no pueda salir: en rojo y a la vista. Si trae
+   una explicación larga debajo, esa va en gris — un párrafo entero en rojo
+   deja de leerse. */
+.edu-wa-aviso__problema {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--edu-danger);
+}
+
+.edu-wa-aviso__problema > p + p {
+  color: var(--edu-text-2);
+}
+
+.edu-wa-aviso__acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 8px;
+}
+
+/* «Cuántas horas antes»: un número corto y su botón, en un renglón. */
+.edu-wa-horas {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.edu-wa-horas > .edu-input {
+  flex: 0 0 auto;
+  width: 104px;
+}
+
+.edu-wa-horas > .edu-btn {
+  flex: 0 0 auto;
+}
+
+/* ── Las plantillas ────────────────────────────────────────────────────── */
+.edu-wa-tpls {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  background: var(--edu-surface);
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+}
+
+.edu-wa-tpl {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 16px 18px;
+  border: 0;
+  border-bottom: 1px solid var(--edu-line);
+  border-radius: 0;
+  background: transparent;
+}
+
+.edu-wa-tpl:last-child {
+  border-bottom: 0;
+}
+
+.edu-wa-tpl__kind {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--edu-text-1);
+}
+
+.edu-wa-tpl__name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 13px;
+  color: var(--edu-text-2);
+  overflow-wrap: anywhere;
+}
+
+.edu-wa-tpl__reason {
+  font-size: 13px;
+  color: var(--edu-danger);
+}
+
+.edu-wa-tpl__body {
+  margin-top: 2px;
+  padding: 10px 12px;
+  border-radius: var(--edu-radius-control);
+  background: var(--edu-surface-2);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--edu-text-1);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.edu-wa-tpl__vars {
+  font-size: 12.5px;
+  color: var(--edu-text-3);
+}
+
+/* El modal de registrar plantillas: el nombre se lleva el ancho; el idioma,
+   lo justo. */
+.edu-wa-tplform {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.edu-wa-tplform > .edu-input {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.edu-wa-tplform > .edu-input--sm {
+  flex: 0 0 104px;
+  min-height: var(--edu-control-h);
+}
+
+/* ── Documentos que se pueden mandar (pestaña de la ficha) ─────────────── */
+.edu-wa-docs {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  background: var(--edu-surface);
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+}
+
+.edu-wa-doc {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 12px 16px;
+  border: 0;
+  border-bottom: 1px solid var(--edu-line);
+  border-radius: 0;
+  background: transparent;
+}
+
+.edu-wa-doc:last-child {
+  border-bottom: 0;
+}
+
+.edu-wa-doc > div {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.edu-wa-doc > .edu-btn {
+  flex: 0 0 auto;
+}
+
+.edu-wa-doc__name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--edu-text-1);
+  overflow-wrap: anywhere;
+}
+
+.edu-wa-doc__meta {
+  font-size: 12.5px;
+  color: var(--edu-text-3);
+}
+
+/* Por qué un tipo de documento no se puede mandar ahora mismo. */
+.edu-wa-porque {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--edu-warn);
+}
+
+/* El enlace dentro de un aviso ámbar: mismo color, subrayado. */
+.edu-wa-enlace {
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* ── El registro de envíos: una lista, el estado en su etiqueta ────────── */
+.edu-wa-envios {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  background: var(--edu-surface);
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+}
+
+.edu-wa-envio {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border: 0;
+  border-bottom: 1px solid var(--edu-line);
+  border-radius: 0;
+  background: transparent;
+}
+
+.edu-wa-envio:last-child {
+  border-bottom: 0;
+}
+
+.edu-wa-envio--sent,
+.edu-wa-envio--failed,
+.edu-wa-envio--blocked {
+  border-left-color: transparent;
+}
+
+.edu-wa-envio--cancelled {
+  border-left-color: transparent;
+  opacity: 1;
+}
+
+.edu-wa-envio--cancelled .edu-wa-envio__kind,
+.edu-wa-envio--cancelled .edu-wa-envio__body {
+  color: var(--edu-text-3);
+}
+
+.edu-wa-envio__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+}
+
+.edu-wa-envio__kind {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--edu-text-1);
+}
+
+.edu-wa-envio__to {
+  font-size: 13.5px;
+  color: var(--edu-text-2);
+}
+
+.edu-wa-envio__body {
+  margin: 4px 0;
+  padding: 10px 12px;
+  border-radius: var(--edu-radius-control);
+  background: var(--edu-surface-2);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--edu-text-1);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.edu-wa-envio__error {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--edu-danger);
+  overflow-wrap: anywhere;
+}
+
+.edu-wa-envio__meta {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--edu-text-3);
+  overflow-wrap: anywhere;
+}
+
+/* La pestaña de la ficha: sus bloques se separan como las secciones de una página. */
+.edu-wa-ficha {
+  gap: 22px;
+}

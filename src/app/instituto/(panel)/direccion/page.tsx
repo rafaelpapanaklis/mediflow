@@ -114,7 +114,7 @@ export default async function InstitutoDireccionPage(
           <div className="edu-pagehead__actions">
             <Link
               href="/instituto/direccion/instituto"
-              className="edu-btn edu-btn--ghost edu-btn--sm"
+              className="edu-btn edu-btn--ghost"
               title="Nombre, contacto y zona horaria del instituto."
             >
               Datos del instituto
@@ -122,9 +122,12 @@ export default async function InstitutoDireccionPage(
           </div>
         </header>
 
-        {almacenamiento && <EduAlmacenamientoCard medidor={almacenamiento} />}
-
         <EduDireccionScreen ahora={ahora} panel={panel} />
+
+        {/* El medidor va AL FINAL, igual que en Inicio: no depende del
+            periodo ni de la sede, y arriba empujaba «La clínica ahora» —lo
+            que se viene a mirar— una pantalla entera hacia abajo. */}
+        {almacenamiento && <EduAlmacenamientoCard medidor={almacenamiento} />}
       </div>
     );
   } catch (err) {

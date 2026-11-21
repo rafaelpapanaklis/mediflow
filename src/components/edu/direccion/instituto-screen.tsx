@@ -163,7 +163,7 @@ export function EduInstitutoScreen({
   }
 
   return (
-    <div className="edu-stack">
+    <div className="edu-stack edu-inst">
       {flash && (
         <div className="edu-banner edu-alert--ok" role="status">
           <div>
@@ -190,7 +190,7 @@ export function EduInstitutoScreen({
         </div>
       )}
 
-      <section className="edu-section">
+      <section className="edu-section edu-inst-bloque">
         <div className="edu-section__head">
           <div>
             <h2 className="edu-section__title">Identidad</h2>
@@ -218,7 +218,7 @@ export function EduInstitutoScreen({
           <p className="edu-field__hint">No puede quedar vacío.</p>
         </div>
 
-        <div className="edu-formgrid">
+        <div className="edu-formgrid edu-formgrid--2">
           {CAMPOS_TEXTO.map((k) => (
             <div className="edu-field" key={k}>
               <label className="edu-field__label" htmlFor={`edu-inst-${k}`}>
@@ -239,7 +239,7 @@ export function EduInstitutoScreen({
         </div>
       </section>
 
-      <section className="edu-section">
+      <section className="edu-section edu-inst-bloque">
         <div className="edu-section__head">
           <div>
             <h2 className="edu-section__title">Zona horaria</h2>
@@ -306,7 +306,7 @@ export function EduInstitutoScreen({
         )}
       </section>
 
-      <section className="edu-section">
+      <section className="edu-section edu-inst-bloque">
         <div className="edu-section__head">
           <div>
             <h2 className="edu-section__title">Lo que no se edita aquí</h2>
@@ -315,41 +315,37 @@ export function EduInstitutoScreen({
             </p>
           </div>
         </div>
-        <dl className="edu-stack edu-stack--tight">
-          <div className="edu-row">
-            <div className="edu-cell edu-cell--wide">
-              <span className="edu-cell__label">URL pública (slug)</span>
-              <span className="edu-cell__value">
-                <code>{institucion.slug}</code>
-              </span>
-              <span className="edu-cell__sub">{EDU_INSTITUCION_NO_EDITABLE.slug}</span>
-            </div>
+        {/* Tres datos de solo lectura: rótulo, valor y el porqué. Una lista
+            con líneas, no tres tarjetas dentro de otra. */}
+        <dl className="edu-inst-fijos">
+          <div className="edu-inst-fijo">
+            <dt className="edu-inst-fijo__k">URL pública (slug)</dt>
+            <dd className="edu-inst-fijo__v">
+              <code>{institucion.slug}</code>
+            </dd>
+            <dd className="edu-inst-fijo__nota">{EDU_INSTITUCION_NO_EDITABLE.slug}</dd>
           </div>
-          <div className="edu-row">
-            <div className="edu-cell edu-cell--wide">
-              <span className="edu-cell__label">Contrato</span>
-              <span className="edu-cell__value">
-                {institucion.contractStartsAt ? institucion.contractStartsAt.slice(0, 10) : "—"} →{" "}
-                {institucion.contractEndsAt ? institucion.contractEndsAt.slice(0, 10) : "sin fecha"}
-              </span>
-              <span className="edu-cell__sub">{EDU_INSTITUCION_NO_EDITABLE.contractEndsAt}</span>
-            </div>
+          <div className="edu-inst-fijo">
+            <dt className="edu-inst-fijo__k">Contrato</dt>
+            <dd className="edu-inst-fijo__v">
+              {institucion.contractStartsAt ? institucion.contractStartsAt.slice(0, 10) : "—"} →{" "}
+              {institucion.contractEndsAt ? institucion.contractEndsAt.slice(0, 10) : "sin fecha"}
+            </dd>
+            <dd className="edu-inst-fijo__nota">{EDU_INSTITUCION_NO_EDITABLE.contractEndsAt}</dd>
           </div>
-          <div className="edu-row">
-            <div className="edu-cell edu-cell--wide">
-              <span className="edu-cell__label">Cuota de almacenamiento</span>
-              <span className="edu-cell__value">
-                {(Number(institucion.storageQuotaBytes) / 1024 ** 4).toFixed(2)} TB
-              </span>
-              <span className="edu-cell__sub">
-                {EDU_INSTITUCION_NO_EDITABLE.storageQuotaBytes}
-              </span>
-            </div>
+          <div className="edu-inst-fijo">
+            <dt className="edu-inst-fijo__k">Cuota de almacenamiento</dt>
+            <dd className="edu-inst-fijo__v">
+              {(Number(institucion.storageQuotaBytes) / 1024 ** 4).toFixed(2)} TB
+            </dd>
+            <dd className="edu-inst-fijo__nota">
+              {EDU_INSTITUCION_NO_EDITABLE.storageQuotaBytes}
+            </dd>
           </div>
         </dl>
       </section>
 
-      <div className="edu-toolbar__foot">
+      <div className="edu-toolbar__foot edu-inst-pie">
         <span className="edu-count">
           {cambiados.length === 0
             ? "Sin cambios sin guardar"

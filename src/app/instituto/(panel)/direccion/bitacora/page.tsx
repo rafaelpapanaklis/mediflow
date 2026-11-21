@@ -139,8 +139,8 @@ export default async function DireccionBitacoraPage(
 
   return (
     <div className="edu-page">
-      <p>
-        <Link href="/instituto/direccion" className="edu-btn edu-btn--ghost edu-btn--sm">
+      <p className="edu-dir-volver">
+        <Link href="/instituto/direccion" className="edu-btn edu-btn--quiet edu-btn--sm">
           <ArrowLeft size={15} />
           Dirección
         </Link>
@@ -254,6 +254,11 @@ export default async function DireccionBitacoraPage(
         <button type="submit" className="edu-btn edu-btn--primary edu-btn--sm">
           Filtrar
         </button>
+        {hayFiltros && (
+          <Link href="/instituto/direccion/bitacora" className="edu-btn edu-btn--quiet edu-btn--sm">
+            Limpiar filtros
+          </Link>
+        )}
       </form>
 
       <div className="edu-toolbar__foot">
@@ -262,14 +267,9 @@ export default async function DireccionBitacoraPage(
           {page.nextCursor ? " (hay más)" : ""}
         </span>
         {paciente && (
-          <span className="edu-fichaform__motivo">
+          <span className="edu-count">
             Solo los de <strong>{paciente.folio} · {eduPatientFullName(paciente)}</strong>.
           </span>
-        )}
-        {hayFiltros && (
-          <Link href="/instituto/direccion/bitacora" className="edu-btn edu-btn--ghost edu-btn--sm">
-            Limpiar filtros
-          </Link>
         )}
       </div>
 
@@ -295,7 +295,7 @@ export default async function DireccionBitacoraPage(
            SÍ MISMA (`@container`) y que se DESPLACE en vez de recortar si
            algún día no cabe (reglas 2 y 4 de edu-theme.css). */
         <div className="edu-tablewrap">
-          <div className="edu-table">
+          <div className="edu-table edu-dir-bitacora">
             <div className="edu-rowhead" aria-hidden="true">
               <span>Cuándo</span>
               <span>Quién</span>
@@ -306,23 +306,21 @@ export default async function DireccionBitacoraPage(
 
             {page.rows.map((r) => (
               <div key={r.id} className="edu-row">
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--num edu-cell--l-linea">
                   <span className="edu-cell__label">Cuándo</span>
-                  <span className="edu-cell__value edu-cell__value--strong">
-                    {sello(r.createdAt)}
-                  </span>
+                  <span className="edu-cell__value">{sello(r.createdAt)}</span>
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-pri">
                   <span className="edu-cell__label">Quién</span>
-                  <span className="edu-cell__value">{r.actorName}</span>
+                  <span className="edu-cell__value edu-cell__value--strong">{r.actorName}</span>
                   {/* El ROL va CONGELADO en el renglón: ascender a alguien
                       —o darlo de baja— no puede reescribir con qué sombrero
                       hizo algo el año pasado. */}
                   <span className="edu-cell__sub">{r.actorRole}</span>
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-etq">
                   <span className="edu-cell__label">Qué hizo</span>
                   <span
                     className={`edu-tag ${
@@ -339,7 +337,7 @@ export default async function DireccionBitacoraPage(
                   </span>
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-linea">
                   <span className="edu-cell__label">Sobre qué</span>
                   <span className="edu-cell__value">{r.entityLabel}</span>
                   {r.patientId && (
@@ -351,7 +349,7 @@ export default async function DireccionBitacoraPage(
                   )}
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--num edu-cell--l-linea">
                   <span className="edu-cell__label">Desde</span>
                   <span className="edu-cell__value">{r.ip ?? "—"}</span>
                 </div>
@@ -366,7 +364,7 @@ export default async function DireccionBitacoraPage(
                 {r.campos.length > 0 && (
                   <div className="edu-cell edu-cell--wide">
                     <span className="edu-cell__label">Qué cambió</span>
-                    <div className="edu-kv">
+                    <div className="edu-kv edu-dir-cambios">
                       {r.campos.map((c) => (
                         <div key={c.campo}>
                           <span className="edu-kv__k">{c.campo}</span>
@@ -415,7 +413,7 @@ export default async function DireccionBitacoraPage(
           <Link href={siguiente} className="edu-btn edu-btn--ghost">
             Ver los {EDU_AUDIT_PAGE_SIZE} siguientes
           </Link>
-          <span className="edu-fichaform__motivo">
+          <span className="edu-note edu-dir-bitacora__nota">
             Se pagina por cursor: lo que ya pasó no vuelve a salir, aunque se escriban movimientos
             nuevos mientras la lees.
           </span>
