@@ -1,6 +1,15 @@
 /* ═══════════════════════════════════════════════════════════════════════
-   DaleControl INSTITUCIONAL — tema del vertical: AZUL UNIVERSITARIO.
-   (Índigo de aula y bata: académico y sobrio, no "startup".)
+   DaleControl INSTITUCIONAL — tema del vertical: DISEÑO A «ORDENADO».
+   (Fondo gris plano, tarjetas blancas con una línea, UN acento índigo y
+   una sola escala de grises. Sin grano, sin luces, sin retícula y sin
+   vidrio. La guía de uso es GUIA-DISENO-A.md, en la carpeta del trabajo
+   20261120-2236 de ~/gerentes/trabajos.)
+
+   ── QUIÉN ESCRIBE DÓNDE ─────────────────────────────────────────────────
+   Esta hoja es la BASE y está CONGELADA: tokens, armazón y piezas comunes.
+   Cada lote de pantallas escribe SOLO en su hoja de src/app/instituto/tema/
+   (lote-N-….css), que se carga después de ésta. Si a una pantalla le falta
+   algo de la base, se pide a quien lleva la base; no se parcha aquí.
 
    Scope: TODO vive bajo .edu-shell / .edu-auth (los wrappers del vertical).
    NO se tocan los tokens del panel dental, ni los de barbería, ni los de
@@ -96,77 +105,147 @@
        El 1200 es el que falta siempre y es el que rompió Pacientes. La
        banda 1180-1235 no la ve nadie que solo pruebe en 1366.
 
-   ♿ CONTRASTE (medido sobre blanco #FFFFFF, no supuesto):
-     indigo-400 #6C88C6 → 3.51  ✗ no pasa AA en texto chico
-     indigo-500 #4665AC → 5.65  ✓
-     indigo-600 #344E8C → 8.03  ✓
-     indigo-700 #2A3F70 → 10.28 ✓
-     ámbar-700  #B45309 → 5.02  ✓
+   ♿ CONTRASTE (medido, no supuesto; los valores están en el bloque de
+   variables de abajo):
+     sobre blanco   --edu-400 3.51 ✗ (no pasa AA en texto chico)
+                    --edu-500 5.65 ✓ · --edu-600 8.03 ✓ · --edu-700 10.28 ✓
+                    --edu-warn-dot 3.4 ✗ (punto, borde o icono, nunca texto)
+     sobre su suave --edu-ok 6.3 ✓ · --edu-warn 6.6 ✓ · --edu-danger 6.9 ✓
+     sobre el fondo --edu-text-2 7.1 ✓ · --edu-text-3 4.6 ✓
    Todo botón o píldora con texto blanco va en 500 o más oscuro; el 400 es
-   para bordes, iconos y superficies. Los grises de texto se midieron sobre
-   el fondo real del panel (#F5F7FB): --edu-text-2 7.10 ✓, --edu-text-3
-   4.66 ✓ (el #6E7789 "natural" daba 4.20 y NO pasaba).
+   para bordes, iconos y superficies.
    ═══════════════════════════════════════════════════════════════════════ */
 
 .edu-shell,
 .edu-auth {
-  /* ── Escala índigo (nunca un color plano) ── */
-  --edu-50: #f2f5fb;
-  --edu-100: #e3e9f6;
+  /* ═══ LOS COLORES VIVEN AQUÍ, UNA SOLA VEZ ═══════════════════════════
+     Diseño A «Ordenado» (20-nov-2026). En el resto de la hoja —y en las
+     hojas de cada lote— solo se escribe var(--edu-…). Cambiar un valor de
+     aquí cambia todas las pantallas a la vez; un hex suelto más abajo es
+     una pantalla que se queda atrás la próxima vez. */
+
+  /* ── UNA escala de grises (tinta azulada, sin transparencias) ── */
+  --edu-gris-0: #ffffff;
+  --edu-gris-25: #f8f9fb;
+  --edu-gris-50: #f2f4f7;
+  --edu-gris-100: #e9ecf1;
+  --edu-gris-200: #dde1e8;
+  --edu-gris-300: #c6ccd6;
+  --edu-gris-500: #67707f; /* texto terciario: 4.6:1 sobre --edu-gris-50 */
+  --edu-gris-700: #4a5468; /* texto secundario: 7.1:1 */
+  --edu-gris-900: #141a2b; /* tinta */
+
+  /* ── UN acento: el índigo universitario ──
+     Se usa en TRES sitios: el botón principal, el ítem activo y los
+     enlaces. Nada más se pinta de índigo. */
+  --edu-50: #f2f5fb; /* acento tenue (fondo de aviso) */
+  --edu-100: #e3e9f6; /* acento suave (ítem activo, botón suave) */
   --edu-200: #c4d1ec;
   --edu-300: #9bb0dc;
   --edu-400: #6c88c6; /* bordes e iconos — NO texto blanco encima */
-  --edu-500: #4665ac; /* acento (texto blanco OK) */
-  --edu-600: #344e8c; /* acción primaria */
-  --edu-700: #2a3f70;
+  --edu-500: #4665ac; /* acento medio (foco, barras de gráfica) */
+  --edu-600: #344e8c; /* EL acento: botón principal, enlaces */
+  --edu-700: #2a3f70; /* acento fuerte (hover, texto sobre acento suave) */
   --edu-800: #23345a;
   --edu-900: #1e2b4a;
   --edu-950: #121a2e;
 
-  /* Ámbar: el acento de "esto todavía no existe" y de los avisos. */
-  --edu-amber-50: #fffbeb;
-  --edu-amber-100: #fef3c7;
-  --edu-amber-300: #fcd34d;
-  --edu-amber-700: #b45309;
-  --edu-amber-900: #7c3d0a;
+  /* ── Estatus, sobrios: texto oscuro · punto con el tono · fondo muy claro ── */
+  --edu-ok: #1d6539;
+  --edu-ok-dot: #2f8a52;
+  --edu-ok-soft: #e7f2ea;
+  --edu-warn: #84490a;
+  --edu-warn-dot: #bd7a14;
+  --edu-warn-soft: #faf0db;
+  --edu-danger: #9c241d;
+  --edu-danger-dot: #c2382f;
+  --edu-danger-soft: #f8e8e6;
 
-  --edu-bg: #f5f7fb;
-  --edu-surface: #ffffff;
-  --edu-surface-2: var(--edu-50);
-  --edu-hover: rgba(70, 101, 172, 0.07);
+  /* Ámbar heredado. Las pantallas viejas piden --edu-amber-*; aquí se
+     vuelven alias del estatus «aviso» para que no exista un segundo ámbar.
+     En código nuevo se usa --edu-warn / --edu-warn-dot / --edu-warn-soft. */
+  --edu-amber-50: var(--edu-warn-soft);
+  --edu-amber-100: var(--edu-warn-soft);
+  --edu-amber-300: color-mix(in srgb, var(--edu-warn-dot) 45%, var(--edu-gris-0));
+  --edu-amber-700: var(--edu-warn-dot); /* 3.4:1 — borde, punto o icono; para TEXTO es --edu-warn */
+  --edu-amber-900: var(--edu-warn);
 
-  --edu-line: rgba(20, 26, 43, 0.12);
-  --edu-line-strong: rgba(20, 26, 43, 0.2);
-  --edu-line-brand: rgba(70, 101, 172, 0.34);
+  /* ── Papeles ── */
+  --edu-bg: var(--edu-gris-50);
+  --edu-surface: var(--edu-gris-0);
+  --edu-surface-2: var(--edu-gris-25);
+  --edu-hover: rgba(20, 26, 43, 0.05); /* translúcido a propósito: sirve sobre blanco y sobre el fondo */
+  --edu-scrim: rgba(20, 26, 43, 0.42);
 
-  --edu-text-1: #141a2b;
-  --edu-text-2: #4a5468;
-  --edu-text-3: #67707f;
+  --edu-line: var(--edu-gris-200);
+  --edu-line-strong: var(--edu-gris-300);
+  --edu-line-brand: var(--edu-200);
 
-  --edu-danger: #b3261e;
-  --edu-danger-soft: rgba(179, 38, 30, 0.08);
-  --edu-ok: #15803d;
+  --edu-text-1: var(--edu-gris-900);
+  --edu-text-2: var(--edu-gris-700);
+  --edu-text-3: var(--edu-gris-500);
+  --edu-on-accent: var(--edu-gris-0); /* texto e iconos sobre el acento lleno */
 
   /* --ring es un box-shadow completo en este repo, no un color. */
   --edu-ring: 0 0 0 3px rgba(70, 101, 172, 0.32);
-  --edu-shadow-1: 0 1px 2px rgba(20, 26, 43, 0.06);
-  --edu-shadow-2: 0 6px 18px -6px rgba(20, 26, 43, 0.16);
-  --edu-shadow-3: 0 24px 48px -20px rgba(20, 26, 43, 0.35);
+  /* Las tarjetas ya NO levantan: --edu-shadow-1 se queda en nada a propósito
+     (decenas de reglas la piden y así se aplanan todas a la vez). La sombra
+     se reserva para lo que de verdad flota: menús (-2), hojas y modales (-3)
+     y la pastilla activa del segmentado (-pill). */
+  --edu-shadow-1: 0 0 0 0 transparent;
+  --edu-shadow-pill: 0 1px 2px rgba(20, 26, 43, 0.08);
+  --edu-shadow-2: 0 6px 18px -8px rgba(20, 26, 43, 0.18);
+  --edu-shadow-3: 0 18px 44px -18px rgba(20, 26, 43, 0.32);
 
-  --edu-radius: 12px;
+  /* El lienzo de los visores de imagen (fotos, radiografías, DICOM): negro
+     neutro, no es parte de la paleta del panel. */
+  --edu-visor: #10131c;
+  --edu-visor-dicom: #0b0d11;
+
+  /* ── Medidas ── */
+  --edu-radius: 10px; /* tarjetas, tablas, filtros, vacíos */
+  --edu-radius-control: 8px; /* botones, campos, avisos */
+  --edu-radius-tag: 6px; /* etiquetas de estatus */
+  --edu-control-h: 40px; /* botón y campo */
+  --edu-control-h-sm: 34px; /* botón y campo chicos */
   --edu-sidebar-w: 252px;
 
+  /* Instrument Sans (src/app/instituto/fuente.ts la carga y la deja en
+     --font-edu). Si faltara, cae a la del panel y luego a la del sistema. */
+  --edu-font: var(--font-edu, var(--font-sans, system-ui)), system-ui, -apple-system, "Segoe UI", sans-serif;
+
   color: var(--edu-text-1);
-  font-family: var(--font-sans, system-ui, sans-serif);
+  font-family: var(--edu-font);
   font-size: 15px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
 
+/* En el teléfono todo control mide 44 px (objetivo táctil) y el texto base
+   sube a 16. Se cambia la VARIABLE, no cada botón: por eso un botón o un
+   campo nuevo no tiene que acordarse del celular. */
+@media (max-width: 719.98px) {
+  .edu-shell,
+  .edu-auth {
+    --edu-control-h: 44px;
+    --edu-control-h-sm: 44px;
+    font-size: 16px;
+  }
+}
+
+/* El envoltorio que pone la variable de la letra (src/app/instituto/layout.tsx).
+   `display: contents`: existe para heredar, no para maquetar. */
+.edu-fuente {
+  display: contents;
+}
+
 /* Modo oscuro. Hoy el script del layout raíz solo pone .dark en /dashboard
    y /admin, así que en /instituto NUNCA se aplica: esto es un seguro para
    que el día que el vertical tenga su interruptor no salga texto negro
-   sobre fondo negro, no una función que ya exista. */
+   sobre fondo negro, no una función que ya exista.
+   ⚠️ El diseño A NO se dibujó en oscuro: estos valores son los de antes y
+   las reglas `.dark …` de esta hoja no se revisaron. Quien encienda el
+   modo oscuro tiene que rehacerlas desde los tokens. */
 .dark .edu-shell,
 .dark .edu-auth {
   --edu-bg: #10162a;
@@ -189,44 +268,15 @@
 }
 
 /* ── EL LIENZO DEL VERTICAL ───────────────────────────────────────────
-   El <body> lo pinta globals.css con la retícula violeta del dental.
-   Estas reglas la sustituyen SOLO en las páginas del vertical, vía :has().
-   Cuatro capas, de arriba abajo en el orden que las lee el navegador:
-     1. GRANO — un SVG de ruido fractal en data URI, 180×180 px que se
-        repite. Es lo que quita el aspecto de plástico: sin él, los
-        degradados de abajo se ven como bandas. Va en data URI y no como
-        archivo porque el CSP del repo permite `img-src 'self' data:`
-        (next.config.mjs ~119) y así no hay un asset más que servir.
-     2. LUZ ÍNDIGO desde la esquina superior izquierda.
-     3. LUZ ÁMBAR, tenue, desde la inferior derecha: la que da la
-        sensación de papel caro en vez de pantalla fría.
-     4. RETÍCULA de 64 px (el doble que el dental, que usa 32): con
-        tarjetas de vidrio encima, 32 px se lee como tela y marea.
-   El lienzo es el BODY y .edu-shell va TRANSPARENTE para dejarlo ver: si
-   .edu-shell pinta un color opaco, nada de esto existe. */
+   El <body> lo pinta globals.css con la retícula violeta del dental. En
+   las páginas del vertical se le QUITA (vía :has()) y el fondo lo pintan
+   .edu-shell y .edu-auth, que cubren la pantalla entera y son quienes
+   tienen las variables: gris plano, sin grano, sin luces, sin retícula.
+   El body no puede leer --edu-bg (las variables viven más adentro), y por
+   eso aquí no se escribe ningún color. */
 body:has(.edu-shell),
 body:has(.edu-auth) {
-  background-color: #eff2f8;
-  background-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.08 0 0 0 0 0.10 0 0 0 0 0.17 0 0 0 0.5 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.16'/%3E%3C/svg%3E"),
-    radial-gradient(1000px 600px at 0% -10%, rgba(70, 101, 172, 0.2), transparent 60%),
-    radial-gradient(800px 500px at 100% 105%, rgba(180, 83, 9, 0.09), transparent 60%),
-    linear-gradient(rgba(20, 26, 43, 0.065) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(20, 26, 43, 0.065) 1px, transparent 1px);
-  background-size: 180px 180px, auto, auto, 64px 64px, 64px 64px;
-  background-attachment: fixed;
-}
-
-.dark body:has(.edu-shell),
-.dark body:has(.edu-auth) {
-  background-color: #10162a;
-  background-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.85 0 0 0 0 0.89 0 0 0 0 0.96 0 0 0 0.5 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.1'/%3E%3C/svg%3E"),
-    radial-gradient(1000px 600px at 0% -10%, rgba(108, 136, 198, 0.18), transparent 60%),
-    radial-gradient(800px 500px at 100% 105%, rgba(180, 83, 9, 0.07), transparent 60%),
-    linear-gradient(rgba(226, 233, 246, 0.04) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(226, 233, 246, 0.04) 1px, transparent 1px);
-  background-size: 180px 180px, auto, auto, 64px 64px, 64px 64px;
+  background: none;
 }
 
 /* ═══════════════════════════════════════════════════════════════════════
@@ -240,7 +290,7 @@ body:has(.edu-auth) {
   display: flex;
   min-height: 100vh;
   min-height: 100dvh;
-  background: transparent; /* el lienzo es el body: ver body:has(.edu-shell) */
+  background: var(--edu-bg);
 }
 
 .edu-body {
@@ -252,25 +302,32 @@ body:has(.edu-auth) {
 
 .edu-main {
   flex: 1;
-  padding: 16px 14px 40px;
+  padding: 18px 14px 48px;
 }
 
-/* ── Topbar (solo móvil) ── */
+@media (min-width: 720px) {
+  .edu-main {
+    padding: 22px 20px 56px;
+  }
+}
+
+/* ── Cabecera (solo por debajo de 1024) ── */
 .edu-topbar {
   position: sticky;
   top: 0;
   z-index: 30;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-height: 56px;
-  padding: 8px 12px;
-  background: rgba(255, 255, 255, 0.82); /* vidrio: ver VIDRIO junto a .edu-card */
+  padding: 6px 12px 6px 8px;
+  background: var(--edu-surface);
   border-bottom: 1px solid var(--edu-line);
 }
 
-.dark .edu-topbar {
-  background: rgba(25, 32, 58, 0.85);
+.edu-topbar .edu-iconbtn {
+  width: 44px;
+  height: 44px;
 }
 
 .edu-topbar__title {
@@ -282,15 +339,8 @@ body:has(.edu-auth) {
 }
 
 .edu-topbar__sub {
-  font-size: 10.5px;
-  font-weight: 700;
-  color: var(--edu-500);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.dark .edu-topbar__sub {
-  color: var(--edu-300);
+  font-size: 12.5px;
+  color: var(--edu-text-3);
 }
 
 /* El nombre del instituto NO se corta a media palabra: envuelve hasta dos
@@ -299,12 +349,7 @@ body:has(.edu-auth) {
    así que el nombre tiene que leerse en la propia barra.
 
    🔴 `flex: none` y `max-height` son EL MISMO ARREGLO que lleva
-   .edu-sidebar__school; ahí está explicado entero. Aquí el bug todavía no
-   se ve —.edu-topbar__title crece con su contenido, así que no hay quien
-   apriete— pero la forma es idéntica (caja con overflow:hidden dentro de
-   un contenedor flex), y el día que la barra gane un alto fijo el nombre
-   del instituto se aplastaría igual. Se arregla ahora, que cuesta dos
-   renglones, y no cuando alguien lo reporte desde su teléfono.
+   .edu-sidebar__school; ahí está explicado entero.
 
    El `line-height` se declara AQUÍ aunque valga lo mismo que el heredado
    de .edu-topbar__title: es el número que usa el calc de abajo, y un calc
@@ -312,8 +357,7 @@ body:has(.edu-auth) {
    día que esa otra regla cambie. */
 .edu-topbar__name {
   font-size: 14.5px;
-  font-weight: 650;
-  letter-spacing: -0.01em;
+  font-weight: 600;
   line-height: 1.25;
   flex: none;
   display: -webkit-box;
@@ -330,7 +374,9 @@ body:has(.edu-auth) {
   display: grid;
 }
 
-/* ── Cajón del menú ── */
+/* ── Menú: cajón en móvil, columna fija en escritorio ──
+   El <aside> NO hace scroll: lo hace la lista (.edu-nav), para que la marca
+   y la persona del pie estén siempre a la vista. */
 .edu-sidebar {
   position: fixed;
   top: 0;
@@ -339,20 +385,14 @@ body:has(.edu-auth) {
   z-index: 60;
   display: flex;
   flex-direction: column;
-  gap: 4px;
   width: min(85vw, 300px);
-  padding: 14px 12px;
   background: var(--edu-surface);
-  border-right: 1px solid var(--edu-line);
   box-shadow: var(--edu-shadow-3);
-  transform: translateX(-101%);
-  /* visibility además de transform: cerrado, el cajón sigue en el DOM y sin
-     esto un usuario de teclado tabula hacia enlaces que no ve. Se anima
-     junto al transform para que no desaparezca a mitad del cierre. */
+  transform: translateX(-102%);
+  /* visibility además de transform: fuera de pantalla sus enlaces no
+     deben recibir foco con Tab. */
   visibility: hidden;
-  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), visibility 220ms;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  transition: transform 200ms ease-out, visibility 200ms;
 }
 
 .edu-sidebar[data-open="true"] {
@@ -364,9 +404,7 @@ body:has(.edu-auth) {
   position: fixed;
   inset: 0;
   z-index: 50;
-  background: rgba(18, 26, 46, 0.5);
-  -webkit-backdrop-filter: blur(2px);
-  backdrop-filter: blur(2px);
+  background: var(--edu-scrim);
   border: 0;
   padding: 0;
   cursor: pointer;
@@ -382,9 +420,7 @@ body:has(.edu-auth) {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 4px 4px 16px;
-  border-bottom: 1px solid var(--edu-line);
-  margin-bottom: 10px;
+  padding: 16px 16px 12px;
 }
 
 .edu-sidebar__logo {
@@ -393,115 +429,146 @@ body:has(.edu-auth) {
   flex-shrink: 0;
   width: 34px;
   height: 34px;
-  border-radius: 10px;
-  color: #fff;
-  background: linear-gradient(135deg, var(--edu-600), var(--edu-800));
-  box-shadow: var(--edu-shadow-1);
+  border-radius: 9px;
+  color: var(--edu-on-accent);
+  background: var(--edu-600);
+}
+
+.edu-sidebar__brandtext {
+  flex: 1;
+  min-width: 0;
 }
 
 .edu-sidebar__brandname {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 650;
-  letter-spacing: -0.01em;
   line-height: 1.2;
 }
 
 .edu-sidebar__brandsub {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--edu-500);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 12.5px;
+  line-height: 1.3;
+  color: var(--edu-text-3);
 }
 
-/* El nombre de la escuela, bajo la marca. Dos renglones cortando por
-   palabra y ellipsis limpio al final del segundo si ni así cabe; el title
-   del elemento lleva siempre el nombre completo. Un renglón con nowrap
-   dejaba "Institute Odontológico de Esp…" sin forma de leerse.
+/* El nombre de la escuela.
 
-   ═══════════════════════════════════════════════════════════════════════
-   🔴 POR QUÉ ESTA REGLA LLEVA `flex: none` Y UN `max-height`
-   (medido en un build de producción, no deducido)
+   🔴 `flex: none` + `max-height`: la caja lleva `overflow: hidden` (lo pide
+   el line-clamp) y vive dentro de un contenedor flex en columna. Una caja
+   así tiene `min-height: auto` = 0, y cuando el menú no cabe el navegador
+   la ENCOGE antes que nada: el nombre se aplastaba a medio renglón. Con
+   `flex: none` no se encoge, y `max-height` deja el tope en dos renglones
+   aunque -webkit-line-clamp no esté.
 
-   En producción este nombre se veía como MEDIA LÍNEA: la caja medía 10 px
-   —solo su relleno— con 63 px de texto dentro. Parecía que el minificador
-   se estaba comiendo el `-webkit-box`, y NO era eso:
-
-   · La hoja emitida (.next/static/css/*.css) trae la regla LETRA POR
-     LETRA como está escrita aquí. Ni tailwindcss ni autoprefixer (los dos
-     únicos plugins de postcss.config.mjs) la tocan, y el CSSOM del
-     navegador confirma `display: -webkit-box` como valor especificado.
-   · `getComputedStyle` sí devuelve `flow-root` en vez de `-webkit-box`
-     (Chrome 152), y ése es el dato que despista: es cómo Chrome COMPUTA
-     hoy ese display heredado. El recorte a dos renglones sigue
-     funcionando — se comprobó poniéndole `flex-shrink: 0` y nada más: la
-     caja pasó de 10 px a 45 px con sus puntos suspensivos.
-   · Lo que aplastaba la caja era el LAYOUT: .edu-sidebar es un contenedor
-     flex en COLUMNA con alto definido (100dvh en escritorio, top/bottom
-     en el cajón), y un ítem flex con `overflow: hidden` tiene tamaño
-     mínimo automático CERO. Con el menú de DIRECCIÓN —veintitantos
-     renglones: 1103 px de contenido en 655 px de columna— el algoritmo
-     encoge lo único que se deja encoger, que es justo esta caja. Es el
-     único hijo del cajón con `overflow: hidden`, y por eso fue el único
-     que se rompió.
-
-   Así que el arreglo es `flex: none`: esta caja no se encoge, y si el
-   menú no cabe, el cajón scrollea (ya tiene `overflow-y: auto`), que es
-   lo correcto — un menú con scroll se usa, un nombre de escuela cortado a
-   10 px no se lee.
-
-   El `max-height` es el cinturón por si un navegador deja de honrar el
-   `-webkit-box` (Chrome ya lo computa a otra cosa): dos renglones de alto
-   máximo pase lo que pase. Y el relleno de abajo pasó a `margin-bottom`
-   —el hueco hasta el menú es el mismo— porque `overflow: hidden` recorta
-   en la caja de RELLENO: con `padding-bottom: 10px` asomaban 10 px del
-   tercer renglón por debajo de los puntos suspensivos.
-   ═══════════════════════════════════════════════════════════════════════ */
+   El alto máximo son los DOS renglones (2 × 1.35em) más lo que mide por
+   arriba (10 px de relleno + 1 px de línea): cambia uno, recalcula el otro. */
 .edu-sidebar__school {
-  padding: 0 8px;
-  margin-bottom: 10px;
-  font-size: 13px;
-  font-weight: 650;
+  margin: 0 16px 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--edu-line);
+  font-size: 13.5px;
+  font-weight: 550;
   line-height: 1.35;
-  color: var(--edu-text-2);
+  color: var(--edu-text-1);
   flex: none;
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  max-height: calc(2 * 1.35em);
+  max-height: calc(2 * 1.35em + 11px);
   overflow: hidden;
   overflow-wrap: break-word;
 }
 
 .edu-nav {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 8px 12px;
+}
+
+/* El título de cada grupo es un BOTÓN: pliega y despliega su lista.
+   Plegado enseña cuántas opciones guarda. */
+.edu-nav__group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 40px;
+  margin-top: 6px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--edu-text-3);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.edu-nav__group:hover {
+  color: var(--edu-text-1);
+}
+
+.edu-nav__grouplabel {
+  flex: 1;
+  min-width: 0;
+}
+
+.edu-nav__groupcount {
+  font-weight: 500;
+}
+
+.edu-nav__group[aria-expanded="true"] .edu-nav__groupcount {
+  display: none;
+}
+
+.edu-nav__chev {
+  flex: none;
+  transition: transform 150ms;
+}
+
+.edu-nav__group[aria-expanded="false"] .edu-nav__chev {
+  transform: rotate(-90deg);
+}
+
+.edu-nav__list {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  flex: 1;
 }
 
-.edu-nav__section {
-  padding: 16px 8px 6px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  color: var(--edu-text-3);
+.edu-nav__list[hidden] {
+  display: none;
 }
 
 .edu-nav__item {
   display: flex;
   align-items: center;
-  gap: 11px;
-  min-height: 48px; /* objetivo táctil real, no 32 px de escritorio */
-  padding: 0 12px;
-  border-radius: 10px;
-  border: 1px solid transparent;
+  gap: 10px;
+  min-height: 46px;
+  padding: 0 8px;
+  border-radius: 7px;
   color: var(--edu-text-2);
   font-size: 15px;
-  font-weight: 550;
+  font-weight: 500;
   text-decoration: none;
-  transition: background 140ms ease, color 140ms ease;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.edu-nav__item svg {
+  flex: none;
+  color: var(--edu-text-3);
+}
+
+.edu-nav__label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .edu-nav__item:hover {
@@ -511,32 +578,51 @@ body:has(.edu-auth) {
 
 .edu-nav__item--active {
   background: var(--edu-100);
-  border-color: var(--edu-line-brand);
   color: var(--edu-700);
   font-weight: 650;
 }
 
-.dark .edu-nav__item--active {
-  background: rgba(155, 176, 220, 0.16);
-  color: var(--edu-200);
+.edu-nav__item--active:hover {
+  background: var(--edu-100);
+  color: var(--edu-700);
+}
+
+.edu-nav__item--active svg {
+  color: var(--edu-600);
+}
+
+/* Contador de un ítem (lo que espera en esa pantalla). */
+.edu-nav__count {
+  flex: none;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--edu-gris-100);
+  color: var(--edu-text-2);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 20px;
+  text-align: center;
+}
+
+.edu-nav__item--active .edu-nav__count {
+  background: var(--edu-surface);
+  color: var(--edu-700);
 }
 
 .edu-sidebar__foot {
-  margin-top: auto;
-  padding-top: 12px;
-  border-top: 1px solid var(--edu-line);
-  display: flex;
-  flex-direction: column;
+  display: grid;
   gap: 8px;
+  padding: 12px 10px 14px;
+  border-top: 1px solid var(--edu-line);
 }
 
 .edu-whoami {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px;
-  border-radius: 10px;
-  background: var(--edu-surface-2);
+  padding: 0 6px;
   min-width: 0;
 }
 
@@ -546,17 +632,21 @@ body:has(.edu-auth) {
   flex-shrink: 0;
   width: 34px;
   height: 34px;
-  border-radius: 999px;
-  background: var(--edu-600);
-  color: #fff;
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
+  border-radius: 50%;
+  background: var(--edu-gris-100);
+  color: var(--edu-text-2);
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.edu-whoami__text {
+  min-width: 0;
 }
 
 .edu-whoami__name {
   font-size: 13.5px;
-  font-weight: 650;
+  font-weight: 600;
+  line-height: 1.25;
   color: var(--edu-text-1);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -564,18 +654,40 @@ body:has(.edu-auth) {
 }
 
 .edu-whoami__role {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--edu-500);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-size: 12.5px;
+  color: var(--edu-text-3);
 }
 
-.dark .edu-whoami__role {
-  color: var(--edu-300);
+/* Las dos acciones del pie, en un renglón: texto discreto y peligro. */
+.edu-sidebar__acts {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
 }
 
-/* ── Escritorio: el cajón se convierte en columna ── */
+.edu-sidebar__acts .edu-btn {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 0 6px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+/* Pantalla muy baja (teléfono acostado): la lista sola no alcanza a tener
+   alto. Ahí el cajón entero hace scroll, como antes. */
+@media (max-height: 520px) {
+  .edu-sidebar {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .edu-nav {
+    flex: none;
+    overflow-y: visible;
+  }
+}
+
+/* ── Escritorio: el menú se vuelve columna fija y el topbar se va ── */
 @media (min-width: 1024px) {
   .edu-topbar {
     display: none;
@@ -585,7 +697,9 @@ body:has(.edu-auth) {
     display: none;
   }
 
-  .edu-only-mobile {
+  /* Con .edu-shell delante: el botón también es .edu-iconbtn, que se
+     declara más abajo con `display: grid` y ganaría por orden. */
+  .edu-shell .edu-only-mobile {
     display: none;
   }
 
@@ -599,141 +713,111 @@ body:has(.edu-auth) {
     transform: none;
     visibility: visible;
     box-shadow: none;
-    background: rgba(255, 255, 255, 0.82); /* vidrio: solo en escritorio, ver VIDRIO junto a .edu-card */
-    border-right-color: rgba(255, 255, 255, 0.9);
+    border-right: 1px solid var(--edu-line);
   }
 
-  .dark .edu-sidebar {
-    background: rgba(25, 32, 58, 0.85);
-    border-right-color: rgba(226, 233, 246, 0.1);
+  .edu-nav__group {
+    min-height: 30px;
+    margin-top: 10px;
+    font-size: 12.5px;
   }
 
   .edu-nav__item {
-    min-height: 40px;
+    min-height: 36px;
     font-size: 14px;
   }
 
   .edu-main {
-    padding: 28px 32px 56px;
+    padding: 28px 32px 64px;
   }
 }
 
 /* ═══════════════════════════════════════════════════════════════════════
    2 · Piezas de contenido
+   Cada pieza está resuelta UNA vez aquí. La guía con un ejemplo de cada
+   una es GUIA-DISENO-A.md (carpeta del trabajo 20261120-2236).
    ═══════════════════════════════════════════════════════════════════════ */
+
+/* ── Página ── */
 .edu-page {
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  max-width: 1100px;
+  gap: 22px;
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
+}
+
+/* Sin esto, un hijo ancho (una tabla, una rejilla) estira la columna. */
+.edu-page > * {
+  min-width: 0;
 }
 
 .edu-page__title {
   margin: 0;
   font-size: 22px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  font-weight: 650;
+  letter-spacing: -0.018em;
+  line-height: 1.2;
 }
 
 .edu-page__lead {
   margin: 6px 0 0;
-  font-size: 14.5px;
+  max-width: 72ch;
+  font-size: 15px;
   color: var(--edu-text-2);
 }
 
-@media (min-width: 1024px) {
+@media (min-width: 720px) {
   .edu-page__title {
-    font-size: 27px;
+    font-size: 24px;
+  }
+
+  .edu-page__lead {
+    font-size: 14.5px;
   }
 }
 
-/* ── VIDRIO ───────────────────────────────────────────────────────────
-   Las tres superficies que flotan sobre el lienzo dejan pasar algo de
-   luz: barra lateral (.edu-sidebar, arriba), barra superior (.edu-topbar,
-   arriba) y tarjetas. Cada una lleva un filo interior blanco (el
-   `inset 0 1px 0` de .edu-card, o el borde claro de las otras dos) que es
-   lo que hace leer el borde como un canto de cristal y no como una caja
-   gris. El fondo y el borde de vidrio se declaran directo en la regla base
-   de cada una (arriba) para no crear un segundo dueño con el mismo nombre
-   — edu-theme.test.ts lo bloquea — así que aquí solo vive lo que sí es
-   nuevo: el desenfoque, y sus apagados.
-
-   ⛔ NO extender el vidrio a las otras ~60 superficies del archivo:
-   `backdrop-filter` crea BLOQUE CONTENEDOR y cualquier descendiente
-   `position: fixed` (.edu-modal, .edu-scrim, .edu-vsr — ninguno usa
-   portal) quedaría atrapado dentro del elemento en vez de cubrir la
-   pantalla. Estas tres no contienen ninguno de esos tres.
-
-   El desenfoque se apaga por debajo de 1024 px y con
-   prefers-reduced-transparency: en un teléfono de gama baja el blur a
-   pantalla completa cuesta cuadros, y la semitransparencia sola ya da
-   el efecto. @supports cubre al navegador que no tenga backdrop-filter:
-   sin él las superficies se quedan casi opacas, que es correcto. */
+/* ── Tarjeta ──
+   Blanca, con UNA línea. Sin vidrio, sin desenfoque y sin sombra: la
+   jerarquía la hace el contenido, no el relieve. */
 .edu-card {
-  background: rgba(255, 255, 255, 0.84);
-  border: 1px solid rgba(255, 255, 255, 0.95);
+  background: var(--edu-surface);
+  border: 1px solid var(--edu-line);
   border-radius: var(--edu-radius);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 1),
-    0 0 0 1px rgba(20, 26, 43, 0.07),
-    0 14px 34px -20px rgba(30, 43, 74, 0.35);
   padding: 18px;
 }
 
-.dark .edu-card {
-  background: rgba(25, 32, 58, 0.78);
-  border-color: rgba(226, 233, 246, 0.1);
-  box-shadow:
-    inset 0 1px 0 rgba(226, 233, 246, 0.08),
-    0 0 0 1px rgba(226, 233, 246, 0.07),
-    0 14px 34px -20px rgba(0, 0, 0, 0.6);
-}
-
-@media (min-width: 1024px) {
-  @supports (backdrop-filter: blur(8px)) or (-webkit-backdrop-filter: blur(8px)) {
-    .edu-card,
-    .edu-sidebar,
-    .edu-topbar {
-      -webkit-backdrop-filter: blur(8px);
-      backdrop-filter: blur(8px);
-    }
-  }
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  .edu-card,
-  .edu-sidebar,
-  .edu-topbar {
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-    background: var(--edu-surface);
-  }
-}
-
+/* Rótulo chico arriba, dato fuerte en medio, contexto gris abajo. */
 .edu-card__label {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
+  margin: 0;
+  font-size: 12.5px;
   color: var(--edu-text-3);
-  margin: 0 0 6px;
 }
 
 .edu-card__value {
   margin: 0;
-  font-size: 19px;
-  font-weight: 700;
-  letter-spacing: -0.015em;
-  line-height: 1.3;
-  /* La tarjeta "Instituto" pinta el nombre completo de la escuela: que un
-     nombre-palabra muy largo envuelva en vez de desbordar la tarjeta. */
+  font-size: 15.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  /* El nombre de una escuela puede ser largo: que envuelva sin partir
+     palabras a media sílaba. */
   overflow-wrap: break-word;
 }
 
 .edu-card__note {
-  margin: 6px 0 0;
+  margin: 2px 0 0;
   font-size: 13.5px;
   color: var(--edu-text-2);
+}
+
+.edu-card__note + .edu-card__note {
+  font-size: 12.5px;
+  color: var(--edu-text-3);
+}
+
+.edu-card[aria-current="true"] {
+  border-color: var(--edu-line-strong);
 }
 
 .edu-grid {
@@ -754,24 +838,23 @@ body:has(.edu-auth) {
   }
 }
 
+/* Rejilla que reparte sola: tantas columnas como quepan de 240 px. */
+.edu-grid--auto {
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+}
+
+/* ── Chip: un dato corto junto a un título (un conteo, «Pronto») ── */
 .edu-chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 3px 10px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--edu-amber-900);
-  background: var(--edu-amber-100);
-  border: 1px solid rgba(180, 83, 9, 0.28);
-}
-
-.dark .edu-chip {
-  color: var(--edu-amber-100);
-  background: rgba(180, 83, 9, 0.28);
+  gap: 5px;
+  min-height: 22px;
+  padding: 0 8px;
+  border-radius: var(--edu-radius-tag);
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--edu-text-2);
+  background: var(--edu-gris-100);
 }
 
 .edu-soon {
@@ -783,8 +866,8 @@ body:has(.edu-auth) {
 
 .edu-soon__title {
   margin: 10px 0 4px;
-  font-size: 15.5px;
-  font-weight: 650;
+  font-size: 15px;
+  font-weight: 600;
 }
 
 .edu-soon__detail {
@@ -793,84 +876,127 @@ body:has(.edu-auth) {
   color: var(--edu-text-2);
 }
 
-/* ── Avisos (contrato, permiso faltante, error) ── */
+/* ── Aviso ──
+   Neutro (informa) o de atención (--warn). El texto del aviso neutro es
+   gris; el título, tinta. */
 .edu-banner {
   display: flex;
-  gap: 12px;
+  gap: 10px;
   align-items: flex-start;
-  padding: 14px 16px;
-  border-radius: var(--edu-radius);
-  border: 1px solid var(--edu-line-brand);
-  background: var(--edu-100);
-  color: var(--edu-text-1);
+  padding: 11px 14px;
+  border-radius: var(--edu-radius-control);
+  border: 1px solid var(--edu-100);
+  background: var(--edu-50);
+  color: var(--edu-text-2);
+  font-size: 14px;
 }
 
-.dark .edu-banner {
-  background: rgba(155, 176, 220, 0.12);
+.edu-banner > svg {
+  flex: none;
+  margin-top: 2px;
 }
 
 .edu-banner--warn {
-  border-color: rgba(180, 83, 9, 0.35);
-  background: var(--edu-amber-50);
-}
-
-.dark .edu-banner--warn {
-  background: rgba(180, 83, 9, 0.18);
+  border-color: transparent;
+  background: var(--edu-warn-soft);
+  color: var(--edu-warn);
 }
 
 .edu-banner__title {
   margin: 0;
-  font-size: 14.5px;
-  font-weight: 700;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--edu-text-1);
+}
+
+.edu-banner--warn .edu-banner__title {
+  color: var(--edu-warn);
 }
 
 .edu-banner__detail {
-  margin: 4px 0 0;
+  margin: 2px 0 0;
   font-size: 13.5px;
   color: var(--edu-text-2);
 }
 
-/* ── Botones ── */
+.edu-banner--warn .edu-banner__detail {
+  color: var(--edu-warn);
+}
+
+/* ── Botones ──
+   JERARQUÍA (una pantalla = UN botón lleno):
+     .edu-btn--primary  lleno      la acción de la pantalla
+     .edu-btn--tonal    suave      «lo siguiente que te toca» cuando hay varias
+     .edu-btn--ghost    con borde  lo secundario (Importar, Exportar, Cancelar)
+     .edu-btn--quiet    texto      lo terciario y lo de fila (Editar, Ver)
+     .edu-btn--danger   texto rojo lo que deshace o rechaza
+   El alto sale de --edu-control-h (40 px; 44 en el teléfono). */
 .edu-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  min-height: 46px;
-  padding: 0 18px;
-  border-radius: 10px;
-  border: 1px solid transparent;
+  gap: 7px;
+  min-height: var(--edu-control-h);
+  padding: 0 14px;
+  border-radius: var(--edu-radius-control);
+  border: 1px solid var(--edu-line-strong);
+  background: var(--edu-surface);
+  color: var(--edu-text-1);
   font-family: inherit;
-  font-size: 15px;
-  font-weight: 650;
+  font-size: 14px;
+  font-weight: 550;
+  line-height: 1.2;
   cursor: pointer;
   text-decoration: none;
-  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
 }
 
-.edu-btn:disabled {
+.edu-btn:hover {
+  background: var(--edu-gris-50);
+}
+
+.edu-btn > svg {
+  flex: none;
+}
+
+.edu-btn:disabled,
+.edu-btn[aria-disabled="true"] {
   cursor: not-allowed;
-  opacity: 0.6;
+  opacity: 0.5;
 }
 
 .edu-btn--primary {
   background: var(--edu-600);
-  border-color: var(--edu-700);
-  color: #fff;
+  border-color: var(--edu-600);
+  color: var(--edu-on-accent);
+  font-weight: 600;
 }
 
 .edu-btn--primary:hover:not(:disabled) {
   background: var(--edu-700);
+  border-color: var(--edu-700);
+}
+
+.edu-btn--tonal {
+  background: var(--edu-100);
+  border-color: transparent;
+  color: var(--edu-700);
+  font-weight: 600;
+}
+
+.edu-btn--tonal:hover:not(:disabled) {
+  background: var(--edu-100);
+  border-color: var(--edu-500);
 }
 
 .edu-btn--ghost {
-  background: transparent;
-  border-color: var(--edu-line);
-  color: var(--edu-text-2);
+  background: var(--edu-surface);
+  border-color: var(--edu-line-strong);
+  color: var(--edu-text-1);
 }
 
 .edu-btn--ghost:hover {
-  background: var(--edu-hover);
+  background: var(--edu-gris-50);
   color: var(--edu-text-1);
 }
 
@@ -878,9 +1004,6 @@ body:has(.edu-auth) {
   background: transparent;
   border-color: transparent;
   color: var(--edu-danger);
-  justify-content: flex-start;
-  width: 100%;
-  padding: 0 12px;
 }
 
 .edu-btn--danger:hover {
@@ -891,11 +1014,11 @@ body:has(.edu-auth) {
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  width: 44px;
-  height: 44px;
-  border-radius: 10px;
-  border: 1px solid var(--edu-line);
-  background: var(--edu-surface);
+  width: var(--edu-control-h);
+  height: var(--edu-control-h);
+  border-radius: var(--edu-radius-control);
+  border: 1px solid transparent;
+  background: none;
   color: var(--edu-text-2);
   cursor: pointer;
 }
@@ -905,27 +1028,46 @@ body:has(.edu-auth) {
   color: var(--edu-text-1);
 }
 
-/* Un foco visible de verdad, en todo lo que se puede enfocar. El panel se
-   usa con teclado en la sala de cómputo del instituto. */
+.edu-iconbtn:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+/* Con borde: cuando el botón de icono va suelto junto a otros controles
+   (las flechas de la agenda), no dentro de una cabecera. */
+.edu-iconbtn--borde {
+  border-color: var(--edu-line-strong);
+  background: var(--edu-surface);
+}
+
+@media (max-width: 719.98px) {
+  .edu-btn {
+    font-size: 16px;
+  }
+}
+
+/* Foco visible y consistente en TODO el vertical. Sin halo: una línea de
+   2 px del acento medio, separada 2 px.
+   🔴 «box-shadow: none» NO sobra: globals.css le pone a todo :focus-visible
+   el anillo violeta del panel dental (un box-shadow), y sin esta línea se
+   cuela aquí encima de la nuestra. */
 .edu-shell :focus-visible,
 .edu-auth :focus-visible {
-  outline: 2px solid var(--edu-600);
+  outline: 2px solid var(--edu-500);
   outline-offset: 2px;
-  box-shadow: var(--edu-ring);
+  box-shadow: none;
 }
 
 /* ═══════════════════════════════════════════════════════════════════════
-   3 · Login del vertical (/instituto/login)
+   3 · Pantallas sin sesión: login, cambiar contraseña, no encontrada
    Una columna en el teléfono; el panel de marca aparece en escritorio.
-   Sin precios, sin "crea tu cuenta", sin una sola liga al producto dental:
-   a este login se llega porque el instituto te dio de alta.
    ═══════════════════════════════════════════════════════════════════════ */
 .edu-auth {
   display: flex;
   flex-direction: column;
   min-height: 100vh;
   min-height: 100dvh;
-  background: var(--edu-bg);
+  background: var(--edu-surface);
 }
 
 .edu-auth__visual {
@@ -957,14 +1099,15 @@ body:has(.edu-auth) {
 
 .edu-auth__title {
   margin: 0;
-  font-size: 24px;
-  font-weight: 700;
-  letter-spacing: -0.025em;
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.018em;
+  line-height: 1.2;
 }
 
 .edu-auth__lead {
   margin: 6px 0 0;
-  font-size: 14.5px;
+  font-size: 15px;
   color: var(--edu-text-2);
 }
 
@@ -974,31 +1117,40 @@ body:has(.edu-auth) {
   gap: 16px;
 }
 
+/* ── Campo: rótulo + control (+ pista) ── */
 .edu-field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
 }
 
 .edu-field__label {
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 550;
   color: var(--edu-text-2);
 }
 
-/* Los inputs se escriben COMPLETOS (fondo, color y borde propios) porque
-   globals.css trae reglas de input para el panel dental y heredarlas dejaba
-   campos blancos con texto casi invisible. */
+/* Un <input>, un <select> o un <textarea>: la misma caja. El alto sale de
+   --edu-control-h.
+   🔴 En pantalla táctil la letra del campo es de 16 px: con menos, iOS
+   hace zoom a la página entera al enfocar. Se mide el PUNTERO y no el
+   ancho, porque una tableta ancha también es táctil. */
 .edu-input {
   width: 100%;
-  min-height: 48px;
-  padding: 0 14px;
-  border-radius: 10px;
+  min-height: var(--edu-control-h);
+  padding: 0 11px;
+  border-radius: var(--edu-radius-control);
   border: 1px solid var(--edu-line-strong);
-  background: var(--edu-surface);
+  background-color: var(--edu-surface);
   color: var(--edu-text-1);
   font-family: inherit;
-  font-size: 16px; /* < 16px hace que iOS haga zoom al enfocar */
+  font-size: 14px;
+}
+
+@media (pointer: coarse), (max-width: 719.98px) {
+  .edu-input {
+    font-size: 16px;
+  }
 }
 
 .edu-input::placeholder {
@@ -1010,12 +1162,25 @@ body:has(.edu-auth) {
   outline: none;
 }
 
-/* Va DESPUÉS del :focus de arriba a propósito: misma especificidad, así que
-   gana el último y el foco de teclado conserva su contorno. Con solo
-   `outline: none` en :focus, quien navega con Tab se quedaba sin él. */
+/* La regla global de foco tiene más especificidad en el selector
+   descendiente, pero el input declara outline:none en :focus; se vuelve a
+   pedir el anillo para teclado. */
 .edu-input:focus-visible {
-  outline: 2px solid var(--edu-600);
-  outline-offset: 2px;
+  outline: 2px solid var(--edu-500);
+  outline-offset: 0;
+}
+
+.edu-input:disabled {
+  background-color: var(--edu-surface-2);
+  color: var(--edu-text-3);
+  cursor: not-allowed;
+}
+
+textarea.edu-input {
+  min-height: 76px;
+  padding: 9px 11px;
+  line-height: 1.45;
+  resize: vertical;
 }
 
 .edu-input-wrap {
@@ -1024,20 +1189,21 @@ body:has(.edu-auth) {
 }
 
 .edu-input-wrap .edu-input {
-  padding-right: 52px;
+  padding-right: 46px;
 }
 
 .edu-reveal {
   position: absolute;
   top: 50%;
-  right: 4px;
+  right: 0;
   transform: translateY(-50%);
   display: grid;
   place-items: center;
   width: 44px;
-  height: 44px;
+  height: 100%;
+  min-height: 34px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--edu-radius-control);
   background: transparent;
   color: var(--edu-text-3);
   cursor: pointer;
@@ -1049,14 +1215,9 @@ body:has(.edu-auth) {
 
 .edu-alert {
   padding: 11px 14px;
-  border-radius: 10px;
-  font-size: 13.5px;
-  border: 1px solid rgba(179, 38, 30, 0.3);
+  border-radius: var(--edu-radius-control);
+  font-size: 14px;
   background: var(--edu-danger-soft);
-  color: #8c1d18;
-}
-
-.dark .edu-alert {
   color: var(--edu-danger);
 }
 
@@ -1072,31 +1233,36 @@ body:has(.edu-auth) {
     flex-direction: row;
   }
 
+  /* El panel de marca: un solo tono del acento, plano. */
   .edu-auth__visual {
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    flex: 1 1 46%;
+    flex: 1 1 44%;
     padding: 48px 44px;
-    color: #fff;
-    background: linear-gradient(150deg, var(--edu-700), var(--edu-950) 62%, #0b1020);
+    color: var(--edu-on-accent);
+    background: var(--edu-800);
   }
 
   .edu-auth__panel {
-    flex: 1 1 54%;
+    flex: 1 1 56%;
     padding: 48px;
   }
 
   .edu-auth__title {
-    font-size: 28px;
+    font-size: 24px;
+  }
+
+  .edu-auth__lead {
+    font-size: 14.5px;
   }
 }
 
 .edu-auth__visual-title {
   margin: 0;
-  font-size: 30px;
-  font-weight: 700;
-  letter-spacing: -0.03em;
+  font-size: 28px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
   line-height: 1.2;
   max-width: 15ch;
 }
@@ -1105,7 +1271,7 @@ body:has(.edu-auth) {
   margin: 14px 0 0;
   font-size: 15px;
   line-height: 1.6;
-  color: rgba(226, 233, 246, 0.86);
+  color: var(--edu-200);
   max-width: 42ch;
 }
 
@@ -1115,15 +1281,26 @@ body:has(.edu-auth) {
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
 .edu-auth__visual-list li {
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 14px;
-  color: rgba(226, 233, 246, 0.9);
+  font-size: 14.5px;
+  color: var(--edu-100);
+}
+
+.edu-auth__visual-list svg {
+  flex: none;
+  color: var(--edu-300);
+}
+
+.edu-auth__visual-note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--edu-300);
 }
 
 /* ═══════════════════════════════════════════════════════════════════════
@@ -1147,14 +1324,44 @@ body:has(.edu-auth) {
 /* ── Encabezado de pantalla con acción ── */
 .edu-pagehead {
   display: flex;
-  flex-direction: column;
-  gap: 12px;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 24px;
+}
+
+/* El bloque del título se queda con el ancho; las acciones, con el suyo. */
+.edu-pagehead > :first-child:not(.edu-pagehead__actions) {
+  flex: 1 1 380px;
+  min-width: 0;
 }
 
 .edu-pagehead__actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
+}
+
+/* En el teléfono las acciones ocupan el ancho y la principal va primero,
+   entera: es la que el pulgar tiene que encontrar. */
+@media (max-width: 719.98px) {
+  .edu-pagehead__actions {
+    width: 100%;
+  }
+
+  .edu-pagehead__actions > .edu-btn {
+    flex: 1 1 auto;
+  }
+
+  .edu-pagehead__actions > .edu-btn--primary {
+    flex: 1 1 100%;
+    order: -1;
+  }
+
+  .edu-pagehead__actions > .edu-seg {
+    flex: 1 1 100%;
+  }
 }
 
 @media (min-width: 720px) {
@@ -1171,14 +1378,40 @@ body:has(.edu-auth) {
 
 /* ── Barra de filtros ── */
 .edu-toolbar {
-  display: grid;
-  gap: 10px;
-  grid-template-columns: 1fr;
-  padding: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 10px;
   background: var(--edu-surface);
   border: 1px solid var(--edu-line);
   border-radius: var(--edu-radius);
-  box-shadow: var(--edu-shadow-1);
+}
+
+/* UNA sola barra: el buscador se lleva el ancho que sobra y cada filtro
+   pide el suyo. Si no caben, bajan de renglón solos. */
+.edu-toolbar > .edu-field {
+  flex: 1 1 170px;
+  min-width: 0;
+}
+
+.edu-toolbar > .edu-field:first-child {
+  flex: 2 1 240px;
+}
+
+.edu-toolbar > .edu-btn,
+.edu-toolbar > .edu-actions {
+  flex: none;
+}
+
+@media (max-width: 719.98px) {
+  .edu-toolbar > .edu-field {
+    flex: 1 1 calc(50% - 4px);
+  }
+
+  .edu-toolbar > .edu-field:first-child {
+    flex: 1 1 100%;
+  }
 }
 
 @media (min-width: 720px) {
@@ -1194,8 +1427,8 @@ body:has(.edu-auth) {
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-  font-size: 13px;
-  color: var(--edu-text-2);
+  font-size: 13.5px;
+  color: var(--edu-text-3);
 }
 
 /* Campos: el <select> reusa .edu-input a propósito (mismo alto, mismo
@@ -1203,11 +1436,26 @@ body:has(.edu-auth) {
    dental, pero este archivo no vive en ninguna @layer y por eso gana. */
 select.edu-input {
   cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 30px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--edu-text-3) 50%),
+    linear-gradient(135deg, var(--edu-text-3) 50%, transparent 50%);
+  background-position: calc(100% - 15px) 50%, calc(100% - 10px) 50%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  text-overflow: ellipsis;
+}
+
+select.edu-input[multiple],
+select.edu-input[size] {
+  padding-right: 11px;
+  background-image: none;
 }
 
 .edu-input--sm {
-  min-height: 42px;
-  font-size: 15px;
+  min-height: max(36px, var(--edu-control-h-sm));
 }
 
 /* ── La lista ── */
@@ -1215,7 +1463,18 @@ select.edu-input {
   --edu-cols: 1fr;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  background: var(--edu-surface);
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+}
+
+.edu-table:empty {
+  display: none;
+}
+
+/* El rótulo de una columna de números se alinea como sus números. */
+.edu-rowhead > .edu-rowhead__num {
+  text-align: right;
 }
 
 .edu-rowhead {
@@ -1225,23 +1484,82 @@ select.edu-input {
 .edu-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 14px;
-  padding: 14px;
+  gap: 6px 14px;
+  padding: 13px 14px;
   background: var(--edu-surface);
   border: 1px solid var(--edu-line);
   border-radius: var(--edu-radius);
-  box-shadow: var(--edu-shadow-1);
 }
 
-.edu-row--off {
+/* FORMA LISTA (la de por defecto, la del teléfono): dentro de una tabla la
+   fila NO es una tarjeta suelta, es un renglón de una sola lista. La caja
+   la pone .edu-table; aquí solo queda la línea que separa. */
+.edu-table > .edu-row {
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--edu-line);
+  border-radius: 0;
+}
+
+.edu-table > .edu-row:last-child {
+  border-bottom: 0;
+}
+
+.edu-row--off,
+.edu-table > .edu-row--off {
   background: var(--edu-surface-2);
 }
 
 .edu-cell {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
   min-width: 0;
+}
+
+/* ── Ayudas de la FORMA LISTA (`--l-`) ────────────────────────────────
+   Solo cuentan mientras la tabla es lista; cada bloque @container que la
+   vuelve tabla las apaga (busca «--l-» más abajo). Con ellas un renglón de
+   teléfono se lee como en el diseño: nombre + estatus arriba, contexto
+   debajo, sin rótulos diminutos.
+     --l-pri     el dato principal: columna 1, primera línea, sin rótulo
+     --l-etq     la etiqueta de estatus: arriba a la derecha, sin rótulo
+     --l-linea   un dato a todo el ancho con su rótulo en la misma línea
+     --l-oculta  no se enseña en la lista (sigue en la tabla) */
+.edu-cell--l-pri {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.edu-cell--l-etq {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+}
+
+.edu-cell--l-pri > .edu-cell__label,
+.edu-cell--l-etq > .edu-cell__label {
+  display: none;
+}
+
+.edu-cell--l-linea {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 6px;
+}
+
+/* Con .edu-row delante: tiene que ganarle a `.edu-cell__actions`, que se
+   declara después con `display: flex`. */
+.edu-row > .edu-cell--l-oculta {
+  display: none;
+}
+
+/* Un número de tabla: cifras del mismo ancho (se alinean en columna). En
+   forma tabla, además, a la derecha (lo pone cada bloque @container). */
+.edu-cell--num {
+  font-variant-numeric: tabular-nums;
 }
 
 .edu-cell--wide {
@@ -1249,27 +1567,25 @@ select.edu-input {
 }
 
 .edu-cell__label {
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 12.5px;
   color: var(--edu-text-3);
 }
 
 .edu-cell__value {
-  font-size: 14px;
-  color: var(--edu-text-1);
+  font-size: 14.5px;
+  color: var(--edu-text-2);
   overflow-wrap: anywhere;
 }
 
 .edu-cell__value--strong {
-  font-weight: 650;
-  font-size: 15px;
+  font-weight: 600;
+  font-size: 15.5px;
+  color: var(--edu-text-1);
 }
 
 .edu-cell__sub {
   font-size: 12.5px;
-  color: var(--edu-text-2);
+  color: var(--edu-text-3);
   overflow-wrap: anywhere;
 }
 
@@ -1336,17 +1652,15 @@ select.edu-input {
     grid-template-columns: var(--edu-cols);
     gap: 12px;
     align-items: center;
-    padding: 10px 16px;
+    padding: 10px 14px;
     background: var(--edu-surface-2);
     /* El radio vive aquí y NO en un `overflow: hidden` del padre: ese
        overflow era exactamente el que recortaba «Expediente» sin dejar
        scroll (regla 4). */
     border-radius: var(--edu-radius) var(--edu-radius) 0 0;
     border-bottom: 1px solid var(--edu-line);
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-size: 12.5px;
+    font-weight: 600;
     color: var(--edu-text-3);
   }
 
@@ -1354,7 +1668,8 @@ select.edu-input {
     grid-template-columns: var(--edu-cols);
     gap: 12px;
     align-items: center;
-    padding: 12px 16px;
+    min-height: 54px;
+    padding: 8px 14px;
     border: 0;
     border-bottom: 1px solid var(--edu-line);
     border-radius: 0;
@@ -1375,6 +1690,40 @@ select.edu-input {
 
   .edu-table--pacientes .edu-cell__label {
     display: none;
+  }
+
+  /* forma TABLA: las ayudas de la lista (--l-) se apagan, la letra
+     baja medio punto (Instrument Sans es ~10 % más ancha que la letra
+     con la que se midieron estas columnas) y los números van a la
+     derecha */
+  .edu-table--pacientes [class*="edu-cell--l-"] {
+    grid-column: auto;
+    grid-row: auto;
+    justify-self: auto;
+  }
+
+  .edu-table--pacientes .edu-cell--l-linea {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 1px;
+  }
+
+  .edu-table--pacientes .edu-cell--l-oculta {
+    display: flex;
+  }
+
+  .edu-table--pacientes .edu-cell__value {
+    font-size: 13.5px;
+  }
+
+  .edu-table--pacientes .edu-cell__value--strong {
+    font-size: 14px;
+  }
+
+  .edu-table--pacientes .edu-cell--num {
+    align-items: flex-end;
+    text-align: right;
   }
 
   .edu-table--pacientes .edu-cell__actions {
@@ -1456,16 +1805,14 @@ select.edu-input {
     grid-template-columns: var(--edu-cols);
     gap: 12px;
     align-items: center;
-    padding: 10px 16px;
+    padding: 10px 14px;
     background: var(--edu-surface-2);
     /* El radio vive aquí y NO en un `overflow: hidden` del padre: ese
        overflow es exactamente el que recorta sin dejar scroll (regla 4). */
     border-radius: var(--edu-radius) var(--edu-radius) 0 0;
     border-bottom: 1px solid var(--edu-line);
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-size: 12.5px;
+    font-weight: 600;
     color: var(--edu-text-3);
   }
 
@@ -1473,7 +1820,8 @@ select.edu-input {
     grid-template-columns: var(--edu-cols);
     gap: 12px;
     align-items: center;
-    padding: 12px 16px;
+    min-height: 54px;
+    padding: 8px 14px;
     border: 0;
     border-bottom: 1px solid var(--edu-line);
     border-radius: 0;
@@ -1491,6 +1839,40 @@ select.edu-input {
 
   .edu-table--partidas .edu-cell__label {
     display: none;
+  }
+
+  /* forma TABLA: las ayudas de la lista (--l-) se apagan, la letra
+     baja medio punto (Instrument Sans es ~10 % más ancha que la letra
+     con la que se midieron estas columnas) y los números van a la
+     derecha */
+  .edu-table--partidas [class*="edu-cell--l-"] {
+    grid-column: auto;
+    grid-row: auto;
+    justify-self: auto;
+  }
+
+  .edu-table--partidas .edu-cell--l-linea {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 1px;
+  }
+
+  .edu-table--partidas .edu-cell--l-oculta {
+    display: flex;
+  }
+
+  .edu-table--partidas .edu-cell__value {
+    font-size: 13.5px;
+  }
+
+  .edu-table--partidas .edu-cell__value--strong {
+    font-size: 14px;
+  }
+
+  .edu-table--partidas .edu-cell--num {
+    align-items: flex-end;
+    text-align: right;
   }
 }
 
@@ -1522,16 +1904,14 @@ select.edu-input {
     grid-template-columns: var(--edu-cols);
     gap: 12px;
     align-items: center;
-    padding: 10px 16px;
+    padding: 10px 14px;
     background: var(--edu-surface-2);
     /* El radio vive aquí y NO en un `overflow: hidden` del padre: ese
        overflow es el que recorta un botón sin dejar scroll (regla 4). */
     border-radius: var(--edu-radius) var(--edu-radius) 0 0;
     border-bottom: 1px solid var(--edu-line);
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-size: 12.5px;
+    font-weight: 600;
     color: var(--edu-text-3);
   }
 
@@ -1543,7 +1923,8 @@ select.edu-input {
     grid-template-columns: var(--edu-cols);
     gap: 12px;
     align-items: center;
-    padding: 12px 16px;
+    min-height: 54px;
+    padding: 8px 14px;
     border: 0;
     border-bottom: 1px solid var(--edu-line);
     border-radius: 0;
@@ -1583,6 +1964,64 @@ select.edu-input {
     display: none;
   }
 
+  /* forma TABLA: las ayudas de la lista (--l-) se apagan, la letra
+     baja medio punto (Instrument Sans es ~10 % más ancha que la letra
+     con la que se midieron estas columnas) y los números van a la
+     derecha */
+  :is(.edu-table--iapersonas,
+       .edu-table--iaprecios,
+       .edu-table--creds,
+       .edu-table--usosillones,
+       .edu-table--docentes) [class*="edu-cell--l-"] {
+    grid-column: auto;
+    grid-row: auto;
+    justify-self: auto;
+  }
+
+  :is(.edu-table--iapersonas,
+       .edu-table--iaprecios,
+       .edu-table--creds,
+       .edu-table--usosillones,
+       .edu-table--docentes) .edu-cell--l-linea {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 1px;
+  }
+
+  :is(.edu-table--iapersonas,
+       .edu-table--iaprecios,
+       .edu-table--creds,
+       .edu-table--usosillones,
+       .edu-table--docentes) .edu-cell--l-oculta {
+    display: flex;
+  }
+
+  :is(.edu-table--iapersonas,
+       .edu-table--iaprecios,
+       .edu-table--creds,
+       .edu-table--usosillones,
+       .edu-table--docentes) .edu-cell__value {
+    font-size: 13.5px;
+  }
+
+  :is(.edu-table--iapersonas,
+       .edu-table--iaprecios,
+       .edu-table--creds,
+       .edu-table--usosillones,
+       .edu-table--docentes) .edu-cell__value--strong {
+    font-size: 14px;
+  }
+
+  :is(.edu-table--iapersonas,
+       .edu-table--iaprecios,
+       .edu-table--creds,
+       .edu-table--usosillones,
+       .edu-table--docentes) .edu-cell--num {
+    align-items: flex-end;
+    text-align: right;
+  }
+
   :is(.edu-table--iapersonas,
        .edu-table--iaprecios,
        .edu-table--creds,
@@ -1620,16 +2059,14 @@ select.edu-input {
     grid-template-columns: var(--edu-cols);
     gap: 12px;
     align-items: center;
-    padding: 10px 16px;
+    padding: 10px 14px;
     background: var(--edu-surface-2);
     /* El radio vive aquí y NO en un `overflow: hidden` del padre: ese
        overflow es el que recorta un botón sin dejar scroll (regla 4). */
     border-radius: var(--edu-radius) var(--edu-radius) 0 0;
     border-bottom: 1px solid var(--edu-line);
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-size: 12.5px;
+    font-weight: 600;
     color: var(--edu-text-3);
   }
 
@@ -1641,7 +2078,8 @@ select.edu-input {
     grid-template-columns: var(--edu-cols);
     gap: 12px;
     align-items: center;
-    padding: 12px 16px;
+    min-height: 54px;
+    padding: 8px 14px;
     border: 0;
     border-bottom: 1px solid var(--edu-line);
     border-radius: 0;
@@ -1679,6 +2117,64 @@ select.edu-input {
        .edu-table--turnos,
        .edu-table--procedimientos) .edu-cell__label {
     display: none;
+  }
+
+  /* forma TABLA: las ayudas de la lista (--l-) se apagan, la letra
+     baja medio punto (Instrument Sans es ~10 % más ancha que la letra
+     con la que se midieron estas columnas) y los números van a la
+     derecha */
+  :is(.edu-table--corte,
+       .edu-table--notas,
+       .edu-table--sillones,
+       .edu-table--turnos,
+       .edu-table--procedimientos) [class*="edu-cell--l-"] {
+    grid-column: auto;
+    grid-row: auto;
+    justify-self: auto;
+  }
+
+  :is(.edu-table--corte,
+       .edu-table--notas,
+       .edu-table--sillones,
+       .edu-table--turnos,
+       .edu-table--procedimientos) .edu-cell--l-linea {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 1px;
+  }
+
+  :is(.edu-table--corte,
+       .edu-table--notas,
+       .edu-table--sillones,
+       .edu-table--turnos,
+       .edu-table--procedimientos) .edu-cell--l-oculta {
+    display: flex;
+  }
+
+  :is(.edu-table--corte,
+       .edu-table--notas,
+       .edu-table--sillones,
+       .edu-table--turnos,
+       .edu-table--procedimientos) .edu-cell__value {
+    font-size: 13.5px;
+  }
+
+  :is(.edu-table--corte,
+       .edu-table--notas,
+       .edu-table--sillones,
+       .edu-table--turnos,
+       .edu-table--procedimientos) .edu-cell__value--strong {
+    font-size: 14px;
+  }
+
+  :is(.edu-table--corte,
+       .edu-table--notas,
+       .edu-table--sillones,
+       .edu-table--turnos,
+       .edu-table--procedimientos) .edu-cell--num {
+    align-items: flex-end;
+    text-align: right;
   }
 
   :is(.edu-table--corte,
@@ -1722,16 +2218,14 @@ select.edu-input {
     grid-template-columns: var(--edu-cols);
     gap: 12px;
     align-items: center;
-    padding: 10px 16px;
+    padding: 10px 14px;
     background: var(--edu-surface-2);
     /* El radio vive aquí y NO en un `overflow: hidden` del padre: ese
        overflow es el que recorta un botón sin dejar scroll (regla 4). */
     border-radius: var(--edu-radius) var(--edu-radius) 0 0;
     border-bottom: 1px solid var(--edu-line);
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-size: 12.5px;
+    font-weight: 600;
     color: var(--edu-text-3);
   }
 
@@ -1745,7 +2239,8 @@ select.edu-input {
     grid-template-columns: var(--edu-cols);
     gap: 12px;
     align-items: center;
-    padding: 12px 16px;
+    min-height: 54px;
+    padding: 8px 14px;
     border: 0;
     border-bottom: 1px solid var(--edu-line);
     border-radius: 0;
@@ -1793,6 +2288,76 @@ select.edu-input {
     display: none;
   }
 
+  /* forma TABLA: las ayudas de la lista (--l-) se apagan, la letra
+     baja medio punto (Instrument Sans es ~10 % más ancha que la letra
+     con la que se midieron estas columnas) y los números van a la
+     derecha */
+  :is(.edu-table--facturas,
+       .edu-table--presupuestos,
+       .edu-table--diralumnos,
+       .edu-table--programas,
+       .edu-table--requisitos,
+       .edu-table--bitacora,
+       .edu-table--iausos) [class*="edu-cell--l-"] {
+    grid-column: auto;
+    grid-row: auto;
+    justify-self: auto;
+  }
+
+  :is(.edu-table--facturas,
+       .edu-table--presupuestos,
+       .edu-table--diralumnos,
+       .edu-table--programas,
+       .edu-table--requisitos,
+       .edu-table--bitacora,
+       .edu-table--iausos) .edu-cell--l-linea {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 1px;
+  }
+
+  :is(.edu-table--facturas,
+       .edu-table--presupuestos,
+       .edu-table--diralumnos,
+       .edu-table--programas,
+       .edu-table--requisitos,
+       .edu-table--bitacora,
+       .edu-table--iausos) .edu-cell--l-oculta {
+    display: flex;
+  }
+
+  :is(.edu-table--facturas,
+       .edu-table--presupuestos,
+       .edu-table--diralumnos,
+       .edu-table--programas,
+       .edu-table--requisitos,
+       .edu-table--bitacora,
+       .edu-table--iausos) .edu-cell__value {
+    font-size: 13.5px;
+  }
+
+  :is(.edu-table--facturas,
+       .edu-table--presupuestos,
+       .edu-table--diralumnos,
+       .edu-table--programas,
+       .edu-table--requisitos,
+       .edu-table--bitacora,
+       .edu-table--iausos) .edu-cell__value--strong {
+    font-size: 14px;
+  }
+
+  :is(.edu-table--facturas,
+       .edu-table--presupuestos,
+       .edu-table--diralumnos,
+       .edu-table--programas,
+       .edu-table--requisitos,
+       .edu-table--bitacora,
+       .edu-table--iausos) .edu-cell--num {
+    align-items: flex-end;
+    text-align: right;
+  }
+
   :is(.edu-table--facturas,
        .edu-table--presupuestos,
        .edu-table--diralumnos,
@@ -1828,16 +2393,14 @@ select.edu-input {
     grid-template-columns: var(--edu-cols);
     gap: 12px;
     align-items: center;
-    padding: 10px 16px;
+    padding: 10px 14px;
     background: var(--edu-surface-2);
     /* El radio vive aquí y NO en un `overflow: hidden` del padre: ese
        overflow es el que recorta un botón sin dejar scroll (regla 4). */
     border-radius: var(--edu-radius) var(--edu-radius) 0 0;
     border-bottom: 1px solid var(--edu-line);
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-size: 12.5px;
+    font-weight: 600;
     color: var(--edu-text-3);
   }
 
@@ -1847,7 +2410,8 @@ select.edu-input {
     grid-template-columns: var(--edu-cols);
     gap: 12px;
     align-items: center;
-    padding: 12px 16px;
+    min-height: 54px;
+    padding: 8px 14px;
     border: 0;
     border-bottom: 1px solid var(--edu-line);
     border-radius: 0;
@@ -1877,6 +2441,52 @@ select.edu-input {
        .edu-table--equipo,
        .edu-table--padron) .edu-cell__label {
     display: none;
+  }
+
+  /* forma TABLA: las ayudas de la lista (--l-) se apagan, la letra
+     baja medio punto (Instrument Sans es ~10 % más ancha que la letra
+     con la que se midieron estas columnas) y los números van a la
+     derecha */
+  :is(.edu-table--generaciones,
+       .edu-table--equipo,
+       .edu-table--padron) [class*="edu-cell--l-"] {
+    grid-column: auto;
+    grid-row: auto;
+    justify-self: auto;
+  }
+
+  :is(.edu-table--generaciones,
+       .edu-table--equipo,
+       .edu-table--padron) .edu-cell--l-linea {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 1px;
+  }
+
+  :is(.edu-table--generaciones,
+       .edu-table--equipo,
+       .edu-table--padron) .edu-cell--l-oculta {
+    display: flex;
+  }
+
+  :is(.edu-table--generaciones,
+       .edu-table--equipo,
+       .edu-table--padron) .edu-cell__value {
+    font-size: 13.5px;
+  }
+
+  :is(.edu-table--generaciones,
+       .edu-table--equipo,
+       .edu-table--padron) .edu-cell__value--strong {
+    font-size: 14px;
+  }
+
+  :is(.edu-table--generaciones,
+       .edu-table--equipo,
+       .edu-table--padron) .edu-cell--num {
+    align-items: flex-end;
+    text-align: right;
   }
 
   :is(.edu-table--generaciones,
@@ -1912,16 +2522,14 @@ select.edu-input {
     grid-template-columns: var(--edu-cols);
     gap: 12px;
     align-items: center;
-    padding: 10px 16px;
+    padding: 10px 14px;
     background: var(--edu-surface-2);
     /* El radio vive aquí y NO en un `overflow: hidden` del padre: ese
        overflow es el que recorta un botón sin dejar scroll (regla 4). */
     border-radius: var(--edu-radius) var(--edu-radius) 0 0;
     border-bottom: 1px solid var(--edu-line);
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-size: 12.5px;
+    font-weight: 600;
     color: var(--edu-text-3);
   }
 
@@ -1932,7 +2540,8 @@ select.edu-input {
     grid-template-columns: var(--edu-cols);
     gap: 12px;
     align-items: center;
-    padding: 12px 16px;
+    min-height: 54px;
+    padding: 8px 14px;
     border: 0;
     border-bottom: 1px solid var(--edu-line);
     border-radius: 0;
@@ -1968,6 +2577,58 @@ select.edu-input {
     display: none;
   }
 
+  /* forma TABLA: las ayudas de la lista (--l-) se apagan, la letra
+     baja medio punto (Instrument Sans es ~10 % más ancha que la letra
+     con la que se midieron estas columnas) y los números van a la
+     derecha */
+  :is(.edu-table--rubricas,
+       .edu-table--especialidades,
+       .edu-table--evaluacion,
+       .edu-table--planes) [class*="edu-cell--l-"] {
+    grid-column: auto;
+    grid-row: auto;
+    justify-self: auto;
+  }
+
+  :is(.edu-table--rubricas,
+       .edu-table--especialidades,
+       .edu-table--evaluacion,
+       .edu-table--planes) .edu-cell--l-linea {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 1px;
+  }
+
+  :is(.edu-table--rubricas,
+       .edu-table--especialidades,
+       .edu-table--evaluacion,
+       .edu-table--planes) .edu-cell--l-oculta {
+    display: flex;
+  }
+
+  :is(.edu-table--rubricas,
+       .edu-table--especialidades,
+       .edu-table--evaluacion,
+       .edu-table--planes) .edu-cell__value {
+    font-size: 13.5px;
+  }
+
+  :is(.edu-table--rubricas,
+       .edu-table--especialidades,
+       .edu-table--evaluacion,
+       .edu-table--planes) .edu-cell__value--strong {
+    font-size: 14px;
+  }
+
+  :is(.edu-table--rubricas,
+       .edu-table--especialidades,
+       .edu-table--evaluacion,
+       .edu-table--planes) .edu-cell--num {
+    align-items: flex-end;
+    text-align: right;
+  }
+
   :is(.edu-table--rubricas,
        .edu-table--especialidades,
        .edu-table--evaluacion,
@@ -1998,16 +2659,14 @@ select.edu-input {
     grid-template-columns: var(--edu-cols);
     gap: 12px;
     align-items: center;
-    padding: 10px 16px;
+    padding: 10px 14px;
     background: var(--edu-surface-2);
     /* El radio vive aquí y NO en un `overflow: hidden` del padre: ese
        overflow es el que recorta un botón sin dejar scroll (regla 4). */
     border-radius: var(--edu-radius) var(--edu-radius) 0 0;
     border-bottom: 1px solid var(--edu-line);
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-size: 12.5px;
+    font-weight: 600;
     color: var(--edu-text-3);
   }
 
@@ -2016,7 +2675,8 @@ select.edu-input {
     grid-template-columns: var(--edu-cols);
     gap: 12px;
     align-items: center;
-    padding: 12px 16px;
+    min-height: 54px;
+    padding: 8px 14px;
     border: 0;
     border-bottom: 1px solid var(--edu-line);
     border-radius: 0;
@@ -2042,6 +2702,46 @@ select.edu-input {
   :is(.edu-table--cobros,
        .edu-table--casos) .edu-cell__label {
     display: none;
+  }
+
+  /* forma TABLA: las ayudas de la lista (--l-) se apagan, la letra
+     baja medio punto (Instrument Sans es ~10 % más ancha que la letra
+     con la que se midieron estas columnas) y los números van a la
+     derecha */
+  :is(.edu-table--cobros,
+       .edu-table--casos) [class*="edu-cell--l-"] {
+    grid-column: auto;
+    grid-row: auto;
+    justify-self: auto;
+  }
+
+  :is(.edu-table--cobros,
+       .edu-table--casos) .edu-cell--l-linea {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 1px;
+  }
+
+  :is(.edu-table--cobros,
+       .edu-table--casos) .edu-cell--l-oculta {
+    display: flex;
+  }
+
+  :is(.edu-table--cobros,
+       .edu-table--casos) .edu-cell__value {
+    font-size: 13.5px;
+  }
+
+  :is(.edu-table--cobros,
+       .edu-table--casos) .edu-cell__value--strong {
+    font-size: 14px;
+  }
+
+  :is(.edu-table--cobros,
+       .edu-table--casos) .edu-cell--num {
+    align-items: flex-end;
+    text-align: right;
   }
 
   :is(.edu-table--cobros,
@@ -2090,47 +2790,85 @@ select.edu-input {
 .edu-tag {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   align-self: flex-start;
-  padding: 2px 9px;
-  border-radius: 999px;
-  font-size: 11.5px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
+  min-height: 24px;
+  padding: 0 9px 0 8px;
+  border-radius: var(--edu-radius-tag);
+  background: var(--edu-gris-100);
+  color: var(--edu-text-2);
+  font-size: 12.5px;
+  font-weight: 550;
   white-space: nowrap;
+  --edu-tag-dot: var(--edu-gris-500);
+}
+
+/* El punto lleva el tono; el texto se queda oscuro. Si la etiqueta ya trae
+   un icono, el icono ES la marca y el punto sobra. */
+.edu-tag::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--edu-tag-dot);
+}
+
+.edu-tag:has(> svg)::before {
+  display: none;
 }
 
 /* Contrastes medidos sobre el fondo de cada píldora, no supuestos:
    #14612F/#E3F5E9 8.4 ✓ · #B45309/#FEF3C7 4.62 ✓ · #2A3F70/#E3E9F6 8.9 ✓
    #4A5468/#EDEFF3 6.9 ✓ · #8C1D18/#FBEAE9 7.5 ✓ */
 .edu-tag--ok {
-  color: #14612f;
-  background: #e3f5e9;
-  border: 1px solid rgba(21, 128, 61, 0.28);
+  background: var(--edu-ok-soft);
+  color: var(--edu-ok);
+  --edu-tag-dot: var(--edu-ok-dot);
 }
 
 .edu-tag--warn {
-  color: var(--edu-amber-900);
-  background: var(--edu-amber-100);
-  border: 1px solid rgba(180, 83, 9, 0.28);
+  background: var(--edu-warn-soft);
+  color: var(--edu-warn);
+  --edu-tag-dot: var(--edu-warn-dot);
 }
 
 .edu-tag--info {
-  color: var(--edu-700);
   background: var(--edu-100);
-  border: 1px solid var(--edu-line-brand);
+  color: var(--edu-700);
+  --edu-tag-dot: var(--edu-500);
 }
 
 .edu-tag--muted {
+  background: var(--edu-gris-100);
   color: var(--edu-text-2);
-  background: rgba(20, 26, 43, 0.06);
-  border: 1px solid var(--edu-line);
+  --edu-tag-dot: var(--edu-gris-500);
 }
 
 .edu-tag--danger {
-  color: #8c1d18;
   background: var(--edu-danger-soft);
-  border: 1px solid rgba(179, 38, 30, 0.28);
+  color: var(--edu-danger);
+  --edu-tag-dot: var(--edu-danger-dot);
+}
+
+/* Punto HUECO = «todavía no»; lleno = «ya». Con el mismo tono distingue
+   Agendada (hueco) de Llegó (lleno), y En el sillón de En tratamiento. */
+.edu-tag--hueca::before {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--edu-tag-dot);
+}
+
+/* Sin fondo ni punto: un dato de apoyo que no es un estatus (el tipo de
+   cita junto a su estado). */
+.edu-tag--plana {
+  padding: 0;
+  background: none;
+  color: var(--edu-text-3);
+  font-weight: 500;
+}
+
+.edu-tag--plana::before {
+  display: none;
 }
 
 .dark .edu-tag--ok {
@@ -2163,52 +2901,63 @@ select.edu-input {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
-  padding: 32px 20px;
+  gap: 4px;
+  padding: 28px 18px;
   text-align: center;
-  background: var(--edu-surface);
   border: 1px dashed var(--edu-line-strong);
   border-radius: var(--edu-radius);
+  color: var(--edu-text-2);
+}
+
+.edu-empty > svg {
+  margin-bottom: 4px;
+  color: var(--edu-text-3);
+}
+
+.edu-empty > .edu-btn,
+.edu-empty > .edu-actions {
+  margin-top: 10px;
 }
 
 .edu-empty__title {
   margin: 0;
-  font-size: 15.5px;
-  font-weight: 650;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--edu-text-1);
 }
 
 .edu-empty__detail {
   margin: 0;
   max-width: 52ch;
-  font-size: 13.5px;
+  font-size: 14px;
   color: var(--edu-text-2);
 }
 
 /* ── Botones chicos (acciones de fila) ── */
 .edu-btn--sm {
-  min-height: 38px;
-  padding: 0 12px;
+  min-height: var(--edu-control-h-sm);
+  padding: 0 11px;
   font-size: 13.5px;
-  font-weight: 600;
 }
 
 /* En el teléfono el objetivo táctil vuelve a 44 px: una fila con dos
    botones de 38 px se toca mal con el guante puesto. */
 @media (max-width: 719px) {
   .edu-btn--sm {
-    min-height: 44px;
     flex: 1 1 auto;
+    font-size: 15px;
   }
 }
 
 .edu-btn--quiet {
   background: transparent;
-  border-color: var(--edu-line);
-  color: var(--edu-500);
+  border-color: transparent;
+  color: var(--edu-600);
+  padding: 0 8px;
 }
 
 .edu-btn--quiet:hover:not(:disabled) {
-  background: var(--edu-hover);
+  background: var(--edu-50);
   color: var(--edu-700);
 }
 
@@ -2229,9 +2978,7 @@ select.edu-input {
   align-items: flex-end;
   justify-content: center;
   padding: 0;
-  background: rgba(18, 26, 46, 0.55);
-  -webkit-backdrop-filter: blur(2px);
-  backdrop-filter: blur(2px);
+  background: var(--edu-scrim);
 }
 
 .edu-modal__card {
@@ -2242,9 +2989,16 @@ select.edu-input {
   background: var(--edu-surface);
   border-radius: 16px 16px 0 0;
   box-shadow: var(--edu-shadow-3);
-  /* El color se escribe COMPLETO: un modal blanco que hereda un `color`
-     claro de más arriba es un modal en blanco, y eso ya pasó en este repo. */
   color: var(--edu-text-1);
+}
+
+/* La tarjeta recibe el foco al abrir (para que Escape y Tab empiecen
+   dentro): no es un control, así que no enseña anillo, y conserva su sombra
+   (la regla global de foco se la quitaría). */
+.edu-shell .edu-modal__card:focus-visible,
+.edu-auth .edu-modal__card:focus-visible {
+  outline: none;
+  box-shadow: var(--edu-shadow-3);
 }
 
 @media (min-width: 720px) {
@@ -2256,7 +3010,7 @@ select.edu-input {
   .edu-modal__card {
     max-width: 560px;
     max-height: 86dvh;
-    border-radius: 16px;
+    border-radius: 14px;
   }
 }
 
@@ -2264,7 +3018,7 @@ select.edu-input {
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  padding: 16px 16px 12px;
+  padding: 16px 8px 12px 16px;
   border-bottom: 1px solid var(--edu-line);
 }
 
@@ -2272,14 +3026,15 @@ select.edu-input {
   margin: 0;
   flex: 1;
   min-width: 0;
-  font-size: 17px;
-  font-weight: 700;
-  letter-spacing: -0.015em;
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: -0.012em;
+  line-height: 1.25;
 }
 
 .edu-modal__sub {
-  margin: 4px 0 0;
-  font-size: 13px;
+  margin: 3px 0 0;
+  font-size: 13.5px;
   color: var(--edu-text-2);
 }
 
@@ -2297,7 +3052,7 @@ select.edu-input {
   display: flex;
   flex-direction: column-reverse;
   gap: 8px;
-  padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--edu-line);
 }
 
@@ -2338,39 +3093,59 @@ select.edu-input {
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px 16px;
+}
+
+.edu-section__head > .edu-seg {
+  align-self: center;
+}
+
+@media (max-width: 719.98px) {
+  .edu-section__head > .edu-seg {
+    width: 100%;
+  }
+
+  .edu-section__head > .edu-seg > .edu-seg__btn {
+    flex: 1;
+  }
 }
 
 .edu-section__title {
   margin: 0;
   font-size: 17px;
-  font-weight: 700;
-  letter-spacing: -0.015em;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+/* El conteo junto al título: «Tus sedes hoy 2». */
+.edu-section__n {
+  margin-left: 6px;
+  font-weight: 500;
+  color: var(--edu-text-3);
 }
 
 .edu-section__lead {
   margin: 2px 0 0;
-  font-size: 13.5px;
+  font-size: 14px;
   color: var(--edu-text-2);
-  max-width: 68ch;
+  max-width: 78ch;
 }
 
 .edu-count {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--edu-text-2);
+  font-size: 13.5px;
+  color: var(--edu-text-3);
 }
 
 .edu-note {
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--edu-text-3);
   margin: 0;
 }
 
 .edu-alert--ok {
-  border-color: rgba(21, 128, 61, 0.3);
-  background: #e3f5e9;
-  color: #14612f;
+  border-color: color-mix(in srgb, var(--edu-ok-dot) 30%, transparent);
+  background: var(--edu-ok-soft);
+  color: var(--edu-ok);
 }
 
 .dark .edu-alert--ok {
@@ -2468,28 +3243,43 @@ select.edu-input {
 /* Selector de dos posiciones (Día / Semana). */
 .edu-seg {
   display: inline-flex;
-  border: 1px solid var(--edu-line);
-  border-radius: 999px;
-  overflow: hidden;
-  background: var(--edu-surface);
+  gap: 2px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--edu-gris-100);
 }
 
 .edu-seg__btn {
   border: 0;
+  border-radius: 6px;
   background: transparent;
   color: var(--edu-text-2);
   font: inherit;
-  font-size: 13px;
-  font-weight: 650;
-  /* 40 px de alto: es un botón para un pulgar, no para un ratón. */
-  min-height: 40px;
-  padding: 0 14px;
+  font-size: 13.5px;
+  font-weight: 550;
+  min-height: calc(var(--edu-control-h) - 6px);
+  padding: 0 13px;
+  white-space: nowrap;
   cursor: pointer;
 }
 
+.edu-seg__btn:hover {
+  color: var(--edu-text-1);
+}
+
+@media (max-width: 719.98px) {
+  .edu-seg__btn {
+    font-size: 15px;
+  }
+}
+
+/* El activo es BLANCO sobre la pista gris: el acento se guarda para el
+   botón principal. */
 .edu-seg__btn--on {
-  background: var(--edu-600);
-  color: #ffffff;
+  background: var(--edu-surface);
+  color: var(--edu-text-1);
+  font-weight: 600;
+  box-shadow: var(--edu-shadow-pill);
 }
 
 /* ── La cita ── */
@@ -2568,27 +3358,35 @@ select.edu-input {
 .edu-kv {
   display: grid;
   grid-template-columns: 1fr;
-  gap: 10px;
+  gap: 2px 10px;
+}
+
+/* En una columna, cada rótulo va pegado a SU valor y separado del anterior. */
+.edu-kv__v + .edu-kv__k {
+  margin-top: 10px;
 }
 
 @media (min-width: 560px) {
   .edu-kv--2 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 10px;
+  }
+
+  .edu-kv--2 > .edu-kv__v + .edu-kv__k {
+    margin-top: 0;
   }
 }
 
 .edu-kv__k {
   display: block;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-size: 12.5px;
   color: var(--edu-text-3);
 }
 
 .edu-kv__v {
   display: block;
   font-size: 14px;
+  color: var(--edu-text-2);
   overflow-wrap: anywhere;
 }
 
@@ -2639,7 +3437,7 @@ select.edu-input {
 .edu-daypick__btn--on {
   background: var(--edu-600);
   border-color: var(--edu-600);
-  color: #ffffff;
+  color: var(--edu-on-accent);
 }
 
 /* ── Pila genérica: lo que en el teléfono es una lista de tarjetas ── */
@@ -2757,9 +3555,7 @@ select.edu-input {
   background: var(--edu-surface);
   border: 1px solid var(--edu-line);
   border-radius: var(--edu-radius);
-  /* Sube de shadow-1 a shadow-2: la cabecera FLOTA sobre el lienzo, no es
-     una tarjeta más de la pila. */
-  box-shadow: var(--edu-shadow-2);
+  /* Diseño A: la cabecera es una tarjeta más, plana. */
 }
 
 .edu-fichahero::before {
@@ -2767,7 +3563,7 @@ select.edu-input {
   position: absolute;
   inset: 0 0 auto;
   height: 3px;
-  background: linear-gradient(90deg, var(--edu-600), var(--edu-400));
+  background: transparent; /* diseño A: sin franja de color */
   border-radius: var(--edu-radius) var(--edu-radius) 0 0;
 }
 
@@ -2776,7 +3572,7 @@ select.edu-input {
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: radial-gradient(120% 90% at 0% 0%, rgba(70, 101, 172, 0.09), transparent 55%);
+  background: none; /* diseño A: sin luz */
   border-radius: inherit;
   pointer-events: none;
 }
@@ -2813,7 +3609,7 @@ select.edu-input {
   font-weight: 800;
   letter-spacing: 0.02em;
   /* El anillo: un aro índigo tenue en vez de un borde duro. */
-  box-shadow: 0 0 0 3px rgba(70, 101, 172, 0.16);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--edu-500) 16%, transparent);
 }
 
 .dark .edu-fichahero__avatar {
@@ -2829,10 +3625,8 @@ select.edu-input {
 
 .edu-fichahero__folio {
   display: block;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 12.5px;
+  font-weight: 600;
   color: var(--edu-text-3);
 }
 
@@ -2928,7 +3722,7 @@ a.edu-fichadato:hover {
 }
 
 .edu-fichakpi--alerta {
-  border-color: rgba(180, 83, 9, 0.35);
+  border-color: color-mix(in srgb, var(--edu-warn-dot) 35%, transparent);
   background: var(--edu-amber-50);
 }
 
@@ -2938,10 +3732,8 @@ a.edu-fichadato:hover {
 
 .edu-fichakpi__label {
   display: block;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
+  font-size: 12.5px;
+  font-weight: 600;
   color: var(--edu-text-3);
 }
 
@@ -3016,7 +3808,7 @@ a.edu-fichadato:hover {
   position: relative;
   display: flex;
   align-items: stretch;
-  gap: 6px;
+  gap: 2px;
   border-bottom: 1px solid var(--edu-line);
 }
 
@@ -3114,9 +3906,8 @@ a.edu-fichadato:hover {
    rotula «Más · Recetas» y se enciende: nunca se pierde de vista dónde
    estás. */
 .edu-tab--masactivo {
-  color: var(--edu-600);
+  color: var(--edu-700);
   border-bottom-color: var(--edu-600);
-  background: var(--edu-surface-2);
 }
 
 .dark .edu-tab--masactivo {
@@ -3144,10 +3935,10 @@ a.edu-fichadato:hover {
 .edu-tabs__menuitem {
   display: block;
   padding: 9px 10px;
-  border-radius: 8px;
+  border-radius: 7px;
   color: var(--edu-text-2);
   font-size: 14px;
-  font-weight: 650;
+  font-weight: 500;
   text-decoration: none;
   white-space: nowrap;
 }
@@ -3160,6 +3951,7 @@ a.edu-fichadato:hover {
 .edu-tabs__menuitem--on {
   background: var(--edu-100);
   color: var(--edu-700);
+  font-weight: 650;
 }
 
 .dark .edu-tabs__menuitem--on {
@@ -3172,28 +3964,34 @@ a.edu-fichadato:hover {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 42px;
-  padding: 0 14px;
-  border: 1px solid transparent;
+  min-height: var(--edu-control-h);
+  padding: 0 10px;
+  border: 0;
   border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
   background: transparent;
   color: var(--edu-text-2);
   font-size: 14px;
-  font-weight: 650;
+  font-weight: 550;
   text-decoration: none;
   white-space: nowrap;
-  border-radius: 10px 10px 0 0;
+}
+
+@media (max-width: 719.98px) {
+  .edu-tab {
+    padding: 0 12px;
+    font-size: 15px;
+  }
 }
 
 .edu-tab:hover {
-  background: var(--edu-hover);
   color: var(--edu-text-1);
 }
 
 .edu-tab--on {
-  color: var(--edu-600);
+  color: var(--edu-700);
   border-bottom-color: var(--edu-600);
-  background: var(--edu-surface-2);
+  font-weight: 600;
 }
 
 .dark .edu-tab--on {
@@ -3280,10 +4078,8 @@ a.edu-fichadato:hover {
 
 .edu-nota__campo dt {
   margin: 0 0 2px;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-size: 12.5px;
+  font-weight: 600;
   color: var(--edu-text-3);
 }
 
@@ -3409,7 +4205,7 @@ a.edu-fichadato:hover {
   place-items: center;
   height: 150px;
   overflow: hidden;
-  background: #10131c;
+  background: var(--edu-visor);
   border: 1px solid var(--edu-line);
   border-radius: 10px;
   color: var(--edu-100);
@@ -3483,7 +4279,7 @@ a.edu-fichadato:hover {
   min-height: 260px;
   max-height: 68vh;
   overflow: auto;
-  background: #10131c;
+  background: var(--edu-visor);
   border: 1px solid var(--edu-line);
   border-radius: 10px;
 }
@@ -3571,8 +4367,8 @@ a.edu-fichadato:hover {
   gap: 10px;
   padding: 10px 12px;
   border: 1px solid var(--edu-line);
-  border-radius: 10px;
-  background: var(--edu-surface-2);
+  border-radius: var(--edu-radius-control);
+  background: var(--edu-surface);
   cursor: pointer;
 }
 
@@ -3594,7 +4390,7 @@ a.edu-fichadato:hover {
 
 .edu-check__label {
   font-size: 14px;
-  font-weight: 650;
+  font-weight: 550;
 }
 
 .edu-check__hint {
@@ -3618,32 +4414,53 @@ a.edu-fichadato:hover {
 .edu-kpi {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 14px;
+  gap: 1px;
+  padding: 12px 14px;
   background: var(--edu-surface);
   border: 1px solid var(--edu-line);
   border-radius: var(--edu-radius);
-  box-shadow: var(--edu-shadow-1);
+  text-align: left;
 }
 
+/* Un KPI que además es botón de filtro: el elegido se marca con tinta. */
+button.edu-kpi,
+a.edu-kpi {
+  font-family: inherit;
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+button.edu-kpi:hover,
+a.edu-kpi:hover {
+  border-color: var(--edu-line-strong);
+}
+
+.edu-kpi[aria-pressed="true"],
+.edu-shell .edu-kpi[aria-pressed="true"]:focus-visible {
+  border-color: var(--edu-text-1);
+  box-shadow: inset 0 0 0 1px var(--edu-text-1);
+}
+
+/* Dato grande, contexto chico: el rótulo dice QUÉ es, en letra normal. */
 .edu-kpi__label {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--edu-text-3);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--edu-text-1);
 }
 
 .edu-kpi__value {
   font-size: 24px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  font-weight: 650;
+  line-height: 1.15;
+  letter-spacing: -0.015em;
   font-variant-numeric: tabular-nums;
 }
 
 .edu-kpi__note {
-  font-size: 12px;
-  color: var(--edu-text-2);
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--edu-text-3);
 }
 
 /* ── Las listas de precios, como tarjetas ─────────────────────────────
@@ -3956,9 +4773,9 @@ a.edu-fichadato:hover {
 }
 
 .edu-dif--ok {
-  border-color: rgba(21, 128, 61, 0.3);
-  background: #e3f5e9;
-  color: #14612f;
+  border-color: color-mix(in srgb, var(--edu-ok-dot) 30%, transparent);
+  background: var(--edu-ok-soft);
+  color: var(--edu-ok);
 }
 
 .dark .edu-dif--ok {
@@ -3967,7 +4784,7 @@ a.edu-fichadato:hover {
 }
 
 .edu-dif--mal {
-  border-color: rgba(179, 38, 30, 0.35);
+  border-color: color-mix(in srgb, var(--edu-danger-dot) 35%, transparent);
   background: var(--edu-danger-soft);
   color: var(--edu-danger);
 }
@@ -4045,7 +4862,7 @@ a.edu-fichadato:hover {
   gap: 14px;
   margin-bottom: 18px;
   padding: 16px;
-  border: 1px solid rgba(180, 83, 9, 0.35);
+  border: 1px solid color-mix(in srgb, var(--edu-warn-dot) 35%, transparent);
   border-left-width: 4px;
   border-radius: var(--edu-radius);
   background: var(--edu-amber-50);
@@ -4334,10 +5151,8 @@ a.edu-fichadato:hover {
 }
 
 .edu-auth-card__stage {
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-size: 12.5px;
+  font-weight: 600;
   color: var(--edu-text-3);
 }
 
@@ -4408,10 +5223,8 @@ a.edu-fichadato:hover {
 }
 
 .edu-auth-card__campo dt {
-  font-size: 11.5px;
-  font-weight: 700;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
+  font-size: 12.5px;
+  font-weight: 600;
   color: var(--edu-text-3);
 }
 
@@ -4513,10 +5326,8 @@ a.edu-fichadato:hover {
 
 .edu-auth-puerta__k {
   margin: 0;
-  font-size: 11.5px;
-  font-weight: 700;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
+  font-size: 12.5px;
+  font-weight: 600;
   color: var(--edu-text-3);
 }
 
@@ -4677,7 +5488,7 @@ a.edu-fichadato:hover {
 
 .edu-mic--rec {
   color: var(--edu-danger);
-  border-color: rgba(179, 38, 30, 0.35);
+  border-color: color-mix(in srgb, var(--edu-danger-dot) 35%, transparent);
 }
 
 .edu-mic__punto {
@@ -4917,10 +5728,8 @@ a.edu-fichadato:hover {
 }
 
 .edu-consent__firmas dt {
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 12.5px;
+  font-weight: 600;
   color: var(--edu-text-3);
 }
 
@@ -4962,9 +5771,16 @@ a.edu-fichadato:hover {
   gap: 14px;
   background: var(--edu-surface);
   border: 1px solid var(--edu-line);
-  border-radius: 16px;
-  box-shadow: var(--edu-shadow-1);
+  border-radius: var(--edu-radius);
   padding: 20px 18px 26px;
+}
+
+/* Quien firma o acepta está en su teléfono: el botón que cuenta ocupa el
+   ancho y queda donde llega el pulgar. */
+@media (max-width: 719.98px) {
+  .edu-publico__hoja .edu-btn--primary {
+    width: 100%;
+  }
 }
 
 @media (min-width: 720px) {
@@ -4983,23 +5799,22 @@ a.edu-fichadato:hover {
 
 .edu-publico__marca {
   margin: 0;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--edu-500);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--edu-text-2);
 }
 
 .edu-publico__title {
   margin: 0;
-  font-size: 20px;
-  font-weight: 700;
-  letter-spacing: -0.015em;
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.018em;
+  line-height: 1.2;
 }
 
 .edu-publico__sub {
   margin: 0;
-  font-size: 13.5px;
+  font-size: 14px;
   color: var(--edu-text-2);
 }
 
@@ -5009,15 +5824,13 @@ a.edu-fichadato:hover {
    que el papel y la pantalla dejen de coincidir. */
 .edu-publico__texto {
   white-space: pre-wrap;
-  font-size: 14px;
+  font-size: 14.5px;
   line-height: 1.65;
   color: var(--edu-text-1);
   border: 1px solid var(--edu-line);
-  border-radius: 12px;
+  border-radius: var(--edu-radius-control);
   background: var(--edu-surface-2);
   padding: 16px;
-  /* Un texto largo en un teléfono: se desplaza dentro de su caja, nunca
-     empuja la página a lo ancho. */
   overflow-x: auto;
 }
 
@@ -5034,7 +5847,7 @@ a.edu-fichadato:hover {
 
 .edu-publico__nota {
   margin: 8px 0 0;
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.5;
   color: var(--edu-text-3);
 }
@@ -5043,16 +5856,16 @@ a.edu-fichadato:hover {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  border: 1px solid var(--edu-line-brand);
-  border-radius: 12px;
-  background: var(--edu-50);
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius-control);
+  background: var(--edu-surface-2);
   padding: 14px;
 }
 
 .edu-publico__pie {
   border-top: 1px solid var(--edu-line);
   padding-top: 12px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--edu-text-3);
   text-align: center;
 }
@@ -5102,16 +5915,15 @@ a.edu-fichadato:hover {
 .edu-req {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 12px 14px;
+  gap: 8px;
+  padding: 14px 16px;
   background: var(--edu-surface);
   border: 1px solid var(--edu-line);
   border-radius: var(--edu-radius);
-  box-shadow: var(--edu-shadow-1);
 }
 
 .edu-req--ok {
-  border-color: rgba(21, 128, 61, 0.35);
+  border-color: color-mix(in srgb, var(--edu-ok-dot) 35%, transparent);
 }
 
 .edu-req__head {
@@ -5123,22 +5935,22 @@ a.edu-fichadato:hover {
 
 .edu-req__name {
   font-size: 14px;
-  font-weight: 650;
+  font-weight: 600;
   color: var(--edu-text-1);
   overflow-wrap: anywhere;
 }
 
 .edu-req__num {
   font-variant-numeric: tabular-nums;
-  font-size: 14px;
-  font-weight: 700;
+  font-size: 13.5px;
+  font-weight: 600;
   color: var(--edu-text-1);
   white-space: nowrap;
 }
 
 .edu-req__detail {
   margin: 0;
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.5;
   color: var(--edu-text-2);
 }
@@ -5146,22 +5958,21 @@ a.edu-fichadato:hover {
 .edu-progreso {
   position: relative;
   height: 8px;
-  border-radius: 999px;
-  background: var(--edu-surface-2);
-  border: 1px solid var(--edu-line);
+  border-radius: 4px;
+  background: var(--edu-gris-100);
   overflow: hidden;
 }
 
 .edu-progreso__bar {
   display: block;
   height: 100%;
-  border-radius: 999px;
+  border-radius: 4px;
   background: var(--edu-500);
   transition: width 160ms ease-out;
 }
 
 .edu-req--ok .edu-progreso__bar {
-  background: var(--edu-ok);
+  background: var(--edu-ok-dot);
 }
 
 /* La marca de lo ESPERADO a esta altura del ciclo. Sin ella la barra dice
@@ -5273,10 +6084,8 @@ a.edu-fichadato:hover {
 }
 
 .edu-cal__campodt {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+  font-size: 12.5px;
+  font-weight: 600;
   color: var(--edu-text-3);
 }
 
@@ -5402,7 +6211,7 @@ a.edu-fichadato:hover {
 }
 
 .edu-check--mal {
-  border-color: rgba(179, 38, 30, 0.4);
+  border-color: color-mix(in srgb, var(--edu-danger-dot) 40%, transparent);
   background: var(--edu-danger-soft);
 }
 
@@ -5439,7 +6248,7 @@ a.edu-fichadato:hover {
 /* La copia del cajón: solo en escritorio. */
 .edu-sedeslot--side {
   display: none;
-  padding: 0 8px 10px;
+  padding: 0 12px 8px;
 }
 
 /* La copia de la barra superior: solo en móvil, y encogible — el nombre
@@ -5465,15 +6274,16 @@ a.edu-fichadato:hover {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  padding: 4px 8px;
-  border: 1px solid var(--edu-line);
-  border-radius: 9px;
-  background: var(--edu-surface-2);
+  min-height: 36px;
+  padding: 0 8px 0 10px;
+  border: 1px solid var(--edu-line-strong);
+  border-radius: var(--edu-radius-control);
+  background: var(--edu-surface);
 }
 
 .edu-sedepick__icon {
   flex: none;
-  color: var(--edu-500);
+  color: var(--edu-text-3);
 }
 
 .dark .edu-sedepick__icon {
@@ -5487,11 +6297,12 @@ a.edu-fichadato:hover {
   flex: 1;
   min-width: 0;
   max-width: 100%;
+  min-height: 34px;
   border: 0;
   padding: 0;
   font: inherit;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 13.5px;
+  font-weight: 500;
   color: inherit;
   background: transparent;
   cursor: pointer;
@@ -5670,7 +6481,7 @@ a.edu-fichadato:hover {
    la pared en blanco. Solo esta pantalla lleva la clase. */
 @media (min-width: 1280px) {
   .edu-page--ancha {
-    max-width: 1440px;
+    max-width: 1480px;
   }
 }
 
@@ -5745,14 +6556,13 @@ a.edu-fichadato:hover {
 .edu-dir-bloque__title {
   margin: 0;
   font-size: 17px;
-  font-weight: 750;
+  font-weight: 650;
   letter-spacing: -0.01em;
 }
 
 .edu-dir-bloque__lead {
   margin: 0;
-  font-size: 13px;
-  line-height: 1.5;
+  font-size: 14px;
   color: var(--edu-text-2);
   max-width: 78ch;
 }
@@ -5773,19 +6583,17 @@ a.edu-fichadato:hover {
 .edu-dir-cifra {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
   min-width: 0;
-  padding: 14px;
+  padding: 14px 16px;
   text-align: left;
   font: inherit;
   color: inherit;
   background: var(--edu-surface);
   border: 1px solid var(--edu-line);
-  /* La franja de la izquierda es donde vive el semáforo: se ve de lejos y
-     no obliga a teñir el fondo, que es lo que haría ilegible el número. */
-  border-left: 4px solid var(--edu-line);
   border-radius: var(--edu-radius);
-  box-shadow: var(--edu-shadow-1);
+  /* El semáforo es un filo por dentro, no un borde más gordo. */
+  box-shadow: inset 3px 0 0 var(--edu-cifra-filo, transparent);
 }
 
 /* Cuando la cifra ABRE una lista es un <button> de verdad: con teclado se
@@ -5796,63 +6604,53 @@ button.edu-dir-cifra {
 }
 
 button.edu-dir-cifra:hover {
-  border-color: var(--edu-line-brand);
-  box-shadow: var(--edu-shadow-2);
+  border-color: var(--edu-line-strong);
 }
 
 .edu-dir-cifra--actuar {
-  border-left-color: var(--edu-danger);
+  --edu-cifra-filo: var(--edu-danger-dot);
 }
 
 .edu-dir-cifra--vigilar {
-  border-left-color: var(--edu-amber-700);
+  --edu-cifra-filo: var(--edu-warn-dot);
 }
 
 .edu-dir-cifra--ok {
-  border-left-color: var(--edu-ok);
+  --edu-cifra-filo: var(--edu-ok-dot);
 }
 
 .edu-dir-cifra__label {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--edu-text-3);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--edu-text-1);
 }
 
 .edu-dir-cifra__n {
-  /* Crece con la ventana: en un teléfono cabe, y proyectado se lee. */
-  font-size: clamp(28px, 5.2vw, 42px);
-  line-height: 1.05;
-  font-weight: 750;
-  letter-spacing: -0.03em;
-  /* 🔴 Sin esto, una columna de cifras se desalinea al cambiar de dígito y
-     comparar dos periodos deja de ser posible de un vistazo. */
+  font-size: 28px;
+  line-height: 1.15;
+  font-weight: 650;
+  letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
   color: var(--edu-text-1);
   overflow-wrap: anywhere;
 }
 
 .edu-dir-cifra__n--dinero {
-  font-size: clamp(22px, 3.8vw, 32px);
+  font-size: 26px;
 }
 
 .edu-dir-cifra__note {
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--edu-text-2);
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--edu-text-3);
 }
 
 .edu-dir-cifra__var {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 12.5px;
-  font-weight: 650;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
-  /* 🔴 La variación NO se pinta de color: subir no siempre es bueno (citas
-     perdidas) y bajar no siempre es malo. La flecha dice la dirección; el
-     juicio lo pone quien lee. */
   color: var(--edu-text-2);
 }
 
@@ -5993,10 +6791,8 @@ button.edu-dir-cifra:hover {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-size: 12.5px;
+  font-weight: 600;
   color: var(--edu-text-3);
   font-variant-numeric: tabular-nums;
 }
@@ -6377,17 +7173,15 @@ button.edu-dir-money__fila:hover {
     display: block;
     padding: 0;
     margin: 0;
-    background: #ffffff;
+    background: var(--edu-gris-0);
   }
 
   body:has(.edu-shell),
   .edu-card,
   .edu-sidebar,
   .edu-topbar {
-    background: #ffffff !important;
+    background: var(--edu-gris-0) !important;
     background-image: none !important;
-    -webkit-backdrop-filter: none !important;
-    backdrop-filter: none !important;
     box-shadow: none !important;
   }
 
@@ -6795,8 +7589,12 @@ button.edu-dir-money__fila:hover {
 
 /* Un enlace de texto dentro de una nota ("Ver toda su agenda"). */
 .edu-link {
-  color: var(--edu-500);
-  font-weight: 650;
+  color: var(--edu-600);
+  font-weight: 550;
+  text-decoration: none;
+}
+
+.edu-link:hover {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
@@ -6823,8 +7621,8 @@ button.edu-dir-money__fila:hover {
 /* El mismo ámbar del banner de aviso: "sin próxima cita" y "saldo
    pendiente" tienen que llamar la vista sin gritar en rojo. */
 .edu-kpi--alerta {
-  border-color: rgba(180, 83, 9, 0.35);
-  background: var(--edu-amber-50);
+  border-color: transparent;
+  background: var(--edu-warn-soft);
 }
 
 .dark .edu-kpi--alerta {
@@ -6864,7 +7662,7 @@ button.edu-dir-money__fila:hover {
 .edu-filtro--on {
   background: var(--edu-600);
   border-color: var(--edu-600);
-  color: #fff;
+  color: var(--edu-on-accent);
 }
 
 .edu-filtro__n {
@@ -6954,7 +7752,7 @@ button.edu-dir-money__fila:hover {
   margin: 8px 0 0;
   padding: 7px 10px;
   border-radius: 8px;
-  background: rgba(21, 128, 61, 0.08);
+  background: color-mix(in srgb, var(--edu-ok-dot) 8%, transparent);
   font-size: 12.5px;
   line-height: 1.5;
   overflow-wrap: anywhere;
@@ -6989,11 +7787,9 @@ button.edu-dir-money__fila:hover {
 
 .edu-receta-item__num {
   padding: 0 6px;
-  font-size: 11.5px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--edu-text-3);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
 }
 
 /* MÓVIL PRIMERO: una columna; en pantallas anchas, dos. El medicamento y
@@ -7135,15 +7931,15 @@ button.edu-dir-money__fila:hover {
 }
 
 .edu-historia__punto--estudio {
-  background: var(--edu-amber-500, #d97706);
+  background: var(--edu-amber-500, var(--edu-warn-dot));
 }
 
 .edu-historia__punto--consentimiento {
-  background: #15803d; /* el verde de --ok, sólido para un punto de 9px */
+  background: var(--edu-ok-dot); /* el verde de --ok, sólido para un punto de 9px */
 }
 
 .edu-historia__punto--receta {
-  background: #8c1d18; /* el granate de --danger-soft, como punto */
+  background: var(--edu-danger); /* el granate de --danger-soft, como punto */
 }
 
 .edu-historia__cuerpo {
@@ -7273,9 +8069,9 @@ button.edu-dir-money__fila:hover {
   display: grid;
   gap: 6px;
   padding: 8px 10px;
-  border: 1px solid var(--edu-amber-300, rgba(180, 83, 9, 0.35));
+  border: 1px solid var(--edu-amber-300, color-mix(in srgb, var(--edu-warn-dot) 35%, transparent));
   border-radius: 10px;
-  background: var(--edu-amber-50, #fffbeb);
+  background: var(--edu-amber-50, var(--edu-warn-soft));
 }
 
 .edu-caso-firmas__que {
@@ -7445,24 +8241,31 @@ button.edu-dir-money__fila:hover {
 
 /* 95 % — rojo. Con una tomografía se acaba. */
 .edu-progreso--critico .edu-progreso__bar {
-  background: var(--edu-danger);
+  background: var(--edu-danger-dot);
 }
 
 /* La tarjeta del medidor. El borde acompaña al semáforo: una tarjeta que
    solo cambia una barra de 8 px se lee igual de lejos esté como esté. */
 .edu-alm {
-  border-left: 3px solid var(--edu-ok);
+  padding: 18px;
+  /* El nivel es un filo, no un fondo (igual que «lo que está esperando»).
+     Mientras va bien no hay filo: no hay nada que mirar. */
+  box-shadow: inset 3px 0 0 var(--edu-alm-filo, transparent);
+}
+
+/* Párrafos largos: que no crucen toda una pantalla ancha. */
+.edu-alm .edu-req__detail,
+.edu-alm .edu-kv {
+  max-width: 92ch;
 }
 
 .edu-alm--aviso {
-  border-left-color: var(--edu-amber-700);
-  background: var(--edu-amber-50);
+  --edu-alm-filo: var(--edu-warn-dot);
 }
 
 .edu-alm--critico,
 .edu-alm--lleno {
-  border-left-color: var(--edu-danger);
-  background: var(--edu-danger-soft);
+  --edu-alm-filo: var(--edu-danger-dot);
 }
 
 /* ═══════════════════════════════════════════════════════════════════════
@@ -7481,128 +8284,236 @@ button.edu-dir-money__fila:hover {
    solo sitio; el ANCHO sí es responsivo.
    ═══════════════════════════════════════════════════════════════════════ */
 
+.edu-esperas {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+@media (min-width: 720px) {
+  .edu-esperas {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* LO QUE ESTÁ ESPERANDO. Cada tarjeta es un enlace a la pantalla donde eso
+   se resuelve. El semáforo es un FILO a la izquierda, no un fondo: una
+   tarjeta roja entera grita aunque el número sea 1. */
+.edu-espera {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  align-content: start;
+  min-width: 0;
+  padding: 16px 18px;
+  background: var(--edu-surface);
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+  color: var(--edu-text-1);
+  text-decoration: none;
+  transition: border-color 150ms ease;
+}
+
+.edu-espera:hover {
+  border-color: var(--edu-line-strong);
+}
+
+.edu-espera::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--edu-espera-filo, transparent);
+}
+
+.edu-espera--actuar {
+  --edu-espera-filo: var(--edu-danger-dot);
+}
+
+.edu-espera--vigilar {
+  --edu-espera-filo: var(--edu-warn-dot);
+}
+
+.edu-espera--ok {
+  --edu-espera-filo: var(--edu-ok-dot);
+}
+
+.edu-espera__fila {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 10px;
+  min-width: 0;
+}
+
+.edu-espera__tit {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.edu-espera__num {
+  font-size: 28px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.edu-espera__det {
+  min-width: 0;
+  font-size: 13px;
+  color: var(--edu-text-2);
+}
+
+.edu-espera__ir {
+  flex: none;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--edu-600);
+}
+
+.edu-espera:hover .edu-espera__ir {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* CÓMO VA LA CLÍNICA: tres tarjetas iguales. El contenido mide la ventana
+   menos el menú (252) y el relleno (64), así que tres columnas caben desde
+   1240 px de ventana (~300 px cada una); entre 720 y 1240 van dos y la
+   tercera ocupa el renglón entero, que es mejor que una columna huérfana. */
 .edu-ini-graficas {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 12px;
 }
 
-/* Dos columnas a partir de 1000 px. No tres: con 30 barras, una columna de
-   un tercio de pantalla deja las barras en dos píxeles y el eje ilegible. */
-@media (min-width: 1000px) {
+@media (min-width: 720px) {
   .edu-ini-graficas {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  /* Son TRES: dos arriba y la tercera a lo ancho. Con la tercera en media
-     columna quedaba medio bloque en blanco al lado, que se lee como algo
-     que no cargo. */
-  .edu-ini-graficas > :last-child {
+  .edu-ini-graficas > :last-child:nth-child(odd) {
     grid-column: 1 / -1;
   }
 }
 
+@media (min-width: 1240px) {
+  .edu-ini-graficas {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .edu-ini-graficas > :last-child:nth-child(odd) {
+    grid-column: auto;
+  }
+}
+
+/* DATO GRANDE, CONTEXTO CHICO: título y qué se cuenta en letra normal, el
+   total de 32 px, la variación en una línea y la gráfica debajo. */
 .edu-ini-grafica {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 2px;
   min-width: 0;
-  padding: 14px;
+  padding: 18px;
   background: var(--edu-surface);
   border: 1px solid var(--edu-line);
   border-radius: var(--edu-radius);
-  box-shadow: var(--edu-shadow-1);
-}
-
-.edu-ini-grafica__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px 12px;
 }
 
 .edu-ini-grafica__titulo {
   margin: 0;
   font-size: 14px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
+  font-weight: 600;
   color: var(--edu-text-1);
 }
 
 .edu-ini-grafica__detalle {
-  margin: 2px 0 0;
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--edu-text-2);
-  max-width: 46ch;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--edu-text-3);
+}
+
+/* Dos renglones reservados: así los tres totales quedan a la misma altura
+   aunque una descripción sea más corta. En una columna no hace falta. */
+@media (min-width: 720px) {
+  .edu-ini-grafica__detalle {
+    min-height: 2.8em;
+  }
 }
 
 .edu-ini-grafica__total {
-  font-size: 26px;
-  line-height: 1.05;
-  font-weight: 750;
-  letter-spacing: -0.03em;
-  /* Sin esto los totales de las tres tarjetas bailan al cambiar de dígito. */
-  font-variant-numeric: tabular-nums;
+  margin: 8px 0 0;
+  font-size: 32px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
   color: var(--edu-text-1);
+  overflow-wrap: anywhere;
 }
 
-.edu-ini-grafica__total--dinero {
-  font-size: 21px;
+.edu-ini-grafica__var {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--edu-text-2);
 }
 
+.edu-ini-grafica__var svg {
+  flex: none;
+  color: var(--edu-text-3);
+}
+
+/* 🔴 ALTO FIJO, y no es pereza: el <ResponsiveContainer> de recharts mide
+   su contenedor, y uno de alto automático mide cero. */
 .edu-ini-chart {
   width: 100%;
-  height: 190px;
+  height: 170px;
+  margin-top: 8px;
 }
 
-/* Mientras recharts baja (va por next/dynamic): un hueco del MISMO alto,
-   para que la página no dé un salto cuando llegue. */
 .edu-ini-chart--cargando {
-  border-radius: 10px;
+  border-radius: var(--edu-radius-control);
   background: var(--edu-surface-2);
 }
 
-.edu-ini-grafica__nota,
+/* El periodo entero en cero: ocupa el sitio de la gráfica y lo dice. */
 .edu-ini-grafica__vacio {
-  margin: 0;
-  font-size: 12px;
+  display: grid;
+  place-items: center;
+  height: 170px;
+  margin: 8px 0 0;
+  font-size: 13.5px;
+  color: var(--edu-text-3);
+  text-align: center;
+}
+
+.edu-ini-grafica__nota {
+  margin: 8px 0 0;
+  font-size: 13px;
   line-height: 1.45;
   color: var(--edu-text-3);
 }
 
-.edu-ini-grafica__link {
-  align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 12.5px;
-  font-weight: 650;
-  color: var(--edu-600);
-  text-decoration: none;
+/* El pie se pega abajo: con tres tarjetas en fila, los tres enlaces quedan
+   en la misma línea aunque una lleve nota y otra no. */
+.edu-ini-grafica__pie {
+  margin: auto 0 0;
+  padding-top: 12px;
+  font-size: 13.5px;
 }
 
-.dark .edu-ini-grafica__link {
-  color: var(--edu-300);
-}
-
-.edu-ini-grafica__link:hover {
-  text-decoration: underline;
-}
-
-/* Los accesos de "lo que está esperando" son ENLACES con la pinta de una
-   cifra del tablero. La regla de hover existía solo para button.edu-dir-cifra
-   (el tablero abre modales); aquí se navega. */
-a.edu-ini-acceso {
-  text-decoration: none;
-  color: inherit;
-  transition: border-color 120ms ease-out, box-shadow 120ms ease-out;
-}
-
-a.edu-ini-acceso:hover {
-  border-color: var(--edu-line-brand);
-  box-shadow: var(--edu-shadow-2);
+.edu-ini-grafica__pie::before {
+  content: "";
+  display: block;
+  margin-bottom: 10px;
+  border-top: 1px solid var(--edu-line);
 }
 
 /* ═══════════════════════════════════════════════════════════════════════
@@ -7633,12 +8544,12 @@ a.edu-ini-acceso:hover {
    ("Libre", "Próxima", "Ocupada") escrita al lado del número.
    ═══════════════════════════════════════════════════════════════════════ */
 .edu-viva {
-  --viva-libre: #15803d;
-  --viva-libre-soft: rgba(21, 128, 61, 0.09);
-  --viva-proximo: #b45309;
-  --viva-proximo-soft: rgba(180, 83, 9, 0.1);
-  --viva-ocupado: #b3261e;
-  --viva-ocupado-soft: rgba(179, 38, 30, 0.09);
+  --viva-libre: var(--edu-ok-dot);
+  --viva-libre-soft: color-mix(in srgb, var(--edu-ok-dot) 9%, transparent);
+  --viva-proximo: var(--edu-warn-dot);
+  --viva-proximo-soft: color-mix(in srgb, var(--edu-warn-dot) 10%, transparent);
+  --viva-ocupado: var(--edu-danger-dot);
+  --viva-ocupado-soft: color-mix(in srgb, var(--edu-danger-dot) 9%, transparent);
 
   display: flex;
   flex-direction: column;
@@ -7666,10 +8577,8 @@ a.edu-ini-acceso:hover {
 }
 
 .edu-viva__sedelabel {
-  font-size: 12px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  font-size: 12.5px;
+  font-weight: 600;
   color: var(--edu-text-3);
 }
 
@@ -7706,17 +8615,17 @@ a.edu-ini-acceso:hover {
 }
 
 .edu-viva__count--libre {
-  border-color: rgba(21, 128, 61, 0.4);
+  border-color: color-mix(in srgb, var(--edu-ok-dot) 40%, transparent);
   background: var(--viva-libre-soft);
 }
 
 .edu-viva__count--proximo {
-  border-color: rgba(180, 83, 9, 0.4);
+  border-color: color-mix(in srgb, var(--edu-warn-dot) 40%, transparent);
   background: var(--viva-proximo-soft);
 }
 
 .edu-viva__count--ocupado {
-  border-color: rgba(179, 38, 30, 0.4);
+  border-color: color-mix(in srgb, var(--edu-danger-dot) 40%, transparent);
   background: var(--viva-ocupado-soft);
 }
 
@@ -7865,13 +8774,11 @@ a.edu-ini-acceso:hover {
 
 .edu-viva__estado {
   flex: none;
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  font-size: 12.5px;
+  font-weight: 600;
   padding: 3px 8px;
   border-radius: 999px;
-  color: #fff;
+  color: var(--edu-on-accent);
   background: var(--viva-color);
 }
 
@@ -8159,7 +9066,7 @@ a.edu-ini-acceso:hover {
 .edu-ag__chip--on {
   background: var(--edu-ag-color, var(--edu-600));
   border-color: var(--edu-ag-color, var(--edu-600));
-  color: var(--edu-ag-tinta, #ffffff);
+  color: var(--edu-ag-tinta, var(--edu-on-accent));
 }
 
 /* Sin ninguna cita en el rango: se apaga el CÍRCULO, no el texto. Bajarle
@@ -8179,8 +9086,8 @@ a.edu-ini-acceso:hover {
 }
 
 .edu-ag__chip--on .edu-ag__chip-punto {
-  border-color: var(--edu-ag-tinta, #ffffff);
-  background: var(--edu-ag-tinta, #ffffff);
+  border-color: var(--edu-ag-tinta, var(--edu-gris-0));
+  background: var(--edu-ag-tinta, var(--edu-gris-0));
 }
 
 .edu-ag__chip-n {
@@ -8599,7 +9506,7 @@ a.edu-ini-acceso:hover {
      renglones serían 1 536 nodos en el DOM sin ganar nada. */
   background-image: linear-gradient(
     to bottom,
-    rgba(20, 26, 43, 0.07) 1px,
+    color-mix(in srgb, var(--edu-gris-900) 7%, transparent) 1px,
     transparent 1px
   );
   background-size: 100% var(--edu-ag-slot-h);
@@ -8630,7 +9537,7 @@ a.edu-ini-acceso:hover {
 /* Se puede soltar aquí / aquí ya hay algo. Verde y rojo, pero con el
    contorno además del fondo: el color solo no se lee con daltonismo. */
 .edu-ag__col--cabe {
-  background-color: rgba(21, 128, 61, 0.09);
+  background-color: color-mix(in srgb, var(--edu-ok-dot) 9%, transparent);
   outline: 2px solid var(--edu-ok);
   outline-offset: -2px;
 }
@@ -8906,7 +9813,7 @@ a.edu-ini-acceso:hover {
   height: 15px;
   border-radius: 50%;
   background: var(--edu-ag-color, var(--edu-500));
-  color: var(--edu-ag-tinta, #ffffff);
+  color: var(--edu-ag-tinta, var(--edu-on-accent));
   border: 1px solid var(--edu-line);
   font-size: 8px;
   font-weight: 800;
@@ -8930,7 +9837,7 @@ a.edu-ini-acceso:hover {
 .edu-ag__cita--sillon .edu-ag__cita-punto { background: var(--edu-amber-700); }
 .edu-ag__cita--curso .edu-ag__cita-punto {
   background: var(--edu-amber-700);
-  box-shadow: 0 0 0 1.5px var(--edu-surface), 0 0 0 3px rgba(180, 83, 9, 0.35);
+  box-shadow: 0 0 0 1.5px var(--edu-surface), 0 0 0 3px color-mix(in srgb, var(--edu-warn-dot) 35%, transparent);
 }
 .edu-ag__cita--terminada .edu-ag__cita-punto { background: var(--edu-ok); }
 .edu-ag__cita--cancelada .edu-ag__cita-punto { background: var(--edu-text-3); }
@@ -9184,9 +10091,7 @@ a.edu-ini-acceso:hover {
   align-items: flex-end;
   justify-content: center;
   padding: 0;
-  background: rgba(18, 26, 46, 0.6);
-  -webkit-backdrop-filter: blur(2px);
-  backdrop-filter: blur(2px);
+  background: var(--edu-scrim);
 }
 
 .edu-vsr__card {
@@ -9385,7 +10290,7 @@ a.edu-ini-acceso:hover {
    nada falle — por eso hay una prueba (edu-visor.test.ts) que lee
    DicomViewer2D.tsx y se pone roja el día que deje de llevarla. */
 .edu-vsr__lienzo--dicom {
-  background: #0b0d11;
+  background: var(--edu-visor-dicom);
   border-radius: 12px;
   padding: 10px;
 }
@@ -9466,10 +10371,8 @@ a.edu-ini-acceso:hover {
 }
 
 .edu-plano__sedelabel {
-  font-size: 12px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  font-size: 12.5px;
+  font-weight: 600;
   color: var(--edu-text-3);
 }
 
@@ -9568,7 +10471,7 @@ a.edu-ini-acceso:hover {
 }
 
 .edu-planoed__alerta {
-  color: #b3261e;
+  color: var(--edu-danger-dot);
 }
 
 .dark .edu-planoed__alerta {
@@ -9576,7 +10479,7 @@ a.edu-ini-acceso:hover {
 }
 
 .edu-planoed__nuevo {
-  color: #8a5400;
+  color: var(--edu-warn);
 }
 
 .dark .edu-planoed__nuevo {
@@ -9606,7 +10509,7 @@ a.edu-ini-acceso:hover {
 
 /* Un plano que no se guardó no puede decirlo con el gris de "todo bien". */
 .edu-planoed__estado--mal {
-  color: #b3261e;
+  color: var(--edu-danger-dot);
   font-weight: 700;
 }
 
@@ -9615,7 +10518,7 @@ a.edu-ini-acceso:hover {
 }
 
 .edu-planoed__aviso {
-  color: #8a5400;
+  color: var(--edu-warn);
   font-weight: 600;
 }
 
@@ -9665,9 +10568,9 @@ a.edu-ini-acceso:hover {
   font-size: 10.5px;
   font-weight: 800;
   letter-spacing: 0.02em;
-  fill: #7a4a00;
+  fill: var(--edu-warn);
   paint-order: stroke;
-  stroke: #ffffff;
+  stroke: var(--edu-gris-0);
   stroke-width: 3px;
   stroke-linejoin: round;
 }
@@ -9737,10 +10640,8 @@ a.edu-ini-acceso:hover {
 }
 
 .edu-fp__num {
-  font-size: 11.5px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
+  font-size: 12.5px;
+  font-weight: 600;
   color: var(--edu-text-3);
 }
 
@@ -9808,9 +10709,9 @@ a.edu-ini-acceso:hover {
   margin: 0;
   padding: 8px 12px;
   border-radius: 10px;
-  border: 1px solid rgba(21, 128, 61, 0.3);
-  background: #e3f5e9;
-  color: #14612f;
+  border: 1px solid color-mix(in srgb, var(--edu-ok-dot) 30%, transparent);
+  background: var(--edu-ok-soft);
+  color: var(--edu-ok);
   font-size: 17px;
   font-weight: 650;
 }
@@ -10147,7 +11048,7 @@ a.edu-ini-acceso:hover {
      negro sobre transparente. En modo oscuro, sobre la superficie del
      panel, la firma desaparece. Es el mismo criterio que la isla clara del
      odontograma. */
-  background: #ffffff;
+  background: var(--edu-gris-0);
 }
 
 .edu-integ-firma__img {
@@ -10159,12 +11060,12 @@ a.edu-ini-acceso:hover {
 .edu-integ-firma__quien {
   font-size: 11.5px;
   font-weight: 650;
-  color: #4a5468;
+  color: var(--edu-text-2);
 }
 
 .edu-integ-firma__cuando {
   font-size: 11px;
-  color: #67707f;
+  color: var(--edu-text-3);
 }
 
 /* S-7 · EL PANEL DE NOTAS DEL VISOR CBCT, tapado cuando no se puede escribir.
@@ -10246,13 +11147,11 @@ a.edu-ini-acceso:hover {
   margin-left: 6px;
   padding: 1px 7px;
   border-radius: 999px;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
+  font-size: 12.5px;
+  font-weight: 600;
   color: var(--edu-amber-900);
   background: var(--edu-amber-100);
-  border: 1px solid rgba(180, 83, 9, 0.28);
+  border: 1px solid color-mix(in srgb, var(--edu-warn-dot) 28%, transparent);
 }
 
 .dark .edu-fotos-obl {
@@ -10335,7 +11234,7 @@ a.edu-ini-acceso:hover {
 
 .edu-fotos-pill--on {
   background: var(--edu-600);
-  color: #ffffff;
+  color: var(--edu-on-accent);
   box-shadow: var(--edu-shadow-1);
 }
 
@@ -10444,7 +11343,7 @@ a.edu-ini-acceso:hover {
   overflow: hidden;
   font: inherit;
   color: var(--edu-100);
-  background: #10131c;
+  background: var(--edu-visor);
   border: 1px solid var(--edu-line);
   border-radius: 10px;
   cursor: zoom-in;
@@ -10553,8 +11452,8 @@ a.edu-ini-acceso:hover {
 }
 
 .edu-fotos-comp__ab--b {
-  color: #0f5132;
-  background: #d7f0e0;
+  color: var(--edu-ok);
+  background: var(--edu-ok-soft);
 }
 
 .dark .edu-fotos-comp__ab--a {
@@ -10593,7 +11492,7 @@ a.edu-ini-acceso:hover {
   overflow: hidden;
   border: 1px solid var(--edu-line);
   border-radius: 12px;
-  background: #10131c;
+  background: var(--edu-visor);
   cursor: ew-resize;
   touch-action: none;
   user-select: none;
@@ -10633,7 +11532,7 @@ a.edu-ini-acceso:hover {
   top: 0;
   bottom: 0;
   width: 2px;
-  background: #ffffff;
+  background: var(--edu-gris-0);
   box-shadow: 0 0 12px rgba(0, 0, 0, 0.5);
   pointer-events: none;
 }
@@ -10648,7 +11547,7 @@ a.edu-ini-acceso:hover {
   width: 38px;
   height: 38px;
   border-radius: 999px;
-  background: #ffffff;
+  background: var(--edu-gris-0);
   color: var(--edu-600);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
 }
@@ -10663,7 +11562,7 @@ a.edu-ini-acceso:hover {
   font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.02em;
-  color: #ffffff;
+  color: var(--edu-on-accent);
   background: rgba(0, 0, 0, 0.62);
   pointer-events: none;
   max-width: calc(50% - 16px);
@@ -10708,7 +11607,7 @@ a.edu-ini-acceso:hover {
   font: inherit;
   border: 1px solid var(--edu-line);
   border-radius: 12px;
-  background: #10131c;
+  background: var(--edu-visor);
   cursor: zoom-in;
 }
 
@@ -10722,7 +11621,7 @@ a.edu-ini-acceso:hover {
   display: flex;
   flex-direction: column;
   background: rgba(0, 0, 0, 0.93);
-  color: #ffffff;
+  color: var(--edu-on-accent);
 }
 
 .edu-fotos-visor__barra {
@@ -10754,7 +11653,7 @@ a.edu-ini-acceso:hover {
   border: 0;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.1);
-  color: #ffffff;
+  color: var(--edu-on-accent);
   cursor: pointer;
 }
 
@@ -10777,7 +11676,7 @@ a.edu-ini-acceso:hover {
   border: 0;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.1);
-  color: #ffffff;
+  color: var(--edu-on-accent);
   cursor: pointer;
 }
 
@@ -10905,7 +11804,7 @@ a.edu-ini-acceso:hover {
   height: 11px;
   border-radius: 999px;
   background: var(--edu-amber-700);
-  box-shadow: 0 0 0 2px #ffffff, 0 1px 4px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 0 0 2px var(--edu-gris-0), 0 1px 4px rgba(0, 0, 0, 0.5);
 }
 
 .edu-estudios-anot__texto {
@@ -10917,7 +11816,7 @@ a.edu-ini-acceso:hover {
   border-radius: 999px;
   font-size: 11px;
   font-weight: 700;
-  color: #ffffff;
+  color: var(--edu-on-accent);
   background: rgba(0, 0, 0, 0.66);
   white-space: nowrap;
 }
@@ -11083,12 +11982,10 @@ a.edu-ini-acceso:hover {
   /* El hero pierde su fondo y su sombra pero conserva el nombre, el folio,
      la edad, el contacto y los KPIs: es la cabecera de la hoja. */
   .edu-fichahero {
-    background: #ffffff !important;
+    background: var(--edu-gris-0) !important;
     background-image: none !important;
     box-shadow: none !important;
     border: 1px solid #d7dbe0 !important;
-    -webkit-backdrop-filter: none !important;
-    backdrop-filter: none !important;
     break-inside: avoid;
     page-break-inside: avoid;
   }
@@ -11115,7 +12012,7 @@ a.edu-ini-acceso:hover {
   }
 
   .edu-section {
-    background: #ffffff !important;
+    background: var(--edu-gris-0) !important;
     box-shadow: none !important;
     border: none !important;
     padding-left: 0;
@@ -11180,7 +12077,7 @@ a.edu-ini-acceso:hover {
   padding: 10px;
   text-align: center;
   color: var(--edu-100);
-  background: #10131c;
+  background: var(--edu-visor);
 }
 
 .edu-fotos-rota__txt {
@@ -11358,16 +12255,14 @@ a.edu-ini-acceso:hover {
     grid-template-columns: var(--edu-cols);
     gap: 12px;
     align-items: center;
-    padding: 10px 16px;
+    padding: 10px 14px;
     background: var(--edu-surface-2);
     /* El radio vive aquí y NO en un `overflow: hidden` del padre: ese
        overflow es el que recorta un botón sin dejar scroll (regla 4). */
     border-radius: var(--edu-radius) var(--edu-radius) 0 0;
     border-bottom: 1px solid var(--edu-line);
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-size: 12.5px;
+    font-weight: 600;
     color: var(--edu-text-3);
   }
 
@@ -11375,7 +12270,8 @@ a.edu-ini-acceso:hover {
     grid-template-columns: var(--edu-cols);
     gap: 12px;
     align-items: center;
-    padding: 12px 16px;
+    min-height: 54px;
+    padding: 8px 14px;
     border: 0;
     border-bottom: 1px solid var(--edu-line);
     border-radius: 0;
@@ -11394,6 +12290,40 @@ a.edu-ini-acceso:hover {
 
   .edu-table--iacupo .edu-cell__label {
     display: none;
+  }
+
+  /* forma TABLA: las ayudas de la lista (--l-) se apagan, la letra
+     baja medio punto (Instrument Sans es ~10 % más ancha que la letra
+     con la que se midieron estas columnas) y los números van a la
+     derecha */
+  .edu-table--iacupo [class*="edu-cell--l-"] {
+    grid-column: auto;
+    grid-row: auto;
+    justify-self: auto;
+  }
+
+  .edu-table--iacupo .edu-cell--l-linea {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 1px;
+  }
+
+  .edu-table--iacupo .edu-cell--l-oculta {
+    display: flex;
+  }
+
+  .edu-table--iacupo .edu-cell__value {
+    font-size: 13.5px;
+  }
+
+  .edu-table--iacupo .edu-cell__value--strong {
+    font-size: 14px;
+  }
+
+  .edu-table--iacupo .edu-cell--num {
+    align-items: flex-end;
+    text-align: right;
   }
 
   .edu-table--iacupo .edu-cell__actions {
@@ -11417,14 +12347,12 @@ a.edu-ini-acceso:hover {
     grid-template-columns: var(--edu-cols);
     gap: 12px;
     align-items: center;
-    padding: 10px 16px;
+    padding: 10px 14px;
     background: var(--edu-surface-2);
     border-radius: var(--edu-radius) var(--edu-radius) 0 0;
     border-bottom: 1px solid var(--edu-line);
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-size: 12.5px;
+    font-weight: 600;
     color: var(--edu-text-3);
   }
 
@@ -11432,7 +12360,8 @@ a.edu-ini-acceso:hover {
     grid-template-columns: var(--edu-cols);
     gap: 12px;
     align-items: center;
-    padding: 12px 16px;
+    min-height: 54px;
+    padding: 8px 14px;
     border: 0;
     border-bottom: 1px solid var(--edu-line);
     border-radius: 0;
@@ -11451,6 +12380,40 @@ a.edu-ini-acceso:hover {
 
   :is(.edu-table--categorias, .edu-table--rotaciones) .edu-cell__label {
     display: none;
+  }
+
+  /* forma TABLA: las ayudas de la lista (--l-) se apagan, la letra
+     baja medio punto (Instrument Sans es ~10 % más ancha que la letra
+     con la que se midieron estas columnas) y los números van a la
+     derecha */
+  :is(.edu-table--categorias, .edu-table--rotaciones) [class*="edu-cell--l-"] {
+    grid-column: auto;
+    grid-row: auto;
+    justify-self: auto;
+  }
+
+  :is(.edu-table--categorias, .edu-table--rotaciones) .edu-cell--l-linea {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 1px;
+  }
+
+  :is(.edu-table--categorias, .edu-table--rotaciones) .edu-cell--l-oculta {
+    display: flex;
+  }
+
+  :is(.edu-table--categorias, .edu-table--rotaciones) .edu-cell__value {
+    font-size: 13.5px;
+  }
+
+  :is(.edu-table--categorias, .edu-table--rotaciones) .edu-cell__value--strong {
+    font-size: 14px;
+  }
+
+  :is(.edu-table--categorias, .edu-table--rotaciones) .edu-cell--num {
+    align-items: flex-end;
+    text-align: right;
   }
 
   :is(.edu-table--categorias, .edu-table--rotaciones) .edu-cell__actions {
@@ -11474,14 +12437,12 @@ a.edu-ini-acceso:hover {
     grid-template-columns: var(--edu-cols);
     gap: 12px;
     align-items: center;
-    padding: 10px 16px;
+    padding: 10px 14px;
     background: var(--edu-surface-2);
     border-radius: var(--edu-radius) var(--edu-radius) 0 0;
     border-bottom: 1px solid var(--edu-line);
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-size: 12.5px;
+    font-weight: 600;
     color: var(--edu-text-3);
   }
 
@@ -11489,7 +12450,8 @@ a.edu-ini-acceso:hover {
     grid-template-columns: var(--edu-cols);
     gap: 12px;
     align-items: center;
-    padding: 12px 16px;
+    min-height: 54px;
+    padding: 8px 14px;
     border: 0;
     border-bottom: 1px solid var(--edu-line);
     border-radius: 0;
@@ -11508,6 +12470,40 @@ a.edu-ini-acceso:hover {
 
   :is(.edu-table--bloqueos, .edu-table--reqversiones) .edu-cell__label {
     display: none;
+  }
+
+  /* forma TABLA: las ayudas de la lista (--l-) se apagan, la letra
+     baja medio punto (Instrument Sans es ~10 % más ancha que la letra
+     con la que se midieron estas columnas) y los números van a la
+     derecha */
+  :is(.edu-table--bloqueos, .edu-table--reqversiones) [class*="edu-cell--l-"] {
+    grid-column: auto;
+    grid-row: auto;
+    justify-self: auto;
+  }
+
+  :is(.edu-table--bloqueos, .edu-table--reqversiones) .edu-cell--l-linea {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 1px;
+  }
+
+  :is(.edu-table--bloqueos, .edu-table--reqversiones) .edu-cell--l-oculta {
+    display: flex;
+  }
+
+  :is(.edu-table--bloqueos, .edu-table--reqversiones) .edu-cell__value {
+    font-size: 13.5px;
+  }
+
+  :is(.edu-table--bloqueos, .edu-table--reqversiones) .edu-cell__value--strong {
+    font-size: 14px;
+  }
+
+  :is(.edu-table--bloqueos, .edu-table--reqversiones) .edu-cell--num {
+    align-items: flex-end;
+    text-align: right;
   }
 
   :is(.edu-table--bloqueos, .edu-table--reqversiones) .edu-cell__actions {

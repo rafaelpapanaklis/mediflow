@@ -19,6 +19,17 @@ import { eduPersonaLinksAllowed } from "@/lib/edu/persona-core";
 import { EduShell } from "@/components/edu/edu-shell";
 import { EduPersonaLinksProvider } from "@/components/edu/persona/persona-link";
 import "../edu-theme.css";
+// Diseño A: una hoja por lote de pantallas, DESPUÉS de la base y en este
+// orden fijo. Cada lote escribe solo en la suya (ver GUIA-DISENO-A.md).
+import "../tema/lote-1-agenda.css";
+import "../tema/lote-2-dia-a-dia.css";
+import "../tema/lote-3-pacientes.css";
+import "../tema/lote-4-expediente.css";
+import "../tema/lote-5-imagenes.css";
+import "../tema/lote-6-caja.css";
+import "../tema/lote-7-facturacion-catalogos.css";
+import "../tema/lote-8-academia.css";
+import "../tema/lote-9-direccion-admin.css";
 
 export const metadata: Metadata = {
   title: EDU_BRAND.full,

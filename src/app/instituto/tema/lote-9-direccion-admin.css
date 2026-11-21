@@ -1,0 +1,21 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   DISEÑO A · LOTE 9 DIRECCION ADMIN
+   Dirección, Bitácora, Datos del instituto, Sedes, Consumo de IA y WhatsApp.
+
+   Esta hoja es de UN lote y solo de ese lote: nadie más escribe aquí, y
+   este lote no escribe en ninguna otra (ni en edu-theme.css, que es la base
+   y está congelada). Se carga DESPUÉS de la base, así que una regla de aquí
+   con el mismo selector gana por orden: para cambiar cómo se ve una clase
+   de la pantalla se vuelve a declarar aquí, no se edita allá.
+
+   Clases de este lote (prefijo `edu-` + …):
+   dir-*, inst, inst-*, sede, sedes, sede-*, acceso, ia, ia-*, wa-*
+
+   Reglas (la guía completa es GUIA-DISENO-A.md):
+   · solo var(--edu-…): ni un hex, ni un rgba con números a mano;
+   · las piezas comunes (.edu-btn, .edu-tag, .edu-table, .edu-kpi…) NO se
+     redefinen: si a una le falta algo, se pide a la base;
+   · si la base trae la regla dentro de un @media/@container, aquí se
+     repiten también esas variantes: una regla suelta de esta hoja les gana
+     a todas.
+   ═══════════════════════════════════════════════════════════════════════ */

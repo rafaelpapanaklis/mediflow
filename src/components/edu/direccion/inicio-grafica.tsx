@@ -3,12 +3,12 @@
 import {
   Bar,
   BarChart,
-  CartesianGrid,
+  Cell,
+  LabelList,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
-  YAxis,
 } from "recharts";
 import { eduMoney } from "@/lib/edu/dinero-core";
 import type { EduDirSerie } from "@/lib/edu/direccion-core";
@@ -34,15 +34,22 @@ import type { EduDirSerie } from "@/lib/edu/direccion-core";
  * NUNCA adorna: está reservado para el semáforo (rojo = alguien tiene que
  * actuar, ámbar = vigilar). Tres gráficas de tres colores enseñarían a
  * leer el color como decoración justo en la pantalla donde luego hay que
- * creerle a un rojo.
+ * creerle a un rojo. El único matiz es el DÍA DE HOY, un tono más oscuro
+ * del mismo acento: es el día que todavía no termina.
  *
  * 🔴 TODOS LOS DÍAS, TAMBIÉN LOS DE CERO — los pone direccion-core.ts. El
  * eje X en cambio no los ETIQUETA todos: a 30 días las fechas se pisan, y
  * una etiqueta ilegible es peor que ninguna. Se rotula una de cada N y el
  * globo del ratón siempre dice la fecha completa.
+ *
+ * ── DISEÑO A «ORDENADO» ─────────────────────────────────────────────────
+ * Sin rejilla y sin eje vertical: una línea base, las barras y UN número,
+ * el del día más alto, escrito sobre su barra. Los demás valores se leen al
+ * pasar el cursor (o al tocar). Con tres gráficas juntas, tres ejes con sus
+ * cifras eran más tinta que dato.
  * ═══════════════════════════════════════════════════════════════════════
  */
-export function EduInicioGrafica({ serie }: { serie: EduDirSerie }) {
+export function EduInicioGrafica({ serie, hoyISO }: { serie: EduDirSerie; hoyISO?: string }) {
   const esDinero = serie.unidad === "dinero";
   const hayNegativos = serie.puntos.some((p) => p.value < 0);
 
@@ -51,46 +58,33 @@ export function EduInicioGrafica({ serie }: { serie: EduDirSerie }) {
   const cada = Math.max(1, Math.ceil(serie.puntos.length / 8));
   const interval = cada - 1;
 
+  // El día más alto: el único que lleva su número escrito. Si hay empate,
+  // el primero — dos números iguales encima de dos barras no dicen más.
+  let tope = -1;
+  serie.puntos.forEach((p, i) => {
+    if (p.value > 0 && (tope === -1 || p.value > serie.puntos[tope].value)) tope = i;
+  });
+
   /**
-   * El eje Y: corto a propósito. "$12k" se lee; "$12,340.00" no cabe en
-   * 46 px y recharts lo recorta a la mitad.
-   *
-   * El signo va DELANTE del peso ("-$550" y no "$-550"): es como se
-   * escribe una cantidad negativa, y en una columna de números el símbolo
-   * pegado al dígito se confunde con un guion de separación.
+   * El número del tope: corto a propósito. Sin centavos ("$16,900"), que
+   * sobre una barra de 24 px no caben y no cambian la lectura; el globo
+   * dice la cantidad exacta.
    */
-  const ejeY = (v: number): string => {
-    if (!esDinero) return String(v);
-    const pesos = v / 100;
-    const abs = Math.abs(pesos);
-    const signo = pesos < 0 ? "-" : "";
-    if (abs >= 100_000) return `${signo}$${Math.round(abs / 1000)}k`;
-    if (abs >= 1000) return `${signo}$${(abs / 1000).toFixed(1)}k`;
-    return `${signo}$${Math.round(abs)}`;
-  };
+  const corto = (v: number): string =>
+    esDinero ? `$${Math.round(v / 100).toLocaleString("es-MX")}` : String(v);
 
   return (
     <div className="edu-ini-chart">
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={serie.puntos} margin={{ top: 8, right: 6, left: 0, bottom: 0 }}>
-          {/* Rejilla horizontal y punteada: está para poder comparar dos
-              barras de lejos, no para verse. */}
-          <CartesianGrid vertical={false} strokeDasharray="3 3" stroke="var(--edu-line)" />
+        <BarChart data={serie.puntos} margin={{ top: 22, right: 4, left: 4, bottom: 0 }}>
           <XAxis
             dataKey="label"
             interval={interval}
-            axisLine={false}
+            axisLine={{ stroke: "var(--edu-line-strong)" }}
             tickLine={false}
-            tick={{ fontSize: 10, fill: "var(--edu-text-3)" }}
+            tickMargin={6}
+            tick={{ fontSize: 12, fill: "var(--edu-text-3)" }}
             minTickGap={2}
-          />
-          <YAxis
-            width={esDinero ? 46 : 30}
-            axisLine={false}
-            tickLine={false}
-            allowDecimals={false}
-            tick={{ fontSize: 10, fill: "var(--edu-text-3)" }}
-            tickFormatter={ejeY}
           />
           {/* Solo cuando hace falta: un día puede salir NEGATIVO si se
               devolvió más de lo que entró, y sin la línea del cero no se
@@ -100,22 +94,19 @@ export function EduInicioGrafica({ serie }: { serie: EduDirSerie }) {
             cursor={{ fill: "var(--edu-hover)" }}
             contentStyle={{
               background: "var(--edu-surface)",
-              border: "1px solid var(--edu-line)",
-              borderRadius: 10,
-              fontSize: 12.5,
+              border: "1px solid var(--edu-line-strong)",
+              borderRadius: 8,
+              fontSize: 13,
               color: "var(--edu-text-1)",
               boxShadow: "var(--edu-shadow-2)",
             }}
-            labelStyle={{ color: "var(--edu-text-2)", fontWeight: 650, marginBottom: 2 }}
+            labelStyle={{ color: "var(--edu-text-2)", fontWeight: 600, marginBottom: 2 }}
             // La fecha COMPLETA, no la abreviada del eje: es el sitio donde
             // se comprueba de qué día se está hablando.
             labelFormatter={(_label: string, payload) =>
               (payload?.[0]?.payload as { largo?: string } | undefined)?.largo ?? String(_label)
             }
-            formatter={(v: number) => [
-              esDinero ? eduMoney(v) : String(v),
-              serie.titulo,
-            ]}
+            formatter={(v: number) => [esDinero ? eduMoney(v) : String(v), serie.titulo]}
           />
           <Bar
             dataKey="value"
@@ -123,9 +114,43 @@ export function EduInicioGrafica({ serie }: { serie: EduDirSerie }) {
             // Extremos redondeados de 4 px arriba y cuadrados abajo: la
             // barra queda pegada a su línea base, que es lo que se compara.
             radius={[4, 4, 0, 0]}
-            maxBarSize={38}
+            maxBarSize={24}
             isAnimationActive={false}
-          />
+          >
+            {serie.puntos.map((p) => (
+              <Cell
+                key={p.dayISO}
+                fill={hoyISO && p.dayISO === hoyISO ? "var(--edu-700)" : "var(--edu-500)"}
+              />
+            ))}
+            <LabelList
+              dataKey="value"
+              // `content` y no `formatter`: hace falta el ÍNDICE para rotular
+              // solo el tope, y recharts no se lo pasa al formatter.
+              content={(props) => {
+                const { x, y, width, value, index } = props as {
+                  x?: number | string;
+                  y?: number | string;
+                  width?: number | string;
+                  value?: number | string;
+                  index?: number;
+                };
+                if (index !== tope) return null;
+                return (
+                  <text
+                    x={Number(x) + Number(width) / 2}
+                    y={Number(y) - 6}
+                    textAnchor="middle"
+                    fontSize={12}
+                    fontWeight={600}
+                    fill="var(--edu-text-1)"
+                  >
+                    {corto(Number(value))}
+                  </text>
+                );
+              }}
+            />
+          </Bar>
         </BarChart>
       </ResponsiveContainer>
     </div>

@@ -566,8 +566,13 @@ test("la pantalla del Inicio pide el tablero SOLO con el permiso de dirección",
   );
 });
 
+// Diseño A: lo que el Inicio PINTA vive en inicio-vista.tsx (page.tsx solo
+// decide y pide). La tarjeta del medidor se monta ahí, así que el candado de
+// «se reusa» mira los DOS archivos de la pantalla.
+const VISTA = join(process.cwd(), "src", "app", "instituto", "(panel)", "inicio", "inicio-vista.tsx");
+
 test("el medidor de almacenamiento se REUSA, no se recalcula en el Inicio", () => {
-  const page = readFileSync(PAGINA, "utf8");
+  const page = readFileSync(PAGINA, "utf8") + "\n" + readFileSync(VISTA, "utf8");
   assert.ok(
     page.includes("EduAlmacenamientoCard"),
     "el Inicio dejó de usar la tarjeta que ya existía",

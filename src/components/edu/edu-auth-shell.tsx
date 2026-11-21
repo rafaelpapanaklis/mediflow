@@ -2,8 +2,8 @@ import { CalendarCheck2, ClipboardCheck, ShieldCheck } from "lucide-react";
 import { EDU_BRAND } from "@/lib/edu/types";
 
 /**
- * Shell de las pantallas SIN sesión del vertical (hoy solo el login; mañana
- * el cambio de contraseña forzado).
+ * Shell de las pantallas SIN sesión del vertical: el login y el cambio de
+ * contraseña.
  *
  * PROPIO a propósito: NO es AuthShell ni LoginVisual de
  * src/components/public/** — esas piezas llevan la marca, el color y el
@@ -40,7 +40,7 @@ export function EduAuthShell({ children }: { children: React.ReactNode }) {
             El expediente del paciente, con el estudiante que lo atendió.
           </li>
         </ul>
-        <p style={{ fontSize: 12.5, color: "rgba(226,233,246,0.6)", margin: 0 }}>
+        <p className="edu-auth__visual-note">
           Acceso exclusivo para institutos con contrato.
         </p>
       </aside>
