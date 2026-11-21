@@ -884,13 +884,14 @@
 
 /* ── La lista de estudiantes ──
    La barra de avance pide sitio y «Ver bitácora» ya es texto:
-     160 + 120 + 108 + 150 + 80 + 116 + 112            = 846 px de pistas
+     160 + 120 + 108 + 150 + 100 + 116 + 112           = 866 px de pistas
    + 6 huecos × 12 px                                  =  72 px
    + relleno 14 × 2 y borde                            =  30 px
    ──────────────────────────────────────────────────────────────────
-                                                         948 px  (umbral 980) */
+                                                         968 px  (umbral 980)
+   Las horas llegan como «335 h 30 min»: con 80 px partían en dos renglones. */
 .edu-table--evaluacion {
-  --edu-cols: minmax(160px, 1.6fr) minmax(120px, 1fr) 108px minmax(150px, 1.2fr) 80px 116px 112px;
+  --edu-cols: minmax(160px, 1.6fr) minmax(120px, 1fr) 108px minmax(150px, 1.2fr) 100px 116px 112px;
 }
 
 .edu-ev-avance__fila {
@@ -950,9 +951,10 @@
 
 /* ── La bitácora ──
    «Ficha» y «Corregir la calificación» caben en un renglón si la pista de
-   acciones puede crecer (150 de suelo, como antes: la suma no cambia). */
+   acciones puede crecer (150 de suelo, como antes: la suma no cambia). La
+   fecha («16 de septiembre de 2026») también crece con el ancho. */
 .edu-table--bitacora {
-  --edu-cols: minmax(150px, 1.6fr) minmax(130px, 1.2fr) 118px 128px 104px minmax(150px, 1.5fr);
+  --edu-cols: minmax(150px, 1.5fr) minmax(130px, 1.2fr) 118px minmax(128px, 1.2fr) 104px minmax(150px, 1.6fr);
 }
 
 /* Un aviso al pie de los requisitos: nota con filo, sin icono. */
@@ -1152,11 +1154,11 @@
 /* ── Requisitos ──
    Tres acciones de texto en la fila («Editar · Versiones (2) · Desactivar»
    ≈ 270 px): la pista crece con el ancho en vez de apilar tres renglones.
-     150 + 104 + 130 + 96 + 104 + 170                  = 754 px de pistas
+     150 + 104 + 130 + 96 + 136 + 170                  = 786 px de pistas
    + 5 huecos × 12 px                                  =  60 px
    + relleno 14 × 2 y borde                            =  30 px
    ──────────────────────────────────────────────────────────────────
-                                                         844 px  (umbral 880) */
+                                                         876 px  (umbral 880) */
 .edu-table--requisitos {
-  --edu-cols: minmax(150px, 1.6fr) minmax(104px, 1fr) minmax(130px, 1.3fr) 96px 104px minmax(170px, 2fr);
+  --edu-cols: minmax(150px, 1.6fr) minmax(104px, 1fr) minmax(130px, 1.3fr) 96px 136px minmax(170px, 2fr);
 }
