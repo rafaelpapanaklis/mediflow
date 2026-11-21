@@ -426,11 +426,18 @@ button.edu-dir-cifra:hover .edu-dir-cifra__abre,
     font-size: 21px;
   }
 
-  /* La segunda cifra es un botón: el dedo necesita sus 44 px. */
   .edu-dir-cifra__sub {
-    min-height: 44px;
     align-items: center;
     padding-top: 6px;
+  }
+}
+
+/* La segunda cifra es un botón: en táctil el dedo necesita sus 44 px.
+   globals.css fija 36 px a todo botón dentro de <main> con (0,2,1); una
+   clase sola no le gana, así que aquí van tres. */
+@media (pointer: coarse) {
+  .edu-shell .edu-dir-cifra .edu-dir-cifra__sub {
+    min-height: 44px;
   }
 }
 
