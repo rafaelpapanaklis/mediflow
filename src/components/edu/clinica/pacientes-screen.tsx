@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Download, Search, UserPlus, X } from "lucide-react";
+import { Download, Search, UserPlus } from "lucide-react";
 import { EduModal } from "@/components/edu/edu-modal";
 import { eduRequest } from "@/components/edu/edu-http";
 import { EduPersonaLink } from "@/components/edu/persona/persona-link";
@@ -112,6 +112,19 @@ export interface EduPacientesScreenProps {
    * datos las vuelve a exigir; esto solo decide qué se pinta.
    */
   canArco?: boolean;
+  /**
+   * Diseño A · LA CABECERA DE LA PANTALLA LA PINTA ESTE COMPONENTE, y no la
+   * página, por una sola razón: «Registrar paciente» es EL botón lleno de
+   * la pantalla y vive aquí (abre un modal, necesita estado). Con la
+   * cabecera en la página, el botón principal quedaba fuera de ella, en un
+   * renglón aparte debajo de los filtros. El texto de la entradilla y los
+   * enlaces de dirección los sigue decidiendo el SERVIDOR —dependen del
+   * alcance y de los permisos— y llegan ya resueltos.
+   */
+  lead: string;
+  /** Los enlaces de dirección («Fichas fuera de la lista», «Bitácora»), ya
+   *  filtrados por permiso en el servidor. `null` = no le toca ninguno. */
+  headLinks?: React.ReactNode;
 }
 
 const TAG_BY_STATUS: Record<EduPatientStatus, string> = {
@@ -134,6 +147,8 @@ export function EduPacientesScreen({
   sinAlumnosAsignados = false,
   inscripcionInactiva = false,
   canArco = false,
+  lead,
+  headLinks = null,
 }: EduPacientesScreenProps) {
   const router = useRouter();
   const [navigating, startNav] = useTransition();
@@ -262,6 +277,46 @@ export function EduPacientesScreen({
 
   return (
     <>
+      <header className="edu-pagehead">
+        <div>
+          <h1 className="edu-page__title">Pacientes</h1>
+          <p className="edu-page__lead">{lead}</p>
+        </div>
+
+        <div className="edu-pagehead__actions">
+          {headLinks}
+          {/* 🔴 Exportar lo que está FILTRADO, no la tabla entera. El botón se
+              pinta siempre que haya algo que llevarse: un CSV de la lista es
+              lo que una escuela usa para llamar a sus pacientes y para contar
+              en una acreditación, y no depende de poder editar nada. */}
+          {visibles.length > 0 &&
+            (enClienteCabe ? (
+              <button type="button" className="edu-btn edu-btn--ghost" onClick={exportarEnCliente}>
+                <Download size={16} />
+                Exportar a CSV
+              </button>
+            ) : (
+              <a className="edu-btn edu-btn--ghost" href={urlExportar()}>
+                <Download size={16} />
+                Exportar a CSV
+              </a>
+            ))}
+          {canManage && (
+            <button
+              type="button"
+              className="edu-btn edu-btn--primary"
+              onClick={() => {
+                setFlash(null);
+                setAlta(true);
+              }}
+            >
+              <UserPlus size={16} />
+              Registrar paciente
+            </button>
+          )}
+        </div>
+      </header>
+
       {flash && (
         <div className="edu-banner edu-alert--ok" role="status">
           <div>
@@ -338,13 +393,12 @@ export function EduPacientesScreen({
         {hayFiltros && (
           <button
             type="button"
-            className="edu-btn edu-btn--ghost edu-btn--sm"
+            className="edu-btn edu-btn--quiet edu-btn--sm"
             onClick={() => {
               setQ("");
               startNav(() => router.replace("/instituto/pacientes", { scroll: false }));
             }}
           >
-            <X size={15} />
             Limpiar
           </button>
         )}
@@ -358,39 +412,6 @@ export function EduPacientesScreen({
                 cursor ? " (hay más)" : ""
               }`}
         </span>
-        {/* 🔴 Exportar lo que está FILTRADO, no la tabla entera. El botón se
-            pinta siempre que haya algo que llevarse: un CSV de la lista es
-            lo que una escuela usa para llamar a sus pacientes y para contar
-            en una acreditación, y no depende de poder editar nada. */}
-        {visibles.length > 0 &&
-          (enClienteCabe ? (
-            <button
-              type="button"
-              className="edu-btn edu-btn--ghost edu-btn--sm"
-              onClick={exportarEnCliente}
-            >
-              <Download size={16} />
-              Exportar a CSV
-            </button>
-          ) : (
-            <a className="edu-btn edu-btn--ghost edu-btn--sm" href={urlExportar()}>
-              <Download size={16} />
-              Exportar a CSV
-            </a>
-          ))}
-        {canManage && (
-          <button
-            type="button"
-            className="edu-btn edu-btn--primary edu-btn--sm"
-            onClick={() => {
-              setFlash(null);
-              setAlta(true);
-            }}
-          >
-            <UserPlus size={16} />
-            Registrar paciente
-          </button>
-        )}
       </div>
 
       {visibles.length === 0 ? (
@@ -441,12 +462,12 @@ export function EduPacientesScreen({
 
             {visibles.map((p) => (
               <div key={p.id} className={`edu-row ${p.status === "INACTIVE" ? "edu-row--off" : ""}`}>
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-linea">
                   <span className="edu-cell__label">Folio</span>
-                  <span className="edu-cell__value edu-cell__value--strong">{p.folio}</span>
+                  <span className="edu-cell__value">{p.folio}</span>
                 </div>
 
-                <div className="edu-cell edu-cell--wide">
+                <div className="edu-cell edu-cell--l-pri">
                   <span className="edu-cell__label">Paciente</span>
                   <span className="edu-cell__value edu-cell__value--strong">
                     <EduPersonaLink kind="paciente" id={p.id}>
@@ -466,7 +487,7 @@ export function EduPacientesScreen({
                   </span>
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-linea">
                   <span className="edu-cell__label">Contacto</span>
                   <span className="edu-cell__value">{p.phone ?? "—"}</span>
                   {p.phone2 && <span className="edu-cell__sub">y {p.phone2}</span>}
@@ -484,14 +505,14 @@ export function EduPacientesScreen({
                   )}
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-etq">
                   <span className="edu-cell__label">Estado</span>
                   <span className={`edu-tag ${TAG_BY_STATUS[p.status]}`}>
                     {EDU_PATIENT_STATUS_LABELS[p.status]}
                   </span>
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-linea">
                   <span className="edu-cell__label">Casos</span>
                   <span className="edu-cell__value">
                     {p.openCases > 0 ? `${p.openCases} abierto${p.openCases === 1 ? "" : "s"}` : "—"}
@@ -531,8 +552,17 @@ export function EduPacientesScreen({
                     fila: «Editar»+«Ver» miden 132 px naturales contra los
                     186 de «Ficha»+«Expediente», y con eso la última pista
                     baja de 210 a 150 px y el recorte desaparece en toda la
-                    franja 1180-1366. */}
-                <div className="edu-cell__actions">
+                    franja 1180-1366.
+
+                    ── Diseño A ────────────────────────────────────────────
+                    El botón «Ver» ya no está: EL NOMBRE abre la ficha (es
+                    un enlace desde la Ola de Personas, y esta pantalla
+                    exige `pacientes.view`, que es justo la llave con la que
+                    el nombre enlaza). Lo que queda en la fila es texto
+                    discreto, sin cajas: «Editar» y «Fusionar». («Fusionar»
+                    aquí solo LLEVA a la ficha con el diálogo abierto; el
+                    acto, con su botón rojo, vive allí.) */}
+                <div className="edu-cell__actions edu-pac-acciones">
                   {eduPatientCanEditFicha({
                     manage: canManage,
                     contacto: canContacto,
@@ -541,7 +571,7 @@ export function EduPacientesScreen({
                   }) && (
                     <button
                       type="button"
-                      className="edu-btn edu-btn--ghost edu-btn--sm"
+                      className="edu-btn edu-btn--quiet edu-btn--sm"
                       onClick={() => {
                         setFlash(null);
                         setFicha(p);
@@ -567,18 +597,12 @@ export function EduPacientesScreen({
                   {canArco && (
                     <Link
                       href={`/instituto/pacientes/${p.id}?fusionar=1`}
-                      className="edu-btn edu-btn--ghost edu-btn--sm"
+                      className="edu-btn edu-btn--quiet edu-btn--sm"
                       title="Buscar duplicados de esta ficha y fusionarlos. Ésta sería la GANADORA."
                     >
                       Fusionar
                     </Link>
                   )}
-                  <Link
-                    href={`/instituto/pacientes/${p.id}`}
-                    className="edu-btn edu-btn--ghost edu-btn--sm"
-                  >
-                    Ver
-                  </Link>
                 </div>
               </div>
             ))}
@@ -830,7 +854,7 @@ function AltaPaciente({
                     {d.motivo === "telefono" ? "mismo teléfono" : "mismo nombre y nacimiento"}
                   </span>
                   <a
-                    className="edu-btn edu-btn--ghost edu-btn--sm"
+                    className="edu-btn edu-btn--quiet edu-btn--sm"
                     href={`/instituto/pacientes/${d.id}`}
                     target="_blank"
                     rel="noreferrer"
@@ -839,7 +863,7 @@ function AltaPaciente({
                   </a>
                   {canArco && (
                     <a
-                      className="edu-btn edu-btn--ghost edu-btn--sm"
+                      className="edu-btn edu-btn--danger edu-btn--sm"
                       href={`/instituto/pacientes/${d.id}?fusionar=1`}
                     >
                       Fusionar con ésta
@@ -1362,7 +1386,9 @@ function FichaCuerpo({
         </div>
       )}
 
-      <div className="edu-kv edu-kv--2">
+      {/* Diseño A: los cuatro datos de arriba van en DOS columnas también en
+          el teléfono (la ficha rápida del mockup). */}
+      <div className="edu-kv edu-kv--2 edu-pac-kv edu-pac-kv--2">
         <div>
           <span className="edu-kv__k">Edad</span>
           <span className="edu-kv__v">{row.ageYears !== null ? `${row.ageYears} años` : "—"}</span>
@@ -1417,8 +1443,9 @@ function FichaCuerpo({
 
       <div className="edu-section">
         <div className="edu-section__head">
-          <h3 className="edu-section__title">Casos</h3>
-          <span className="edu-count">{data.cases.length}</span>
+          <h3 className="edu-section__title">
+            Casos <span className="edu-section__n">{data.cases.length}</span>
+          </h3>
         </div>
         {data.cases.length === 0 ? (
           <p className="edu-note">
@@ -1426,16 +1453,20 @@ function FichaCuerpo({
             especialidad al paciente.
           </p>
         ) : (
-          <ul className="edu-chiplist">
+          /* Diseño A: una caja con un renglón por caso (la misma lista
+             que «Casos abiertos» del Resumen), no una píldora por caso. */
+          <ul className="edu-fichacaso">
             {data.cases.map((c) => (
-              <li key={c.id} className="edu-assign">
-                <span>
-                  <strong>{c.programName}</strong> ·{" "}
-                  <EduPersonaLink kind="estudiante" id={c.studentId}>
-                    {c.studentMatricula}
-                  </EduPersonaLink>{" "}
-                  · {EDU_CASE_STATUS_LABELS[c.status]}
-                </span>
+              <li key={c.id} className="edu-fichacaso__item">
+                <div className="edu-fichacaso__cuerpo">
+                  <p className="edu-fichacaso__titulo">{c.programName}</p>
+                  <p className="edu-fichacaso__meta">
+                    <EduPersonaLink kind="estudiante" id={c.studentId}>
+                      {c.studentMatricula}
+                    </EduPersonaLink>{" "}
+                    · {EDU_CASE_STATUS_LABELS[c.status]}
+                  </p>
+                </div>
               </li>
             ))}
           </ul>
@@ -1444,23 +1475,28 @@ function FichaCuerpo({
 
       <div className="edu-section">
         <div className="edu-section__head">
-          <h3 className="edu-section__title">Últimas citas</h3>
-          <span className="edu-count">{data.appointments.length}</span>
+          <h3 className="edu-section__title">
+            Últimas citas <span className="edu-section__n">{data.appointments.length}</span>
+          </h3>
         </div>
         {data.appointments.length === 0 ? (
           <p className="edu-note">Todavía no tiene citas.</p>
         ) : (
-          <ul className="edu-chiplist">
+          /* Diseño A: la misma lista de citas que la pestaña Agenda de la
+             ficha (cuándo arriba, dónde y en qué quedó debajo). */
+          <ul className="edu-pac-citas">
             {data.appointments.slice(0, 8).map((a) => (
-              <li key={a.id} className="edu-assign">
-                <span>
-                  {/* El día viene YA calculado en la zona del instituto
-                      (row.dayISO). Formatear el instante aquí lo pintaría
-                      en la zona del navegador y una cita de las 19:00 en
-                      Tijuana saldría al día siguiente. */}
-                  {eduFormatDayShort(a.dayISO)} {a.startLabel} · {a.chairName} ·{" "}
-                  {EDU_APPOINTMENT_STATUS_LABELS[a.status]}
+              <li key={a.id} className="edu-pac-cita">
+                {/* El día viene YA calculado en la zona del instituto
+                    (row.dayISO). Formatear el instante aquí lo pintaría
+                    en la zona del navegador y una cita de las 19:00 en
+                    Tijuana saldría al día siguiente. */}
+                <span className="edu-pac-cita__cuando">
+                  {eduFormatDayShort(a.dayISO)} {a.startLabel}
                 </span>
+                <p className="edu-pac-cita__meta">
+                  {a.chairName} · {EDU_APPOINTMENT_STATUS_LABELS[a.status]}
+                </p>
               </li>
             ))}
           </ul>

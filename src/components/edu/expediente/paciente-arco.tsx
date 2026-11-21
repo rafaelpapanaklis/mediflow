@@ -3,7 +3,6 @@
 import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, History, Merge, ShieldOff, Undo2 } from "lucide-react";
 import { EduModal } from "@/components/edu/edu-modal";
 import { eduRequest } from "@/components/edu/edu-http";
 
@@ -58,6 +57,13 @@ export interface EduPacienteArcoProps {
   deleteReason: string | null;
   /** Con fecha = ya está anonimizada. Irreversible. */
   anonymizedAt: string | null;
+  /**
+   * Diseño A · las ACCIONES DEL DÍA de la ficha (`EduPacienteAcciones`).
+   * Se pintan ENTRE los avisos de esta barra y su fila de botones, para que
+   * el orden sea: avisos → agendar/cobrar → la fila discreta de ARCO. Se
+   * pintan SIEMPRE, también cuando esta barra no tiene nada propio.
+   */
+  children?: React.ReactNode;
 }
 
 interface Preview {
@@ -296,7 +302,7 @@ export function EduPacienteArco(props: EduPacienteArcoProps) {
   // una ficha fusionada sí se pinta: le pasa a cualquiera que teclee el
   // folio viejo, tenga los permisos que tenga.
   const hayAvisos = Boolean(vieneDe || props.deletedAt || props.anonymizedAt);
-  if (!props.canArco && !props.canBitacora && !hayAvisos) return null;
+  if (!props.canArco && !props.canBitacora && !hayAvisos) return <>{props.children}</>;
 
   return (
     <>
@@ -357,8 +363,18 @@ export function EduPacienteArco(props: EduPacienteArcoProps) {
         </div>
       )}
 
+      {props.children}
+
       {(props.canArco || props.canBitacora) && (
-        <div className="edu-acciones-ficha" role="group" aria-label="Derechos ARCO de la ficha">
+        /* Diseño A: la fila ARCO es TEXTO DISCRETO (`--quiet`, y `--danger`
+           lo que deshace), no cuatro cajas con borde encima de «Agendar
+           cita». Son actos raros y de dirección: tienen que estar, no
+           competir con el día a día. */
+        <div
+          className="edu-acciones-ficha edu-acciones-ficha--arco"
+          role="group"
+          aria-label="Derechos ARCO de la ficha"
+        >
           {/* 🔴 LA BITÁCORA DE ESTE PACIENTE (NOM-024). Va aquí y no en el
               menú porque la pregunta se hace DELANTE DE LA FICHA: «¿quién
               abrió el expediente de esta señora?». Lleva el `patientId` en
@@ -369,9 +385,8 @@ export function EduPacienteArco(props: EduPacienteArcoProps) {
           {props.canBitacora && (
             <Link
               href={`/instituto/direccion/bitacora?patientId=${props.patientId}`}
-              className="edu-btn edu-btn--ghost edu-btn--sm"
+              className="edu-btn edu-btn--quiet edu-btn--sm"
             >
-              <History size={15} />
               Bitácora de este paciente
             </Link>
           )}
@@ -379,7 +394,7 @@ export function EduPacienteArco(props: EduPacienteArcoProps) {
           {props.canArco && !props.deletedAt && !props.anonymizedAt && (
             <button
               type="button"
-              className="edu-btn edu-btn--ghost edu-btn--sm"
+              className="edu-btn edu-btn--danger edu-btn--sm"
               onClick={() => {
                 setError(null);
                 setFlash(null);
@@ -388,7 +403,6 @@ export function EduPacienteArco(props: EduPacienteArcoProps) {
               }}
               disabled={busy}
             >
-              <ShieldOff size={15} />
               Dar de baja (solicitud ARCO)
             </button>
           )}
@@ -396,11 +410,10 @@ export function EduPacienteArco(props: EduPacienteArcoProps) {
           {props.canArco && props.deletedAt && !props.anonymizedAt && (
             <button
               type="button"
-              className="edu-btn edu-btn--ghost edu-btn--sm"
+              className="edu-btn edu-btn--quiet edu-btn--sm"
               onClick={() => void reactivar()}
               disabled={busy}
             >
-              <Undo2 size={15} />
               Reactivar la ficha
             </button>
           )}
@@ -414,7 +427,6 @@ export function EduPacienteArco(props: EduPacienteArcoProps) {
                 onClick={() => void abrirAnonimizar()}
                 disabled={busy}
               >
-                <AlertTriangle size={15} />
                 Anonimizar (solicitud ARCO)
               </button>
             ) : (
@@ -423,11 +435,10 @@ export function EduPacienteArco(props: EduPacienteArcoProps) {
                  qué el orden importa. */
               <button
                 type="button"
-                className="edu-btn edu-btn--ghost edu-btn--sm"
+                className="edu-btn edu-btn--quiet edu-btn--sm"
                 disabled
                 title="Antes de anonimizar hay que dar de baja la ficha. La baja se deshace; la anonimización no."
               >
-                <AlertTriangle size={15} />
                 Anonimizar (solicitud ARCO)
               </button>
             ))}
@@ -435,11 +446,10 @@ export function EduPacienteArco(props: EduPacienteArcoProps) {
           {props.canArco && !props.anonymizedAt && (
             <button
               type="button"
-              className="edu-btn edu-btn--ghost edu-btn--sm"
+              className="edu-btn edu-btn--danger edu-btn--sm"
               onClick={() => void abrirFusion()}
               disabled={busy}
             >
-              <Merge size={15} />
               Fusionar con…
             </button>
           )}
@@ -457,7 +467,7 @@ export function EduPacienteArco(props: EduPacienteArcoProps) {
             <>
               <button
                 type="button"
-                className="edu-btn edu-btn--quiet"
+                className="edu-btn edu-btn--ghost"
                 onClick={() => setBaja(false)}
                 disabled={busy}
               >
@@ -516,7 +526,7 @@ export function EduPacienteArco(props: EduPacienteArcoProps) {
               <>
                 <button
                   type="button"
-                  className="edu-btn edu-btn--quiet"
+                  className="edu-btn edu-btn--ghost"
                   onClick={() => setPaso2(false)}
                   disabled={busy}
                 >
@@ -535,7 +545,7 @@ export function EduPacienteArco(props: EduPacienteArcoProps) {
               <>
                 <button
                   type="button"
-                  className="edu-btn edu-btn--quiet"
+                  className="edu-btn edu-btn--ghost"
                   onClick={() => setAnon(null)}
                   disabled={busy}
                 >
@@ -562,7 +572,7 @@ export function EduPacienteArco(props: EduPacienteArcoProps) {
 
           {!paso2 ? (
             <>
-              <div className="edu-kv">
+              <div className="edu-kv edu-pac-kv">
                 <div>
                   <span className="edu-kv__k">Último acto médico</span>
                   <span className="edu-kv__v">
@@ -603,7 +613,7 @@ export function EduPacienteArco(props: EduPacienteArcoProps) {
                   El expediente clínico entero —odontograma, notas, estudios, fotos,
                   consentimientos, recetas y cobros— más estos campos de la ficha:
                 </p>
-                <div className="edu-kv">
+                <div className="edu-kv edu-pac-kv">
                   {Object.entries(anon.conserva).map(([campo, porque]) => (
                     <div key={campo}>
                       <span className="edu-kv__k">{campo}</span>
@@ -665,7 +675,7 @@ export function EduPacienteArco(props: EduPacienteArcoProps) {
               <>
                 <button
                   type="button"
-                  className="edu-btn edu-btn--quiet"
+                  className="edu-btn edu-btn--ghost"
                   onClick={() => setPreview(null)}
                   disabled={busy}
                 >
@@ -683,7 +693,7 @@ export function EduPacienteArco(props: EduPacienteArcoProps) {
             ) : (
               <button
                 type="button"
-                className="edu-btn edu-btn--quiet"
+                className="edu-btn edu-btn--ghost"
                 onClick={() => setFusion(false)}
                 disabled={busy}
               >
@@ -718,7 +728,7 @@ export function EduPacienteArco(props: EduPacienteArcoProps) {
                       </span>
                       <button
                         type="button"
-                        className="edu-btn edu-btn--ghost edu-btn--sm"
+                        className="edu-btn edu-btn--quiet edu-btn--sm"
                         onClick={() => void previsualizar(c.id)}
                         disabled={busy}
                       >
@@ -737,7 +747,7 @@ export function EduPacienteArco(props: EduPacienteArcoProps) {
                 </div>
               )}
 
-              <div className="edu-kv">
+              <div className="edu-kv edu-pac-kv">
                 <div>
                   <span className="edu-kv__k">Se queda (ganadora)</span>
                   <span className="edu-kv__v">

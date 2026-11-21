@@ -137,8 +137,9 @@ export default async function PacienteResumenPage(props: { params: Promise<{ id:
       {veCasos && (
         <section className="edu-section">
           <div className="edu-section__head">
-            <h2 className="edu-section__title">Casos abiertos</h2>
-            <span className="edu-count">{r.casos!.length}</span>
+            <h2 className="edu-section__title">
+              Casos abiertos <span className="edu-section__n">{r.casos!.length}</span>
+            </h2>
           </div>
           {r.casos!.length === 0 ? (
             <p className="edu-note">
@@ -146,26 +147,32 @@ export default async function PacienteResumenPage(props: { params: Promise<{ id:
               botón «Abrir caso» de arriba, si te corresponde.
             </p>
           ) : (
-            <div className="edu-stack edu-stack--tight">
+            /* Diseño A: UNA caja con un renglón por caso (especialidad
+               arriba, quién lo lleva debajo, estatus a la derecha), en vez
+               de una píldora por caso con todo en una línea. Los datos y
+               los enlaces son los mismos. */
+            <div className="edu-fichacaso">
               {r.casos!.map((c) => (
-                <div key={c.id} className="edu-assign">
-                  <span>
-                    <strong>{c.programName}</strong> ·{" "}
-                    <EduPersonaLink kind="estudiante" id={c.studentId}>
-                      {c.studentMatricula} · {c.studentName}
-                    </EduPersonaLink>
-                    {c.supervisorName ? (
-                      <>
-                        {" · supervisa "}
-                        <EduPersonaLink kind="docente" id={c.supervisorUserId}>
-                          {c.supervisorName}
-                        </EduPersonaLink>
-                      </>
-                    ) : (
-                      " · sin docente en el caso"
-                    )}
-                    {` · desde ${c.abiertoLabel}`}
-                  </span>
+                <div key={c.id} className="edu-fichacaso__item">
+                  <div className="edu-fichacaso__cuerpo">
+                    <p className="edu-fichacaso__titulo">{c.programName}</p>
+                    <p className="edu-fichacaso__meta">
+                      <EduPersonaLink kind="estudiante" id={c.studentId}>
+                        {c.studentMatricula} · {c.studentName}
+                      </EduPersonaLink>
+                      {c.supervisorName ? (
+                        <>
+                          {" · supervisa "}
+                          <EduPersonaLink kind="docente" id={c.supervisorUserId}>
+                            {c.supervisorName}
+                          </EduPersonaLink>
+                        </>
+                      ) : (
+                        " · sin docente en el caso"
+                      )}
+                      {` · desde ${c.abiertoLabel}`}
+                    </p>
+                  </div>
                   <span className="edu-fichacaso__tags">
                     <span className="edu-tag edu-tag--ok">{EDU_CASE_STATUS_LABELS[c.status]}</span>
                     {/* Ola de Casos: en qué va y qué le falta FIRMAR, con la
@@ -244,8 +251,9 @@ export default async function PacienteResumenPage(props: { params: Promise<{ id:
       {veFotos && r.fotos !== null && (
         <section className="edu-section">
           <div className="edu-section__head">
-            <h2 className="edu-section__title">Fotos clínicas</h2>
-            <span className="edu-count">{r.fotos.total}</span>
+            <h2 className="edu-section__title">
+              Fotos clínicas <span className="edu-section__n">{r.fotos.total}</span>
+            </h2>
           </div>
           {r.fotos.total === 0 ? (
             <p className="edu-note">
@@ -278,8 +286,9 @@ export default async function PacienteResumenPage(props: { params: Promise<{ id:
       {r.estudios !== null && r.estudios.length > 0 && (
         <section className="edu-section">
           <div className="edu-section__head">
-            <h2 className="edu-section__title">Últimos estudios</h2>
-            <span className="edu-count">{r.estudios.length}</span>
+            <h2 className="edu-section__title">
+              Últimos estudios <span className="edu-section__n">{r.estudios.length}</span>
+            </h2>
           </div>
           <div className="edu-minis">
             {r.estudios.map((e) => (

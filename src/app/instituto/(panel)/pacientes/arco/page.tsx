@@ -93,8 +93,8 @@ export default async function PacientesArcoPage(
 
   return (
     <div className="edu-page">
-      <p>
-        <Link href="/instituto/pacientes" className="edu-btn edu-btn--ghost edu-btn--sm">
+      <p className="edu-fichahero__volver">
+        <Link href="/instituto/pacientes" className="edu-btn edu-btn--quiet edu-btn--sm">
           <ArrowLeft size={15} />
           Pacientes
         </Link>
@@ -120,6 +120,7 @@ export default async function PacientesArcoPage(
             key={f.valor || "todas"}
             href={f.valor ? `/instituto/pacientes/arco?tipo=${f.valor}` : "/instituto/pacientes/arco"}
             className={`edu-filtro ${tipo === f.valor ? "edu-filtro--on" : ""}`}
+            aria-current={tipo === f.valor ? "page" : undefined}
           >
             {f.label}
           </Link>
@@ -165,15 +166,15 @@ export default async function PacientesArcoPage(
             </div>
 
             {rows.map((r) => (
-              <div key={r.id} className="edu-row edu-row--off">
-                <div className="edu-cell">
+              <div key={r.id} className="edu-row">
+                <div className="edu-cell edu-cell--l-linea">
                   <span className="edu-cell__label">Folio</span>
-                  <span className="edu-cell__value edu-cell__value--strong">{r.folio}</span>
+                  <span className="edu-cell__value">{r.folio}</span>
                 </div>
 
-                <div className="edu-cell edu-cell--wide">
+                <div className="edu-cell edu-cell--l-pri">
                   <span className="edu-cell__label">Ficha</span>
-                  <span className="edu-cell__value">{r.nombre}</span>
+                  <span className="edu-cell__value edu-cell__value--strong">{r.nombre}</span>
                   {r.motivo && <span className="edu-cell__sub">{r.motivo}</span>}
                   {r.tipo === "FUSIONADO" && r.ganadorId && (
                     <span className="edu-cell__sub">
@@ -185,7 +186,7 @@ export default async function PacientesArcoPage(
                   )}
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-etq">
                   <span className="edu-cell__label">Qué pasó</span>
                   <span className={`edu-tag ${TONO[r.tipo]}`}>
                     {r.tipo === "BAJA"
@@ -201,17 +202,17 @@ export default async function PacientesArcoPage(
                   )}
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-linea">
                   <span className="edu-cell__label">Cuándo</span>
                   <span className="edu-cell__value">{dia(r.cuandoISO)}</span>
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-linea">
                   <span className="edu-cell__label">Quién</span>
                   <span className="edu-cell__value">{r.quien ?? "—"}</span>
                 </div>
 
-                <div className="edu-cell__actions">
+                <div className="edu-cell__actions edu-pac-acciones">
                   {/* 🔴 Una FUSIONADA no tiene ficha propia que abrir: el
                       layout redirige a la ganadora. Se enlaza directo a
                       ella para no dar un paseo con rebote. */}
@@ -221,7 +222,7 @@ export default async function PacientesArcoPage(
                         ? `/instituto/pacientes/${r.ganadorId}`
                         : `/instituto/pacientes/${r.id}`
                     }
-                    className="edu-btn edu-btn--ghost edu-btn--sm"
+                    className="edu-btn edu-btn--quiet edu-btn--sm"
                   >
                     Ver
                   </Link>
