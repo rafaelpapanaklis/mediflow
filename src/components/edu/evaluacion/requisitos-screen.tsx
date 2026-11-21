@@ -2,7 +2,6 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { History, Plus } from "lucide-react";
 import { EduModal } from "@/components/edu/edu-modal";
 import { eduRequest } from "@/components/edu/edu-http";
 import { EDU_REQUIREMENT_MAX_COUNT, type EduRequirementRow } from "@/lib/edu/evaluacion-core";
@@ -186,14 +185,13 @@ export function EduRequisitosScreen({
         </span>
         <button
           type="button"
-          className="edu-btn edu-btn--primary edu-btn--sm"
+          className="edu-btn edu-btn--primary"
           onClick={() => {
             setFlash(null);
             setCreando(true);
           }}
           disabled={programs.length === 0}
         >
-          <Plus size={16} />
           Nuevo requisito
         </button>
       </div>
@@ -246,18 +244,18 @@ export function EduRequisitosScreen({
 
             {visibles.map((r) => (
               <div key={r.id} className={`edu-row ${r.isActive ? "" : "edu-row--off"}`}>
-                <div className="edu-cell edu-cell--wide">
+                <div className="edu-cell edu-cell--l-pri">
                   <span className="edu-cell__label">Requisito</span>
                   <span className="edu-cell__value edu-cell__value--strong">{r.name}</span>
                   {r.notes && <span className="edu-cell__sub">{r.notes}</span>}
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-linea">
                   <span className="edu-cell__label">Especialidad</span>
                   <span className="edu-cell__value">{r.programName}</span>
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-linea">
                   <span className="edu-cell__label">Qué cuenta</span>
                   <span className="edu-cell__value">
                     {r.procedureName ??
@@ -282,7 +280,7 @@ export function EduRequisitosScreen({
                   </span>
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-linea">
                   <span className="edu-cell__label">Cuántos</span>
                   <span className="edu-cell__value edu-cell__value--strong">{r.requiredCount}</span>
                   {/* H-89 · «este número no es el mismo para todas las
@@ -295,7 +293,7 @@ export function EduRequisitosScreen({
                   )}
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-linea">
                   <span className="edu-cell__label">Se exige</span>
                   {/* P2-5: "Se exige de 3º a 5º" y no "3º – 5º" a secas — el
                       rango decide desde cuándo lo espera el semáforo, no qué
@@ -312,7 +310,7 @@ export function EduRequisitosScreen({
                 <div className="edu-cell__actions">
                   <button
                     type="button"
-                    className="edu-btn edu-btn--ghost edu-btn--sm"
+                    className="edu-btn edu-btn--quiet edu-btn--sm"
                     onClick={() => {
                       setFlash(null);
                       setEditando(r);
@@ -330,14 +328,13 @@ export function EduRequisitosScreen({
                       apilan la fila en cuatro renglones. */}
                   <button
                     type="button"
-                    className="edu-btn edu-btn--ghost edu-btn--sm"
+                    className="edu-btn edu-btn--quiet edu-btn--sm"
                     onClick={() => {
                       setFlash(null);
                       setHistorial(r);
                     }}
                     title="Qué ha exigido este requisito a lo largo del tiempo y a qué generación, y desde dónde se congela una versión nueva."
                   >
-                    <History size={15} aria-hidden="true" />
                     Versiones
                     {r.versiones > 0 ? ` (${r.versiones})` : ""}
                   </button>
@@ -1070,7 +1067,7 @@ function HistorialRequisito({
             </div>
             {rows.map((v) => (
               <div key={v.id} className="edu-row">
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-pri">
                   <span className="edu-cell__label">Versión</span>
                   <span className="edu-cell__value edu-cell__value--strong">
                     v{v.version}

@@ -4,10 +4,12 @@ import { useCallback, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
-import { ArrowDownRight, ArrowRight, ArrowUpRight, Minus } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, Minus } from "lucide-react";
 import {
   EDU_DIR_INICIO_PERIODOS,
   EDU_DIR_PERIODO_LABELS,
+  EDU_DIR_SEMAFORO_LABELS,
+  EDU_DIR_SEMAFORO_TAG,
   type EduDirInicio,
   type EduDirInicioAcceso,
   type EduDirInicioPeriodo,
@@ -34,6 +36,12 @@ import {
  * semana a mes es cambiar la consulta, así que se hace donde vive la
  * consulta: `?periodo=` en la URL, que además deja el mes compartible y
  * recargable. Es el mismo mecanismo que usa el tablero de Dirección.
+ *
+ * ── DISEÑO A «ORDENADO» · EL ORDEN ──────────────────────────────────────
+ * PRIMERO «Lo que está esperando» y DESPUÉS «Cómo va la clínica» (antes era
+ * al revés): lo que pide una decisión va arriba, sobre todo en el teléfono,
+ * donde las tres gráficas ocupan tres pantallas. Los datos son los mismos;
+ * solo cambió el orden y cómo se dibujan.
  * ═══════════════════════════════════════════════════════════════════════
  */
 
@@ -45,10 +53,11 @@ const EduInicioGrafica = dynamic(
   { ssr: false, loading: () => <div className="edu-ini-chart edu-ini-chart--cargando" /> },
 );
 
-const BORDE_POR_SEMAFORO: Record<EduDirSemaforo, string> = {
-  ACTUAR: "edu-dir-cifra--actuar",
-  VIGILAR: "edu-dir-cifra--vigilar",
-  OK: "edu-dir-cifra--ok",
+/** El filo de la tarjeta. NEUTRO no lleva: no hay nada que juzgar. */
+const FILO_POR_SEMAFORO: Record<EduDirSemaforo, string> = {
+  ACTUAR: "edu-espera--actuar",
+  VIGILAR: "edu-espera--vigilar",
+  OK: "edu-espera--ok",
   NEUTRO: "",
 };
 
@@ -67,9 +76,40 @@ export function EduInicioTablero({ inicio }: { inicio: EduDirInicio }) {
 
   return (
     <>
-      <section className="edu-dir-bloque">
-        <div className="edu-dir-bloque__head">
-          <h2 className="edu-dir-bloque__title">Cómo va la clínica</h2>
+      <section className="edu-section" aria-labelledby="edu-ini-espera">
+        <div>
+          <h2 className="edu-section__title" id="edu-ini-espera">
+            Lo que está esperando
+          </h2>
+          <p className="edu-section__lead">
+            Lo que hay ahora mismo sin resolver. Cada tarjeta lleva a la pantalla donde se
+            resuelve.
+          </p>
+        </div>
+        <div className="edu-esperas">
+          {inicio.esperando.map((a) => (
+            <Acceso key={a.key} acceso={a} />
+          ))}
+        </div>
+      </section>
+
+      <section className="edu-section" aria-labelledby="edu-ini-como">
+        <div className="edu-section__head">
+          <div>
+            <h2 className="edu-section__title" id="edu-ini-como">
+              Cómo va la clínica
+            </h2>
+            <p className="edu-section__lead">
+              {inicio.ventana.label}
+              {inicio.sede ? ` · ${inicio.sede}` : ""}. Cada total se compara{" "}
+              {inicio.ventana.compara}. Los mismos números, abiertos por especialidad y por
+              estudiante, están en{" "}
+              <Link href="/instituto/direccion" className="edu-link">
+                Dirección
+              </Link>
+              .
+            </p>
+          </div>
           <div className="edu-seg" role="group" aria-label="Periodo">
             {EDU_DIR_INICIO_PERIODOS.map((p) => (
               <button
@@ -86,16 +126,6 @@ export function EduInicioTablero({ inicio }: { inicio: EduDirInicio }) {
           </div>
         </div>
 
-        <p className="edu-dir-bloque__lead">
-          {inicio.ventana.label}
-          {inicio.sede ? ` · ${inicio.sede}` : ""}. Cada total se compara {inicio.ventana.compara}.
-          Los mismos números, abiertos por especialidad y por estudiante, están en{" "}
-          <Link href="/instituto/direccion" className="edu-link">
-            Dirección
-          </Link>
-          .
-        </p>
-
         {inicio.avisos.length > 0 && (
           <div className="edu-banner" role="status">
             <div>
@@ -111,22 +141,12 @@ export function EduInicioTablero({ inicio }: { inicio: EduDirInicio }) {
 
         <div className="edu-ini-graficas">
           {inicio.series.map((s) => (
-            <Grafica key={s.key} serie={s} periodo={inicio.periodo} />
-          ))}
-        </div>
-      </section>
-
-      <section className="edu-dir-bloque">
-        <div className="edu-dir-bloque__head">
-          <h2 className="edu-dir-bloque__title">Lo que está esperando</h2>
-        </div>
-        <p className="edu-dir-bloque__lead">
-          Esto no es del periodo de arriba: es lo que hay ahora mismo sin resolver. Cada tarjeta
-          lleva a la pantalla donde se resuelve.
-        </p>
-        <div className="edu-dir-cifras">
-          {inicio.esperando.map((a) => (
-            <Acceso key={a.key} acceso={a} />
+            <Grafica
+              key={s.key}
+              serie={s}
+              periodo={inicio.periodo}
+              hoyISO={inicio.ventana.hastaISO}
+            />
           ))}
         </div>
       </section>
@@ -134,45 +154,44 @@ export function EduInicioTablero({ inicio }: { inicio: EduDirInicio }) {
   );
 }
 
-function Grafica({ serie, periodo }: { serie: EduDirSerie; periodo: EduDirInicioPeriodo }) {
+function Grafica({
+  serie,
+  periodo,
+  hoyISO,
+}: {
+  serie: EduDirSerie;
+  periodo: EduDirInicioPeriodo;
+  hoyISO: string;
+}) {
   const v = serie.variacion;
   const Flecha = v.sentido === 1 ? ArrowUpRight : v.sentido === -1 ? ArrowDownRight : Minus;
 
   return (
     <article className="edu-ini-grafica">
-      <div className="edu-ini-grafica__head">
-        <div style={{ minWidth: 0 }}>
-          <h3 className="edu-ini-grafica__titulo">{serie.titulo}</h3>
-          <p className="edu-ini-grafica__detalle">{serie.detalle}</p>
-        </div>
-        <span
-          className={`edu-ini-grafica__total ${serie.unidad === "dinero" ? "edu-ini-grafica__total--dinero" : ""}`}
-        >
-          {serie.totalLabel}
-        </span>
-      </div>
+      <h3 className="edu-ini-grafica__titulo">{serie.titulo}</h3>
+      <p className="edu-ini-grafica__detalle">{serie.detalle}</p>
 
-      {/* La variación va en su PROPIO renglón y no al lado del total: en
-          dinero el texto es largo ("antes no entró nada ($0.00 → …)") y
-          arriba a la derecha empujaba el total a otra línea, dejando las
-          tres tarjetas con el número a distinta altura.
+      {/* DATO GRANDE, CONTEXTO CHICO: el total manda y la variación va
+          debajo, en su propio renglón (en dinero el texto es largo y al
+          lado del total lo empujaba a otra línea).
 
           La flecha dice la DIRECCIÓN y nada más: el color se reserva para
           lo que hay que atender, igual que en el tablero — subir no
           siempre es bueno y bajar no siempre es malo. */}
-      <span className="edu-dir-cifra__var">
-        <Flecha size={14} aria-hidden="true" />
+      <p className="edu-ini-grafica__total">{serie.totalLabel}</p>
+      <p className="edu-ini-grafica__var">
+        <Flecha size={15} aria-hidden="true" />
         {v.texto}
-      </span>
+      </p>
 
-      <EduInicioGrafica serie={serie} />
-
-      {serie.maximo === 0 && (
+      {serie.maximo === 0 ? (
         <p className="edu-ini-grafica__vacio">
           {periodo === "semana"
             ? "Ni un solo día del periodo tiene nada que contar. Prueba con el mes."
             : "Ni un solo día del periodo tiene nada que contar."}
         </p>
+      ) : (
+        <EduInicioGrafica serie={serie} hoyISO={hoyISO} />
       )}
 
       {serie.nota && <p className="edu-ini-grafica__nota">{serie.nota}</p>}
@@ -182,27 +201,38 @@ function Grafica({ serie, periodo }: { serie: EduDirSerie; periodo: EduDirInicio
           detrás. No se enlaza a una lista concreta porque el tablero no
           abre modales desde la URL: prometer aquí un enlace que llega a
           una pantalla sin abrir nada es peor que no ponerlo. */}
-      <Link href={`/instituto/direccion?periodo=${periodo}`} className="edu-ini-grafica__link">
-        Abrir en Dirección
-        <ArrowRight size={14} aria-hidden="true" />
-      </Link>
+      <p className="edu-ini-grafica__pie">
+        <Link href={`/instituto/direccion?periodo=${periodo}`} className="edu-link">
+          Abrir en Dirección
+        </Link>
+      </p>
     </article>
   );
 }
 
 function Acceso({ acceso }: { acceso: EduDirInicioAcceso }) {
+  // La etiqueta dice con PALABRAS lo que el filo dice con color: quien no
+  // distingue el rojo del ámbar lee «Hay que actuar». Solo sale cuando hay
+  // algo que decir; «Sin juicio» y «Va bien» no son un aviso.
+  const avisa = acceso.semaforo === "ACTUAR" || acceso.semaforo === "VIGILAR";
+
   return (
-    <Link
-      href={acceso.href}
-      className={`edu-dir-cifra edu-ini-acceso ${BORDE_POR_SEMAFORO[acceso.semaforo]}`}
-    >
-      <span className="edu-dir-cifra__label">{acceso.titulo}</span>
-      <span
-        className={`edu-dir-cifra__n ${acceso.key === "por-cobrar" ? "edu-dir-cifra__n--dinero" : ""}`}
-      >
-        {acceso.valor}
+    <Link href={acceso.href} className={`edu-espera ${FILO_POR_SEMAFORO[acceso.semaforo]}`}>
+      <span className="edu-espera__fila">
+        <span className="edu-espera__tit">{acceso.titulo}</span>
+        {avisa && (
+          <span className={`edu-tag ${EDU_DIR_SEMAFORO_TAG[acceso.semaforo]}`}>
+            {EDU_DIR_SEMAFORO_LABELS[acceso.semaforo]}
+          </span>
+        )}
       </span>
-      <span className="edu-dir-cifra__note">{acceso.detalle}</span>
+      <span className="edu-espera__num">{acceso.valor}</span>
+      <span className="edu-espera__fila">
+        <span className="edu-espera__det">{acceso.detalle}</span>
+        <span className="edu-espera__ir" aria-hidden="true">
+          Abrir
+        </span>
+      </span>
     </Link>
   );
 }

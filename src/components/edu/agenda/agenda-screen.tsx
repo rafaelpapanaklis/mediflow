@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   DndContext,
   PointerSensor,
@@ -13,12 +13,11 @@ import {
 } from "@dnd-kit/core";
 import {
   CalendarOff,
-  CalendarPlus,
   ChevronLeft,
   ChevronRight,
   ListFilter,
+  Plus,
   Search,
-  X,
 } from "lucide-react";
 import { EduModal } from "@/components/edu/edu-modal";
 import { EduSedeSelector } from "@/components/edu/sedes/sede-selector";
@@ -111,11 +110,15 @@ import {
  * ── EN EL TELÉFONO ─────────────────────────────────────────────────────
  * Con 32 sillones no hay forma de que la vista de día quepa en 390 px, y
  * encogerla hasta que quepa da columnas de 11 px. Lo que se hace:
- *   · DÍA angosto  → la rejilla pinta UN sillón, con un selector para
- *     moverse entre ellos. Cuál se ve lo sigue diciendo `?sillon=` — no
- *     hay estado nuevo escondido —, y la pantalla avisa de cuántos hay.
- *   · SEMANA angosta → cae a LISTA. Siete columnas en 390 px no se leen de
- *     ninguna manera, y una semana es justo lo que una lista lee bien.
+ *   · ABRE EN LISTA (diseño A). En la mano la pregunta es «qué sigue», y
+ *     eso lo contesta la lista. Quien quiere la rejilla la pide con el
+ *     segmentado, y eso viaja en la URL (`?modo=rejilla`) como todo lo
+ *     demás: no hay estado escondido.
+ *   · DÍA angosto en rejilla → pinta UN sillón, con un selector para
+ *     moverse entre ellos. Cuál se ve lo sigue diciendo `?sillon=`, y la
+ *     pantalla avisa de cuántos hay.
+ *   · SEMANA angosta → LISTA siempre. Siete columnas en 390 px no se leen
+ *     de ninguna manera, y una semana es justo lo que una lista lee bien.
  *   · No se arrastra. En un teléfono el mismo gesto es desplazarse, y una
  *     cita movida por accidente es un paciente con la hora equivocada.
  * ═══════════════════════════════════════════════════════════════════════
@@ -180,6 +183,19 @@ export interface EduAgendaScreenProps {
     allLabel: string;
     showPicker: boolean;
   };
+  /**
+   * DISEÑO A · La cabecera de la página la pinta ESTA pantalla y no la
+   * página, porque el botón lleno de la pantalla («Nueva cita») y
+   * «Bloqueos» abren diálogos que viven aquí, y su sitio es junto al
+   * título, como en el resto del panel. La página sigue escribiendo el
+   * título y la frase (son suyos: dependen de la sede) y los pasa enteros.
+   */
+  encabezado: React.ReactNode;
+  /** Los avisos de la página (husos mezclados, cuenta sin sede): van entre
+   *  la cabecera y la barra, donde estaban. */
+  avisos?: React.ReactNode;
+  /** `casos.assign`: quien puede abrir la pantalla de Valoración. */
+  puedeValorar: boolean;
 }
 
 export function EduAgendaScreen({
@@ -201,8 +217,12 @@ export function EduAgendaScreen({
   canManageBloqueos,
   campuses,
   sede,
+  encabezado,
+  avisos,
+  puedeValorar,
 }: EduAgendaScreenProps) {
   const router = useRouter();
+  const parametros = useSearchParams();
   const [navegando, startNav] = useTransition();
   const [alta, setAlta] = useState<{ chairId: string; startLabel: string } | null>(null);
   const [altaAbierta, setAltaAbierta] = useState(false);
@@ -212,13 +232,20 @@ export function EduAgendaScreen({
   const [busqueda, setBusqueda] = useState(query.q ?? "");
 
   const esLista = query.mode === "lista";
+  // DISEÑO A · En celular la agenda abre en lista, así que «rejilla» deja de
+  // ser lo que pasa cuando nadie dice nada: hay que poder distinguir a quien
+  // la PIDIÓ. `eduAgendaHref` no escribe `modo=rejilla` (es el default del
+  // servidor), y por eso se lee de la URL y se vuelve a mandar en cada
+  // navegación mientras siga puesta.
+  const rejillaPedida = parametros.get("modo") === "rejilla";
 
   // ── Navegación: TODO viaja en la URL ────────────────────────────────
   const ir = useCallback(
     (next: Partial<Record<EduAgendaUrlKey, string>>) => {
-      startNav(() => router.replace(eduAgendaHref(query, next), { scroll: false }));
+      const conModo = rejillaPedida && !("modo" in next) ? { ...next, modo: "rejilla" } : next;
+      startNav(() => router.replace(eduAgendaHref(query, conModo), { scroll: false }));
     },
-    [query, router],
+    [query, router, rejillaPedida],
   );
 
   const recargar = useCallback(
@@ -316,15 +343,26 @@ export function EduAgendaScreen({
   // La semana en un teléfono se lee como lista, no como siete columnas de
   // 50 px. La decisión la toma la pantalla y la DICE (aviso abajo).
   const listaForzada = angosto && query.view === "semana" && !esLista;
-  const pintaLista = esLista || listaForzada;
+  // DISEÑO A · En una pantalla angosta la agenda ABRE en lista. La rejilla
+  // de un solo sillón sigue ahí para quien la pide (`?modo=rejilla`).
+  const listaPorAncho = angosto && !esLista && !rejillaPedida;
+  const pintaLista = esLista || listaForzada || listaPorAncho;
 
-  // Los seis filtros ocupan tres renglones en un teléfono: 110 px de los
-  // 800 que tiene la pantalla, antes de que se vea una sola cita. Ahí van
-  // plegados y se abren de un toque; en cuanto hay ancho, abiertos.
-  const [filtrosAbiertos, setFiltrosAbiertos] = useState(true);
-  useEffect(() => {
-    setFiltrosAbiertos(!angosto);
-  }, [angosto]);
+  // DISEÑO A · Los filtros van PLEGADOS en todos los anchos, detrás de un
+  // botón que dice cuántos hay puestos. Seis desplegables siempre abiertos
+  // eran un renglón entero de alto que la rejilla necesita, y la mayoría de
+  // los días nadie los toca. Quien LLEGA con filtros en la URL (el salto
+  // «Ver este sillón en la agenda» del plano, un enlace guardado) los
+  // encuentra abiertos: un filtro puesto que no se ve parece un fallo.
+  const filtrosPuestos = [
+    query.chairId,
+    query.studentId,
+    query.supervisorUserId,
+    query.type,
+    query.status,
+    query.q,
+  ].filter(Boolean).length;
+  const [filtrosAbiertos, setFiltrosAbiertos] = useState(filtrosPuestos > 0);
 
   // Se vuelve a medir cada vez que cambia algo POR ENCIMA de la rejilla: el
   // ancho, la vista, y el desplegable de filtros —que al plegarse le
@@ -542,6 +580,52 @@ export function EduAgendaScreen({
 
   return (
     <>
+      {/* ── La cabecera de la página: el título (de la página) y las tres
+           acciones. UN botón lleno: «Nueva cita». ── */}
+      <header className="edu-pagehead">
+        {encabezado}
+        <div className="edu-pagehead__actions">
+          {puedeValorar && (
+            <Link href="/instituto/agenda/tamizaje" className="edu-btn edu-btn--ghost">
+              Valoración
+            </Link>
+          )}
+          {/* 🔴 H-19 · EL BOTÓN SE PINTA AUNQUE NO SE PUEDA ESCRIBIR, y no
+              es un no-op: quien abre la agenda con `agenda.view` tiene que
+              poder VER por qué un hueco está cerrado. Dentro, el alta va
+              bajo `canManageBloqueos` y el botón de retirar sale
+              deshabilitado CON motivo. */}
+          <button
+            type="button"
+            className="edu-btn edu-btn--ghost"
+            onClick={() => {
+              setFlash(null);
+              setBloqueosAbiertos(true);
+            }}
+            title="Festivos, puentes y sillones en mantenimiento del periodo que estás viendo."
+          >
+            Bloqueos
+            {bloqueos.length > 0 ? ` (${bloqueos.length})` : ""}
+          </button>
+          {canManage && (
+            <button
+              type="button"
+              className="edu-btn edu-btn--primary"
+              onClick={() => {
+                setFlash(null);
+                setAlta(null);
+                setAltaAbierta(true);
+              }}
+            >
+              <Plus size={18} aria-hidden="true" />
+              Nueva cita
+            </button>
+          )}
+        </div>
+      </header>
+
+      {avisos}
+
       {flash && (
         <div className="edu-banner edu-alert--ok" role="status">
           <div>
@@ -551,30 +635,31 @@ export function EduAgendaScreen({
       )}
 
       <div className="edu-ag" ref={cajaRef}>
-        {/* ── Barra: el día, la vista y el zoom ── */}
+        {/* ── Barra de herramientas, en un renglón: el día, el rango, cómo
+             se pinta, el zoom y los filtros ── */}
         <div className="edu-ag__barra">
           <div className="edu-ag__nav">
             <button
               type="button"
-              className="edu-iconbtn"
+              className="edu-iconbtn edu-iconbtn--borde"
               aria-label={query.view === "semana" ? "Semana anterior" : "Día anterior"}
               onClick={() => ir({ dia: eduShiftDayISO(query.dayISO, query.view === "semana" ? -7 : -1) })}
             >
               <ChevronLeft size={18} />
             </button>
-            <span className="edu-ag__fecha">
-              {query.view === "semana"
-                ? `${eduFormatDayShort(days[0])} – ${eduFormatDayShort(days[days.length - 1])}`
-                : eduFormatDayLong(query.dayISO)}
-            </span>
             <button
               type="button"
-              className="edu-iconbtn"
+              className="edu-iconbtn edu-iconbtn--borde"
               aria-label={query.view === "semana" ? "Semana siguiente" : "Día siguiente"}
               onClick={() => ir({ dia: eduShiftDayISO(query.dayISO, query.view === "semana" ? 7 : 1) })}
             >
               <ChevronRight size={18} />
             </button>
+            <span className="edu-ag__fecha" aria-live="polite">
+              {query.view === "semana"
+                ? `${eduFormatDayShort(days[0])} – ${eduFormatDayShort(days[days.length - 1])}`
+                : eduFormatDayLong(query.dayISO)}
+            </span>
             {query.dayISO !== todayISO && (
               <button
                 type="button"
@@ -606,19 +691,22 @@ export function EduAgendaScreen({
               </button>
             </div>
 
+            {/* El segmentado dice lo que se está PINTANDO (`pintaLista`), no
+                solo lo que dice la URL: en una pantalla angosta la lista es
+                lo que sale cuando nadie ha pedido otra cosa. */}
             <div className="edu-seg" role="group" aria-label="Cómo se pinta">
               <button
                 type="button"
-                className={`edu-seg__btn ${!esLista ? "edu-seg__btn--on" : ""}`}
-                aria-pressed={!esLista}
+                className={`edu-seg__btn ${!pintaLista ? "edu-seg__btn--on" : ""}`}
+                aria-pressed={!pintaLista}
                 onClick={() => ir({ modo: "rejilla" })}
               >
                 Rejilla
               </button>
               <button
                 type="button"
-                className={`edu-seg__btn ${esLista ? "edu-seg__btn--on" : ""}`}
-                aria-pressed={esLista}
+                className={`edu-seg__btn ${pintaLista ? "edu-seg__btn--on" : ""}`}
+                aria-pressed={pintaLista}
                 onClick={() => ir({ modo: "lista" })}
               >
                 Lista
@@ -641,92 +729,45 @@ export function EduAgendaScreen({
                 ))}
               </div>
             )}
-          </div>
-        </div>
 
-        {/* ── Una sola fila: la leyenda (que ES el filtro), el contador del
-             periodo y el alta. Van juntos porque hablan de lo mismo — al
-             encender un chip, el contador de al lado cambia — y porque cada
-             fila de barra que se ahorra es alto que se lleva la rejilla. ── */}
-        <div className="edu-ag__pie">
-          <div className="edu-ag__leyenda" role="group" aria-label="Especialidades. Toca una para filtrar.">
-            {leyenda.length > 1 &&
-              leyenda.map((p) => {
-                const activa = query.programId === p.id;
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    className={`edu-ag__chip ${activa ? "edu-ag__chip--on" : ""} ${p.count === 0 ? "edu-ag__chip--vacio" : ""}`}
-                    style={{ "--edu-ag-color": p.color, "--edu-ag-tinta": p.ink } as React.CSSProperties}
-                    aria-pressed={activa}
-                    onClick={() => ir({ programa: activa ? "" : p.id })}
-                  >
-                    <span className="edu-ag__chip-punto" aria-hidden="true" />
-                    {p.name}
-                    <span className="edu-ag__chip-n">{p.count}</span>
-                  </button>
-                );
-              })}
-          </div>
-
-          {/* El contador y el alta viajan JUNTOS: si se envuelven por
-              separado, el botón se queda solo en un renglón para él. */}
-          <span className="edu-ag__pieaccion">
-            <span className="edu-count">
-              {navegando
-                ? "Cargando…"
-                : `${rows.length} ${rows.length === 1 ? "cita" : "citas"} ${
-                    query.view === "semana" ? "esta semana" : "este día"
-                  }${truncated ? ` (se muestran las primeras ${maxRows})` : ""}`}
-            </span>
-            {/* 🔴 H-19 · EL BOTÓN SE PINTA AUNQUE NO SE PUEDA ESCRIBIR, y no
-                es un no-op: quien abre la agenda con `agenda.view` tiene que
-                poder VER por qué un hueco está cerrado. Dentro, el alta va
-                bajo `canManageBloqueos` y el botón de retirar sale
-                deshabilitado CON motivo. */}
             <button
               type="button"
-              className="edu-btn edu-btn--ghost edu-btn--sm"
-              onClick={() => {
-                setFlash(null);
-                setBloqueosAbiertos(true);
-              }}
-              title="Festivos, puentes y sillones en mantenimiento del periodo que estás viendo."
+              className="edu-btn edu-btn--ghost edu-ag__filtrobtn"
+              aria-expanded={filtrosAbiertos}
+              aria-controls="edu-ag-filtros"
+              onClick={() => setFiltrosAbiertos((v) => !v)}
             >
-              <CalendarOff size={16} />
-              Bloqueos
-              {bloqueos.length > 0 ? ` (${bloqueos.length})` : ""}
+              <ListFilter size={16} aria-hidden="true" />
+              Filtros
+              {filtrosPuestos > 0 ? (
+                <span className="edu-ag__filtron">
+                  {filtrosPuestos}
+                  <span className="edu-sr-only"> {filtrosPuestos === 1 ? "puesto" : "puestos"}</span>
+                </span>
+              ) : null}
             </button>
-            {canManage && (
-              <button
-                type="button"
-                className="edu-btn edu-btn--primary edu-btn--sm"
-                onClick={() => {
-                  setFlash(null);
-                  setAlta(null);
-                  setAltaAbierta(true);
-                }}
-              >
-                <CalendarPlus size={16} />
-                Nueva cita
-              </button>
-            )}
-          </span>
+          </div>
         </div>
 
-        {/* ── Filtros ── */}
-        <details
-          className="edu-ag__filtrocaja"
-          open={filtrosAbiertos}
-          onToggle={(e) => setFiltrosAbiertos(e.currentTarget.open)}
-        >
-          <summary className="edu-ag__filtrosum">
-            <ListFilter size={15} aria-hidden="true" />
-            Filtros
-            {hayFiltros ? <span className="edu-ag__filtroson">activos</span> : null}
-          </summary>
-          <div className="edu-ag__filtros">
+        {/* ── Filtros: UNA barra, plegada hasta que se pide ── */}
+        <div id="edu-ag-filtros" className="edu-toolbar edu-ag__filtros" hidden={!filtrosAbiertos}>
+          <div className="edu-field edu-ag__buscador">
+            <label className="edu-field__label" htmlFor="edu-ag-q">
+              Paciente
+            </label>
+            <span className="edu-ag__buscabox">
+              <Search size={16} aria-hidden="true" />
+              <input
+                id="edu-ag-q"
+                className="edu-input edu-input--sm"
+                type="search"
+                placeholder="Nombre o folio"
+                value={busqueda}
+                onChange={(e) => setBusqueda(e.target.value)}
+              />
+            </span>
+          </div>
+
           {sede.showPicker && (
             <div className="edu-field">
               <span className="edu-field__label">Sede</span>
@@ -836,27 +877,10 @@ export function EduAgendaScreen({
             </select>
           </div>
 
-          <div className="edu-field edu-ag__buscador">
-            <label className="edu-field__label" htmlFor="edu-ag-q">
-              Paciente
-            </label>
-            <span className="edu-ag__buscabox">
-              <Search size={15} aria-hidden="true" />
-              <input
-                id="edu-ag-q"
-                className="edu-input edu-input--sm"
-                type="search"
-                placeholder="Nombre o folio"
-                value={busqueda}
-                onChange={(e) => setBusqueda(e.target.value)}
-              />
-            </span>
-          </div>
-
           {hayFiltros && (
             <button
               type="button"
-              className="edu-btn edu-btn--ghost edu-btn--sm"
+              className="edu-btn edu-btn--quiet edu-btn--sm"
               onClick={() =>
                 ir({
                   sillon: "",
@@ -869,15 +893,47 @@ export function EduAgendaScreen({
                 })
               }
             >
-              <X size={15} />
               Limpiar
             </button>
           )}
+        </div>
+
+        {/* ── La leyenda (que ES el filtro de especialidad) y el contador
+             del periodo. Van juntos porque hablan de lo mismo: al encender
+             una especialidad, el contador de al lado cambia. ── */}
+        <div className="edu-ag__pie">
+          <div className="edu-ag__leyenda" role="group" aria-label="Especialidades. Toca una para filtrar.">
+            {leyenda.length > 1 &&
+              leyenda.map((p) => {
+                const activa = query.programId === p.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className={`edu-ag__chip ${activa ? "edu-ag__chip--on" : ""} ${p.count === 0 ? "edu-ag__chip--vacio" : ""}`}
+                    style={{ "--edu-ag-color": p.color } as React.CSSProperties}
+                    aria-pressed={activa}
+                    onClick={() => ir({ programa: activa ? "" : p.id })}
+                  >
+                    <span className="edu-ag__chip-punto" aria-hidden="true" />
+                    {p.name}
+                    <span className="edu-ag__chip-n">{p.count}</span>
+                  </button>
+                );
+              })}
           </div>
-        </details>
+
+          <span className="edu-count edu-ag__cuenta" aria-live="polite">
+            {navegando
+              ? "Cargando…"
+              : `${rows.length} ${rows.length === 1 ? "cita" : "citas"} ${
+                  query.view === "semana" ? "esta semana" : "este día"
+                }${truncated ? ` (se muestran las primeras ${maxRows})` : ""}`}
+          </span>
+        </div>
 
         {/* ── Avisos de lo que la pantalla decidió por su cuenta ── */}
-        {listaForzada && (
+        {listaForzada && rejillaPedida && (
           <p className="edu-ag__aviso">
             <ListFilter size={14} aria-hidden="true" />
             {/* El texto va DENTRO de un span: el aviso es un contenedor flex

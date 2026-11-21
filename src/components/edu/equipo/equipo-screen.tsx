@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Copy, KeyRound, Pencil, Search, SlidersHorizontal, UserPlus, Users, X } from "lucide-react";
+import { Check, Copy, KeyRound, Search, UserPlus, Users } from "lucide-react";
 import { EduModal } from "@/components/edu/edu-modal";
 import { EduPersonaLink } from "@/components/edu/persona/persona-link";
 import { eduRequest } from "@/components/edu/edu-http";
@@ -69,13 +69,23 @@ export interface EduEquipoScreenProps {
    * El candado real está en el servidor: esto solo evita el callejón.
    */
   viewerRole: EduRole;
+  /**
+   * Diseño A · LA CABECERA LA PINTA ESTE COMPONENTE: «Dar de alta» es EL botón
+   * lleno de la pantalla y abre un modal (necesita estado), así que vive en
+   * la cabecera y no en un renglón debajo de los filtros. La entradilla la
+   * sigue decidiendo la página.
+   */
+  lead: React.ReactNode;
 }
 
+// UNIÓN: el rol es un DATO, no un estatus. Iba en azul / verde / gris / ámbar
+// (Caja salía en el tono de «aviso», junto al verde de «Con acceso»); la guía
+// reserva esos colores para estatus, así que va como etiqueta plana.
 const TAG_BY_ROLE: Record<EduRole, string> = {
-  DIRECCION: "edu-tag--info",
-  DOCENTE: "edu-tag--ok",
-  ALUMNO: "edu-tag--muted",
-  CAJA: "edu-tag--warn",
+  DIRECCION: "edu-tag--plana",
+  DOCENTE: "edu-tag--plana",
+  ALUMNO: "edu-tag--plana",
+  CAJA: "edu-tag--plana",
 };
 
 /**
@@ -175,7 +185,7 @@ function PanelCredenciales({
           {conPassword.length > 0 && (
             <BotonCopiar texto={eduTeamCredentialsText(resultados)} etiqueta="Copiar la tabla" />
           )}
-          <button type="button" className="edu-btn edu-btn--primary edu-btn--sm" onClick={onListo}>
+          <button type="button" className="edu-btn edu-btn--tonal edu-btn--sm" onClick={onListo}>
             Ya las copié
           </button>
         </div>
@@ -197,15 +207,15 @@ function PanelCredenciales({
           </div>
           {resultados.map((r, i) => (
             <div key={`${r.email}-${i}`} className={`edu-row ${r.ok ? "" : "edu-row--off"}`}>
-              <div className="edu-cell edu-cell--wide">
+              <div className="edu-cell edu-cell--l-pri">
                 <span className="edu-cell__label">Persona</span>
                 <span className="edu-cell__value edu-cell__value--strong">{r.name || "—"}</span>
               </div>
-              <div className="edu-cell">
+              <div className="edu-cell edu-cell--l-linea">
                 <span className="edu-cell__label">Correo</span>
                 <span className="edu-cell__value">{r.email}</span>
               </div>
-              <div className="edu-cell">
+              <div className="edu-cell edu-cell--l-linea">
                 <span className="edu-cell__label">Rol</span>
                 <span className="edu-cell__value">{r.role ? EDU_ROLE_LABELS[r.role] : "—"}</span>
               </div>
@@ -279,23 +289,16 @@ function SelectorSedes({
   return (
     <div className="edu-field">
       <span className="edu-field__label">{titulo}</span>
-      <div
-        style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 2 }}
-        role="group"
-        aria-label={titulo}
-      >
+      <div className="edu-acad-opciones" role="group" aria-label={titulo}>
         {sedes.map((c) => (
-          <label
-            key={c.id}
-            style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13.5 }}
-          >
+          <label key={c.id} className="edu-acad-opcion">
             <input
               type="checkbox"
               checked={marcadas.includes(c.id)}
               onChange={() => alternar(c.id)}
               disabled={disabled}
             />
-            <span style={{ overflowWrap: "anywhere" }}>{eduCampusLabel(c)}</span>
+            <span>{eduCampusLabel(c)}</span>
           </label>
         ))}
       </div>
@@ -307,10 +310,9 @@ function SelectorSedes({
       {!todas && (
         <button
           type="button"
-          className="edu-btn edu-btn--ghost edu-btn--sm"
+          className="edu-btn edu-btn--quiet edu-btn--sm edu-acad-suelto"
           onClick={() => onChange([])}
           disabled={disabled}
-          style={{ alignSelf: "flex-start", marginTop: 4 }}
         >
           Dejarle todas las sedes
         </button>
@@ -342,6 +344,7 @@ export function EduEquipoScreen({
   maxRows,
   filters,
   viewerRole,
+  lead,
 }: EduEquipoScreenProps) {
   const router = useRouter();
   const [navigating, startNav] = useTransition();
@@ -465,6 +468,27 @@ export function EduEquipoScreen({
 
   return (
     <>
+      <header className="edu-pagehead">
+        <div>
+          <h1 className="edu-page__title">Equipo</h1>
+          <p className="edu-page__lead">{lead}</p>
+        </div>
+        <div className="edu-pagehead__actions">
+          <button type="button" className="edu-btn edu-btn--ghost" onClick={() => setAlta("masiva")}>
+            <Users size={16} />
+            Alta masiva
+          </button>
+          <button
+            type="button"
+            className="edu-btn edu-btn--primary"
+            onClick={() => setAlta("individual")}
+          >
+            <UserPlus size={16} />
+            Dar de alta
+          </button>
+        </div>
+      </header>
+
       {credenciales && (
         <PanelCredenciales
           resultados={credenciales}
@@ -551,13 +575,12 @@ export function EduEquipoScreen({
         {hayFiltros && (
           <button
             type="button"
-            className="edu-btn edu-btn--ghost edu-btn--sm"
+            className="edu-btn edu-btn--quiet edu-btn--sm"
             onClick={() => {
               setQ("");
               startNav(() => router.replace("/instituto/equipo", { scroll: false }));
             }}
           >
-            <X size={15} />
             Limpiar
           </button>
         )}
@@ -569,24 +592,6 @@ export function EduEquipoScreen({
             ? "Buscando…"
             : `${rows.length} ${rows.length === 1 ? "cuenta" : "cuentas"}${truncated ? ` (se muestran las primeras ${maxRows})` : ""}`}
         </span>
-        <div className="edu-actions">
-          <button
-            type="button"
-            className="edu-btn edu-btn--ghost edu-btn--sm"
-            onClick={() => setAlta("masiva")}
-          >
-            <Users size={16} />
-            Alta masiva
-          </button>
-          <button
-            type="button"
-            className="edu-btn edu-btn--primary edu-btn--sm"
-            onClick={() => setAlta("individual")}
-          >
-            <UserPlus size={16} />
-            Dar de alta
-          </button>
-        </div>
       </div>
 
       {rows.length === 0 ? (
@@ -620,7 +625,7 @@ export function EduEquipoScreen({
 
             {rows.map((p) => (
               <div key={p.id} className={`edu-row ${p.isActive ? "" : "edu-row--off"}`}>
-                <div className="edu-cell edu-cell--wide">
+                <div className="edu-cell edu-cell--l-pri">
                   <span className="edu-cell__label">Persona</span>
                   <span className="edu-cell__value edu-cell__value--strong">
                     {p.role === "ALUMNO" ? (
@@ -646,12 +651,12 @@ export function EduEquipoScreen({
                   )}
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-linea">
                   <span className="edu-cell__label">Correo</span>
                   <span className="edu-cell__value">{p.email}</span>
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-linea">
                   <span className="edu-cell__label">Rol</span>
                   <span className={`edu-tag ${TAG_BY_ROLE[p.role]}`}>{EDU_ROLE_LABELS[p.role]}</span>
                   {/* P2-8: la fila DICE cuando alguien no usa el default del
@@ -662,7 +667,11 @@ export function EduEquipoScreen({
                   )}
                 </div>
 
-                <div className="edu-cell">
+                {/* Solo un estudiante tiene matrícula: en la lista del celular
+                    «No aplica» sobra, así que ahí se oculta (en tabla sigue). */}
+                <div
+                  className={`edu-cell ${p.role === "ALUMNO" ? "edu-cell--l-linea" : "edu-cell--l-oculta"}`}
+                >
                   <span className="edu-cell__label">Matrícula</span>
                   {p.role !== "ALUMNO" ? (
                     <span className="edu-cell__sub">No aplica</span>
@@ -673,14 +682,17 @@ export function EduEquipoScreen({
                   )}
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-etq">
                   <span className="edu-cell__label">Estado</span>
                   <span className={`edu-tag ${p.isActive ? "edu-tag--ok" : "edu-tag--muted"}`}>
                     {p.isActive ? "Con acceso" : "Dada de baja"}
                   </span>
                 </div>
 
-                <div className="edu-cell__actions">
+                <div className="edu-cell__actions edu-acad-acciones">
+                  {/* Diseño A: en una fila no hay botones con borde — lo que
+                      queda son acciones de texto («Editar», «Permisos») y,
+                      al final, la que cambia el acceso. */}
                   {/* H-04: corregir nombre, correo, teléfono y ROL. Hasta esta
                       ola no había ninguna forma: un correo mal tecleado dejaba
                       a esa persona fuera para siempre y su fila huérfana en
@@ -688,7 +700,7 @@ export function EduEquipoScreen({
                       contraseña. */}
                   <button
                     type="button"
-                    className="edu-btn edu-btn--ghost edu-btn--sm"
+                    className="edu-btn edu-btn--quiet edu-btn--sm"
                     onClick={() => {
                       setFlash(null);
                       setError(null);
@@ -700,7 +712,6 @@ export function EduEquipoScreen({
                       "Corrige su nombre, correo, teléfono o rol, y restablece su contraseña."
                     }
                   >
-                    <Pencil size={15} />
                     Editar
                   </button>
                   {/* P2-8: los permisos se editan por persona. Deshabilitado
@@ -709,7 +720,7 @@ export function EduEquipoScreen({
                       no se queda sin administrador por una casilla. */}
                   <button
                     type="button"
-                    className="edu-btn edu-btn--ghost edu-btn--sm"
+                    className="edu-btn edu-btn--quiet edu-btn--sm"
                     onClick={() => {
                       setFlash(null);
                       setError(null);
@@ -723,12 +734,11 @@ export function EduEquipoScreen({
                           "Qué puede ver y hacer esta cuenta, casilla por casilla.")
                     }
                   >
-                    <SlidersHorizontal size={15} />
                     Permisos
                   </button>
                   <button
                     type="button"
-                    className={`edu-btn edu-btn--sm ${p.isActive ? "edu-btn--ghost" : "edu-btn--primary"}`}
+                    className={`edu-btn edu-btn--sm ${p.isActive ? "edu-btn--danger" : "edu-btn--quiet"}`}
                     onClick={() => cambiarEstado(p)}
                     disabled={
                       busyId === p.id ||
@@ -1155,7 +1165,7 @@ function ModalPersona({
             <div className="edu-actions">
               <button
                 type="button"
-                className="edu-btn edu-btn--ghost edu-btn--sm"
+                className="edu-btn edu-btn--quiet edu-btn--sm"
                 onClick={() => setConfirmarReset(false)}
                 disabled={busy}
               >
@@ -1163,7 +1173,7 @@ function ModalPersona({
               </button>
               <button
                 type="button"
-                className="edu-btn edu-btn--primary edu-btn--sm"
+                className="edu-btn edu-btn--danger edu-btn--sm"
                 onClick={restablecer}
                 disabled={busy}
               >
@@ -1332,18 +1342,14 @@ function ModalPermisos({
         <fieldset className="edu-field" key={grupo.title}>
           <legend className="edu-field__label">{grupo.title}</legend>
           {grupo.keys.map((key) => (
-            <label
-              key={key}
-              style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "3px 0" }}
-            >
+            <label key={key} className="edu-acad-permiso">
               <input
                 type="checkbox"
                 checked={keys.has(key)}
                 onChange={() => alternar(key)}
                 disabled={busy}
-                style={{ marginTop: 3 }}
               />
-              <span style={{ minWidth: 0 }}>
+              <span>
                 <span className="edu-cell__value">{EDU_ALL_PERMISSIONS[key]}</span>{" "}
                 <span className="edu-cell__sub">
                   {key}

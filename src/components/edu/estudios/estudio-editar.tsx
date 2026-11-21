@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Pencil, Trash2 } from "lucide-react";
+import { Pencil } from "lucide-react";
 import { eduRequest } from "@/components/edu/edu-http";
 import { EduModal } from "@/components/edu/edu-modal";
 import {
@@ -75,11 +75,10 @@ export function EduEstudioEditar({
         </button>
         <button
           type="button"
-          className="edu-btn edu-btn--ghost edu-btn--sm"
+          className="edu-btn edu-btn--danger edu-btn--sm"
           disabled={!canUpload}
           onClick={() => setRetirar(true)}
         >
-          <Trash2 size={15} />
           Retirar
         </button>
       </div>

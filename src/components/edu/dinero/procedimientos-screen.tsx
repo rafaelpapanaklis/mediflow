@@ -138,28 +138,28 @@ export function EduProcedimientosScreen({
 
             {visibles.map((p) => (
               <div key={p.id} className={`edu-row ${p.isActive ? "" : "edu-row--off"}`}>
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-linea">
                   <span className="edu-cell__label">Clave</span>
                   <span className="edu-cell__value edu-cell__value--strong">{p.code}</span>
                 </div>
 
-                <div className="edu-cell edu-cell--wide">
+                <div className="edu-cell edu-cell--wide edu-cell--l-pri">
                   <span className="edu-cell__label">Procedimiento</span>
                   <span className="edu-cell__value edu-cell__value--strong">{p.name}</span>
                   {!p.isActive && <span className="edu-cell__sub">Dado de baja del catálogo</span>}
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-linea">
                   <span className="edu-cell__label">Categoría</span>
                   <span className="edu-cell__value">{p.category ?? "—"}</span>
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-linea">
                   <span className="edu-cell__label">Duración</span>
                   <span className="edu-cell__value">{p.durationMinutes} min</span>
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-etq">
                   <span className="edu-cell__label">Precios</span>
                   {p.pricedIn === 0 ? (
                     // Un procedimiento sin precio en NINGUNA lista no se
@@ -180,7 +180,7 @@ export function EduProcedimientosScreen({
                   {canManage && (
                     <button
                       type="button"
-                      className="edu-btn edu-btn--ghost edu-btn--sm"
+                      className="edu-btn edu-btn--quiet edu-btn--sm"
                       onClick={() => {
                         setFlash(null);
                         setEditar(p);

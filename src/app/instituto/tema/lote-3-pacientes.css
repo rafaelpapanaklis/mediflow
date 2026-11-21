@@ -1,0 +1,760 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   DISEÑO A · LOTE 3 PACIENTES
+   Pacientes (lista, ARCO) y la ficha del paciente: cabecera, pestañas, Resumen, Datos y Agenda.
+
+   Esta hoja es de UN lote y solo de ese lote: nadie más escribe aquí, y
+   este lote no escribe en ninguna otra (ni en edu-theme.css, que es la base
+   y está congelada). Se carga DESPUÉS de la base, así que una regla de aquí
+   con el mismo selector gana por orden: para cambiar cómo se ve una clase
+   de la pantalla se vuelve a declarar aquí, no se edita allá.
+
+   Clases de este lote (prefijo `edu-` + …):
+   pac-*, p-*, f, f-origen, filtro(s), ficha-completa, fichahero, fichahead, fichadato, fichakpi, fichaalertas, fichab-*, fichaform, fichacaso, historia, mini(s), acciones-ficha, acc-*, cancel, caso-alumno, caso-notas, caso-programa, cob-*, datos, form-acciones
+
+   Reglas (la guía completa es GUIA-DISENO-A.md):
+   · solo var(--edu-…): ni un hex, ni un rgba con números a mano;
+   · las piezas comunes (.edu-btn, .edu-tag, .edu-table, .edu-kpi…) NO se
+     redefinen: si a una le falta algo, se pide a la base;
+   · si la base trae la regla dentro de un @media/@container, aquí se
+     repiten también esas variantes: una regla suelta de esta hoja les gana
+     a todas.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* ═══════════════════════════════════════════════════════════════════════
+   1 · LA CABECERA DE LAS FICHAS — `.edu-fichahero`
+   La usan CUATRO pantallas (paciente, estudiante, docente y la bitácora de
+   evaluación) con el MISMO marcado; lo que cambia aquí cambia en las cuatro.
+
+   La estructura (no cambió, solo cómo se ve):
+
+     header.edu-fichahero
+       .edu-fichahero__main
+         .edu-fichahero__avatar            iniciales (no es una foto)
+         .edu-fichahero__info
+           .edu-fichahero__folio           «Folio P-0025» / «Matrícula …»
+           h1.edu-fichahero__name
+           .edu-fichahero__estado          una o varias .edu-tag
+         .edu-fichahero__datos             la línea de datos de contacto
+           .edu-fichadato                  icono + texto; si es <a>, enlace
+       .edu-fichahero__kpis                (opcional) rótulo chico + valor
+         .edu-fichakpi  [--alerta]
+           .edu-fichakpi__label · .edu-fichakpi__value
+       .edu-fichahero__chips               (opcional) .edu-tag de alertas y
+                                           .edu-fichaalertas__link al final
+
+   Cómo se lee, de arriba abajo: nombre + estatus · folio · contacto ·
+   (línea) · cifras en dos columnas (cuatro si cabe) · alertas.
+   Plana: sin píldoras, sin cajas dentro de la caja y sin aro en el avatar.
+
+   El contenedor sigue siendo `.edu-fichahero` (lo declara la base): NADA
+   con `position: fixed` va dentro; los modales son hermanos.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* El «volver» de encima de una ficha o de una pantalla hija: texto
+   discreto, pegado a lo que encabeza. El -8 px alinea su TEXTO con el
+   borde de la tarjeta (el botón de texto trae 8 px de relleno). */
+.edu-fichahero__volver {
+  margin: 0 0 -12px -8px;
+}
+
+.edu-fichahero {
+  padding: 18px 20px;
+}
+
+.edu-fichahero__main {
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas:
+    "avatar info"
+    "datos  datos";
+  /* Arriba y no centrado: en el teléfono el nombre ocupa dos renglones y
+     el avatar centrado quedaba flotando entre ellos. */
+  align-items: start;
+  gap: 12px 14px;
+  margin-top: 0;
+}
+
+.edu-fichahero__avatar {
+  width: 44px;
+  height: 44px;
+  background: var(--edu-gris-100);
+  color: var(--edu-text-2);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0;
+  box-shadow: none;
+}
+
+/* Nombre y estatus en el mismo renglón; el folio, debajo. El orden del
+   marcado es folio → nombre → estatus (así lo lee un lector de pantalla);
+   aquí solo se recoloca. */
+.edu-fichahero__info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 10px;
+}
+
+.edu-fichahero__name {
+  order: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 22px;
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -0.018em;
+}
+
+.edu-fichahero__estado {
+  order: 2;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 0;
+}
+
+.edu-fichahero__folio {
+  order: 3;
+  flex: 1 0 100%;
+  font-size: 13.5px;
+  font-weight: 400;
+  color: var(--edu-text-2);
+}
+
+.edu-fichahero__datos {
+  gap: 4px 18px;
+  justify-content: flex-start;
+}
+
+.edu-fichadato {
+  gap: 6px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-size: 13.5px;
+  font-weight: 400;
+  color: var(--edu-text-2);
+}
+
+.edu-fichadato svg {
+  width: 15px;
+  height: 15px;
+  color: var(--edu-text-3);
+}
+
+/* El teléfono y el correo son enlaces: índigo, como todo enlace. */
+a.edu-fichadato {
+  border: 0;
+  border-radius: 4px;
+  color: var(--edu-700);
+  font-weight: 500;
+}
+
+a.edu-fichadato:hover {
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+a.edu-fichadato:focus-visible {
+  outline: 2px solid var(--edu-600);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+/* En pantalla táctil el teléfono es un objetivo de dedo entero. */
+@media (pointer: coarse) {
+  .edu-shell .edu-main a.edu-fichadato {
+    min-height: 44px;
+  }
+}
+
+/* Las cifras: rótulo chico + valor, en DOS columnas (cuatro si cabe). Sin
+   caja: la tarjeta ya es la cabecera. */
+.edu-fichahero__kpis {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 20px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--edu-line);
+}
+
+.edu-fichakpi {
+  flex: none;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+/* «No tiene próxima cita» / «tiene saldo»: un FILO ámbar a la izquierda,
+   no la celda entera pintada. */
+.edu-fichakpi--alerta {
+  padding-left: 10px;
+  border: 0;
+  border-left: 2px solid var(--edu-warn-dot);
+  background: none;
+}
+
+.edu-fichakpi__label {
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--edu-text-3);
+}
+
+.edu-fichakpi__value {
+  margin-top: 1px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.edu-fichahero__chips {
+  gap: 6px;
+  margin-top: 14px;
+}
+
+/* «Antecedentes» y «Cuestionario v2», al final de las alertas: enlaces de
+   texto, no píldoras punteadas. */
+.edu-fichaalertas__link {
+  min-height: 24px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--edu-700);
+}
+
+.edu-fichaalertas__link:hover {
+  border: 0;
+  background: none;
+  color: var(--edu-700);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.edu-fichahero__chips > .edu-tag + .edu-fichaalertas__link {
+  margin-left: 6px;
+}
+
+/* LA FORMA ANCHA: la base la pedía a 620 px de CABECERA con los datos a la
+   derecha del nombre. En el diseño A los datos van DEBAJO del nombre,
+   alineados con él, y las cifras se reparten en las columnas que quepan. */
+@container edu-fichahero (min-width: 620px) {
+  .edu-fichahero__main {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      "avatar info"
+      ".      datos";
+    align-items: center;
+    gap: 6px 16px;
+  }
+
+  .edu-fichahero__datos {
+    justify-content: flex-start;
+  }
+
+  .edu-fichahero__avatar {
+    width: 52px;
+    height: 52px;
+    font-size: 17px;
+  }
+
+  .edu-fichahero__name {
+    font-size: 24px;
+  }
+
+  .edu-fichahero__kpis {
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 12px 28px;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   2 · LAS ACCIONES DE LA FICHA — `.edu-acciones-ficha`
+   Dos filas, en este orden: las del día (UN botón lleno, «Agendar cita»,
+   y lo demás con borde o en texto) y, solo para dirección, la fila ARCO
+   (`--arco`), que es texto discreto.
+   ═══════════════════════════════════════════════════════════════════════ */
+.edu-acciones-ficha {
+  align-items: center;
+  gap: 8px;
+  margin: -6px 0 0;
+}
+
+.edu-acciones-ficha--arco {
+  gap: 0 6px;
+  /* -8: el texto del primer botón se alinea con el borde de la fila de
+     arriba (el botón de texto trae 8 px de relleno); -16: pegada a ella,
+     que es de quien cuelga. */
+  margin: -16px 0 0 -8px;
+}
+
+/* Un botón de TEXTO no se estira: en el teléfono la base hace crecer a
+   todo `.edu-btn--sm` (pensado para los que llevan borde) y cuatro
+   palabras sueltas quedaban repartidas por el ancho. */
+.edu-acciones-ficha--arco > .edu-btn {
+  flex: 0 0 auto;
+  /* El mismo relleno para el discreto (8) y el rojo (11): si no, en el
+     teléfono —uno por renglón— sus textos no arrancan en la misma línea. */
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+@media (max-width: 719.98px) {
+  /* En el teléfono: el lleno entero arriba y los demás de dos en dos. */
+  .edu-acciones-ficha:not(.edu-acciones-ficha--arco) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .edu-acciones-ficha:not(.edu-acciones-ficha--arco) > .edu-btn--primary,
+  .edu-acciones-ficha:not(.edu-acciones-ficha--arco) > .edu-btn--tonal {
+    grid-column: 1 / -1;
+  }
+
+  /* «Imprimir resumen» es texto: va en su renglón, a la izquierda, entero
+     (en media columna se partía en dos líneas a 360 px). */
+  .edu-acciones-ficha:not(.edu-acciones-ficha--arco) > .edu-btn--quiet {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+
+  .edu-acciones-ficha--arco {
+    margin-top: -14px;
+  }
+}
+
+/* Botonera de un formulario en línea (sin modal). */
+.edu-form-acciones {
+  gap: 8px;
+  margin-top: 6px;
+}
+
+@media (max-width: 719.98px) {
+  .edu-form-acciones > .edu-btn {
+    flex: 1 1 auto;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   3 · RESUMEN DE LA FICHA — casos, historia y miniaturas
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* Los casos abiertos: UNA caja, un renglón por caso. (También es un <ul>
+   en la ficha rápida de la lista: por eso se le quitan viñetas y sangría.) */
+.edu-fichacaso {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: var(--edu-surface);
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+}
+
+.edu-fichacaso__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 12px 16px;
+}
+
+.edu-fichacaso__item + .edu-fichacaso__item {
+  border-top: 1px solid var(--edu-line);
+}
+
+.edu-fichacaso__cuerpo {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.edu-fichacaso__titulo {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--edu-text-1);
+  overflow-wrap: anywhere;
+}
+
+.edu-fichacaso__meta {
+  margin: 1px 0 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--edu-text-2);
+  overflow-wrap: anywhere;
+}
+
+.edu-fichacaso__tags {
+  gap: 6px;
+  justify-content: flex-start;
+}
+
+/* La historia reciente: la misma caja con renglones. El punto es GRIS para
+   todos: de qué clase es cada entrada lo dice su texto («· Nota clínica»),
+   y el color se guarda para el estatus. */
+.edu-historia {
+  background: var(--edu-surface);
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+}
+
+.edu-historia__item {
+  gap: 12px;
+  padding: 12px 16px;
+}
+
+.edu-historia__punto,
+.edu-historia__punto--nota,
+.edu-historia__punto--estudio,
+.edu-historia__punto--consentimiento,
+.edu-historia__punto--receta {
+  width: 7px;
+  height: 7px;
+  margin-top: 7px;
+  background: var(--edu-gris-300);
+}
+
+.edu-historia__titulo {
+  font-size: 14.5px;
+  font-weight: 550;
+}
+
+.edu-historia__meta {
+  font-size: 13px;
+  color: var(--edu-text-3);
+}
+
+/* Las miniaturas de estudios. */
+.edu-minis {
+  gap: 12px;
+}
+
+@media (min-width: 640px) {
+  .edu-minis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.edu-mini:hover {
+  border-color: var(--edu-line-strong);
+}
+
+.edu-mini__img,
+.edu-mini__tipo {
+  height: 104px;
+}
+
+.edu-mini__tipo {
+  font-size: 13px;
+  font-weight: 550;
+  letter-spacing: 0;
+  color: var(--edu-text-3);
+}
+
+.edu-mini__pie {
+  gap: 1px;
+  padding: 10px 12px;
+}
+
+.edu-mini__nombre {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.edu-mini__meta {
+  font-size: 12.5px;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   4 · AGENDA DE LA FICHA — `.edu-pac-citas` / `.edu-pac-cita`
+   Una lista (UNA caja con renglones) y no una tarjeta por cita.
+   ═══════════════════════════════════════════════════════════════════════ */
+.edu-pac-citas {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: var(--edu-surface);
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+}
+
+.edu-pac-cita {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  padding: 12px 16px;
+}
+
+.edu-pac-cita + .edu-pac-cita {
+  border-top: 1px solid var(--edu-line);
+}
+
+.edu-pac-cita__cab {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.edu-pac-cita__cuando {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--edu-text-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.edu-pac-cita__meta,
+.edu-pac-cita__quien {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--edu-text-2);
+  overflow-wrap: anywhere;
+}
+
+.edu-pac-cita__quien {
+  color: var(--edu-text-3);
+}
+
+/* «Cancelar cita» es texto: se alinea con el texto de la cita (el botón
+   trae 11 px de relleno). */
+.edu-pac-cita__acciones {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 2px 0 -4px -11px;
+}
+
+.edu-pac-cita__acciones > .edu-btn {
+  flex: 0 0 auto;
+}
+
+.edu-pac-cita__acciones > .edu-note {
+  margin-left: 11px;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   5 · DATOS DE LA FICHA — los grupos del formulario
+   (La base los traía en rem; aquí todo va en px, como manda el vertical.)
+   ═══════════════════════════════════════════════════════════════════════ */
+/* Cada bloque de la pestaña Datos (antecedentes, datos del paciente, origen
+   y datos fiscales) es UNA tarjeta: un formulario de 31 campos suelto sobre
+   el fondo gris no tiene dónde empezar ni dónde acabar. Va junto a
+   `.edu-section`, que sigue poniendo el título y el espaciado. */
+.edu-datos {
+  padding: 18px 20px 20px;
+  background: var(--edu-surface);
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+}
+
+@media (max-width: 719.98px) {
+  .edu-datos {
+    padding: 16px 14px 18px;
+  }
+}
+
+/* El botón del encabezado de una tarjeta («Editar» los antecedentes) mide
+   lo suyo: en el teléfono la base lo estiraba junto al título. */
+.edu-datos > .edu-section__head > .edu-btn {
+  flex: 0 0 auto;
+}
+
+/* Rótulo + valor de las pantallas de pacientes. Se pone JUNTO a `.edu-kv`
+   (la pieza común no se toca): en UNA columna los pares quedaban pegados
+   («Penicilina, Látex» encima de «Padecimientos crónicos»), porque aquí
+   cada par va envuelto en su <div>. `--2` = dos columnas también en el
+   teléfono (la ficha rápida). */
+.edu-pac-kv {
+  row-gap: 10px;
+}
+
+.edu-pac-kv--2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.edu-fichab-grupo {
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid var(--edu-line);
+}
+
+.edu-fichab-grupo:first-of-type {
+  margin-top: 4px;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.edu-fichab-grupo__title {
+  margin: 0 0 2px;
+  font-size: 14.5px;
+  font-weight: 650;
+  letter-spacing: 0;
+  color: var(--edu-text-1);
+}
+
+.edu-fichab-grupo__lead {
+  margin: 0 0 12px;
+  max-width: 78ch;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--edu-text-3);
+}
+
+/* Los campos de un grupo que van uno debajo del otro (sin rejilla) se
+   separan: la nota de un campo quedaba pegada al rótulo del siguiente. */
+.edu-fichab-grupo > :is(.edu-field, .edu-formgrid, .edu-alert) + :is(.edu-field, .edu-formgrid, .edu-alert) {
+  margin-top: 12px;
+}
+
+.edu-fichab-grupo__title + :is(.edu-field, .edu-formgrid) {
+  margin-top: 10px;
+}
+
+/* Un botón que acompaña a un campo («Lo acepta hoy», junto a la fecha):
+   mide lo suyo, no el ancho de la columna. */
+.edu-fichaform__accion {
+  align-items: flex-start;
+}
+
+@media (max-width: 719.98px) {
+  .edu-fichaform__accion {
+    align-items: stretch;
+  }
+
+  .edu-fichaform__accion > .edu-field__label {
+    display: none;
+  }
+}
+
+.edu-fichab-rastro {
+  margin: 0;
+  font-size: 13px;
+  color: var(--edu-text-3);
+}
+
+.edu-fichaform__motivo {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--edu-text-3);
+}
+
+/* Junto a un botón («No has cambiado nada todavía») va centrado con él. */
+.edu-actions > .edu-fichaform__motivo {
+  align-self: center;
+  margin: 0;
+}
+
+.edu-fichaform__motivo--alto {
+  color: var(--edu-warn);
+  font-weight: 550;
+}
+
+/* El aviso del teléfono que no sirve para WhatsApp: una etiqueta de aviso
+   (6 de radio), no una píldora. */
+.edu-fichaform__chip {
+  gap: 6px;
+  margin-top: 6px;
+  min-height: 24px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: var(--edu-radius-tag);
+  background: var(--edu-warn-soft);
+  color: var(--edu-warn);
+  font-size: 12.5px;
+  font-weight: 550;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   6 · FICHAS FUERA DE LA LISTA — el filtro por tipo
+   Son ENLACES (la pantalla no lleva JavaScript) con la pinta del
+   segmentado común: pista gris y la opción activa en blanco.
+   ═══════════════════════════════════════════════════════════════════════ */
+.edu-filtros {
+  align-self: flex-start;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--edu-gris-100);
+}
+
+.edu-filtro {
+  justify-content: center;
+  min-height: calc(var(--edu-control-h) - 6px);
+  padding: 0 13px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--edu-text-2);
+  font-size: 13.5px;
+  font-weight: 550;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.edu-filtro:hover {
+  color: var(--edu-text-1);
+}
+
+.edu-filtro--on {
+  border: 0;
+  background: var(--edu-surface);
+  color: var(--edu-text-1);
+  font-weight: 600;
+  box-shadow: var(--edu-shadow-pill);
+}
+
+.edu-filtro__n {
+  font-size: 12.5px;
+  font-weight: 500;
+  opacity: 1;
+  color: var(--edu-text-3);
+}
+
+@media (max-width: 719.98px) {
+  /* Cuatro opciones no caben en un renglón de teléfono: de dos en dos. */
+  .edu-filtros {
+    align-self: stretch;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .edu-filtro {
+    min-height: var(--edu-control-h);
+    font-size: 14.5px;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   7 · LAS ACCIONES DE FILA DE LAS LISTAS DE PACIENTES — `.edu-pac-acciones`
+   Se pone JUNTO a `.edu-cell__actions` (la pieza común no se toca). Las
+   acciones de fila son texto; en la forma LISTA (teléfono) van juntas a la
+   izquierda, alineadas con el texto del renglón, en vez de repartidas por
+   el ancho.
+   ═══════════════════════════════════════════════════════════════════════ */
+.edu-pac-acciones {
+  gap: 0 10px;
+  margin: -2px 0 -6px -8px;
+}
+
+.edu-pac-acciones > .edu-btn {
+  flex: 0 0 auto;
+}
+
+/* En la forma TABLA de Pacientes (842 px de lista, el umbral de la base)
+   la celda vuelve a su sitio: a la derecha y sin sangría. */
+@container edu-tabla (min-width: 842px) {
+  .edu-table--pacientes .edu-pac-acciones {
+    gap: 0 4px;
+    margin: 0;
+  }
+}

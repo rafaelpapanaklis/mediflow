@@ -101,14 +101,16 @@ export default async function InstitutoSillonesPage() {
           entera de que el sillón 7 está descompuesto. */}
       <section className="edu-section">
         <div className="edu-section__head">
-          <h2 className="edu-section__title">Bloqueos de agenda</h2>
+          <div>
+            <h2 className="edu-section__title">Bloqueos de agenda</h2>
+            <p className="edu-section__lead">
+              Los días y las horas en que NO se puede agendar: un festivo, un puente, o el sillón que
+              se descompuso. La rejilla de la agenda los pinta y agendar ahí rebota con el motivo que
+              escribas. <strong>No cancela las citas que ya estaban</strong>: ésas se reagendan a
+              mano, con su aviso al paciente.
+            </p>
+          </div>
         </div>
-        <p className="edu-page__lead">
-          Los días y las horas en que NO se puede agendar: un festivo, un puente, o el sillón que se
-          descompuso. La rejilla de la agenda los pinta y agendar ahí rebota con el motivo que
-          escribas. <strong>No cancela las citas que ya estaban</strong>: ésas se reagendan a mano,
-          con su aviso al paciente.
-        </p>
         <EduBloqueosPanel
           bloqueos={bloqueos}
           campuses={misSedes.map((s) => ({ id: s.id, name: s.name }))}
@@ -121,6 +123,7 @@ export default async function InstitutoSillonesPage() {
           canManage={canManage}
           timezone={sede.timezone}
           periodoLabel="del último mes y el próximo año"
+          secundario
         />
       </section>
     </div>

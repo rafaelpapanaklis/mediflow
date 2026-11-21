@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Settings2 } from "lucide-react";
+import { AlertTriangle } from "lucide-react";
 import { EduModal } from "@/components/edu/edu-modal";
 import { eduRequest } from "@/components/edu/edu-http";
 import { EduPersonaLink } from "@/components/edu/persona/persona-link";
@@ -134,7 +134,7 @@ export function EduIaScreen({
   const { cupo } = panel;
 
   return (
-    <div className="edu-stack">
+    <div className="edu-stack edu-ia-pantalla">
       {/* ── 1. El cupo del mes ───────────────────────────────────────── */}
       {!cupo ? (
         <div className="edu-empty">
@@ -168,7 +168,7 @@ export function EduIaScreen({
           </div>
         </div>
 
-        <div className="edu-stack edu-stack--tight">
+        <div className="edu-ia-funciones">
           {panel.estados.map((e) => (
             <FuncionCard key={e.feature} estado={e} />
           ))}
@@ -193,16 +193,14 @@ export function EduIaScreen({
           ) : (
             <div className="edu-listas">
               {panel.porFuncion.map((f) => (
-                <div key={f.feature} className="edu-lista">
-                  <div className="edu-lista__head">
-                    <div>
-                      <span className="edu-lista__name">{f.featureLabel}</span>
-                      <span className="edu-lista__sub">
-                        {f.usos} {f.usos === 1 ? "uso" : "usos"} · {f.unidadesLabel}
-                      </span>
-                    </div>
-                    <span className="edu-req__num">{f.costLabel}</span>
+                <div key={f.feature} className="edu-lista edu-ia-gasto">
+                  <div className="edu-ia-gasto__head">
+                    <span className="edu-ia-gasto__name">{f.featureLabel}</span>
+                    <span className="edu-ia-gasto__num">{f.costLabel}</span>
                   </div>
+                  <p className="edu-ia-gasto__sub">
+                    {f.usos} {f.usos === 1 ? "uso" : "usos"} · {f.unidadesLabel}
+                  </p>
                   <div className="edu-progreso" aria-hidden>
                     <span className="edu-progreso__bar" style={{ width: `${f.porcentaje}%` }} />
                   </div>
@@ -243,8 +241,8 @@ export function EduIaScreen({
                 <div className="edu-rowhead" aria-hidden="true">
                   <span>Persona</span>
                   <span>Rol</span>
-                  <span>Usos</span>
-                  <span>Gasto</span>
+                  <span className="edu-rowhead__num">Usos</span>
+                  <span className="edu-rowhead__num">Gasto</span>
                   <span>Parte del mes</span>
                 </div>
                 {panel.porPersona.map((p) => (
@@ -270,15 +268,15 @@ export function EduIaScreen({
                         {EDU_ROLE_LABELS[p.userRole as EduRole] ?? p.userRole}
                       </span>
                     </div>
-                    <div className="edu-cell">
+                    <div className="edu-cell edu-cell--num">
                       <span className="edu-cell__label">Usos</span>
                       <span className="edu-cell__value">{p.usos}</span>
                     </div>
-                    <div className="edu-cell">
+                    <div className="edu-cell edu-cell--num">
                       <span className="edu-cell__label">Gasto</span>
                       <span className="edu-cell__value edu-cell__value--strong">{p.costLabel}</span>
                     </div>
-                    <div className="edu-cell">
+                    <div className="edu-cell edu-ia-parte">
                       <span className="edu-cell__label">Parte del mes</span>
                       <div className="edu-progreso" aria-hidden>
                         <span className="edu-progreso__bar" style={{ width: `${p.porcentaje}%` }} />
@@ -412,7 +410,7 @@ export function EduIaScreen({
                 </div>
                 {cupoHistorial.map((c) => (
                   <div key={c.id} className="edu-row">
-                    <div className="edu-cell">
+                    <div className="edu-cell edu-cell--num">
                       <span className="edu-cell__label">Cuándo</span>
                       <span className="edu-cell__value">
                         {new Intl.DateTimeFormat("es-MX", {
@@ -427,7 +425,9 @@ export function EduIaScreen({
                     </div>
                     <div className="edu-cell">
                       <span className="edu-cell__label">Quién</span>
-                      <span className="edu-cell__value">{c.changedByName}</span>
+                      <span className="edu-cell__value edu-cell__value--strong">
+                        {c.changedByName}
+                      </span>
                     </div>
                     <div className="edu-cell edu-cell--wide">
                       <span className="edu-cell__label">Qué cambió</span>
@@ -469,12 +469,12 @@ export function EduIaScreen({
                 <span>Quién</span>
                 <span>Función</span>
                 <span>Sobre qué</span>
-                <span>Consumo</span>
-                <span>Costo</span>
+                <span className="edu-rowhead__num">Consumo</span>
+                <span className="edu-rowhead__num">Costo</span>
               </div>
               {panel.usos.map((u) => (
                 <div key={u.id} className="edu-row">
-                  <div className="edu-cell">
+                  <div className="edu-cell edu-cell--num edu-ia-cuando">
                     <span className="edu-cell__label">Cuándo</span>
                     <span className="edu-cell__value">{u.createdLabel}</span>
                   </div>
@@ -496,7 +496,7 @@ export function EduIaScreen({
                     <span className="edu-cell__label">Sobre qué</span>
                     <span className="edu-cell__value">{u.targetLabel ?? "—"}</span>
                   </div>
-                  <div className="edu-cell">
+                  <div className="edu-cell edu-cell--num">
                     <span className="edu-cell__label">Consumo</span>
                     <span className="edu-cell__value">
                       {u.unit === "TOKEN"
@@ -504,9 +504,9 @@ export function EduIaScreen({
                         : `${u.inputUnits} s`}
                     </span>
                   </div>
-                  <div className="edu-cell">
+                  <div className="edu-cell edu-cell--num">
                     <span className="edu-cell__label">Costo</span>
-                    <span className="edu-cell__value">{u.costLabel}</span>
+                    <span className="edu-cell__value edu-cell__value--strong">{u.costLabel}</span>
                     {u.isEstimated && (
                       <span className="edu-cell__sub">
                         Estimado: el proveedor no dijo cuánto consumió
@@ -554,13 +554,20 @@ function CupoCard({
   const agotado = restante <= 0;
 
   return (
-    <section className={`edu-req ${agotado ? "" : "edu-req--ok"}`}>
-      <div className="edu-req__head">
+    <section className={`edu-req edu-ia-cupo ${agotado ? "edu-ia-cupo--agotado" : ""}`}>
+      <div className="edu-req__head edu-ia-cupo__head">
         <span className="edu-req__name">Cupo de {cupo.periodoLabel}</span>
-        <span className="edu-req__num">
-          {eduIaUsdLabel(cupo.consumidoUsdMicros)} de {eduIaUsdLabel(techo)}
-        </span>
+        {puedeEditar && (
+          <button type="button" className="edu-btn edu-btn--ghost edu-btn--sm" onClick={onEditar}>
+            Configurar
+          </button>
+        )}
       </div>
+
+      <p className="edu-ia-cupo__num">
+        {eduIaUsdLabel(cupo.consumidoUsdMicros)}{" "}
+        <span className="edu-ia-cupo__de">de {eduIaUsdLabel(techo)}</span>
+      </p>
 
       {/* La barra, con la MARCA de lo que incluye el contrato cuando hay
           excedente permitido: sin ella, media barra no dice si lo gastado
@@ -590,7 +597,7 @@ function CupoCard({
         )}
       </p>
 
-      <div className="edu-kv">
+      <div className="edu-kv edu-ia-kv">
         <span className="edu-kv__k">Incluye el contrato</span>
         <span className="edu-kv__v">
           {eduIaUsdLabel(eduIaIncluidoUsdMicros(cupo))} al mes · vigente hasta {contratoHasta}
@@ -627,15 +634,6 @@ function CupoCard({
           </>
         )}
       </div>
-
-      {puedeEditar && (
-        <div className="edu-actions">
-          <button type="button" className="edu-btn edu-btn--ghost edu-btn--sm" onClick={onEditar}>
-            <Settings2 size={15} />
-            Configurar
-          </button>
-        </div>
-      )}
     </section>
   );
 }
@@ -646,19 +644,17 @@ function CupoCard({
 
 function FuncionCard({ estado }: { estado: EduIaEstado }) {
   return (
-    <article className={`edu-ia__card ${estado.disponible ? "" : "edu-lista--off"}`}>
-      <div className="edu-lista__head">
-        <div>
-          <span className="edu-lista__name">
-            {estado.feature === "DICTADO" ? "Dictado por voz" : "Análisis radiográfico con IA"}
-          </span>
-          <span className="edu-lista__sub">{EDU_AI_FEATURE_DESCRIPTIONS[estado.feature]}</span>
-        </div>
+    <article className={`edu-ia-funcion ${estado.disponible ? "" : "edu-ia-funcion--off"}`}>
+      <div className="edu-ia-funcion__head">
+        <span className="edu-ia-funcion__name">
+          {estado.feature === "DICTADO" ? "Dictado por voz" : "Análisis radiográfico con IA"}
+        </span>
         <span className={`edu-tag ${TAG_BY_MOTIVO[estado.motivo] ?? "edu-tag--muted"}`}>
           {estado.disponible ? "Disponible" : "Apagada"}
         </span>
       </div>
-      <p className="edu-req__detail">
+      <p className="edu-ia-funcion__sub">{EDU_AI_FEATURE_DESCRIPTIONS[estado.feature]}</p>
+      <p className="edu-ia-funcion__detail">
         <strong>{estado.titulo}.</strong> {estado.detalle}
       </p>
     </article>
@@ -818,7 +814,7 @@ function EditarCupo({ cupo, onClose }: { cupo: EduIaCupo; onClose: () => void })
         </span>
       </div>
 
-      <p className="edu-note">
+      <p className="edu-note edu-ia-nota">
         <AlertTriangle size={14} aria-hidden /> Quede quien quede en el formulario, el servidor
         vuelve a comprobar las tres reglas: no se puede tocar lo incluido, permitir excedente exige
         tope, y el tope tiene que ser mayor que lo incluido.

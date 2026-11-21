@@ -24,8 +24,8 @@ function renglon(cumple: boolean): React.CSSProperties {
     display: "flex",
     alignItems: "center",
     gap: 6,
-    fontSize: 12.5,
-    color: cumple ? "#14612f" : "var(--edu-text-3)",
+    fontSize: 13,
+    color: cumple ? "var(--edu-ok)" : "var(--edu-text-3)",
     fontWeight: cumple ? 600 : 400,
   };
 }
@@ -197,7 +197,7 @@ export function EduCambiarContrasenaForm({
             <li style={renglon(regla.largoOk)}>
               {marca(regla.largoOk)} {EDU_PASSWORD_MIN} caracteres o más
             </li>
-            <li style={{ fontSize: 12, color: "var(--edu-text-3)", marginTop: 2 }}>
+            <li style={{ fontSize: 13, color: "var(--edu-text-3)", marginTop: 2 }}>
               Y una de estas tres:
             </li>
             {regla.alternativas.map((a) => (

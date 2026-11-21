@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { Armchair, Building2, Plus, Users } from "lucide-react";
+import { Armchair, Users } from "lucide-react";
 import { EduModal } from "@/components/edu/edu-modal";
 import { eduRequest } from "@/components/edu/edu-http";
 import { EDU_ROLE_LABELS } from "@/lib/edu/types";
@@ -39,9 +39,18 @@ export interface EduSedesScreenProps {
   canManage: boolean;
   /** Zona del instituto: el default de una sede nueva. */
   institutionTimezone: string;
+  /** El título y la frase de la página (los decide el servidor). Van aquí
+   *  dentro porque el botón lleno de la cabecera abre un modal de esta
+   *  pantalla. */
+  head: ReactNode;
 }
 
-export function EduSedesScreen({ rows, canManage, institutionTimezone }: EduSedesScreenProps) {
+export function EduSedesScreen({
+  rows,
+  canManage,
+  institutionTimezone,
+  head,
+}: EduSedesScreenProps) {
   const router = useRouter();
   const [, startNav] = useTransition();
   const [alta, setAlta] = useState(false);
@@ -56,6 +65,24 @@ export function EduSedesScreen({ rows, canManage, institutionTimezone }: EduSede
 
   return (
     <>
+      <header className="edu-pagehead">
+        {head}
+        {canManage && (
+          <div className="edu-pagehead__actions">
+            <button
+              type="button"
+              className="edu-btn edu-btn--primary"
+              onClick={() => {
+                setFlash(null);
+                setAlta(true);
+              }}
+            >
+              Nueva sede
+            </button>
+          </div>
+        )}
+      </header>
+
       {flash && (
         <div className="edu-banner edu-alert--ok" role="status">
           <div>
@@ -68,19 +95,6 @@ export function EduSedesScreen({ rows, canManage, institutionTimezone }: EduSede
         <span className="edu-count">
           {rows.length} {rows.length === 1 ? "sede" : "sedes"}
         </span>
-        {canManage && (
-          <button
-            type="button"
-            className="edu-btn edu-btn--primary edu-btn--sm"
-            onClick={() => {
-              setFlash(null);
-              setAlta(true);
-            }}
-          >
-            <Plus size={16} />
-            Nueva sede
-          </button>
-        )}
       </div>
 
       {rows.length === 0 ? (
@@ -97,10 +111,9 @@ export function EduSedesScreen({ rows, canManage, institutionTimezone }: EduSede
           {rows.map((s) => (
             <article key={s.id} className={`edu-sede ${s.isActive ? "" : "edu-sede--off"}`}>
               <div className="edu-sede__head">
-                <Building2 size={18} aria-hidden="true" />
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <h2 className="edu-sede__name">{s.name}</h2>
+                <div className="edu-sede__titulo">
                   <span className="edu-sede__code">{s.code}</span>
+                  <h2 className="edu-sede__name">{s.name}</h2>
                 </div>
                 {!s.isActive && <span className="edu-tag edu-tag--muted">Cerrada</span>}
               </div>
@@ -134,10 +147,10 @@ export function EduSedesScreen({ rows, canManage, institutionTimezone }: EduSede
               </div>
 
               {canManage && (
-                <div className="edu-actions">
+                <div className="edu-sede__acciones">
                   <button
                     type="button"
-                    className="edu-btn edu-btn--ghost edu-btn--sm"
+                    className="edu-btn edu-btn--quiet edu-btn--sm"
                     onClick={() => {
                       setFlash(null);
                       setEditando(s);
@@ -147,13 +160,12 @@ export function EduSedesScreen({ rows, canManage, institutionTimezone }: EduSede
                   </button>
                   <button
                     type="button"
-                    className="edu-btn edu-btn--ghost edu-btn--sm"
+                    className="edu-btn edu-btn--quiet edu-btn--sm"
                     onClick={() => {
                       setFlash(null);
                       setAcceso(s);
                     }}
                   >
-                    <Users size={15} />
                     Quién entra
                   </button>
                 </div>
@@ -442,7 +454,7 @@ function FormularioSede({
       </div>
 
       {sede && (
-        <div className="edu-section">
+        <div className="edu-section edu-sede-cierre">
           <p className="edu-note">
             {sede.isActive
               ? `Cerrar esta sede NO cancela sus citas ni mueve sus sillones: deja de ofrecerse al agendar y sale del selector. ${
@@ -467,7 +479,6 @@ function FormularioSede({
               onClick={cambiarEstado}
               disabled={busy}
             >
-              <Building2 size={15} />
               {sede.isActive ? "Cerrar sede" : "Reabrir sede"}
             </button>
           </div>
@@ -616,7 +627,7 @@ function AccesoSede({
               </div>
               <button
                 type="button"
-                className={`edu-btn edu-btn--sm ${p.allowed ? "edu-btn--primary" : "edu-btn--ghost"}`}
+                className={`edu-btn edu-btn--sm edu-acceso__btn ${p.allowed ? "edu-btn--tonal" : "edu-btn--ghost"}`}
                 onClick={() => void alternar(p)}
                 disabled={Boolean(guardando)}
                 aria-pressed={p.allowed}

@@ -1,0 +1,1017 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   DISEÑO A · LOTE 6 CAJA
+   Caja, Corte, Planes de pago (y pestaña Pagos), Presupuestos y Recibo.
+
+   Esta hoja es de UN lote y solo de ese lote: nadie más escribe aquí, y
+   este lote no escribe en ninguna otra (ni en edu-theme.css, que es la base
+   y está congelada). Se carga DESPUÉS de la base, así que una regla de aquí
+   con el mismo selector gana por orden: para cambiar cómo se ve una clase
+   de la pantalla se vuelve a declarar aquí, no se edita allá.
+
+   Clases de este lote (prefijo `edu-` + …):
+   caja-*, cobro-*, rec-*, libre-*, linea(s), precio, totales, pick, picklist, pago, pago-modo, msi, mens, fp, formas-pago, cant, desc, tarifa, calendario, turno-*, cierre-*, fondo-*, dif, planes-*, plan-motivo, planrecibo, pagos-noprint, presu-*, pd, pf, pp, pq, pt
+
+   Reglas (la guía completa es GUIA-DISENO-A.md):
+   · solo var(--edu-…): ni un hex, ni un rgba con números a mano;
+   · las piezas comunes (.edu-btn, .edu-tag, .edu-table, .edu-kpi…) NO se
+     redefinen: si a una le falta algo, se pide a la base;
+   · si la base trae la regla dentro de un @media/@container, aquí se
+     repiten también esas variantes: una regla suelta de esta hoja les gana
+     a todas.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* ═══════════════════════════════════════════════════════════════════════
+   1 · LOS RENGLONES DE DINERO  (los heredan los lotes 4 y 7)
+
+   Cuatro piezas y una regla: el dinero va en cifras tabulares, en tinta y
+   a la derecha; lo que lo acompaña, en gris.
+
+     .edu-precio     una cantidad, donde sea
+     .edu-lineas     UNA caja con renglones separados por una línea
+       .edu-linea      concepto a la izquierda, importe a la derecha
+     .edu-totales    el resumen: renglones rótulo/cifra y el total fuerte
+     .edu-picklist   UNA caja con resultados para elegir
+       .edu-pick       cada resultado (nombre + apoyo)
+
+   `.edu-linea` es de DOS columnas siempre (texto · importe). Las variantes
+   con campos son de esta pantalla y se piden con su clase:
+   `--editar` (cantidad y descuento) y `--partida` (presupuesto).
+   ═══════════════════════════════════════════════════════════════════════ */
+
+.edu-precio {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--edu-text-1);
+}
+
+.edu-precio--vacio {
+  color: var(--edu-text-3);
+  font-weight: 400;
+}
+
+.edu-precio--menos {
+  color: var(--edu-danger);
+}
+
+/* ── Las líneas: una caja, no una pila de tarjetas ── */
+.edu-lineas {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  background: var(--edu-surface);
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+}
+
+.edu-linea {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 12px;
+  align-items: center;
+  padding: 11px 14px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.edu-lineas > .edu-linea + .edu-linea {
+  border-top: 1px solid var(--edu-line);
+}
+
+/* Fuera de una caja de líneas (un renglón suelto) sí lleva su borde. */
+:not(.edu-lineas) > .edu-linea {
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+  background: var(--edu-surface);
+}
+
+@media (min-width: 560px) {
+  .edu-linea {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+}
+
+.edu-linea--recibo {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+/* Con una etiqueta de estatus entre el texto y el importe (el calendario
+   de un plan): tres columnas. */
+.edu-linea--recibo:has(> .edu-tag) {
+  grid-template-columns: minmax(0, 1fr) auto minmax(84px, auto);
+}
+
+.edu-linea--recibo > .edu-tag {
+  align-self: center;
+}
+
+.edu-linea__desc {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  grid-column: auto;
+}
+
+@media (min-width: 560px) {
+  .edu-linea__desc {
+    grid-column: auto;
+  }
+}
+
+.edu-linea__name {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--edu-text-1);
+  overflow-wrap: anywhere;
+}
+
+.edu-linea__sub {
+  font-size: 12.5px;
+  color: var(--edu-text-3);
+}
+
+/* El rastro del antifraude: aviso, no error. */
+.edu-linea__aviso {
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--edu-warn);
+}
+
+.edu-linea__total {
+  font-size: 14.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--edu-text-1);
+  align-self: center;
+  justify-self: end;
+  text-align: right;
+}
+
+/* ── La línea que se edita en el cobro: cantidad y descuento ──
+   Teléfono: el concepto arriba, a todo el ancho; debajo, los dos campos,
+   el importe y quitar. Desde 560 px, todo en un renglón. */
+.edu-linea--editar {
+  grid-template-columns: 72px minmax(0, 1fr) auto auto;
+  align-items: end;
+}
+
+.edu-linea--editar > .edu-linea__desc {
+  grid-column: 1 / -1;
+}
+
+.edu-linea--editar > .edu-linea__total {
+  align-self: end;
+  min-height: var(--edu-control-h-sm);
+  display: flex;
+  align-items: center;
+}
+
+.edu-linea--editar > .edu-iconbtn {
+  align-self: end;
+  margin: 0 -6px 0 -4px;
+}
+
+@media (min-width: 560px) {
+  .edu-linea--editar {
+    grid-template-columns: minmax(0, 1fr) 72px 104px minmax(78px, auto) auto;
+  }
+
+  .edu-linea--editar > .edu-linea__desc {
+    grid-column: auto;
+    align-self: center;
+  }
+}
+
+/* ── La partida de un presupuesto nuevo: cinco campos ──
+   El concepto siempre arriba; debajo, los campos. Tres por renglón en el
+   teléfono, todos en uno desde 560 px. */
+.edu-linea--partida {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+}
+
+.edu-linea--partida > .edu-linea__desc {
+  grid-column: 1 / -1;
+}
+
+.edu-linea--partida > .edu-presu-quitar {
+  justify-self: end;
+}
+
+@media (min-width: 560px) {
+  .edu-linea--partida {
+    grid-template-columns: 62px repeat(3, minmax(0, 1fr)) 62px auto;
+  }
+}
+
+/* ── Totales ── */
+.edu-totales {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+  background: var(--edu-surface-2);
+}
+
+.edu-totales__fila {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+  color: var(--edu-text-2);
+}
+
+.edu-totales__fila > :last-child {
+  text-align: right;
+}
+
+.edu-totales__fila--fuerte {
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--edu-text-1);
+  padding-top: 8px;
+  border-top: 1px solid var(--edu-line);
+  margin-top: 2px;
+}
+
+.edu-totales__fila--fuerte > .edu-precio {
+  font-weight: 650;
+}
+
+/* El fuerte que abre la caja (o va solo) no necesita línea encima. */
+.edu-totales > .edu-totales__fila--fuerte:first-child {
+  padding-top: 0;
+  border-top: 0;
+  margin-top: 0;
+}
+
+.edu-totales > .edu-note {
+  margin-top: 2px;
+}
+
+/* ── Elegir de una lista (paciente, receptor) ── */
+.edu-picklist {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 264px;
+  overflow-y: auto;
+  background: var(--edu-surface);
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+}
+
+.edu-picklist > li + li {
+  border-top: 1px solid var(--edu-line);
+}
+
+/* Un renglón de texto dentro de la lista (no un botón) pide su aire. */
+.edu-picklist > li.edu-note {
+  padding: 9px 14px;
+}
+
+.edu-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 14px;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.edu-pick:hover:not(:disabled) {
+  background: var(--edu-hover);
+}
+
+.edu-pick:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.edu-pick__name {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--edu-text-1);
+}
+
+.edu-pick__sub {
+  font-size: 12.5px;
+  color: var(--edu-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   2 · EL COBRO: tarifa, pagos, formas de pago, calendario
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* ── A quién se le cobra y con qué lista ── */
+.edu-tarifa {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: stretch;
+  padding: 12px 14px;
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+  background: var(--edu-surface-2);
+}
+
+.edu-tarifa__cabeza {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 12px;
+}
+
+.edu-tarifa__cabeza > .edu-btn {
+  flex: none;
+  margin: -4px -8px;
+}
+
+.edu-tarifa__quien {
+  margin: 0;
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.edu-tarifa__folio {
+  margin-left: 6px;
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--edu-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.edu-tarifa__lista {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--edu-text-2);
+}
+
+.edu-tarifa__lista > .edu-tag {
+  margin-right: 4px;
+  vertical-align: 1px;
+}
+
+.edu-tarifa__lista--falta {
+  color: var(--edu-warn);
+  font-weight: 550;
+}
+
+/* «Agregar concepto libre»: texto discreto, pegado a la izquierda. */
+.edu-cobro-libre {
+  align-self: flex-start;
+  margin: -4px 0 -4px -8px;
+}
+
+/* ── Los pagos de un recibo: renglones, no tarjetas ── */
+.edu-pago {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 1px 12px;
+  align-items: baseline;
+  padding: 9px 0;
+  border: 0;
+  border-top: 1px solid var(--edu-line);
+  border-radius: 0;
+  background: transparent;
+  font-size: 13.5px;
+}
+
+.edu-stack > .edu-pago:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.edu-stack:has(> .edu-pago) {
+  gap: 0;
+}
+
+.edu-pago__q {
+  font-weight: 550;
+  color: var(--edu-text-1);
+  overflow-wrap: anywhere;
+}
+
+.edu-pago__sub {
+  grid-column: 1 / -1;
+  font-size: 12.5px;
+  color: var(--edu-text-3);
+}
+
+/* ── Formas de pago ── */
+.edu-fp {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.edu-fp__fila {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+  background: var(--edu-surface);
+}
+
+.edu-fp__cabeza {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: -8px -8px -8px 0;
+}
+
+.edu-fp__num {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--edu-text-2);
+}
+
+.edu-fp__metodos {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+@media (min-width: 720px) {
+  .edu-fp__metodos {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+/* Cada método: un control sobrio. El elegido lleva el acento (es el ítem
+   activo); los demás, línea de control y texto gris. */
+.edu-fp__metodo {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 56px;
+  padding: 8px 4px;
+  border: 1px solid var(--edu-line-strong);
+  border-radius: var(--edu-radius-control);
+  background: var(--edu-surface);
+  color: var(--edu-text-2);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 550;
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.edu-fp__metodo:hover:not(:disabled) {
+  background: var(--edu-gris-50);
+  color: var(--edu-text-1);
+}
+
+.edu-fp__metodo:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.edu-fp__metodo:focus-visible {
+  outline: none;
+  box-shadow: var(--edu-ring);
+}
+
+.edu-fp__metodo[aria-pressed="true"],
+.edu-fp__metodo[aria-pressed="true"]:hover:not(:disabled) {
+  border-color: var(--edu-600);
+  background: var(--edu-50);
+  color: var(--edu-700);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--edu-600);
+}
+
+.edu-fp__metodo[aria-pressed="true"]:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--edu-600), var(--edu-ring);
+}
+
+/* El cambio: el número que se lee mientras se cuentan billetes. Un filo
+   verde y la cifra grande; el fondo no se pinta. */
+.edu-fp__cambio {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  padding: 9px 14px;
+  border: 1px solid var(--edu-line);
+  border-left: 3px solid var(--edu-ok-dot);
+  border-radius: var(--edu-radius-control);
+  background: var(--edu-surface-2);
+  color: var(--edu-text-2);
+  font-size: 14px;
+  font-weight: 550;
+}
+
+.edu-fp__cambio > strong {
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  color: var(--edu-ok);
+}
+
+.edu-fp__pie {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.edu-fp__pie > .edu-btn--quiet {
+  margin-left: -8px;
+}
+
+.edu-fp__resto {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--edu-text-2);
+}
+
+.edu-fp__resto--ok {
+  color: var(--edu-ok);
+}
+
+.edu-fp__resto--falta,
+.edu-fp__resto--sobra {
+  color: var(--edu-danger);
+}
+
+.edu-fp__desglose {
+  display: block;
+  font-size: 12.5px;
+  color: var(--edu-text-3);
+}
+
+/* Meses (del banco o del plan): los mismos controles, en fila. */
+.edu-msi {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.edu-msi .edu-fp__metodo {
+  flex-direction: row;
+  min-height: var(--edu-control-h-sm);
+  min-width: 52px;
+  padding: 0 12px;
+  font-size: 13.5px;
+}
+
+/* ── El calendario del plan ── */
+.edu-calendario {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+  background: var(--edu-surface);
+}
+
+.edu-calendario__fila {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 9px 14px;
+  border-radius: 0;
+  font-size: 14px;
+  color: var(--edu-text-2);
+}
+
+.edu-calendario__fila + .edu-calendario__fila {
+  border-top: 1px solid var(--edu-line);
+}
+
+.edu-calendario__n {
+  min-width: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--edu-text-3);
+}
+
+.edu-calendario__fecha {
+  flex: 1;
+  min-width: 0;
+  color: var(--edu-text-1);
+}
+
+.edu-calendario__monto {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--edu-text-1);
+}
+
+.edu-calendario__nota {
+  display: block;
+  font-size: 12.5px;
+  color: var(--edu-text-3);
+}
+
+.edu-calendario__pie {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--edu-line);
+  border-radius: 0 0 var(--edu-radius) var(--edu-radius);
+  background: var(--edu-surface-2);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--edu-text-1);
+}
+
+/* La mensualidad que pide atención (vencida, o recortada al último día
+   del mes): un filo y su nota en el tono de aviso; el fondo no se pinta. */
+.edu-calendario__fila--vencida {
+  background: transparent;
+}
+
+.edu-calendario__fila--vencida::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 7px;
+  bottom: 7px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--edu-warn-dot);
+}
+
+.edu-calendario__fila--vencida .edu-calendario__nota {
+  color: var(--edu-warn);
+  font-weight: 550;
+}
+
+/* ── El descuadre del arqueo (y la píldora «antes → después» de la
+      bitácora, que la reusa en línea): como una etiqueta grande ── */
+.edu-dif {
+  display: inline-block;
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: var(--edu-radius-control);
+  border: 1px solid var(--edu-line);
+  background: var(--edu-surface-2);
+  color: var(--edu-text-1);
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.edu-dif--ok {
+  border-color: transparent;
+  background: var(--edu-ok-soft);
+  color: var(--edu-ok);
+}
+
+.edu-dif--mal {
+  border-color: transparent;
+  background: var(--edu-danger-soft);
+  color: var(--edu-danger);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   3 · LAS PANTALLAS
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* ── El turno de caja: una tira con filo (verde = abierto, ámbar = no
+      hay). Dice el estado y lleva al corte; no es un aviso. ── */
+.edu-caja-turno {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 12px 16px;
+  background: var(--edu-surface);
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+}
+
+.edu-caja-turno::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--edu-caja-turno-filo, var(--edu-ok-dot));
+}
+
+.edu-caja-turno--sin {
+  --edu-caja-turno-filo: var(--edu-warn-dot);
+}
+
+.edu-caja-turno__txt {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.edu-caja-turno__tit {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--edu-text-1);
+}
+
+.edu-caja-turno__det {
+  margin: 2px 0 0;
+  max-width: 92ch;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--edu-text-2);
+}
+
+.edu-caja-turno__det strong {
+  font-weight: 600;
+  color: var(--edu-warn);
+}
+
+/* ── Lo que el recibo deja hacer: una fila de acciones separada del
+      papel por una línea ── */
+.edu-rec-acciones {
+  padding-top: 14px;
+  border-top: 1px solid var(--edu-line);
+}
+
+/* «Imprimir calendario», dentro del aviso del plan: no se parte en dos. */
+.edu-rec-calendario {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* ── Planes: las mensualidades que piden atención ── */
+.edu-planes-urg {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 14px 16px 6px;
+  background: var(--edu-surface);
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+}
+
+.edu-planes-urg::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 12px;
+  height: 38px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--edu-planes-urg-filo, var(--edu-500));
+}
+
+.edu-planes-urg--vencidas {
+  --edu-planes-urg-filo: var(--edu-warn-dot);
+}
+
+.edu-planes-urg__tit {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--edu-text-1);
+}
+
+.edu-planes-urg__det {
+  margin: 0 0 6px;
+  max-width: 92ch;
+  font-size: 13.5px;
+  color: var(--edu-text-2);
+}
+
+.edu-planes-urg__fila {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 12px;
+  align-items: center;
+  padding: 8px 0;
+  border-top: 1px solid var(--edu-line);
+  font-size: 13.5px;
+  color: var(--edu-text-2);
+}
+
+.edu-planes-urg__quien {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.edu-planes-urg__quien > :first-child {
+  font-weight: 600;
+  color: var(--edu-text-1);
+}
+
+.edu-planes-urg__fila > .edu-btn {
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin-left: -8px;
+}
+
+@media (min-width: 720px) {
+  .edu-planes-urg__fila {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+
+  .edu-planes-urg__fila > .edu-btn {
+    grid-column: auto;
+    justify-self: end;
+    margin: 0 -8px 0 0;
+  }
+}
+
+.edu-planes-urg > .edu-note {
+  padding: 8px 0;
+  border-top: 1px solid var(--edu-line);
+}
+
+/* ── Presupuestos: «Partida libre», a su ancho y no al del campo ── */
+.edu-presu-libre {
+  align-self: flex-start;
+  margin-top: 4px;
+}
+
+/* ── Presupuestos: el detalle ── */
+.edu-presu-liga {
+  margin: 2px 0 8px;
+  overflow-wrap: anywhere;
+  font-size: 13.5px;
+  color: var(--edu-text-1);
+}
+
+.edu-presu-acciones {
+  padding-top: 14px;
+  border-top: 1px solid var(--edu-line);
+}
+
+.edu-presu-acciones:empty {
+  display: none;
+}
+
+/* Convertir: el botón, y al lado «a cuántos meses» con su botón. */
+.edu-presu-convertir {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 12px;
+}
+
+.edu-presu-convertir__meses {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.edu-presu-convertir__meses > .edu-field {
+  width: 76px;
+}
+
+@media (max-width: 559.98px) {
+  .edu-presu-convertir > .edu-btn--primary {
+    flex: 1 1 100%;
+  }
+
+  .edu-presu-convertir__meses {
+    flex: 1 1 100%;
+    margin-left: 0;
+  }
+
+  .edu-presu-convertir__meses > .edu-btn {
+    flex: 1 1 auto;
+  }
+}
+
+/* Un bloque del detalle que pide un dato y lleva su botón debajo. */
+.edu-presu-bloque {
+  padding-top: 14px;
+  border-top: 1px solid var(--edu-line);
+}
+
+.edu-presu-bloque > .edu-btn {
+  align-self: flex-start;
+}
+
+/* ── La barra de pantalla del recibo impreso (el papel no se toca) ── */
+.edu-pagos-noprint.edu-actions {
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  align-items: center;
+}
+
+.edu-pagos-noprint.edu-actions > .edu-btn--primary {
+  margin-left: auto;
+}
+
+@media (max-width: 719.98px) {
+  .edu-pagos-noprint.edu-actions > .edu-btn--primary {
+    flex: 1 1 100%;
+    order: -1;
+    margin-left: 0;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   4 · LAS TABLAS DE ESTE LOTE
+
+   Solo cambian PISTAS; la forma tabla la pone la base. Cada cambio está
+   sumado otra vez contra el umbral de su cubo (regla 6 de la base).
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* COBROS · cubo 1060. Dos pistas crecen y las de puro número ceden:
+   · acciones 92 → 142: «Recibo» y «Facturar» son ahora texto y van en un
+     renglón (60 + 8 + 70 = 138 px medidos);
+   · pago 140 → 176: la etiqueta «A meses · 1/3 · próx. 15 dic» mide ~170 px
+     con la letra nueva y se montaba sobre «Estado».
+        84 folio + 140 paciente + 96 tarifa + 96 total + 96 saldo
+      + 176 pago + 104 estado + 142 acciones             = 934 px de pistas
+      + 7 huecos × 12                                    =  84
+      + 28 de relleno + 2 de borde                       =  30
+                                                          1048  ≤ 1060 ✓ */
+.edu-table--cobros {
+  --edu-cols: 84px minmax(140px, 1.5fr) minmax(96px, 1fr) 96px 96px minmax(176px, 1.1fr) 104px 142px;
+}
+
+/* CORTE · cubo 780. Las dos tablas de CUATRO columnas (por sede y por
+   cajero) usaban la rejilla de cinco y dejaban una pista vacía a la
+   derecha. Con la suya, el último número llega al borde. Suma menor que
+   la de cinco (702), así que sigue en su cubo.
+   Se reconocen por su encabezado (cuatro rótulos) y no por una clase: la
+   prueba de `.edu-tablewrap` exige el `className` de la tabla tal cual. */
+.edu-table--corte:has(> .edu-rowhead > :nth-child(4):last-child) {
+  --edu-cols: minmax(120px, 1.2fr) 116px 128px 150px;
+}
+
+/* PLANES · cubo 980. Sin cambio de suma: 976.
+   (88 + 150 + 120 + 110 + 130 + 104 + 168 = 870, + 72 + 30 = 972) */
+
+/* ═══════════════════════════════════════════════════════════════════════
+   5 · LAS CIFRAS EN EL TELÉFONO
+
+   `.edu-kpis` (de la base) apila las cifras de una en una por debajo de
+   720 px. En estas pantallas son tres o cuatro y empujan la lista dos
+   pantallas abajo: aquí van de dos en dos. Es un modificador de este
+   lote; la pieza común no se toca.
+   ═══════════════════════════════════════════════════════════════════════ */
+@media (max-width: 719.98px) {
+  .edu-kpis.edu-caja-cifras {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .edu-caja-cifras > .edu-kpi {
+    padding: 11px 12px;
+  }
+
+  .edu-caja-cifras > .edu-kpi > .edu-kpi__value {
+    font-size: 21px;
+    overflow-wrap: anywhere;
+  }
+
+  /* Tres cifras: la primera ocupa el renglón, para no dejar un hueco. */
+  .edu-caja-cifras > .edu-kpi:first-child:nth-last-child(odd) {
+    grid-column: 1 / -1;
+  }
+}

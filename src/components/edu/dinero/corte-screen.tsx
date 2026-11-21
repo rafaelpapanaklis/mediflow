@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { EduModal } from "@/components/edu/edu-modal";
 import { eduRequest } from "@/components/edu/edu-http";
 import {
@@ -30,6 +31,8 @@ import { EDU_PAYMENT_METHOD_LABELS } from "@/lib/edu/types";
  * ═══════════════════════════════════════════════════════════════════════
  */
 export interface EduCorteScreenProps {
+  /** Diseño A · la frase de la cabecera: la arma la página y se pinta aquí. */
+  lead: ReactNode;
   corte: EduCorte;
   /** Fechas ya formateadas EN EL SERVIDOR, en la zona del instituto. */
   labels: {
@@ -41,7 +44,7 @@ export interface EduCorteScreenProps {
   canCorte: boolean;
 }
 
-export function EduCorteScreen({ corte, labels, canCorte }: EduCorteScreenProps) {
+export function EduCorteScreen({ lead, corte, labels, canCorte }: EduCorteScreenProps) {
   const router = useRouter();
   const [, startNav] = useTransition();
   const [abrir, setAbrir] = useState(false);
@@ -69,6 +72,37 @@ export function EduCorteScreen({ corte, labels, canCorte }: EduCorteScreenProps)
 
   return (
     <>
+      {/* ── Diseño A · LA CABECERA, con las acciones de la pantalla ─────
+          Con turno abierto la llena es «Cerrar turno»; «Corregir fondo» y
+          «Volver a Caja» van con borde. Sin turno, la llena es el «Abrir
+          turno» del estado vacío de abajo, así que aquí solo queda volver. */}
+      <header className="edu-pagehead">
+        <div>
+          <h1 className="edu-page__title">Corte de caja</h1>
+          <p className="edu-page__lead">{lead}</p>
+        </div>
+        <div className="edu-pagehead__actions">
+          <Link href="/instituto/caja" className="edu-btn edu-btn--ghost">
+            Volver a Caja
+          </Link>
+          {session && canCorte && (
+            <>
+              {/* 🔴 H-51 · CORREGIR EL FONDO. «Fondo con "1000" en vez de
+                  "100": todo el turno espera $900 de más», y no había
+                  dónde arreglarlo salvo cerrar con un descuadre falso.
+                  Solo mientras el turno está ABIERTO: un corte firmado
+                  no se reescribe. */}
+              <button type="button" className="edu-btn edu-btn--ghost" onClick={() => setFondo(true)}>
+                Corregir fondo
+              </button>
+              <button type="button" className="edu-btn edu-btn--primary" onClick={() => setCerrar(true)}>
+                Cerrar turno
+              </button>
+            </>
+          )}
+        </div>
+      </header>
+
       {flash && (
         <div className="edu-banner edu-alert--ok" role="status">
           <div>
@@ -143,9 +177,9 @@ export function EduCorteScreen({ corte, labels, canCorte }: EduCorteScreenProps)
         </div>
       ) : (
         <>
-          <div className="edu-banner">
-            <div>
-              <p className="edu-banner__title">
+          <div className="edu-caja-turno">
+            <div className="edu-caja-turno__txt">
+              <p className="edu-caja-turno__tit">
                 {/* 🔴 H-09 · DE QUÉ SEDE ES ESTE TURNO, en el título. Un
                     turno SIN sede no es un hueco: es «el turno del
                     instituto», el que recoge lo que cobran todas las sedes
@@ -156,7 +190,7 @@ export function EduCorteScreen({ corte, labels, canCorte }: EduCorteScreenProps)
                 Turno {session.campusLabel ? `de ${session.campusLabel}` : "del instituto"} abierto
                 el {labels.openedAt}
               </p>
-              <p className="edu-banner__detail">
+              <p className="edu-caja-turno__det">
                 Lo abrió {session.openedByName} con {eduMoney(session.openingCents)} de fondo.
                 {/* H-54 · la nota de la apertura, a la vista mientras el
                     turno está vivo: es donde se explica el fondo raro. */}
@@ -181,32 +215,9 @@ export function EduCorteScreen({ corte, labels, canCorte }: EduCorteScreenProps)
                 )}
               </p>
             </div>
-            {canCorte && (
-              <span className="edu-actions">
-                {/* 🔴 H-51 · CORREGIR EL FONDO. «Fondo con "1000" en vez de
-                    "100": todo el turno espera $900 de más», y no había
-                    dónde arreglarlo salvo cerrar con un descuadre falso.
-                    Solo mientras el turno está ABIERTO: un corte firmado
-                    no se reescribe. */}
-                <button
-                  type="button"
-                  className="edu-btn edu-btn--ghost edu-btn--sm"
-                  onClick={() => setFondo(true)}
-                >
-                  Corregir fondo
-                </button>
-                <button
-                  type="button"
-                  className="edu-btn edu-btn--primary edu-btn--sm"
-                  onClick={() => setCerrar(true)}
-                >
-                  Cerrar turno
-                </button>
-              </span>
-            )}
           </div>
 
-          <div className="edu-kpis">
+          <div className="edu-kpis edu-caja-cifras">
             <div className="edu-kpi">
               <span className="edu-kpi__label">Efectivo esperado en el cajón</span>
               <span className="edu-kpi__value">{eduMoney(expectedCashCents)}</span>
@@ -253,35 +264,35 @@ export function EduCorteScreen({ corte, labels, canCorte }: EduCorteScreenProps)
               <div className="edu-table edu-table--corte">
                 <div className="edu-rowhead" aria-hidden="true">
                   <span>Método</span>
-                  <span>Movimientos</span>
-                  <span>Cobrado</span>
-                  <span>Devuelto</span>
-                  <span>Neto</span>
+                  <span className="edu-rowhead__num">Movimientos</span>
+                  <span className="edu-rowhead__num">Cobrado</span>
+                  <span className="edu-rowhead__num">Devuelto</span>
+                  <span className="edu-rowhead__num">Neto</span>
                 </div>
 
                 {visibles.map((m) => (
                   <div className="edu-row" key={m.method}>
-                    <div className="edu-cell">
+                    <div className="edu-cell edu-cell--l-pri">
                       <span className="edu-cell__label">Método</span>
                       <span className="edu-cell__value edu-cell__value--strong">
                         {EDU_PAYMENT_METHOD_LABELS[m.method]}
                       </span>
                     </div>
-                    <div className="edu-cell">
+                    <div className="edu-cell edu-cell--num">
                       <span className="edu-cell__label">Movimientos</span>
                       <span className="edu-cell__value">{m.count}</span>
                     </div>
-                    <div className="edu-cell">
+                    <div className="edu-cell edu-cell--num">
                       <span className="edu-cell__label">Cobrado</span>
                       <span className="edu-cell__value edu-precio">{eduMoney(m.chargedCents)}</span>
                     </div>
-                    <div className="edu-cell">
+                    <div className="edu-cell edu-cell--num">
                       <span className="edu-cell__label">Devuelto</span>
                       <span className="edu-cell__value edu-precio">
                         {m.refundedCents > 0 ? `−${eduMoney(m.refundedCents)}` : "—"}
                       </span>
                     </div>
-                    <div className="edu-cell">
+                    <div className="edu-cell edu-cell--num">
                       <span className="edu-cell__label">Neto</span>
                       <span className="edu-cell__value edu-precio">{eduMoney(m.netCents)}</span>
                     </div>
@@ -334,27 +345,27 @@ export function EduCorteScreen({ corte, labels, canCorte }: EduCorteScreenProps)
                 <div className="edu-table edu-table--corte">
                   <div className="edu-rowhead" aria-hidden="true">
                     <span>Sede</span>
-                    <span>Movimientos</span>
-                    <span>Efectivo neto</span>
-                    <span>Todos los métodos</span>
+                    <span className="edu-rowhead__num">Movimientos</span>
+                    <span className="edu-rowhead__num">Efectivo neto</span>
+                    <span className="edu-rowhead__num">Todos los métodos</span>
                   </div>
                   {corte.porSede.map((s) => (
                     <div className="edu-row" key={s.key || "sin-sede"}>
-                      <div className="edu-cell">
+                      <div className="edu-cell edu-cell--l-pri">
                         <span className="edu-cell__label">Sede</span>
                         <span className="edu-cell__value edu-cell__value--strong">{s.label}</span>
                       </div>
-                      <div className="edu-cell">
+                      <div className="edu-cell edu-cell--num">
                         <span className="edu-cell__label">Movimientos</span>
                         <span className="edu-cell__value">{s.count}</span>
                       </div>
-                      <div className="edu-cell">
+                      <div className="edu-cell edu-cell--num">
                         <span className="edu-cell__label">Efectivo neto</span>
                         <span className="edu-cell__value edu-precio">
                           {eduMoney(s.cashNetCents)}
                         </span>
                       </div>
-                      <div className="edu-cell">
+                      <div className="edu-cell edu-cell--num">
                         <span className="edu-cell__label">Todos los métodos</span>
                         <span className="edu-cell__value edu-precio">{eduMoney(s.netCents)}</span>
                       </div>
@@ -392,27 +403,27 @@ export function EduCorteScreen({ corte, labels, canCorte }: EduCorteScreenProps)
                 <div className="edu-table edu-table--corte">
                   <div className="edu-rowhead" aria-hidden="true">
                     <span>Cajero</span>
-                    <span>Movimientos</span>
-                    <span>Efectivo neto</span>
-                    <span>Todos los métodos</span>
+                    <span className="edu-rowhead__num">Movimientos</span>
+                    <span className="edu-rowhead__num">Efectivo neto</span>
+                    <span className="edu-rowhead__num">Todos los métodos</span>
                   </div>
                   {corte.porCajero.map((c) => (
                     <div className="edu-row" key={c.key}>
-                      <div className="edu-cell">
+                      <div className="edu-cell edu-cell--l-pri">
                         <span className="edu-cell__label">Cajero</span>
                         <span className="edu-cell__value edu-cell__value--strong">{c.label}</span>
                       </div>
-                      <div className="edu-cell">
+                      <div className="edu-cell edu-cell--num">
                         <span className="edu-cell__label">Movimientos</span>
                         <span className="edu-cell__value">{c.count}</span>
                       </div>
-                      <div className="edu-cell">
+                      <div className="edu-cell edu-cell--num">
                         <span className="edu-cell__label">Efectivo neto</span>
                         <span className="edu-cell__value edu-precio">
                           {eduMoney(c.cashNetCents)}
                         </span>
                       </div>
-                      <div className="edu-cell">
+                      <div className="edu-cell edu-cell--num">
                         <span className="edu-cell__label">Todos los métodos</span>
                         <span className="edu-cell__value edu-precio">{eduMoney(c.netCents)}</span>
                       </div>
@@ -458,8 +469,8 @@ export function EduCorteScreen({ corte, labels, canCorte }: EduCorteScreenProps)
               <div className="edu-rowhead" aria-hidden="true">
                 <span>Abierto</span>
                 <span>Cerrado</span>
-                <span>Esperado</span>
-                <span>Contado</span>
+                <span className="edu-rowhead__num">Esperado</span>
+                <span className="edu-rowhead__num">Contado</span>
                 <span>Diferencia</span>
                 <span>Corte</span>
               </div>
@@ -483,15 +494,15 @@ export function EduCorteScreen({ corte, labels, canCorte }: EduCorteScreenProps)
                       <span className="edu-cell__value">{l?.closedAt ?? "—"}</span>
                       <span className="edu-cell__sub">{s.closedByName ?? "—"}</span>
                     </div>
-                    <div className="edu-cell">
+                    <div className="edu-cell edu-cell--num">
                       <span className="edu-cell__label">Esperado</span>
                       <span className="edu-cell__value edu-precio">{eduMoney(s.expectedCents)}</span>
                     </div>
-                    <div className="edu-cell">
+                    <div className="edu-cell edu-cell--num">
                       <span className="edu-cell__label">Contado</span>
                       <span className="edu-cell__value edu-precio">{eduMoney(s.countedCents)}</span>
                     </div>
-                    <div className="edu-cell">
+                    <div className="edu-cell edu-cell--l-linea">
                       <span className="edu-cell__label">Diferencia</span>
                       <span
                         className={`edu-tag ${dif === 0 ? "edu-tag--ok" : dif > 0 ? "edu-tag--info" : "edu-tag--danger"}`}
@@ -516,7 +527,7 @@ export function EduCorteScreen({ corte, labels, canCorte }: EduCorteScreenProps)
                       {s.desglose ? (
                         <button
                           type="button"
-                          className="edu-btn edu-btn--ghost edu-btn--sm"
+                          className="edu-btn edu-btn--quiet edu-btn--sm"
                           onClick={() => setReimprimir(s)}
                         >
                           Reimprimir

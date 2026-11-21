@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Camera, Pencil, Trash2, Upload } from "lucide-react";
+import { Camera, Upload } from "lucide-react";
 import {
   eduAgruparFotosPorEtapa,
   eduContarFotosPorEtapa,
@@ -257,7 +257,7 @@ export function EduFotosScreen({
             <p>
               <button
                 type="button"
-                className="edu-btn edu-btn--primary edu-btn--sm"
+                className="edu-btn edu-btn--ghost edu-btn--sm"
                 onClick={() => startNav(() => router.refresh())}
                 disabled={navigating}
               >
@@ -317,16 +317,14 @@ export function EduFotosScreen({
             cambio. Las radiografías y las tomografías no van aquí, van en Estudios.
           </p>
           {canUpload ? (
-            <p>
-              <button
-                type="button"
-                className="edu-btn edu-btn--primary"
-                onClick={() => setSubir(true)}
-              >
-                <Upload size={16} />
-                Subir la primera foto
-              </button>
-            </p>
+            <button
+              type="button"
+              className="edu-btn edu-btn--ghost"
+              onClick={() => setSubir(true)}
+            >
+              <Upload size={16} />
+              Subir la primera foto
+            </button>
           ) : (
             <p className="edu-empty__detail">{SIN_PERMISO}</p>
           )}
@@ -335,24 +333,29 @@ export function EduFotosScreen({
         <>
           {/* ── Los filtros: etapa (píldoras con contador) y vista ────── */}
           <div className="edu-fotos-filtros">
-            <div className="edu-fotos-pills" role="group" aria-label="Filtrar por etapa">
-              {(["todas", ...EDU_PHOTO_STAGES] as const).map((s) => {
-                const on = etapa === s;
-                const n = s === "todas" ? porVista.length : cuentaEtapa[s];
-                return (
-                  <button
-                    key={s}
-                    type="button"
-                    className={`edu-fotos-pill ${on ? "edu-fotos-pill--on" : ""}`}
-                    aria-pressed={on}
-                    onClick={() => setEtapa(s)}
-                    title={s === "todas" ? undefined : EDU_PHOTO_STAGE_DESCRIPTIONS[s]}
-                  >
-                    {s === "todas" ? "Todas" : EDU_PHOTO_STAGE_LABELS[s]}
-                    <span className="edu-fotos-pill__n">{n}</span>
-                  </button>
-                );
-              })}
+            {/* Diseño A · un SEGMENTADO (el activo es blanco, no índigo) y no
+                una tira de píldoras. La caja de fuera es la que se desplaza
+                en el teléfono si las cinco etapas no caben. */}
+            <div className="edu-fotos-etapas">
+              <div className="edu-seg" role="group" aria-label="Filtrar por etapa">
+                {(["todas", ...EDU_PHOTO_STAGES] as const).map((s) => {
+                  const on = etapa === s;
+                  const n = s === "todas" ? porVista.length : cuentaEtapa[s];
+                  return (
+                    <button
+                      key={s}
+                      type="button"
+                      className={`edu-seg__btn ${on ? "edu-seg__btn--on" : ""}`}
+                      aria-pressed={on}
+                      onClick={() => setEtapa(s)}
+                      title={s === "todas" ? undefined : EDU_PHOTO_STAGE_DESCRIPTIONS[s]}
+                    >
+                      {s === "todas" ? "Todas" : EDU_PHOTO_STAGE_LABELS[s]}
+                      <span className="edu-fotos-etapas__n">{n}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {vistasPresentes.length > 1 && (
@@ -392,28 +395,22 @@ export function EduFotosScreen({
                 Este paciente tiene {rows.length} {rows.length === 1 ? "foto" : "fotos"}, pero
                 ninguna de esa etapa y esa vista a la vez.
               </p>
-              <p>
-                <button
-                  type="button"
-                  className="edu-btn edu-btn--ghost edu-btn--sm"
-                  onClick={() => {
-                    setEtapa("todas");
-                    setVista("todas");
-                  }}
-                >
-                  Quitar los filtros
-                </button>
-              </p>
+              <button
+                type="button"
+                className="edu-btn edu-btn--quiet edu-btn--sm"
+                onClick={() => {
+                  setEtapa("todas");
+                  setVista("todas");
+                }}
+              >
+                Quitar los filtros
+              </button>
             </div>
           ) : (
             <div className="edu-stack">
               {grupos.map((g) => (
                 <section key={g.stage} className="edu-fotos-grupo" aria-label={EDU_PHOTO_STAGE_LABELS[g.stage]}>
                   <div className="edu-fotos-grupo__head">
-                    <span
-                      className={`edu-fotos-punto edu-fotos-punto--${g.stage.toLowerCase()}`}
-                      aria-hidden
-                    />
                     <h3 className="edu-fotos-grupo__title">{EDU_PHOTO_STAGE_LABELS[g.stage]}</h3>
                     <span className="edu-count">{g.rows.length}</span>
                   </div>
@@ -465,22 +462,20 @@ export function EduFotosScreen({
                           <div className="edu-fotos-tarjeta__acc">
                             <button
                               type="button"
-                              className="edu-btn edu-btn--ghost edu-btn--sm"
+                              className="edu-btn edu-btn--quiet edu-btn--sm"
                               disabled={!canUpload}
                               title={canUpload ? undefined : SIN_PERMISO}
                               onClick={() => setCorregir(f)}
                             >
-                              <Pencil size={14} />
                               Corregir
                             </button>
                             <button
                               type="button"
-                              className="edu-btn edu-btn--ghost edu-btn--sm"
+                              className="edu-btn edu-btn--danger edu-btn--sm"
                               disabled={!canUpload}
                               title={canUpload ? undefined : SIN_PERMISO}
                               onClick={() => setRetirar(f)}
                             >
-                              <Trash2 size={14} />
                               Retirar
                             </button>
                           </div>

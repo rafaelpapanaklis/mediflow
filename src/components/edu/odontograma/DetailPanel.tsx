@@ -123,7 +123,7 @@ export function DetailPanel({
             </span>
             <div>
               <div className="odo-dt-type">{typeName}</div>
-              <div className="odo-dt-type" style={{ color: "var(--ink-2)", fontWeight: 700 }}>
+              <div className="odo-dt-type odo-dt-type--arcada">
                 {(meta.upper ? t.upperArch : t.lowerArch) + " · " +
                   (meta.side === "right"
                     ? (lang === "es" ? "derecha" : "right")
@@ -287,12 +287,12 @@ function DetailPalette({
   const gc = GROUP_COLOR[active];
   return (
     <div>
-      <div className="odo-pal-tabs" style={{ borderBottom: "1px solid var(--line-2)", marginBottom: 10 }}>
+      <div className="odo-pal-tabs odo-pal-tabs--mini">
         {GROUPS.map((g) => (
           <button type="button"
             key={g.id}
             className={"odo-tab" + (active === g.id ? " on" : "")}
-            style={{ padding: "7px 9px", fontSize: 12, ...(active === g.id ? { color: g.color } : {}) }}
+            style={active === g.id ? { color: g.color } : {}}
             onClick={() => setActive(g.id)}
           >
             <span className="odo-tab-dot" style={{ background: g.color }} />

@@ -85,18 +85,17 @@ export default async function InstitutoPresupuestosPage(
 
   return (
     <div className="edu-page">
-      <header className="edu-pagehead">
-        <div>
-          <h1 className="edu-page__title">Presupuestos</h1>
-          <p className="edu-page__lead">
+      {/* Diseño A · la cabecera («Presupuestos», su frase y las acciones)
+          la pinta EduPresupuestosScreen: «Nuevo presupuesto» —la acción
+          llena de la pantalla— abre un diálogo que vive allá. */}
+      <EduPresupuestosScreen
+        lead={
+          <>
             Lo que se le propone a un paciente antes de cobrarle: partidas del tarifario, descuento,
             vigencia y una liga para que acepte desde su teléfono. Cuando lo acepta, se convierte en
             cobro <strong>con los precios que aceptó</strong>.
-          </p>
-        </div>
-      </header>
-
-      <EduPresupuestosScreen
+          </>
+        }
         page={page}
         maxRows={EDU_QUOTE_MAX_ROWS}
         canCharge={canCharge}

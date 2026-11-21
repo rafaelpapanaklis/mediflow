@@ -78,12 +78,16 @@ export function EduAgendaLista({
   }
 
   return (
+    // DISEÑO A · UNA caja con renglones separados por una línea (no una pila
+    // de tarjetas): el día es un renglón de encabezado y cada cita, el suyo.
     <div className="edu-ag__lista">
       {grupos.map((g) => (
         <section key={g.dayISO} className="edu-ag__listadia">
           <h3 className="edu-ag__listatit">
-            {eduFormatDayShort(g.dayISO)}
-            {g.dayISO === todayISO ? " · Hoy" : ""}
+            <span>
+              {eduFormatDayShort(g.dayISO)}
+              {g.dayISO === todayISO ? " · Hoy" : ""}
+            </span>
             <span className="edu-ag__listacount">
               {g.filas.length} {g.filas.length === 1 ? "cita" : "citas"}
             </span>
@@ -102,6 +106,10 @@ export function EduAgendaLista({
                   {r.startLabel}
                   <small>{r.endLabel}</small>
                 </span>
+                {/* El filo es el color de la ESPECIALIDAD, y su nombre va
+                    escrito al lado (en la línea de abajo): el color nunca
+                    dice nada solo. */}
+                <span className="edu-ag__renglon-filo" aria-hidden="true" />
                 <span className="edu-ag__renglon-cuerpo">
                   <span className="edu-ag__renglon-nombre">{r.patientName}</span>
                   <span className="edu-ag__renglon-meta">
@@ -110,11 +118,11 @@ export function EduAgendaLista({
                   </span>
                 </span>
                 <span className="edu-ag__renglon-tags">
-                  <span className="edu-tag edu-tag--muted">
-                    {EDU_APPOINTMENT_TYPE_LABELS[r.type]}
-                  </span>
                   <span className={`edu-tag ${EDU_AG_TAG_BY_STATUS[r.status]}`}>
                     {EDU_APPOINTMENT_STATUS_LABELS[r.status]}
+                  </span>
+                  <span className="edu-tag edu-tag--plana">
+                    {EDU_APPOINTMENT_TYPE_LABELS[r.type]}
                   </span>
                 </span>
               </button>

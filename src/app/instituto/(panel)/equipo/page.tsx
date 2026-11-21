@@ -56,17 +56,15 @@ export default async function InstitutoEquipoPage(
 
   return (
     <div className="edu-page">
-      <header className="edu-pagehead">
-        <div>
-          <h1 className="edu-page__title">Equipo</h1>
-          <p className="edu-page__lead">
+      <EduEquipoScreen
+        // Diseño A · la cabecera la pinta la pantalla (ahí vive «Dar de alta»,
+        // el botón lleno); el texto lo sigue poniendo la página.
+        lead={
+          <>
             Todas las cuentas del instituto. Al dar de alta a alguien se le crea el acceso y se
             muestra su contraseña temporal <strong>una sola vez</strong>: cópiala antes de cerrar.
-          </p>
-        </div>
-      </header>
-
-      <EduEquipoScreen
+          </>
+        }
         rows={page.rows}
         truncated={page.truncated}
         maxRows={EDU_TEAM_MAX_ROWS}

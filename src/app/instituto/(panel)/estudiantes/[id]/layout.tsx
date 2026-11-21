@@ -5,7 +5,6 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import {
   ArrowLeft,
-  BookOpen,
   CalendarCheck,
   CalendarRange,
   ClipboardList,
@@ -134,8 +133,9 @@ export default async function InstitutoEstudianteLayout(
 
   return (
     <div className="edu-page">
-      <p>
-        <Link href="/instituto/padron" className="edu-btn edu-btn--ghost edu-btn--sm">
+      <p className="edu-fichahero__volver edu-acad-volver">
+        <Link href="/instituto/padron" className="edu-btn edu-btn--quiet edu-btn--sm">
+          {/* UNIÓN: la misma flecha que el «volver» de la ficha del paciente. */}
           <ArrowLeft size={15} />
           Estudiantes
         </Link>
@@ -144,7 +144,6 @@ export default async function InstitutoEstudianteLayout(
             href={`/instituto/evaluacion/${alumno.id}`}
             className="edu-btn edu-btn--ghost edu-btn--sm"
           >
-            <BookOpen size={15} />
             Bitácora académica
           </Link>
         )}

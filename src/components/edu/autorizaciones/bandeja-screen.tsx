@@ -85,6 +85,17 @@ const SEVERIDAD_TAG: Record<string, string> = {
   late: "edu-tag--danger",
 };
 
+/** Las dos iniciales del círculo que encabeza el grupo de un estudiante. */
+function inicialesDe(nombre: string): string {
+  const partes = nombre.split(/\s+/).filter(Boolean);
+  return (
+    partes
+      .map((p) => p.charAt(0).toUpperCase())
+      .join("")
+      .slice(0, 2) || "·"
+  );
+}
+
 export function EduBandejaScreen({
   groups,
   total,
@@ -197,6 +208,15 @@ export function EduBandejaScreen({
     void decidir(row, "APPROVED", undefined, c);
   }
 
+  // Diseño A · UN botón lleno por pantalla: «Autorizar» (o «Expedir») de la
+  // primera petición que esta persona puede decidir, que por el orden del
+  // servidor es la que va primero (las urgencias). En las demás tarjetas el
+  // mismo botón va suave.
+  const laQueToca =
+    groups
+      .flatMap((g) => g.rows)
+      .find((r) => canDecide && (r.stage !== "PRESCRIPTION" || canIssueRecetas))?.id ?? null;
+
   function tarjeta(row: EduApprovalRow) {
     const abiertaAqui = abierta?.id === row.id;
     const ocupada = busyId === row.id;
@@ -218,7 +238,7 @@ export function EduBandejaScreen({
         key={row.id}
         className={`edu-auth-card ${row.isEmergency ? "edu-auth-card--urgente" : ""} ${
           row.contentChanged ? "edu-auth-card--cambio" : ""
-        }`}
+        } ${row.status === "PENDING" ? "" : "edu-auth-card--resuelta"}`}
       >
         {row.isEmergency && (
           <p className="edu-auth-card__urgencia">
@@ -227,79 +247,103 @@ export function EduBandejaScreen({
           </p>
         )}
 
-        <header className="edu-auth-card__head">
-          <span className="edu-auth-card__stage">{row.stageLabel}</span>
-          <span className={`edu-tag ${SEVERIDAD_TAG[row.waitSeverity] ?? "edu-tag--muted"}`}>
-            {row.waitedLabel}
-          </span>
-        </header>
+        {/* Diseño A · la tarjeta se lee de arriba abajo en UNA columna (qué
+            es y cuánto lleva → qué se propone → de quién → el detalle) y
+            las decisiones van aparte, a la derecha en cuanto hay sitio. */}
+        <div className="edu-auth-card__cuerpo">
+          <header className="edu-auth-card__head">
+            <span className="edu-auth-card__stage">{row.stageLabel}</span>
+            <span className={`edu-tag ${SEVERIDAD_TAG[row.waitSeverity] ?? "edu-tag--muted"}`}>
+              {row.waitedLabel}
+            </span>
+          </header>
 
-        <p className="edu-auth-card__quien">
-          <EduPersonaLink kind="paciente" id={row.patientId}>
-            {row.patientName}
-          </EduPersonaLink>{" "}
-          · <span className="edu-auth-card__folio">{row.patientFolio}</span>
-        </p>
-        <p className="edu-auth-card__meta">
-          {row.programName} ·{" "}
-          <EduPersonaLink kind="estudiante" id={row.studentId}>
-            {row.studentMatricula} {row.studentName}
-          </EduPersonaLink>
-          {row.requestedByName !== row.studentName ? ` · lo mandó ${row.requestedByName}` : ""}
-          {/* OLA C · H-32: el estado del CASO se calculaba, viajaba hasta
-              aquí y la tarjeta no lo pintaba. Firmar sin saber si el caso
-              está en tratamiento o en pausa es firmar a ciegas. */}
-          {row.caseStatusLabel ? ` · caso ${row.caseStatusLabel.toLowerCase()}` : ""}
-        </p>
-
-        {row.contentChanged && (
-          <p className="edu-auth-card__aviso">
-            Lo editó después de mandarlo. Lo que ves abajo es lo que dice AHORA, y es lo que vas a
-            firmar.
-          </p>
-        )}
-
-        {/* La petición propia de la DIRECCIÓN: no se le cierra nada, se le
-            dice qué va a quedar escrito si la firma. Va en gris (meta) y no
-            en el amarillo del aviso a propósito — no es una advertencia,
-            es la traza que ella misma está eligiendo dejar. */}
-        {propiaFirmable && (
-          <p className="edu-auth-card__meta">
-            La mandaste tú. Puedes decidirla: quedará marcada «{EDU_APPROVAL_SELF_SIGNED_MARK}».
-          </p>
-        )}
-
-        <div className="edu-auth-card__que">
           <p className="edu-auth-card__titulo">{row.summary.title}</p>
-          <dl className="edu-auth-card__campos">
-            {row.summary.lines.map((l) => (
-              <div key={l.label} className="edu-auth-card__campo">
-                <dt>{l.label}</dt>
-                <dd>{l.text}</dd>
-              </div>
-            ))}
-          </dl>
-        </div>
 
-        <p className="edu-auth-card__meta">
-          Pedida {row.requestedAtLabel} ·{" "}
-          <Link href={`/instituto/pacientes/${row.patientId}/expediente`} className="edu-auth-card__link">
-            Ver el expediente completo
-          </Link>
-        </p>
-
-        {canDecide && esReceta && !canIssueRecetas && (
-          <p className="edu-auth-card__aviso">
-            Decidir una receta exige el permiso de expedirla (sale con tu cédula). Pídele a la
-            dirección que revise tus permisos.
+          <p className="edu-auth-card__quien">
+            <EduPersonaLink kind="paciente" id={row.patientId}>
+              {row.patientName}
+            </EduPersonaLink>{" "}
+            · <span className="edu-auth-card__folio">{row.patientFolio}</span>
           </p>
-        )}
+          <p className="edu-auth-card__meta">
+            {row.programName} ·{" "}
+            <EduPersonaLink kind="estudiante" id={row.studentId}>
+              {row.studentMatricula} {row.studentName}
+            </EduPersonaLink>
+            {row.requestedByName !== row.studentName ? ` · lo mandó ${row.requestedByName}` : ""}
+            {/* OLA C · H-32: el estado del CASO se calculaba, viajaba hasta
+                aquí y la tarjeta no lo pintaba. Firmar sin saber si el caso
+                está en tratamiento o en pausa es firmar a ciegas. */}
+            {row.caseStatusLabel ? ` · caso ${row.caseStatusLabel.toLowerCase()}` : ""}
+          </p>
+
+          {row.contentChanged && (
+            <p className="edu-auth-card__aviso">
+              Lo editó después de mandarlo. Lo que ves abajo es lo que dice AHORA, y es lo que vas
+              a firmar.
+            </p>
+          )}
+
+          {/* La petición propia de la DIRECCIÓN: no se le cierra nada, se le
+              dice qué va a quedar escrito si la firma. Va en gris (meta) y no
+              en el tono del aviso a propósito — no es una advertencia, es la
+              traza que ella misma está eligiendo dejar. */}
+          {propiaFirmable && (
+            <p className="edu-auth-card__meta">
+              La mandaste tú. Puedes decidirla: quedará marcada «{EDU_APPROVAL_SELF_SIGNED_MARK}».
+            </p>
+          )}
+
+          <div className="edu-auth-card__que">
+            <dl className="edu-auth-card__campos">
+              {row.summary.lines.map((l) => (
+                <div key={l.label} className="edu-auth-card__campo">
+                  <dt>{l.label}</dt>
+                  <dd>{l.text}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+
+          <p className="edu-auth-card__meta">
+            Pedida {row.requestedAtLabel} ·{" "}
+            <Link
+              href={`/instituto/pacientes/${row.patientId}/expediente`}
+              className="edu-auth-card__link"
+            >
+              Ver el expediente completo
+            </Link>
+          </p>
+
+          {canDecide && esReceta && !canIssueRecetas && (
+            <p className="edu-auth-card__aviso">
+              Decidir una receta exige el permiso de expedirla (sale con tu cédula). Pídele a la
+              dirección que revise tus permisos.
+            </p>
+          )}
+
+          {!canDecide && (
+            <p className="edu-auth-card__meta">
+              {EDU_APPROVAL_STATUS_LABELS[row.status]}
+              {row.decidedByName ? ` por ${row.decidedByName}` : ""}
+            </p>
+          )}
+
+          {/* La TRAZA, en la bandeja: si quien decidió es quien pidió, se lee
+              aquí y no hay que abrir el caso para enterarse. */}
+          {row.selfDecided && (
+            <p className="edu-auth-card__aviso">{eduApprovalSelfMark(row.status)}</p>
+          )}
+        </div>
 
         {puedeDecidirEsta && !abiertaAqui && (
           <div className="edu-auth-card__acciones">
             <button
               type="button"
-              className="edu-btn edu-btn--primary edu-auth-btn"
+              className={`edu-btn edu-auth-btn ${
+                row.id === laQueToca ? "edu-btn--primary" : "edu-btn--tonal"
+              }`}
               onClick={() => {
                 if (esReceta) {
                   // La receta NO se firma de un clic: se abre el campo de
@@ -365,19 +409,19 @@ export function EduBandejaScreen({
             <div className="edu-auth-card__acciones">
               <button
                 type="button"
-                className="edu-btn edu-btn--primary edu-auth-btn"
-                onClick={() => confirmarExpedir(row)}
-                disabled={ocupada}
-              >
-                Expedir con esta cédula
-              </button>
-              <button
-                type="button"
                 className="edu-btn edu-btn--quiet edu-auth-btn"
                 onClick={cerrar}
                 disabled={ocupada}
               >
                 Cancelar
+              </button>
+              <button
+                type="button"
+                className="edu-btn edu-btn--tonal edu-auth-btn"
+                onClick={() => confirmarExpedir(row)}
+                disabled={ocupada}
+              >
+                Expedir con esta cédula
               </button>
             </div>
           </div>
@@ -406,37 +450,24 @@ export function EduBandejaScreen({
             <div className="edu-auth-card__acciones">
               <button
                 type="button"
-                className={`edu-btn edu-auth-btn ${
-                  abierta.decision === "REJECTED" ? "edu-btn--danger" : "edu-btn--primary"
-                }`}
-                onClick={() => confirmarConNota(row)}
-                disabled={ocupada}
-              >
-                {abierta.decision === "REJECTED" ? "Rechazar" : "Devolver con cambios"}
-              </button>
-              <button
-                type="button"
                 className="edu-btn edu-btn--quiet edu-auth-btn"
                 onClick={cerrar}
                 disabled={ocupada}
               >
                 Cancelar
               </button>
+              <button
+                type="button"
+                className={`edu-btn edu-auth-btn ${
+                  abierta.decision === "REJECTED" ? "edu-btn--danger" : "edu-btn--tonal"
+                }`}
+                onClick={() => confirmarConNota(row)}
+                disabled={ocupada}
+              >
+                {abierta.decision === "REJECTED" ? "Rechazar" : "Devolver con cambios"}
+              </button>
             </div>
           </div>
-        )}
-
-        {!canDecide && (
-          <p className="edu-auth-card__meta">
-            {EDU_APPROVAL_STATUS_LABELS[row.status]}
-            {row.decidedByName ? ` por ${row.decidedByName}` : ""}
-          </p>
-        )}
-
-        {/* La TRAZA, en la bandeja: si quien decidió es quien pidió, se lee
-            aquí y no hay que abrir el caso para enterarse. */}
-        {row.selfDecided && (
-          <p className="edu-auth-card__aviso">{eduApprovalSelfMark(row.status)}</p>
         )}
       </article>
     );
@@ -515,34 +546,41 @@ export function EduBandejaScreen({
         </div>
       ) : (
         <>
-          <p className="edu-note">
-            {total === 1 ? "1 petición" : `${total} peticiones`} ·{" "}
-            {groups.length === 1 ? "1 estudiante" : `${groups.length} estudiantes`}
-            {viewerRole === "DIRECCION" ? " · ves las de todo el instituto" : ""}
-          </p>
+          <div className="edu-toolbar__foot">
+            <span className="edu-count">
+              {total === 1 ? "1 petición" : `${total} peticiones`} ·{" "}
+              {groups.length === 1 ? "1 estudiante" : `${groups.length} estudiantes`}
+              {viewerRole === "DIRECCION" ? " · ves las de todo el instituto" : ""}
+            </span>
+          </div>
 
           <div className="edu-stack">
             {groups.map((g) => (
               <section key={g.studentId} className="edu-auth-grupo">
                 <header className="edu-auth-grupo__head">
-                  <div>
-                    <h2 className="edu-auth-grupo__name">
-                      <EduPersonaLink kind="estudiante" id={g.studentId}>
-                        {g.studentName}
-                      </EduPersonaLink>
-                    </h2>
-                    <p className="edu-auth-grupo__sub">
-                      {g.studentMatricula} · {g.rows.length}{" "}
-                      {g.rows.length === 1 ? "esperando" : "esperando"}
-                      {g.emergencies > 0
-                        ? ` · ${g.emergencies} ${g.emergencies === 1 ? "urgencia" : "urgencias"}`
-                        : ""}
-                    </p>
+                  <div className="edu-auth-grupo__quien">
+                    <span className="edu-auth-grupo__avatar" aria-hidden="true">
+                      {inicialesDe(g.studentName)}
+                    </span>
+                    <div>
+                      <h2 className="edu-auth-grupo__name">
+                        <EduPersonaLink kind="estudiante" id={g.studentId}>
+                          {g.studentName}
+                        </EduPersonaLink>
+                      </h2>
+                      <p className="edu-auth-grupo__sub">
+                        {g.studentMatricula} · {g.rows.length}{" "}
+                        {g.rows.length === 1 ? "esperando" : "esperando"}
+                        {g.emergencies > 0
+                          ? ` · ${g.emergencies} ${g.emergencies === 1 ? "urgencia" : "urgencias"}`
+                          : ""}
+                      </p>
+                    </div>
                   </div>
                   {canDecide && g.batchIds.length > 1 && (
                     <button
                       type="button"
-                      className="edu-btn edu-btn--primary edu-btn--sm"
+                      className="edu-btn edu-btn--ghost edu-btn--sm"
                       onClick={() => autorizarLote(g)}
                       disabled={busyId === `lote:${g.studentId}`}
                     >
@@ -566,7 +604,7 @@ export function EduBandejaScreen({
                   </p>
                 )}
 
-                <div className="edu-stack edu-stack--tight">{g.rows.map(tarjeta)}</div>
+                <div className="edu-auth-grupo__lista">{g.rows.map(tarjeta)}</div>
               </section>
             ))}
           </div>

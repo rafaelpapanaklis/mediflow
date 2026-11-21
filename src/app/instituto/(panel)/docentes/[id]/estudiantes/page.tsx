@@ -48,8 +48,9 @@ export default async function DocenteEstudiantesPage(props: { params: Promise<{ 
     <div className="edu-stack">
       <section className="edu-section">
         <div className="edu-section__head">
-          <h2 className="edu-section__title">Estudiantes vigentes</h2>
-          <span className="edu-count">{estudiantes.length}</span>
+          <h2 className="edu-section__title">
+            Estudiantes vigentes <span className="edu-section__n">{estudiantes.length}</span>
+          </h2>
         </div>
 
         {restringido ? (
@@ -68,31 +69,38 @@ export default async function DocenteEstudiantesPage(props: { params: Promise<{ 
             </p>
           </div>
         ) : (
-          <div className="edu-table">
-            <table>
-              <thead>
-                <tr>
-                  <th>Matrícula</th>
-                  <th>Estudiante</th>
-                  <th>Papel</th>
-                </tr>
-              </thead>
-              <tbody>
-                {estudiantes.map((a) => (
-                  <tr key={a.assignmentId}>
-                    <td>{a.matricula}</td>
-                    <td>
+          <div className="edu-tablewrap">
+            <div className="edu-table edu-table--acad-alumnos-doc">
+              <div className="edu-rowhead" aria-hidden="true">
+                <span>Matrícula</span>
+                <span>Estudiante</span>
+                <span>Papel</span>
+              </div>
+              {estudiantes.map((a) => (
+                <div key={a.assignmentId} className="edu-row">
+                  <div className="edu-cell edu-cell--l-linea">
+                    <span className="edu-cell__label">Matrícula</span>
+                    <span className="edu-cell__value">{a.matricula}</span>
+                  </div>
+                  <div className="edu-cell edu-cell--l-pri">
+                    <span className="edu-cell__label">Estudiante</span>
+                    <span className="edu-cell__value edu-cell__value--strong">
                       {/* kind="estudiante" quiere el id de EduStudent:
                           `studentId`, no `assignmentId` ni el de la cuenta. */}
                       <EduPersonaLink kind="estudiante" id={a.studentId}>
                         {a.name}
                       </EduPersonaLink>
-                    </td>
-                    <td>{a.isPrimary ? "Titular" : "Apoyo"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </span>
+                  </div>
+                  <div className="edu-cell edu-cell--l-etq">
+                    <span className="edu-cell__label">Papel</span>
+                    <span className={`edu-tag ${a.isPrimary ? "edu-tag--info" : "edu-tag--plana"}`}>
+                      {a.isPrimary ? "Titular" : "Apoyo"}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         )}
       </section>

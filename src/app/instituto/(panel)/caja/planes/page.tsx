@@ -3,7 +3,6 @@ export const dynamic = "force-dynamic";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
 import { getEduContext } from "@/lib/edu-auth";
 import { hasEduPermission } from "@/lib/edu/permissions";
 import { EDU_CAJA_MAX_ROWS } from "@/lib/edu/dinero-core";
@@ -75,13 +74,9 @@ export default async function InstitutoPlanesPage(
 
   return (
     <div className="edu-page">
-      <p>
-        <Link href="/instituto/caja" className="edu-btn edu-btn--ghost edu-btn--sm">
-          <ArrowLeft size={15} />
-          Caja
-        </Link>
-      </p>
-
+      {/* Diseño A · volver a Caja va en la cabecera, con borde y con el
+          mismo rótulo que en Corte y en Presupuestos («Volver a Caja»), no
+          en un renglón suelto encima del título. */}
       <header className="edu-pagehead">
         <div>
           <h1 className="edu-page__title">Pagos a meses</h1>
@@ -90,6 +85,11 @@ export default async function InstitutoPlanesPage(
             pago normal — entra al turno abierto y a su corte — y una vencida lo está por el
             calendario, no porque un proceso la haya marcado.
           </p>
+        </div>
+        <div className="edu-pagehead__actions">
+          <Link href="/instituto/caja" className="edu-btn edu-btn--ghost">
+            Volver a Caja
+          </Link>
         </div>
       </header>
 

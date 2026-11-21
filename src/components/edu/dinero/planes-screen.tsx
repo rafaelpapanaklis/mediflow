@@ -3,7 +3,7 @@
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Search, X } from "lucide-react";
+import { Search } from "lucide-react";
 import { EduModal } from "@/components/edu/edu-modal";
 import { eduRequest } from "@/components/edu/edu-http";
 import {
@@ -135,6 +135,29 @@ export function EduPlanesScreen({ page, filters, maxRows, canCharge, canRefund }
         </div>
       )}
 
+      {rows.length > 0 && (
+        <div className="edu-kpis edu-caja-cifras">
+          <div className="edu-kpi">
+            <span className="edu-kpi__label">Planes activos</span>
+            <span className="edu-kpi__value">{activos.length}</span>
+          </div>
+          <div className="edu-kpi">
+            <span className="edu-kpi__label">Por cobrar a meses</span>
+            <span className="edu-kpi__value">{eduMoney(porCobrarCents)}</span>
+          </div>
+          <div className="edu-kpi">
+            <span className="edu-kpi__label">Vencido</span>
+            <span className="edu-kpi__value">
+              {vencidas.length > 0 ? eduMoney(vencidoCents) : "—"}
+            </span>
+          </div>
+          <div className="edu-kpi">
+            <span className="edu-kpi__label">Vencen en 7 días</span>
+            <span className="edu-kpi__value">{semana.length > 0 ? eduMoney(semanaCents) : "—"}</span>
+          </div>
+        </div>
+      )}
+
       <form
         className="edu-toolbar"
         onSubmit={(e) => {
@@ -184,13 +207,12 @@ export function EduPlanesScreen({ page, filters, maxRows, canCharge, canRefund }
         {hayFiltros && (
           <button
             type="button"
-            className="edu-btn edu-btn--ghost edu-btn--sm"
+            className="edu-btn edu-btn--quiet edu-btn--sm"
             onClick={() => {
               setQ("");
               startNav(() => router.replace("/instituto/caja/planes", { scroll: false }));
             }}
           >
-            <X size={15} />
             Limpiar
           </button>
         )}
@@ -205,29 +227,6 @@ export function EduPlanesScreen({ page, filters, maxRows, canCharge, canRefund }
               }`}
         </span>
       </div>
-
-      {rows.length > 0 && (
-        <div className="edu-kpis">
-          <div className="edu-kpi">
-            <span className="edu-kpi__label">Planes activos</span>
-            <span className="edu-kpi__value">{activos.length}</span>
-          </div>
-          <div className="edu-kpi">
-            <span className="edu-kpi__label">Por cobrar a meses</span>
-            <span className="edu-kpi__value">{eduMoney(porCobrarCents)}</span>
-          </div>
-          <div className="edu-kpi">
-            <span className="edu-kpi__label">Vencido</span>
-            <span className="edu-kpi__value">
-              {vencidas.length > 0 ? eduMoney(vencidoCents) : "—"}
-            </span>
-          </div>
-          <div className="edu-kpi">
-            <span className="edu-kpi__label">Vencen en 7 días</span>
-            <span className="edu-kpi__value">{semana.length > 0 ? eduMoney(semanaCents) : "—"}</span>
-          </div>
-        </div>
-      )}
 
       {vencidas.length > 0 && (
         <UrgenciaLista
@@ -361,7 +360,7 @@ export function EduPacientePagos({ page, canCharge, canRefund }: EduPacientePago
         </div>
       )}
 
-      <div className="edu-kpis">
+      <div className="edu-kpis edu-caja-cifras">
         <div className="edu-kpi">
           <span className="edu-kpi__label">Debe a meses</span>
           <span className="edu-kpi__value">{eduMoney(debeCents)}</span>
@@ -451,48 +450,49 @@ function UrgenciaLista({
   onVer: (planId: string) => void;
 }) {
   return (
-    <div className={`edu-banner ${warn ? "edu-banner--warn" : ""}`}>
-      <div style={{ minWidth: 0, flex: 1 }}>
-        <p className="edu-banner__title">{titulo}</p>
-        <p className="edu-banner__detail">{detalle}</p>
-        <div className="edu-stack edu-stack--tight" style={{ marginTop: 8 }}>
-          {items.slice(0, 8).map(({ plan, installment }) => (
-            <div className="edu-pago" key={installment.id}>
-              <span className="edu-pago__q">
-                <EduPersonaLink kind="paciente" id={plan.patientId}>
-                  {plan.patientName}
-                </EduPersonaLink>{" "}
-                · {plan.chargeFolio} · mensualidad {installment.number} de{" "}
-                {plan.months} · vence {eduFechaLarga(installment.dueDateISO)}
-              </span>
-              <span className="edu-precio">{eduMoney(installment.amountCents)}</span>
-              <button
-                type="button"
-                className="edu-btn edu-btn--ghost edu-btn--sm"
-                onClick={() => onVer(plan.id)}
-              >
-                Ver plan
-              </button>
-            </div>
-          ))}
-          {items.length > 8 && (
-            <p className="edu-note">…y {items.length - 8} más. La lista completa está abajo.</p>
-          )}
+    // Diseño A · una tarjeta con filo (ámbar si son vencidas) y un renglón
+    // por mensualidad: quién, qué mensualidad, cuánto y «Ver plan» en texto.
+    // El aviso es el filo, no el fondo.
+    <section className={`edu-planes-urg ${warn ? "edu-planes-urg--vencidas" : ""}`}>
+      <p className="edu-planes-urg__tit">{titulo}</p>
+      <p className="edu-planes-urg__det">{detalle}</p>
+      {items.slice(0, 8).map(({ plan, installment }) => (
+        <div className="edu-planes-urg__fila" key={installment.id}>
+          <span className="edu-planes-urg__quien">
+            <EduPersonaLink kind="paciente" id={plan.patientId}>
+              {plan.patientName}
+            </EduPersonaLink>{" "}
+            · {plan.chargeFolio} · mensualidad {installment.number} de{" "}
+            {plan.months} · vence {eduFechaLarga(installment.dueDateISO)}
+          </span>
+          <span className="edu-precio">{eduMoney(installment.amountCents)}</span>
+          <button
+            type="button"
+            className="edu-btn edu-btn--quiet edu-btn--sm"
+            onClick={() => onVer(plan.id)}
+          >
+            Ver plan
+          </button>
         </div>
-      </div>
-    </div>
+      ))}
+      {items.length > 8 && (
+        <p className="edu-note">…y {items.length - 8} más. La lista completa está abajo.</p>
+      )}
+    </section>
   );
 }
 
 function PlanFila({ plan, onVer }: { plan: EduPlanRow; onVer: () => void }) {
   return (
     <div className={`edu-row ${plan.status === "CANCELADO" ? "edu-row--off" : ""}`}>
-      <div className="edu-cell">
+      {/* Diseño A · en el teléfono: paciente + estado arriba, el cobro en
+          una línea, y mensualidad, avance y próxima debajo. */}
+      <div className="edu-cell edu-cell--l-linea">
         <span className="edu-cell__label">Cobro</span>
-        <span className="edu-cell__value edu-cell__value--strong">{plan.chargeFolio}</span>
+        <span className="edu-cell__value">{plan.chargeFolio}</span>
       </div>
 
-      <div className="edu-cell edu-cell--wide">
+      <div className="edu-cell edu-cell--l-pri">
         <span className="edu-cell__label">Paciente</span>
         <span className="edu-cell__value edu-cell__value--strong">
           <EduPersonaLink kind="paciente" id={plan.patientId}>
@@ -534,7 +534,7 @@ function PlanFila({ plan, onVer }: { plan: EduPlanRow; onVer: () => void }) {
         )}
       </div>
 
-      <div className="edu-cell">
+      <div className="edu-cell edu-cell--l-etq">
         <span className="edu-cell__label">Estado</span>
         <span className={`edu-tag ${TAG_BY_PLAN[plan.status]}`}>
           {EDU_PAYMENT_PLAN_STATUS_LABELS[plan.status]}
@@ -542,11 +542,11 @@ function PlanFila({ plan, onVer }: { plan: EduPlanRow; onVer: () => void }) {
       </div>
 
       <div className="edu-cell__actions">
-        <button type="button" className="edu-btn edu-btn--ghost edu-btn--sm" onClick={onVer}>
+        <button type="button" className="edu-btn edu-btn--quiet edu-btn--sm" onClick={onVer}>
           Ver plan
         </button>
         <Link
-          className="edu-btn edu-btn--ghost edu-btn--sm"
+          className="edu-btn edu-btn--quiet edu-btn--sm"
           href={`/instituto/caja/planes/${plan.id}/recibo`}
         >
           Recibo
@@ -765,7 +765,7 @@ function PlanDetalle({
       </div>
 
       {plan.status === "ACTIVO" && modo === "ver" && (
-        <div className="edu-actions">
+        <div className="edu-actions edu-rec-acciones">
           {canCharge && siguiente && (
             <button
               type="button"

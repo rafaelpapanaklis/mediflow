@@ -57,6 +57,16 @@ export interface EduPadronScreenProps {
   maxRows: number;
   /** 🔴 H-106 · La página que se está viendo, 1-based. */
   page: number;
+  /**
+   * Diseño A · LA CABECERA LA PINTA ESTE COMPONENTE: «Inscribir estudiante» es
+   * EL botón lleno de la pantalla y abre un modal (necesita estado), así que
+   * vive aquí, en la cabecera, y no en un renglón aparte debajo de los
+   * filtros. La entradilla depende del alcance y llega ya resuelta del
+   * servidor; `headLinks` es el enlace a Especialidades y generaciones, ya
+   * filtrado por permiso (null = no le toca).
+   */
+  lead: string;
+  headLinks?: React.ReactNode;
 }
 
 const TAG_BY_STATUS: Record<EduStudentStatus, string> = {
@@ -80,6 +90,8 @@ export function EduPadronScreen({
   canManageTeam,
   maxRows,
   page,
+  lead,
+  headLinks = null,
 }: EduPadronScreenProps) {
   const router = useRouter();
   const [navigating, startNav] = useTransition();
@@ -131,17 +143,67 @@ export function EduPadronScreen({
     return cohorts.filter((c) => c.programId === filters.programId);
   }, [cohorts, filters.programId]);
 
+  const cabecera = (
+    <header className="edu-pagehead">
+      <div>
+        <h1 className="edu-page__title">Estudiantes</h1>
+        <p className="edu-page__lead">{lead}</p>
+      </div>
+      <div className="edu-pagehead__actions">
+        {headLinks}
+        {/* 🔴 IMPORTAR pide DOS llaves y por eso se pinta con las dos:
+            `padron.manage` (canManage) porque inscribe en una generación, y
+            `equipo.manage` (canManageTeam) porque crea CUENTAS de acceso.
+            Son las mismas dos que abriría quien hiciera el trabajo a mano,
+            una por una, y esta pantalla no puede ser un atajo para
+            saltarse ninguna. Los dos endpoints las vuelven a exigir. */}
+        {canManage && canManageTeam && (
+          <button
+            type="button"
+            className="edu-btn edu-btn--ghost"
+            onClick={() => {
+              setFlash(null);
+              setImportando(true);
+            }}
+            title="Sube un CSV o un Excel con la generación entera: crea su cuenta y los inscribe."
+          >
+            <FileUp size={16} />
+            Importar padrón
+          </button>
+        )}
+        {canManage && (
+          <button
+            type="button"
+            className="edu-btn edu-btn--primary"
+            onClick={() => {
+              setFlash(null);
+              setAbriendoAlta(true);
+            }}
+          >
+            <UserPlus size={16} />
+            Inscribir estudiante
+          </button>
+        )}
+      </div>
+    </header>
+  );
+
   if (scopeKind === "none") {
     return (
-      <div className="edu-empty">
-        <p className="edu-empty__title">Aquí no hay estudiantes que mostrarte</p>
-        <p className="edu-empty__detail">{EDU_SCOPE_NONE_DETAIL}</p>
-      </div>
+      <>
+        {cabecera}
+        <div className="edu-empty">
+          <p className="edu-empty__title">Aquí no hay estudiantes que mostrarte</p>
+          <p className="edu-empty__detail">{EDU_SCOPE_NONE_DETAIL}</p>
+        </div>
+      </>
     );
   }
 
   return (
     <>
+      {cabecera}
+
       {flash && (
         <div className="edu-banner edu-alert--ok" role="status">
           <div>
@@ -239,13 +301,12 @@ export function EduPadronScreen({
         {hayFiltros && (
           <button
             type="button"
-            className="edu-btn edu-btn--ghost edu-btn--sm"
+            className="edu-btn edu-btn--quiet edu-btn--sm"
             onClick={() => {
               setQ("");
               startNav(() => router.replace("/instituto/padron", { scroll: false }));
             }}
           >
-            <X size={15} />
             Limpiar
           </button>
         )}
@@ -260,41 +321,6 @@ export function EduPadronScreen({
               }`}
           {scopeKind === "supervised" ? " que supervisas" : ""}
         </span>
-        <div className="edu-actions">
-          {/* 🔴 IMPORTAR pide DOS llaves y por eso se pinta con las dos:
-              `padron.manage` (canManage) porque inscribe en una generación, y
-              `equipo.manage` (canManageTeam) porque crea CUENTAS de acceso.
-              Son las mismas dos que abriría quien hiciera el trabajo a mano,
-              una por una, y esta pantalla no puede ser un atajo para
-              saltarse ninguna. Los dos endpoints las vuelven a exigir. */}
-          {canManage && canManageTeam && (
-            <button
-              type="button"
-              className="edu-btn edu-btn--ghost edu-btn--sm"
-              onClick={() => {
-                setFlash(null);
-                setImportando(true);
-              }}
-              title="Sube un CSV o un Excel con la generación entera: crea su cuenta y los inscribe."
-            >
-              <FileUp size={16} />
-              Importar padrón
-            </button>
-          )}
-          {canManage && (
-            <button
-              type="button"
-              className="edu-btn edu-btn--primary edu-btn--sm"
-              onClick={() => {
-                setFlash(null);
-                setAbriendoAlta(true);
-              }}
-            >
-              <UserPlus size={16} />
-              Inscribir estudiante
-            </button>
-          )}
-        </div>
       </div>
 
       {rows.length === 0 ? (
@@ -323,7 +349,7 @@ export function EduPadronScreen({
               <span>Matrícula</span>
               <span>Estudiante</span>
               <span>Especialidad · Generación</span>
-              <span>Sem.</span>
+              <span className="edu-rowhead__num">Sem.</span>
               <span>Estado</span>
               <span>Docente vigente</span>
               <span />
@@ -342,12 +368,15 @@ export function EduPadronScreen({
               const extra = r.supervisors.length - (vigente ? 1 : 0);
               return (
                 <div key={r.id} className={`edu-row ${r.status === "ACTIVE" ? "" : "edu-row--off"}`}>
-                  <div className="edu-cell">
+                  {/* Diseño A · ayudas de la forma LISTA (celular): el estudiante
+                      arriba con su estado a la derecha; matrícula y docente
+                      debajo, cada uno con su rótulo en la misma línea. */}
+                  <div className="edu-cell edu-cell--l-linea">
                     <span className="edu-cell__label">Matrícula</span>
-                    <span className="edu-cell__value edu-cell__value--strong">{r.matricula}</span>
+                    <span className="edu-cell__value">{r.matricula}</span>
                   </div>
 
-                  <div className="edu-cell edu-cell--wide">
+                  <div className="edu-cell edu-cell--l-pri">
                     <span className="edu-cell__label">Estudiante</span>
                     <span className="edu-cell__value edu-cell__value--strong">
                       <EduPersonaLink kind="estudiante" id={r.id}>
@@ -366,19 +395,19 @@ export function EduPadronScreen({
                     <span className="edu-cell__sub">{r.cohortName}</span>
                   </div>
 
-                  <div className="edu-cell">
+                  <div className="edu-cell edu-cell--num">
                     <span className="edu-cell__label">Semestre</span>
                     <span className="edu-cell__value">{r.semester}º</span>
                   </div>
 
-                  <div className="edu-cell">
+                  <div className="edu-cell edu-cell--l-etq">
                     <span className="edu-cell__label">Estado</span>
                     <span className={`edu-tag ${TAG_BY_STATUS[r.status]}`}>
                       {EDU_STUDENT_STATUS_LABELS[r.status]}
                     </span>
                   </div>
 
-                  <div className="edu-cell">
+                  <div className="edu-cell edu-cell--l-linea">
                     <span className="edu-cell__label">Docente vigente</span>
                     {vigente ? (
                       <>
@@ -399,10 +428,10 @@ export function EduPadronScreen({
                     )}
                   </div>
 
-                  <div className="edu-cell__actions">
+                  <div className="edu-cell__actions edu-acad-acciones">
                     <button
                       type="button"
-                      className="edu-btn edu-btn--ghost edu-btn--sm"
+                      className="edu-btn edu-btn--quiet edu-btn--sm"
                       onClick={() => {
                         setFlash(null);
                         setFicha(r);
@@ -423,14 +452,14 @@ export function EduPadronScreen({
           300)»— y los 80 que faltaban eran los de matrícula más alta, o sea
           los de la generación más nueva: los que más se buscan. */}
       {(truncated || page > 1) && (
-        <div className="edu-actions" style={{ justifyContent: "space-between", marginTop: 10 }}>
+        <div className="edu-acad-paginas">
           <button
             type="button"
             className="edu-btn edu-btn--ghost edu-btn--sm"
             onClick={() => aplicar({ pagina: String(page - 1) })}
             disabled={page <= 1 || navigating}
           >
-            ← Anteriores
+            Anteriores
           </button>
           <span className="edu-cell__sub">
             {`Del ${(page - 1) * maxRows + 1} al ${(page - 1) * maxRows + rows.length}`}
@@ -441,7 +470,7 @@ export function EduPadronScreen({
             onClick={() => aplicar({ pagina: String(page + 1) })}
             disabled={!truncated || navigating}
           >
-            Siguientes →
+            Siguientes
           </button>
         </div>
       )}
@@ -578,7 +607,7 @@ function AltaAlumno({
               puerta que les va a contestar 403 es peor que no ofrecerla. */}
           {canManageTeam ? (
             <p className="edu-empty__detail">
-              <Link href="/instituto/equipo" className="edu-btn edu-btn--primary edu-btn--sm">
+              <Link href="/instituto/equipo" className="edu-btn edu-btn--ghost edu-btn--sm">
                 Ir a Equipo y crear la cuenta
               </Link>
             </p>
@@ -919,7 +948,7 @@ function FichaAlumno({
               </select>
             </div>
 
-            <div className="edu-field" style={{ gridColumn: "1 / -1" }}>
+            <div className="edu-field edu-acad-ancho">
               <label className="edu-field__label" htmlFor="edu-ed-estado">
                 Estado
               </label>
@@ -950,20 +979,19 @@ function FichaAlumno({
                   —un egresado que sigue viendo su historial académico— y por
                   eso se puede, con el aviso en rojo de lo que implica. */}
               {ofreceBajarCuenta && (
-                <div className="edu-field" style={{ marginTop: 10 }}>
-                  <label style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+                <div className="edu-field edu-acad-baja">
+                  <label className="edu-check">
                     <input
                       type="checkbox"
                       checked={bajarCuenta}
                       onChange={(e) => setBajarCuenta(e.target.checked)}
                       disabled={busy}
-                      style={{ marginTop: 3 }}
                     />
-                    <span style={{ minWidth: 0 }}>
-                      <span className="edu-cell__value">
+                    <span className="edu-check__body">
+                      <span className="edu-check__label">
                         Dar de baja también su cuenta de acceso
                       </span>
-                      <span className="edu-cell__sub">
+                      <span className="edu-check__hint">
                         Deja de entrar al panel. No se borra nada de lo que hizo: sigue siendo
                         el autor de sus notas, sus casos y sus calificaciones.
                       </span>
@@ -1088,18 +1116,16 @@ function FichaAlumno({
               </select>
             </div>
 
-            <label
-              style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13.5 }}
-              htmlFor="edu-ed-titular"
-            >
+            <label className="edu-check" htmlFor="edu-ed-titular">
               <input
                 id="edu-ed-titular"
                 type="checkbox"
                 checked={titular}
                 onChange={(e) => setTitular(e.target.checked)}
-                style={{ width: 18, height: 18 }}
               />
-              Es el docente titular
+              <span className="edu-check__body">
+                <span className="edu-check__label">Es el docente titular</span>
+              </span>
             </label>
             <p className="edu-note">
               Asignar un titular nuevo CIERRA al anterior con la fecha de hoy; su asignación no se

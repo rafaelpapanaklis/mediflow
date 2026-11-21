@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeftRight, Columns2, MoveHorizontal } from "lucide-react";
+import { ArrowLeftRight } from "lucide-react";
 import { eduParFotosComparador, type EduPhotoRow } from "@/lib/edu/fotos-core";
 import { EDU_PHOTO_STAGE_LABELS, EDU_PHOTO_TYPE_LABELS } from "@/lib/edu/types";
 import { EduFotoImagen, type EduFotoEstado } from "@/components/edu/fotos/foto-img";
@@ -116,7 +116,7 @@ export function EduFotosComparador({
             aria-pressed={modo === "deslizador"}
             onClick={() => setModo("deslizador")}
           >
-            <MoveHorizontal size={14} aria-hidden /> Deslizador
+            Deslizador
           </button>
           <button
             type="button"
@@ -124,7 +124,7 @@ export function EduFotosComparador({
             aria-pressed={modo === "lado"}
             onClick={() => setModo("lado")}
           >
-            <Columns2 size={14} aria-hidden /> Lado a lado
+            Lado a lado
           </button>
         </div>
       </div>
@@ -149,7 +149,7 @@ export function EduFotosComparador({
 
         <button
           type="button"
-          className="edu-btn edu-btn--ghost edu-btn--sm edu-fotos-comp__swap"
+          className="edu-iconbtn edu-iconbtn--borde edu-fotos-comp__swap"
           title="Intercambiar A y B"
           aria-label="Intercambiar A y B"
           onClick={() => {
@@ -158,7 +158,7 @@ export function EduFotosComparador({
             setBId(previo);
           }}
         >
-          <ArrowLeftRight size={15} aria-hidden />
+          <ArrowLeftRight size={16} aria-hidden />
         </button>
 
         <span className="edu-fotos-comp__ab edu-fotos-comp__ab--b" aria-hidden>

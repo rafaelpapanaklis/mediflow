@@ -924,11 +924,11 @@ export function EduPacienteDatosFields({
             hint="Vacío = no consta. No es lo mismo que «no lo aceptó»."
           />
           {canManage && (
-            <div className="edu-field">
+            <div className="edu-field edu-fichaform__accion">
               <span className="edu-field__label">&nbsp;</span>
               <button
                 type="button"
-                className="edu-btn edu-btn--ghost edu-btn--sm"
+                className="edu-btn edu-btn--ghost"
                 onClick={() => set("privacyNoticeAcceptedAt", eduHoyLocal())}
               >
                 Lo acepta hoy
@@ -1059,7 +1059,7 @@ export function EduPacienteDatosCard({
   }
 
   return (
-    <section className="edu-section">
+    <section className="edu-section edu-datos">
       <div className="edu-section__head">
         <div>
           <h2 className="edu-section__title">Datos del paciente</h2>
@@ -1103,9 +1103,13 @@ export function EduPacienteDatosCard({
 
       {!soloLectura && (
         <div className="edu-actions">
+          {/* Diseño A: `--tonal` y no lleno. Esta tarjeta vive en la pestaña
+              Datos de la ficha, donde EL botón lleno es «Agendar cita» (la
+              barra de la ficha, en todas las pestañas); con dos tarjetas
+              que guardan —ésta y Antecedentes— cada una lleva su suave. */}
           <button
             type="button"
-            className="edu-btn edu-btn--primary"
+            className="edu-btn edu-btn--tonal"
             onClick={guardar}
             disabled={busy || !form.puedeGuardar}
           >

@@ -1,0 +1,168 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   DISEÑO A · LOTE 7 FACTURACION CATALOGOS
+   Facturación, Datos fiscales, Tarifarios, Procedimientos y Categorías.
+
+   Esta hoja es de UN lote y solo de ese lote: nadie más escribe aquí, y
+   este lote no escribe en ninguna otra (ni en edu-theme.css, que es la base
+   y está congelada). Se carga DESPUÉS de la base, así que una regla de aquí
+   con el mismo selector gana por orden: para cambiar cómo se ve una clase
+   de la pantalla se vuelve a declarar aquí, no se edita allá.
+
+   Clases de este lote (prefijo `edu-` + …):
+   fac-*, recep-*, df-*, lista, listas, lista-*, cols, tarifas-filtro, proc-*, cat-*
+
+   Reglas (la guía completa es GUIA-DISENO-A.md):
+   · solo var(--edu-…): ni un hex, ni un rgba con números a mano;
+   · las piezas comunes (.edu-btn, .edu-tag, .edu-table, .edu-kpi…) NO se
+     redefinen: si a una le falta algo, se pide a la base;
+   · si la base trae la regla dentro de un @media/@container, aquí se
+     repiten también esas variantes: una regla suelta de esta hoja les gana
+     a todas.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* ── Facturación: barra de filtros ─────────────────────────────────────
+   Los campos se alinean por arriba (el de «Hasta» lleva una ayuda debajo
+   y, a ras de abajo, desnivelaba los demás). El segmentado baja lo que
+   mide un rótulo para quedar a la altura de los campos. */
+.edu-fac-barra {
+  align-items: flex-start;
+}
+
+.edu-fac-buscar {
+  flex: 2 1 260px;
+}
+
+.edu-fac-seg {
+  align-self: flex-start;
+  margin-top: 24px;
+}
+
+/* Conteo a la izquierda; las tres acciones juntas a la derecha. */
+.edu-fac-acciones {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
+}
+
+@media (max-width: 719px) {
+  .edu-fac-acciones {
+    width: 100%;
+    margin-left: 0;
+    justify-content: stretch;
+  }
+
+  .edu-fac-acciones > * {
+    flex: 1 1 auto;
+  }
+
+  .edu-fac-seg {
+    margin-top: 0;
+    max-width: 100%;
+    overflow-x: auto;
+  }
+}
+
+/* En la lista (celular) «Ver» va a la izquierda, en texto, no centrado. */
+@container edu-tabla (max-width: 879px) {
+  .edu-table--facturas .edu-cell__actions {
+    justify-content: flex-start;
+  }
+}
+
+/* «Cobro» pasa de 104 a 150 px: con la letra nueva la fecha y la hora se
+   partían en tres renglones. Suma de mínimos: 104+170+150+116+124+108 = 772
+   + 5 huecos de 12 + 28 de relleno = 860 px, bajo el umbral de 880 px del
+   @container de la base: no hay que moverlo. */
+.edu-table--facturas {
+  --edu-cols: minmax(104px, 0.9fr) minmax(170px, 1.8fr) 150px 116px 124px 108px;
+}
+
+/* ── Listas de precios (tarjetas) ──────────────────────────────────────
+   La base las dejó con peso 700; el diseño llega a 650. */
+.edu-lista__name {
+  font-weight: 600;
+}
+
+/* ── Acciones de fila en la forma lista (celular) ──────────────────────
+   «Editar» / «Precios» son texto: a la izquierda, no centradas a todo el
+   ancho. En tabla las acciones van a la derecha (regla de la base). */
+@container edu-tabla (max-width: 779px) {
+  :is(.edu-table--procedimientos, .edu-table--categorias, .edu-table--tarifas) .edu-cell__actions {
+    justify-content: flex-start;
+  }
+}
+
+/* ── Tarifas: la tabla comparativa ─────────────────────────────────────
+   Su número de columnas es dato y la pantalla pone `--edu-cols` en línea,
+   así que la base no la cubre. Aquí se le da la forma TABLA con el mismo
+   mecanismo que a las demás: a partir de 780 px de contenido (180 de
+   procedimiento + 4 listas de 104 + 96 de acciones + 5 huecos + relleno);
+   con más listas, el envoltorio se desplaza en vez de recortar. */
+@container edu-tabla (min-width: 780px) {
+  .edu-table--tarifas {
+    gap: 0;
+    min-width: fit-content;
+  }
+
+  .edu-table--tarifas .edu-rowhead {
+    display: grid;
+    grid-template-columns: var(--edu-cols);
+    gap: 12px;
+    align-items: center;
+    padding: 10px 14px;
+    background: var(--edu-surface-2);
+    border-radius: var(--edu-radius) var(--edu-radius) 0 0;
+    border-bottom: 1px solid var(--edu-line);
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--edu-text-2);
+  }
+
+  .edu-table--tarifas .edu-row {
+    display: grid;
+    grid-template-columns: var(--edu-cols);
+    gap: 12px;
+    align-items: center;
+    min-height: 54px;
+    padding: 8px 14px;
+    border: 0;
+    border-bottom: 1px solid var(--edu-line);
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .edu-table--tarifas .edu-row:last-child {
+    border-bottom: 0;
+    border-radius: 0 0 var(--edu-radius) var(--edu-radius);
+  }
+
+  .edu-table--tarifas .edu-cell__label {
+    display: none;
+  }
+
+  .edu-table--tarifas [class*="edu-cell--l-"] {
+    grid-column: auto;
+    grid-row: auto;
+    justify-self: auto;
+  }
+
+  .edu-table--tarifas .edu-cell--l-linea {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 1px;
+  }
+
+  .edu-table--tarifas .edu-cell--num {
+    align-items: flex-end;
+    text-align: right;
+  }
+
+  .edu-table--tarifas .edu-cell__actions {
+    grid-column: auto;
+    justify-content: flex-end;
+  }
+}

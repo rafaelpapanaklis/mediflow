@@ -72,7 +72,7 @@ export default async function InstitutoDatosFiscalesPage() {
           </p>
         </div>
         <div className="edu-pagehead__actions">
-          <Link className="edu-btn edu-btn--ghost edu-btn--sm" href="/instituto/facturacion">
+          <Link className="edu-btn edu-btn--ghost" href="/instituto/facturacion">
             Volver a Facturación
           </Link>
         </div>

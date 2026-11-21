@@ -2,7 +2,6 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Ban, Check, Copy, FileDown, FilePlus2, FileText, PenLine } from "lucide-react";
 import { EduModal } from "@/components/edu/edu-modal";
 import { eduRequest } from "@/components/edu/edu-http";
 import { SignaturePad } from "@/components/ui/signature-pad";
@@ -144,7 +143,6 @@ export function EduConsentimientosScreen(props: EduConsentimientosScreenProps) {
             }}
             disabled={casosAbiertos.length === 0}
           >
-            <FilePlus2 size={16} />
             Carta nueva
           </button>
         )}
@@ -257,19 +255,18 @@ export function EduConsentimientosScreen(props: EduConsentimientosScreenProps) {
               que es el momento en que importa. */}
           {c.publicPath && (
             <p className="edu-note">
-              La liga para firmar caduca el <strong>{c.expiresLabel}</strong>. Después de esa fecha
+              La liga para firmar caduca el <strong className="edu-cons-fuerte">{c.expiresLabel}</strong>. Después de esa fecha
               el paciente ya no puede firmarla y hay que emitir una carta nueva.
             </p>
           )}
 
-          <div className="edu-actions">
+          <div className="edu-nota__acciones">
             {c.publicPath && (
               <button
                 type="button"
                 className="edu-btn edu-btn--ghost edu-btn--sm"
                 onClick={() => copiarLiga(c)}
               >
-                <Copy size={15} />
                 {copiado === c.id ? "Liga copiada" : "Copiar liga de firma"}
               </button>
             )}
@@ -285,14 +282,13 @@ export function EduConsentimientosScreen(props: EduConsentimientosScreenProps) {
             {c.content && (
               <button
                 type="button"
-                className="edu-btn edu-btn--ghost edu-btn--sm"
+                className="edu-btn edu-btn--quiet edu-btn--sm"
                 onClick={() => {
                   setFlash(null);
                   setError(null);
                   setLeyendo(c);
                 }}
               >
-                <FileText size={15} />
                 {c.imprimible ? "Ver la carta firmada" : "Ver la carta"}
               </button>
             )}
@@ -314,46 +310,42 @@ export function EduConsentimientosScreen(props: EduConsentimientosScreenProps) {
                 delante y en el mostrador. */}
             {c.imprimible && (
               <a
-                className="edu-btn edu-btn--ghost edu-btn--sm"
+                className="edu-btn edu-btn--quiet edu-btn--sm"
                 href={`/api/instituto/consentimientos/${c.id}/pdf`}
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                <FileDown size={15} />
                 PDF
               </a>
             )}
             {c.puedeContrafirmarComoAlumno && (
               <button
                 type="button"
-                className="edu-btn edu-btn--primary edu-btn--sm"
+                className="edu-btn edu-btn--tonal edu-btn--sm"
                 onClick={() => setFirmar({ row: c, comoDocente: false })}
               >
-                <PenLine size={15} />
                 Contrafirmar como estudiante
               </button>
             )}
             {c.puedeContrafirmarComoDocente && (
               <button
                 type="button"
-                className="edu-btn edu-btn--primary edu-btn--sm"
+                className="edu-btn edu-btn--tonal edu-btn--sm"
                 onClick={() => setFirmar({ row: c, comoDocente: true })}
               >
-                <Check size={15} />
                 Contrafirmar como docente
               </button>
             )}
             {canRevoke && c.estado !== "REVOCADO" && (
               <button
                 type="button"
-                className="edu-btn edu-btn--ghost edu-btn--sm"
+                className="edu-btn edu-btn--danger edu-btn--sm"
                 onClick={() => {
                   setFlash(null);
                   setError(null);
                   setRevocar(c);
                 }}
               >
-                <Ban size={15} />
                 Revocar
               </button>
             )}

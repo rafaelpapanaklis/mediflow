@@ -3,6 +3,7 @@ export const dynamic = "force-dynamic";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { getEduContext } from "@/lib/edu-auth";
 import { hasEduPermission } from "@/lib/edu/permissions";
 import {
@@ -177,7 +178,7 @@ export default async function InstitutoMiDiaPage(
           {puedeValorar && (
             <Link
               href="/instituto/agenda/tamizaje"
-              className="edu-btn edu-btn--ghost edu-btn--sm"
+              className="edu-btn edu-btn--ghost"
               title="La valoración inicial: a qué estudiante se le asigna el paciente que acaba de llegar y con qué docente."
             >
               Valoración
@@ -185,30 +186,33 @@ export default async function InstitutoMiDiaPage(
           )}
           {/* El toggle Hoy | Semana son ENLACES, no un useState: se puede
               compartir "mi semana" y sobrevive al refresh del teléfono. */}
-          <Link
-            href="/instituto/mi-dia"
-            className={`edu-btn edu-btn--sm ${semana ? "edu-btn--ghost" : "edu-btn--primary"}`}
-            aria-current={semana ? undefined : "page"}
-          >
-            Hoy
-          </Link>
-          <Link
-            href={semanaBase}
-            className={`edu-btn edu-btn--sm ${semana ? "edu-btn--primary" : "edu-btn--ghost"}`}
-            aria-current={semana ? "page" : undefined}
-          >
-            Semana
-          </Link>
+          <div className="edu-seg edu-semana__vista" role="group" aria-label="Vista">
+            <Link
+              href="/instituto/mi-dia"
+              className={`edu-seg__btn ${semana ? "" : "edu-seg__btn--on"}`}
+              aria-current={semana ? undefined : "page"}
+            >
+              Hoy
+            </Link>
+            <Link
+              href={semanaBase}
+              className={`edu-seg__btn ${semana ? "edu-seg__btn--on" : ""}`}
+              aria-current={semana ? "page" : undefined}
+            >
+              Semana
+            </Link>
+          </div>
         </div>
       </header>
 
       {semana && (
-        <div className="edu-pagehead__actions" style={{ marginBottom: 10 }}>
+        <div className="edu-semana__nav">
           <Link
             href={`${semanaBase}&dia=${eduShiftDayISO(dayISO, -7)}`}
             className="edu-btn edu-btn--ghost edu-btn--sm"
           >
-            ← Semana anterior
+            <ChevronLeft size={16} aria-hidden="true" />
+            Semana anterior
           </Link>
           {dayISO !== hoyISO && (
             <Link href={semanaBase} className="edu-btn edu-btn--ghost edu-btn--sm">
@@ -219,7 +223,8 @@ export default async function InstitutoMiDiaPage(
             href={`${semanaBase}&dia=${eduShiftDayISO(dayISO, 7)}`}
             className="edu-btn edu-btn--ghost edu-btn--sm"
           >
-            Semana siguiente →
+            Semana siguiente
+            <ChevronRight size={16} aria-hidden="true" />
           </Link>
         </div>
       )}

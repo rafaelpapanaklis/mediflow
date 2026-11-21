@@ -102,8 +102,9 @@ export default async function InstitutoDocenteLayout(
 
   return (
     <div className="edu-page">
-      <p>
-        <Link href="/instituto/docentes" className="edu-btn edu-btn--ghost edu-btn--sm">
+      <p className="edu-fichahero__volver edu-acad-volver">
+        <Link href="/instituto/docentes" className="edu-btn edu-btn--quiet edu-btn--sm">
+          {/* UNIÓN: la misma flecha que el «volver» de la ficha del paciente. */}
           <ArrowLeft size={15} />
           Docentes
         </Link>

@@ -7,9 +7,28 @@ import { getEduDocenteFicha, listEduDocenteCitas } from "@/lib/edu/docente";
 import { EDU_ESTUDIANTE_MAX_FILAS } from "@/lib/edu/estudiante-core";
 import { eduFormatDayShort } from "@/lib/edu/agenda-core";
 import { eduVisibility } from "@/lib/edu/visibility";
-import { EDU_APPOINTMENT_STATUS_LABELS, EDU_APPOINTMENT_TYPE_LABELS } from "@/lib/edu/types";
+import {
+  EDU_APPOINTMENT_STATUS_LABELS,
+  EDU_APPOINTMENT_TYPE_LABELS,
+  type EduAppointmentStatus,
+} from "@/lib/edu/types";
 import { EduDenied } from "@/components/edu/edu-denied";
 import { EduPersonaLink } from "@/components/edu/persona/persona-link";
+
+/**
+ * Diseño A · el estado de una cita se dice con la etiqueta de la guía: punto
+ * HUECO = «todavía no», lleno = «ya».
+ */
+const TAG_CITA: Record<EduAppointmentStatus, string> = {
+  SCHEDULED: "edu-tag--info edu-tag--hueca",
+  CHECKED_IN: "edu-tag--info",
+  IN_CHAIR: "edu-tag--warn edu-tag--hueca",
+  IN_PROGRESS: "edu-tag--warn",
+  COMPLETED: "edu-tag--ok",
+  CANCELLED: "edu-tag--muted",
+  NO_SHOW: "edu-tag--danger",
+};
+
 
 /**
  * LA AGENDA QUE SUPERVISA.
@@ -52,8 +71,9 @@ export default async function DocenteAgendaPage(props: { params: Promise<{ id: s
     <div className="edu-stack">
       <section className="edu-section">
         <div className="edu-section__head">
-          <h2 className="edu-section__title">Citas que supervisa</h2>
-          <span className="edu-count">{rows.length}</span>
+          <h2 className="edu-section__title">
+            Citas que supervisa <span className="edu-section__n">{rows.length}</span>
+          </h2>
         </div>
 
         {scope.kind !== "all" && rows.length > 0 && (
@@ -75,48 +95,67 @@ export default async function DocenteAgendaPage(props: { params: Promise<{ id: s
             </p>
           </div>
         ) : (
-          <div className="edu-table">
-            <table>
-              <thead>
-                <tr>
-                  <th>Día</th>
-                  <th>Hora</th>
-                  <th>Paciente</th>
-                  <th>Estudiante</th>
-                  <th>Sillón</th>
-                  <th>Tipo</th>
-                  <th>Estado</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((a) => (
-                  <tr key={a.id}>
-                    {/* El día viene YA calculado en la zona del instituto
-                        (dayISO): formatear el instante aquí lo pintaría en la
-                        del navegador. */}
-                    <td>{eduFormatDayShort(a.dayISO)}</td>
-                    <td>
+          <div className="edu-tablewrap">
+            <div className="edu-table edu-table--acad-agenda-doc">
+              <div className="edu-rowhead" aria-hidden="true">
+                <span>Día</span>
+                <span>Hora</span>
+                <span>Paciente</span>
+                <span>Estudiante</span>
+                <span>Sillón</span>
+                <span>Tipo</span>
+                <span>Estado</span>
+              </div>
+              {rows.map((a) => (
+                <div key={a.id} className="edu-row">
+                  {/* El día viene YA calculado en la zona del instituto
+                      (dayISO): formatear el instante aquí lo pintaría en la
+                      del navegador. */}
+                  <div className="edu-cell edu-cell--l-linea">
+                    <span className="edu-cell__label">Día</span>
+                    <span className="edu-cell__value">{eduFormatDayShort(a.dayISO)}</span>
+                  </div>
+                  <div className="edu-cell edu-cell--l-linea">
+                    <span className="edu-cell__label">Hora</span>
+                    <span className="edu-cell__value">
                       {a.startLabel}–{a.endLabel}
-                    </td>
-                    <td>
+                    </span>
+                  </div>
+                  <div className="edu-cell edu-cell--l-pri">
+                    <span className="edu-cell__label">Paciente</span>
+                    <span className="edu-cell__value edu-cell__value--strong">
                       <EduPersonaLink kind="paciente" id={a.patientId}>
                         {a.patientName}
                       </EduPersonaLink>
-                    </td>
-                    <td>
+                    </span>
+                  </div>
+                  <div className="edu-cell edu-cell--l-linea">
+                    <span className="edu-cell__label">Estudiante</span>
+                    <span className="edu-cell__value">
                       <EduPersonaLink kind="estudiante" id={a.studentId}>
                         {a.studentMatricula} · {a.studentName}
                       </EduPersonaLink>
-                    </td>
-                    <td>
+                    </span>
+                  </div>
+                  <div className="edu-cell edu-cell--l-linea">
+                    <span className="edu-cell__label">Sillón</span>
+                    <span className="edu-cell__value">
                       {a.chairNumber} · {a.chairName}
-                    </td>
-                    <td>{EDU_APPOINTMENT_TYPE_LABELS[a.type]}</td>
-                    <td>{EDU_APPOINTMENT_STATUS_LABELS[a.status]}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </span>
+                  </div>
+                  <div className="edu-cell edu-cell--l-oculta">
+                    <span className="edu-cell__label">Tipo</span>
+                    <span className="edu-cell__value">{EDU_APPOINTMENT_TYPE_LABELS[a.type]}</span>
+                  </div>
+                  <div className="edu-cell edu-cell--l-etq">
+                    <span className="edu-cell__label">Estado</span>
+                    <span className={`edu-tag ${TAG_CITA[a.status]}`}>
+                      {EDU_APPOINTMENT_STATUS_LABELS[a.status]}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         )}
       </section>

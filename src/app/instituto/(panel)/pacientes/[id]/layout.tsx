@@ -7,7 +7,6 @@ import {
   AlertTriangle,
   ArrowLeft,
   Baby,
-  CalendarClock,
   Check,
   ClipboardList,
   Droplet,
@@ -17,7 +16,6 @@ import {
   Phone,
   Pill,
   User,
-  Wallet,
   type LucideIcon,
 } from "lucide-react";
 import { getEduContext } from "@/lib/edu-auth";
@@ -411,8 +409,9 @@ export default async function InstitutoPacienteLayout(
 
   return (
     <div className="edu-page">
-      <p>
-        <Link href="/instituto/pacientes" className="edu-btn edu-btn--ghost edu-btn--sm">
+      <p className="edu-fichahero__volver">
+        {/* Diseño A: «volver» es texto discreto, no una caja con borde. */}
+        <Link href="/instituto/pacientes" className="edu-btn edu-btn--quiet edu-btn--sm">
           <ArrowLeft size={15} />
           Pacientes
         </Link>
@@ -500,9 +499,7 @@ export default async function InstitutoPacienteLayout(
             `getEduPatientKpis` arriba. */}
         <div className="edu-fichahero__kpis">
           <div className={`edu-fichakpi ${kpis.proximaCita ? "" : "edu-fichakpi--alerta"}`}>
-            <span className="edu-fichakpi__label">
-              <CalendarClock size={11} strokeWidth={2} aria-hidden /> Próxima cita
-            </span>
+            <span className="edu-fichakpi__label">Próxima cita</span>
             <span className="edu-fichakpi__value">
               {kpis.proximaCita ? kpis.proximaCita.label : "No tiene"}
             </span>
@@ -528,9 +525,7 @@ export default async function InstitutoPacienteLayout(
                 kpis.saldo!.pendienteCents > 0 ? "edu-fichakpi--alerta" : ""
               }`}
             >
-              <span className="edu-fichakpi__label">
-                <Wallet size={11} strokeWidth={2} aria-hidden /> Saldo pendiente
-              </span>
+              <span className="edu-fichakpi__label">Saldo pendiente</span>
               <span className="edu-fichakpi__value">{eduMoney(kpis.saldo!.pendienteCents)}</span>
             </div>
           )}
@@ -627,12 +622,10 @@ export default async function InstitutoPacienteLayout(
           })}
 
           <Link href={`${base}/datos#antecedentes`} className="edu-fichaalertas__link">
-            <ClipboardList size={12} strokeWidth={1.75} aria-hidden />
             Antecedentes
           </Link>
           {veBanderas && (
             <Link href={`${base}/salud`} className="edu-fichaalertas__link">
-              <HeartPulse size={12} strokeWidth={1.75} aria-hidden />
               {riesgo ? `Cuestionario v${riesgo.version}` : "Sin cuestionario"}
             </Link>
           )}
@@ -664,22 +657,29 @@ export default async function InstitutoPacienteLayout(
         deletedAt={paciente.deletedAt}
         deleteReason={paciente.deleteReason}
         anonymizedAt={paciente.anonymizedAt}
-      />
-
-      <EduPacienteAcciones
-        patientId={paciente.id}
-        patientName={eduPatientFullName(paciente)}
-        base={base}
-        todayISO={eduTodayISO(ctx.institution.timezone, now)}
-        canAgendar={canAgendar}
-        canAbrirCaso={canAbrirCaso}
-        canSubirEstudio={canSubirEstudio}
-        canCobrar={canCobrar}
-        alumnos={alumnos}
-        sillones={sillones}
-        docentes={docentes}
-        programas={programas.map((p) => ({ id: p.id, name: p.name, isActive: p.isActive }))}
-      />
+      >
+        {/* Diseño A · LAS ACCIONES DEL DÍA van como HIJO de la barra ARCO
+            para que el orden en pantalla (y con el teclado) sea: avisos de
+            la ficha → acciones del día a día → la fila discreta de ARCO.
+            Antes la fila ARCO —cuatro cajas con borde— iba ENCIMA de
+            «Agendar cita». Sigue siendo el mismo componente, con las mismas
+            props y los mismos permisos; `EduPacienteArco` lo pinta siempre,
+            tenga o no algo propio que enseñar. */}
+        <EduPacienteAcciones
+          patientId={paciente.id}
+          patientName={eduPatientFullName(paciente)}
+          base={base}
+          todayISO={eduTodayISO(ctx.institution.timezone, now)}
+          canAgendar={canAgendar}
+          canAbrirCaso={canAbrirCaso}
+          canSubirEstudio={canSubirEstudio}
+          canCobrar={canCobrar}
+          alumnos={alumnos}
+          sillones={sillones}
+          docentes={docentes}
+          programas={programas.map((p) => ({ id: p.id, name: p.name, isActive: p.isActive }))}
+        />
+      </EduPacienteArco>
 
       <EduPacienteTabs tabs={tabs} />
 

@@ -10,7 +10,6 @@ import {
   FolderPlus,
   Printer,
   Upload,
-  XCircle,
 } from "lucide-react";
 import { EduModal } from "@/components/edu/edu-modal";
 import { eduRequest } from "@/components/edu/edu-http";
@@ -150,10 +149,13 @@ export function EduPacienteAcciones(props: EduPacienteAccionesProps) {
       )}
 
       <div className="edu-acciones-ficha" role="group" aria-label="Acciones del paciente">
+        {/* UNIÓN: «Agendar cita» va SUAVE (tonal), no lleno. La cabecera sale en
+            todas las pestañas y cada pestaña trae su propio botón lleno (Nota
+            nueva, Nuevo plan, Subir estudio…): con este lleno había dos. */}
         {props.canAgendar && (
           <button
             type="button"
-            className="edu-btn edu-btn--primary edu-btn--sm"
+            className="edu-btn edu-btn--tonal edu-btn--sm"
             onClick={() => {
               setFlash(null);
               setAgendar(true);
@@ -232,7 +234,7 @@ export function EduPacienteAcciones(props: EduPacienteAccionesProps) {
         )}
         <button
           type="button"
-          className="edu-btn edu-btn--ghost edu-btn--sm"
+          className="edu-btn edu-btn--quiet edu-btn--sm"
           onClick={imprimirResumen}
         >
           <Printer size={15} />
@@ -425,7 +427,7 @@ function AgendarCita({
         )}
       </div>
 
-      <div className="edu-kv edu-kv--2">
+      <div className="edu-formgrid edu-formgrid--2">
         <div className="edu-field">
           <label className="edu-field__label" htmlFor="edu-acc-dia">
             Fecha
@@ -996,10 +998,9 @@ export function EduCitaCancelar({
     <>
       <button
         type="button"
-        className="edu-btn edu-btn--ghost edu-btn--sm"
+        className="edu-btn edu-btn--danger edu-btn--sm"
         onClick={() => setAbierto(true)}
       >
-        <XCircle size={15} />
         Cancelar cita
       </button>
 

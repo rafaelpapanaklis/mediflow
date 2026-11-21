@@ -98,19 +98,18 @@ export default async function InstitutoPacientesPage(
 
   return (
     <div className="edu-page">
-      <header className="edu-pagehead">
-        <div>
-          <h1 className="edu-page__title">Pacientes</h1>
-          <p className="edu-page__lead">
-            {scope.kind === "all"
-              ? "Todos los pacientes de la clínica. Quién trajo a cada uno se marca aquí, y de ese dato depende la tarifa que le pone caja."
-              : scope.kind === "own"
-                ? "Los pacientes que atiendes: los de tus casos y los de tus citas."
-                : "Los pacientes de los estudiantes que supervisas hoy. Cuando la dirección te asigne o te quite alguno, esta lista lo refleja sola."}
-          </p>
-        </div>
-
-        {/* ── OLA C·2 · LAS DOS PANTALLAS DE DIRECCIÓN ────────────────────
+      <EduPacientesScreen
+        /* Diseño A · la cabecera la pinta la pantalla (ahí vive el botón
+           lleno). Aquí se decide lo que depende del servidor: la entradilla
+           según el alcance y los enlaces de dirección según el permiso. */
+        lead={
+          scope.kind === "all"
+            ? "Todos los pacientes de la clínica. Quién trajo a cada uno se marca aquí, y de ese dato depende la tarifa que le pone caja."
+            : scope.kind === "own"
+              ? "Los pacientes que atiendes: los de tus casos y los de tus citas."
+              : "Los pacientes de los estudiantes que supervisas hoy. Cuando la dirección te asigne o te quite alguno, esta lista lo refleja sola."
+        }
+        /* ── OLA C·2 · LAS DOS PANTALLAS DE DIRECCIÓN ────────────────────
             🔴 ESTA LISTA YA NO ENSEÑA LAS FICHAS DADAS DE BAJA, y ése es
             justo el derecho ARCO: salen del listado y del buscador. Sin
             una puerta a ellas, una baja no se podría deshacer nunca y
@@ -124,28 +123,24 @@ export default async function InstitutoPacientesPage(
             la ficha, que es donde alguien se hace la pregunta.
 
             Las dos piden `direccion.panel`; la primera, además,
-            `pacientes.manage`. El servidor las vuelve a exigir. */}
-        {hasEduPermission(permUser, "direccion.panel") && (
-          <div className="edu-pagehead__actions">
-            {hasEduPermission(permUser, "pacientes.manage") && (
-              <Link
-                href="/instituto/pacientes/arco"
-                className="edu-btn edu-btn--ghost edu-btn--sm"
-              >
-                Fichas fuera de la lista
-              </Link>
-            )}
-            <Link
-              href="/instituto/direccion/bitacora"
-              className="edu-btn edu-btn--ghost edu-btn--sm"
-            >
-              Bitácora
-            </Link>
-          </div>
-        )}
-      </header>
+            `pacientes.manage`. El servidor las vuelve a exigir.
 
-      <EduPacientesScreen
+           Diseño A: son texto discreto; el único botón lleno de la pantalla
+           es «Registrar paciente». */
+        headLinks={
+          hasEduPermission(permUser, "direccion.panel") ? (
+            <>
+              {hasEduPermission(permUser, "pacientes.manage") && (
+                <Link href="/instituto/pacientes/arco" className="edu-btn edu-btn--quiet">
+                  Fichas fuera de la lista
+                </Link>
+              )}
+              <Link href="/instituto/direccion/bitacora" className="edu-btn edu-btn--quiet">
+                Bitácora
+              </Link>
+            </>
+          ) : null
+        }
         rows={page.rows}
         /* 🔴 H-06 · el cursor de la PÁGINA SIGUIENTE. La primera página la
            pinta el servidor; «Ver más» pide la siguiente al endpoint y la

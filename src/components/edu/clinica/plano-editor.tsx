@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import Link from "next/link";
-import { ArrowLeft, RotateCw, Save, Trash2, Undo2 } from "lucide-react";
+import { RotateCw, Save, Trash2, Undo2 } from "lucide-react";
 import { eduRequest } from "@/components/edu/edu-http";
 import { getCatalogForClinic } from "@/lib/floor-plan/elements";
 import { C as ISO_C, fromScreen, toScreen } from "@/lib/floor-plan/iso";
@@ -660,8 +660,8 @@ export function EduPlanoEditor({ campus, chairs, layout }: EduPlanoEditorProps) 
     <div className="edu-planoed">
       {/* ── Barra ──────────────────────────────────────────────────── */}
       <FloorBar>
-        <Link className="edu-btn edu-btn--ghost edu-btn--sm" href={`/instituto/clinica?sede=${encodeURIComponent(campus.id)}`}>
-          <ArrowLeft size={14} aria-hidden="true" /> Volver al plano en vivo
+        <Link className="edu-btn edu-btn--quiet edu-btn--sm" href={`/instituto/clinica?sede=${encodeURIComponent(campus.id)}`}>
+          Volver al plano en vivo
         </Link>
 
         <span className="edu-planoed__sede">
@@ -961,7 +961,7 @@ export function EduPlanoEditor({ campus, chairs, layout }: EduPlanoEditorProps) 
                     <span>{c.name}</span>
                     <button
                       type="button"
-                      className="edu-btn edu-btn--ghost edu-btn--sm"
+                      className="edu-btn edu-btn--quiet edu-btn--sm"
                       onClick={() => {
                         const el = elements.find(
                           (x) => eduPlanoEsSillon(x.type) && x.resourceId === c.id,
@@ -992,7 +992,7 @@ export function EduPlanoEditor({ campus, chairs, layout }: EduPlanoEditorProps) 
                     <span>{c.name}</span>
                     <button
                       type="button"
-                      className="edu-btn edu-btn--ghost edu-btn--sm"
+                      className="edu-btn edu-btn--quiet edu-btn--sm"
                       onClick={() => ponerSillon(c)}
                     >
                       Ponerlo

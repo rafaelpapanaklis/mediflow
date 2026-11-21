@@ -2,24 +2,23 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import {
   Activity,
   Armchair,
   Banknote,
   Building2,
   Calendar,
+  ChevronDown,
   ClipboardList,
   Contact,
   FolderOpen,
   Gauge,
   GraduationCap,
   Home,
-  KeyRound,
   Layers,
   LayoutGrid,
   ListChecks,
-  LogOut,
   Menu,
   MessageCircle,
   Receipt,
@@ -53,7 +52,57 @@ import { EduSedeSelector } from "@/components/edu/sedes/sede-selector";
  * `children` llega como slot desde un Server Component, así que las
  * pantallas del panel siguen siendo server y no se arrastran al bundle del
  * navegador por vivir dentro de este cliente.
+ *
+ * ── DISEÑO A «ORDENADO» · LOS GRUPOS SE PLIEGAN ─────────────────────────
+ * El título de cada grupo es un botón. «Administración» llega PLEGADA
+ * cuando trae muchas opciones (dirección ve diez): así el menú cabe sin
+ * scroll en una laptop, y un clic lo abre. Plegado enseña cuántas guarda.
+ * Lo que la persona elige se RECUERDA en su navegador (localStorage), por
+ * grupo. Y el grupo donde está la pantalla abierta nunca se queda cerrado
+ * al llegar: un menú que esconde dónde estás no orienta.
+ *
+ * Plegar NO es un permiso ni cambia el menú: son las mismas opciones, las
+ * mismas rutas y el mismo orden que resolvió el layout.
  */
+
+/** A partir de cuántas opciones un grupo plegable llega cerrado. */
+const PLEGADO_DESDE = 5;
+/** Los grupos que pueden llegar plegados. Operación y Académico, nunca. */
+const GRUPOS_QUE_PLIEGAN: readonly string[] = ["administracion"];
+const CLAVE_GRUPOS = "edu-menu-grupos";
+
+/** Lo que la persona eligió para cada grupo: true = abierto. */
+type Elegidos = Record<string, boolean>;
+
+function leerElegidos(): Elegidos {
+  try {
+    const crudo = window.localStorage.getItem(CLAVE_GRUPOS);
+    if (!crudo) return {};
+    const dato: unknown = JSON.parse(crudo);
+    if (!dato || typeof dato !== "object" || Array.isArray(dato)) return {};
+    const out: Elegidos = {};
+    for (const [k, v] of Object.entries(dato as Record<string, unknown>)) {
+      if (typeof v === "boolean") out[k] = v;
+    }
+    return out;
+  } catch {
+    // Navegación privada o almacenamiento lleno: el menú funciona igual,
+    // solo que no recuerda.
+    return {};
+  }
+}
+
+function guardarElegidos(e: Elegidos) {
+  try {
+    window.localStorage.setItem(CLAVE_GRUPOS, JSON.stringify(e));
+  } catch {
+    // Ver leerElegidos.
+  }
+}
+
+// En el servidor no hay maquetación que esperar; en el navegador lo
+// guardado se aplica ANTES de pintar para que el grupo no parpadee.
+const useAntesDePintar = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 // Mapa icono-por-nombre: el layout manda items SERIALIZABLES (un string) y
 // aquí se resuelve el componente lucide.
@@ -119,7 +168,13 @@ export interface EduShellProps {
   userName: string;
   userInitials: string;
   roleLabel: string;
-  items: EduNavItem[];
+  /**
+   * `count` es OPCIONAL y hoy nadie lo manda: es el contador de un ítem
+   * («Autorizaciones 7»). El menú ya sabe pintarlo; ponerlo de verdad pide
+   * una consulta en el layout, que corre en CADA pantalla, y esa decisión
+   * no es de diseño.
+   */
+  items: (EduNavItem & { count?: number })[];
   sectionOrder: EduNavSection[];
   sectionLabels: Record<string, string>;
   children: React.ReactNode;
@@ -144,6 +199,15 @@ export function EduShell({
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  // Lo que la persona eligió para cada grupo (y se recuerda).
+  const [elegidos, setElegidos] = useState<Elegidos>({});
+  // El grupo de la pantalla abierta se puede plegar a mano, pero solo
+  // mientras se siga en ESA pantalla: al cambiar de ítem vuelve a abrirse.
+  const [cerradoCon, setCerradoCon] = useState<string | null>(null);
+
+  useAntesDePintar(() => {
+    setElegidos(leerElegidos());
+  }, []);
 
   // Escape cierra el cajón. Sin esto, en un teclado no hay forma de salir
   // del menú sin hacer clic en la cortina.
@@ -216,12 +280,33 @@ export function EduShell({
   // Las secciones sin items no se pintan: un encabezado "Académico" vacío
   // le dice a un alumno que le falta algo que en realidad no existe.
   const sections = sectionOrder
-    .map((section) => ({
-      section,
-      label: sectionLabels[section] ?? section,
-      items: items.filter((i) => i.section === section),
-    }))
+    .map((section) => {
+      const suyos = items.filter((i) => i.section === section);
+      const tieneActivo = suyos.some((i) => i.key === activeKey);
+      const porDefecto = !(GRUPOS_QUE_PLIEGAN.includes(section) && suyos.length >= PLEGADO_DESDE);
+      // Con la pantalla abierta dentro, el grupo está abierto salvo que se
+      // haya plegado a mano estando en ella. Sin ella, manda lo recordado
+      // y, si no hay nada recordado, cómo llega por defecto.
+      const abierto = tieneActivo
+        ? cerradoCon !== `${section}:${activeKey}`
+        : (elegidos[section] ?? porDefecto);
+      return {
+        section,
+        label: sectionLabels[section] ?? section,
+        items: suyos,
+        tieneActivo,
+        abierto,
+      };
+    })
     .filter((s) => s.items.length > 0);
+
+  function alternarGrupo(section: string, abierto: boolean, tieneActivo: boolean) {
+    const sigue = !abierto;
+    const nuevos = { ...elegidos, [section]: sigue };
+    setElegidos(nuevos);
+    guardarElegidos(nuevos);
+    if (tieneActivo) setCerradoCon(sigue ? null : `${section}:${activeKey}`);
+  }
 
   return (
     <div className="edu-shell">
@@ -244,7 +329,7 @@ export function EduShell({
           <div className="edu-sidebar__logo" aria-hidden="true">
             <GraduationCap size={19} />
           </div>
-          <div style={{ flex: 1, minWidth: 0 }}>
+          <div className="edu-sidebar__brandtext">
             <div className="edu-sidebar__brandname">{brandName}</div>
             <div className="edu-sidebar__brandsub">{brandSub}</div>
           </div>
@@ -254,7 +339,7 @@ export function EduShell({
             className="edu-iconbtn edu-only-mobile"
             aria-label="Cerrar menú"
           >
-            <X size={17} />
+            <X size={20} />
           </button>
         </div>
 
@@ -288,29 +373,50 @@ export function EduShell({
         )}
 
         <nav className="edu-nav" aria-label="Secciones">
-          {sections.map((s) => (
-            <div key={s.section}>
-              <div className="edu-nav__section">{s.label}</div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                {s.items.map((item) => {
-                  const active = item.key === activeKey;
-                  const Icon = ICONS[item.icon] ?? Home;
-                  return (
-                    <Link
-                      key={item.key}
-                      href={item.href}
-                      onClick={() => setOpen(false)}
-                      aria-current={active ? "page" : undefined}
-                      className={`edu-nav__item ${active ? "edu-nav__item--active" : ""}`}
-                    >
-                      <Icon size={18} />
-                      <span>{item.label}</span>
-                    </Link>
-                  );
-                })}
+          {sections.map((s) => {
+            const listaId = `edu-menu-grupo-${s.section}`;
+            return (
+              <div key={s.section}>
+                <button
+                  type="button"
+                  className="edu-nav__group"
+                  aria-expanded={s.abierto}
+                  aria-controls={listaId}
+                  onClick={() => alternarGrupo(s.section, s.abierto, s.tieneActivo)}
+                >
+                  <span className="edu-nav__grouplabel">{s.label}</span>
+                  {/* Solo se ve plegado (lo decide el CSS): dice cuántas
+                      opciones hay detrás del clic. */}
+                  <span className="edu-nav__groupcount" aria-hidden="true">
+                    {s.items.length}
+                  </span>
+                  <ChevronDown size={15} className="edu-nav__chev" aria-hidden="true" />
+                </button>
+                <div id={listaId} className="edu-nav__list" hidden={!s.abierto}>
+                  {s.items.map((item) => {
+                    const active = item.key === activeKey;
+                    const Icon = ICONS[item.icon] ?? Home;
+                    return (
+                      <Link
+                        key={item.key}
+                        href={item.href}
+                        onClick={() => setOpen(false)}
+                        aria-current={active ? "page" : undefined}
+                        className={`edu-nav__item ${active ? "edu-nav__item--active" : ""}`}
+                        title={item.label}
+                      >
+                        <Icon size={18} />
+                        <span className="edu-nav__label">{item.label}</span>
+                        {typeof item.count === "number" && item.count > 0 && (
+                          <span className="edu-nav__count">{item.count}</span>
+                        )}
+                      </Link>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </nav>
 
         <div className="edu-sidebar__foot">
@@ -318,7 +424,7 @@ export function EduShell({
             <div className="edu-whoami__avatar" aria-hidden="true">
               {userInitials}
             </div>
-            <div style={{ minWidth: 0 }}>
+            <div className="edu-whoami__text">
               <div className="edu-whoami__name" title={userName}>
                 {userName}
               </div>
@@ -331,22 +437,22 @@ export function EduShell({
               del grupo (panel) porque el layout redirige ahí a quien trae
               la marca mustChangePassword, y dentro del grupo sería un
               bucle. */}
-          <Link
-            href="/instituto/cambiar-contrasena"
-            className="edu-btn edu-btn--ghost edu-btn--sm"
-          >
-            <KeyRound size={15} />
-            <span>Cambiar contraseña</span>
-          </Link>
-          <button
-            type="button"
-            onClick={handleLogout}
-            disabled={leaving}
-            className="edu-btn edu-btn--danger"
-          >
-            <LogOut size={17} />
-            <span>{leaving ? "Cerrando sesión…" : "Cerrar sesión"}</span>
-          </button>
+          <div className="edu-sidebar__acts">
+            <Link
+              href="/instituto/cambiar-contrasena"
+              className="edu-btn edu-btn--quiet edu-btn--sm"
+            >
+              Cambiar contraseña
+            </Link>
+            <button
+              type="button"
+              onClick={handleLogout}
+              disabled={leaving}
+              className="edu-btn edu-btn--danger edu-btn--sm"
+            >
+              {leaving ? "Cerrando sesión…" : "Cerrar sesión"}
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -360,7 +466,7 @@ export function EduShell({
             aria-expanded={open}
             aria-controls="edu-menu"
           >
-            <Menu size={18} />
+            <Menu size={22} />
           </button>
           <div className="edu-topbar__title">
             <span className="edu-topbar__sub">{brandSub}</span>

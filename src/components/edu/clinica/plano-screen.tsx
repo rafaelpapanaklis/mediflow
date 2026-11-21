@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Maximize2, MapPinned, Pencil } from "lucide-react";
+import { MapPinned } from "lucide-react";
 import { eduRequest } from "@/components/edu/edu-http";
 import { EduPersonaLink } from "@/components/edu/persona/persona-link";
 import { EDU_CAMPUS_ALL } from "@/lib/edu/campus-core";
@@ -410,7 +410,7 @@ export function EduPlanoScreen({
               className="edu-btn edu-btn--ghost edu-btn--sm"
               href={`/instituto/clinica/plano?sede=${encodeURIComponent(campus.id)}`}
             >
-              <Pencil size={14} aria-hidden="true" /> Acomodar el plano
+              Acomodar el plano
             </Link>
           )}
         </div>
@@ -568,7 +568,7 @@ function ModoBarra({
           className="edu-btn edu-btn--ghost edu-btn--sm"
           onClick={() => onCambiar("mundo")}
         >
-          <Maximize2 size={14} aria-hidden="true" /> Ver el plano
+          Ver el plano
         </button>
       )}
     </div>

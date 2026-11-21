@@ -194,25 +194,25 @@ export function EduCategoriasScreen({
             </div>
             {rows.map((c) => (
               <div key={c.id} className={`edu-row ${c.isActive ? "" : "edu-row--off"}`}>
-                <div className="edu-cell edu-cell--wide">
+                <div className="edu-cell edu-cell--wide edu-cell--l-pri">
                   <span className="edu-cell__label">Categoría</span>
                   <span className="edu-cell__value edu-cell__value--strong">{c.name}</span>
                 </div>
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-linea">
                   <span className="edu-cell__label">Clave</span>
                   <span className="edu-cell__value">
                     <code>{c.key}</code>
                   </span>
                   <span className="edu-cell__sub">No cambia nunca</span>
                 </div>
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-linea">
                   <span className="edu-cell__label">En uso</span>
                   <span className="edu-cell__value">
                     {c.procedimientos}{" "}
                     {c.procedimientos === 1 ? "procedimiento" : "procedimientos"}
                   </span>
                 </div>
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-etq">
                   <span className="edu-cell__label">Estado</span>
                   {c.isActive ? (
                     <span className="edu-tag edu-tag--ok">Activa</span>
@@ -225,7 +225,7 @@ export function EduCategoriasScreen({
                     <>
                       <button
                         type="button"
-                        className="edu-btn edu-btn--ghost edu-btn--sm"
+                        className="edu-btn edu-btn--quiet edu-btn--sm"
                         onClick={() => {
                           setFlash(null);
                           setEditando(c);

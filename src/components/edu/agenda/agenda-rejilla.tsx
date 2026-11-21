@@ -169,6 +169,10 @@ function EjeHoras({
 // Una tarjeta
 // ═══════════════════════════════════════════════════════════════════════
 
+/** Alto a partir del cual una tarjeta lleva TRES renglones (paciente,
+ *  estado escrito y estudiante): tres líneas de 16 px más su relleno. */
+const EDU_AG_TRES_RENGLONES_PX = 62;
+
 function Tarjeta({
   row,
   lane,
@@ -209,6 +213,9 @@ function Tarjeta({
 
   const altoPx = sitio.spanSlots * slotHpx;
   const dosRenglones = altoPx >= CARD_TWO_ROW_MIN_PX;
+  // DISEÑO A · Con alto para tres renglones el estado se ESCRIBE (punto +
+  // palabra) en vez de quedarse en un punto en la esquina.
+  const tresRenglones = altoPx >= EDU_AG_TRES_RENGLONES_PX;
   const cerrada = eduAgendaRowIsClosed(row.status);
 
   return (
@@ -222,6 +229,7 @@ function Tarjeta({
         // ABRE el caso y el control es una revisión sin tratamiento nuevo.
         row.type === "TAMIZAJE" ? "edu-ag__cita--tamizaje" : "",
         row.type === "CONTROL" ? "edu-ag__cita--control" : "",
+        dosRenglones ? "edu-ag__cita--holgada" : "",
         isDragging ? "edu-ag__cita--arrastrando" : "",
       ]
         .filter(Boolean)
@@ -229,7 +237,6 @@ function Tarjeta({
       style={
         {
           "--edu-ag-color": color.color,
-          "--edu-ag-tinta": color.ink,
           "--edu-ag-carril": lane,
           "--edu-ag-carriles": laneCount,
           top: `calc(${sitio.topSlots} * var(--edu-ag-slot-h))`,
@@ -248,17 +255,26 @@ function Tarjeta({
       <span className="edu-ag__cita-fila">
         <span className="edu-ag__cita-hora">{preview ?? row.startLabel}</span>
         <span className="edu-ag__cita-nombre">{row.patientName}</span>
-        <span
-          className="edu-ag__cita-punto"
-          aria-hidden="true"
-          title={EDU_APPOINTMENT_STATUS_LABELS[row.status]}
-        />
+        {/* Con poco alto el estado es solo su punto (hueco = «todavía no»,
+            lleno = «ya»); con alto de sobra se escribe, en su renglón. */}
+        {!tresRenglones && (
+          <span
+            className="edu-ag__cita-punto"
+            aria-hidden="true"
+            title={EDU_APPOINTMENT_STATUS_LABELS[row.status]}
+          />
+        )}
       </span>
+      {tresRenglones && (
+        <span className="edu-ag__cita-fila edu-ag__cita-estado" aria-hidden="true">
+          <span className="edu-ag__cita-punto" />
+          <span className="edu-ag__cita-estadotxt">{EDU_APPOINTMENT_STATUS_LABELS[row.status]}</span>
+        </span>
+      )}
       {dosRenglones && (
         <span className="edu-ag__cita-fila edu-ag__cita-fila--2">
-          <span className="edu-ag__cita-chip" aria-hidden="true">
-            {color.initials}
-          </span>
+          {/* El color de la especialidad es el filo de la tarjeta, y aquí va
+              su NOMBRE: el color nunca dice nada solo. */}
           <span className="edu-ag__cita-meta">
             {row.studentMatricula} · {row.studentProgramName}
             {vista === "semana" ? ` · ${row.chairName}` : ""}

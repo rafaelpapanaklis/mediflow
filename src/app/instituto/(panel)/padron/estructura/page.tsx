@@ -58,7 +58,7 @@ export default async function InstitutoEstructuraPage() {
           </p>
         </div>
         <div className="edu-pagehead__actions">
-          <Link href="/instituto/padron" className="edu-btn edu-btn--ghost edu-btn--sm">
+          <Link href="/instituto/padron" className="edu-btn edu-btn--quiet">
             Ir a Estudiantes
           </Link>
         </div>

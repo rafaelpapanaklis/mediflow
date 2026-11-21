@@ -87,7 +87,7 @@ export function EduCasoProcedimiento({
   const congelado = cerrado && Boolean(procedureId);
   if (!canEdit || congelado) {
     return (
-      <p className="edu-estudio__meta">
+      <p className="edu-caso-proc">
         Procedimiento:{" "}
         {procedureName ?? (
           <span className="edu-sin">
@@ -99,7 +99,7 @@ export function EduCasoProcedimiento({
   }
 
   return (
-    <div className="edu-field">
+    <div className="edu-field edu-caso-proc edu-caso-proc--editar">
       <label className="edu-field__label" htmlFor={`edu-caso-proc-${caseId}`}>
         Procedimiento principal
       </label>

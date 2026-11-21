@@ -44,8 +44,8 @@ export interface EduRecetasScreenProps {
 }
 
 const TAG_POR_ESTADO: Record<string, string> = {
-  BORRADOR: "edu-tag--muted",
-  PENDIENTE: "edu-tag--info",
+  BORRADOR: "edu-tag--muted edu-tag--hueca",
+  PENDIENTE: "edu-tag--info edu-tag--hueca",
   EXPEDIDA: "edu-tag--ok",
   RECHAZADA: "edu-tag--danger",
   ANULADA: "edu-tag--danger",
@@ -336,7 +336,7 @@ export function EduRecetasScreen({
     return (
       <article
         key={row.id}
-        className={`edu-nota ${row.status === "ARCHIVADA" ? "edu-nota--borrador" : ""}`}
+        className={`edu-nota ${row.status === "ARCHIVADA" ? "edu-nota--cerrada" : ""}`}
       >
         <div className="edu-nota__head">
           <div>
@@ -370,7 +370,7 @@ export function EduRecetasScreen({
         {row.status === "PENDIENTE" && (
           <p className="edu-note">
             Esperando la firma del docente en{" "}
-            <a className="edu-auth-card__link" href="/instituto/autorizaciones">
+            <a className="edu-link" href="/instituto/autorizaciones">
               Autorizaciones
             </a>
             . Hasta entonces no se imprime ni se entrega: todavía no la respalda ninguna cédula.
@@ -419,7 +419,7 @@ export function EduRecetasScreen({
           (row.status === "BORRADOR" ||
             row.status === "RECHAZADA" ||
             row.status === "ARCHIVADA") && (
-            <p className="edu-auth-historial__nota">
+            <p className="edu-receta__decision">
               {row.status === "BORRADOR"
                 ? "El docente pidió cambios"
                 : "El docente la rechazó"}
@@ -430,7 +430,7 @@ export function EduRecetasScreen({
         <div className="edu-receta__acciones">
           {row.printable && (
             <a
-              className="edu-btn edu-btn--primary edu-btn--sm"
+              className="edu-btn edu-btn--tonal edu-btn--sm"
               href={`/api/instituto/recetas/${row.id}/pdf`}
               target="_blank"
               rel="noreferrer"
@@ -441,7 +441,7 @@ export function EduRecetasScreen({
           {row.sendable && row.status === "BORRADOR" && canPropose && (
             <button
               type="button"
-              className="edu-btn edu-btn--primary edu-btn--sm"
+              className="edu-btn edu-btn--tonal edu-btn--sm"
               onClick={() => enviar(row)}
               disabled={ocupada}
             >
@@ -451,7 +451,7 @@ export function EduRecetasScreen({
           {row.status === "PENDIENTE" && row.mine && canPropose && (
             <button
               type="button"
-              className="edu-btn edu-btn--ghost edu-btn--sm"
+              className="edu-btn edu-btn--quiet edu-btn--sm"
               onClick={() => retirar(row)}
               disabled={ocupada}
             >
@@ -461,7 +461,7 @@ export function EduRecetasScreen({
           {row.editable && row.mine && canPropose && (
             <button
               type="button"
-              className="edu-btn edu-btn--ghost edu-btn--sm"
+              className="edu-btn edu-btn--quiet edu-btn--sm"
               onClick={() => abrirEdicion(row)}
               disabled={ocupada}
             >
@@ -478,7 +478,7 @@ export function EduRecetasScreen({
           {row.archivable && canPropose && !archivandoAqui && (
             <button
               type="button"
-              className="edu-btn edu-btn--ghost edu-btn--sm"
+              className="edu-btn edu-btn--quiet edu-btn--sm"
               onClick={() => {
                 setError(null);
                 setMotivoArchivo("");
@@ -506,7 +506,7 @@ export function EduRecetasScreen({
         </div>
 
         {archivandoAqui && (
-          <div className="edu-auth-card__motivo">
+          <div className="edu-nota__motivo">
             <label className="edu-field__label" htmlFor={`archivar-${row.id}`}>
               ¿Por qué se guarda? (opcional)
             </label>
@@ -527,7 +527,7 @@ export function EduRecetasScreen({
             <div className="edu-receta__acciones">
               <button
                 type="button"
-                className="edu-btn edu-btn--primary edu-btn--sm"
+                className="edu-btn edu-btn--tonal edu-btn--sm"
                 onClick={() => void archivar(row)}
                 disabled={ocupada}
               >
@@ -546,7 +546,7 @@ export function EduRecetasScreen({
         )}
 
         {anulandoAqui && (
-          <div className="edu-auth-card__motivo">
+          <div className="edu-nota__motivo">
             <label className="edu-field__label" htmlFor={`anular-${row.id}`}>
               ¿Por qué se anula?
             </label>
@@ -600,8 +600,9 @@ export function EduRecetasScreen({
 
       <section className="edu-section">
         <div className="edu-section__head">
-          <h2 className="edu-section__title">Recetas</h2>
-          <span className="edu-count">{vivas.length}</span>
+          <h2 className="edu-section__title">
+            Recetas <span className="edu-section__n">{vivas.length}</span>
+          </h2>
           {canPropose && cases.length > 0 && (
             <button
               type="button"
@@ -686,7 +687,7 @@ export function EduRecetasScreen({
             <>
               <button
                 type="button"
-                className="edu-btn edu-btn--quiet"
+                className="edu-btn edu-btn--ghost"
                 onClick={() => setEditor(null)}
                 disabled={guardando}
               >

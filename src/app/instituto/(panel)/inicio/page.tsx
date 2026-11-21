@@ -2,9 +2,9 @@ export const dynamic = "force-dynamic";
 
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { Building2, Clock3 } from "lucide-react";
 import { getEduContext, eduUserDisplayName } from "@/lib/edu-auth";
 import { hasEduPermission } from "@/lib/edu/permissions";
+import { eduVisibility } from "@/lib/edu/visibility";
 import {
   eduContractNotice,
   eduContractNoticeIsFor,
@@ -21,8 +21,7 @@ import { eduDirContextFrom, getEduDireccionInicio } from "@/lib/edu/direccion";
 import { getEduAlmacenamientoPanel } from "@/lib/edu/almacenamiento";
 import type { EduDirInicio } from "@/lib/edu/direccion-core";
 import type { EduAlmMedidor } from "@/lib/edu/almacenamiento-core";
-import { EduInicioTablero } from "@/components/edu/direccion/inicio-tablero";
-import { EduAlmacenamientoCard } from "@/components/edu/direccion/almacenamiento-card";
+import { EduInicioVista } from "./inicio-vista";
 
 export const metadata: Metadata = {
   title: "Inicio · DaleControl Institucional",
@@ -159,155 +158,51 @@ export default async function InstitutoInicioPage(
     ? eduContractNotice(ctx.institution)
     : null;
 
+  // «Abrir mi agenda» sale para quien tiene «Mi agenda» en el menú, con la
+  // MISMA regla que el layout: el permiso de agenda y un alcance recortado
+  // (estudiante, docente). Quien ve el día entero trabaja en «Agenda».
+  const miAgenda =
+    eduVisibility(ctx, "appointments").kind !== "all" &&
+    hasEduPermission(
+      { role: ctx.role, permissionsOverride: ctx.user.permissionsOverride },
+      "agenda.view",
+    );
+
+  // Lo que se VE vive en inicio-vista.tsx; aquí solo se decide y se pide.
   return (
-    <div className={`edu-page ${tablero ? "edu-page--ancha" : ""}`}>
-      <header>
-        <h1 className="edu-page__title">Hola, {ctx.user.firstName || nombre}</h1>
-        <p className="edu-page__lead">
-          Estás en {ctx.institution.name} como <strong>{rol}</strong>.
-        </p>
-      </header>
-
-      {aviso && (
-        <div
-          className={`edu-banner ${aviso.level === "expired" || aviso.level === "inactive" ? "edu-banner--warn" : ""}`}
-          role="status"
-        >
-          <div>
-            <p className="edu-banner__title">{aviso.title}</p>
-            <p className="edu-banner__detail">{aviso.detail}</p>
-          </div>
-        </div>
-      )}
-
-      {tablero ? (
-        <>
-          <EduInicioTablero inicio={tablero} />
-          {almacenamiento && <EduAlmacenamientoCard medidor={almacenamiento} />}
-        </>
-      ) : (
-        /* El saludo de siempre: tres tarjetas y la sede que se está
-           mirando. Es lo que ven DOCENTE, ESTUDIANTE y CAJA — y también la
-           dirección si el tablero no se pudo pintar. */
-        <div className="edu-grid">
-          <section className="edu-card">
-            <p className="edu-card__label">Instituto</p>
-            <p className="edu-card__value">{ctx.institution.name}</p>
-            <p className="edu-card__note">
-              {[ctx.institution.city, ctx.institution.state].filter(Boolean).join(", ") ||
-                "Sin ciudad registrada"}
-            </p>
-          </section>
-
-          <section className="edu-card">
-            <p className="edu-card__label">Tu cuenta</p>
-            <p className="edu-card__value">{nombre}</p>
-            <p className="edu-card__note">{ctx.user.email}</p>
-          </section>
-
-          <section className="edu-card">
-            <p className="edu-card__label">Tu rol</p>
-            <p className="edu-card__value">{rol}</p>
-            <p className="edu-card__note">{EDU_ROLE_DESCRIPTIONS[ctx.role] ?? ""}</p>
-          </section>
-
-          {sede.active && (
-            <section className="edu-card">
-              <p className="edu-card__label">Sede que estás viendo</p>
-              <p className="edu-card__value">{sede.active.name}</p>
-              <p className="edu-card__note">
-                Hora local: {sede.timezone}. La agenda, los sillones y la caja de abajo están
-                recortados a esta sede.
-              </p>
-            </section>
-          )}
-        </div>
-      )}
-
-      {/* ── Cómo va hoy cada sede ───────────────────────────────────────
-          🔴 "HOY" ES DISTINTO EN CADA SEDE cuando están en husos distintos,
-          y por eso cada renglón trae su propia fecha: contar las dos con la
-          misma ventana le pondría a una las citas de la madrugada de la
-          otra. Solo se pinta con más de una sede. */}
-      {porSede.length > 0 && (
-        <section>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 4 }}>
-            <h2 className="edu-page__title" style={{ fontSize: 18 }}>
-              Tus sedes hoy
-            </h2>
-            <span className="edu-chip">
-              <Building2 size={12} aria-hidden="true" />
-              {porSede.length}
-            </span>
-          </div>
-          <p className="edu-page__lead" style={{ marginBottom: 14 }}>
-            {sede.active
-              ? `Estás filtrando por ${sede.active.name}. Cambia arriba para ver otra, o vuelve a "${sede.allLabel}".`
-              : `Estás viendo ${sede.allLabel.toLowerCase()}. Elige una arriba para recortar la agenda, los sillones y la caja.`}
-          </p>
-          <div className="edu-grid">
-            {porSede.map((s) => (
-              <article
-                key={s.id}
-                className="edu-card"
-                aria-current={s.id === sede.activeId ? "true" : undefined}
-              >
-                <p className="edu-card__label">
-                  {s.code}
-                  {s.isActive ? "" : " · cerrada"}
-                </p>
-                <p className="edu-card__value">{s.name}</p>
-                <p className="edu-card__note">
-                  {s.appointments} {s.appointments === 1 ? "cita hoy" : "citas hoy"} ·{" "}
-                  {s.chairs} {s.chairs === 1 ? "sillón activo" : "sillones activos"}
-                </p>
-                <p className="edu-card__note">
-                  Su hoy: {s.dayISO} ({s.timezone})
-                </p>
-              </article>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* El bloque entero desaparece cuando no queda ningún área anunciada
-          —y desde la Ola 6 no queda ninguna—. Un encabezado
-          "Próximamente" con nada debajo se lee como una app rota, que es
-          justo lo contrario de para lo que existía esta lista. Si una ola
-          futura anuncia algo, vuelve solo. */}
-      {EDU_UPCOMING_AREAS.length > 0 && (
-        <section>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 4 }}>
-            <h2 className="edu-page__title" style={{ fontSize: 18 }}>
-              Próximamente
-            </h2>
-            <span className="edu-chip">
-              <Clock3 size={12} aria-hidden="true" />
-              En construcción
-            </span>
-          </div>
-          <p className="edu-page__lead" style={{ marginBottom: 14 }}>
-            Estas áreas todavía no existen. Aparecerán en el menú de la izquierda cuando se
-            entreguen — no antes, para que nadie las busque y no las encuentre.
-          </p>
-          <div className="edu-grid">
-            {EDU_UPCOMING_AREAS.map((area) => (
-              <article key={area.key} className="edu-soon">
-                <span className="edu-chip">Pronto</span>
-                <h3 className="edu-soon__title">{area.title}</h3>
-                <p className="edu-soon__detail">{area.detail}</p>
-              </article>
-            ))}
-          </div>
-        </section>
-      )}
-
-      <p style={{ fontSize: 12.5, color: "var(--edu-text-3)", margin: 0 }}>
-        Zona horaria del instituto: {ctx.institution.timezone}
-        {ctx.institution.contractEndsAt
+    <EduInicioVista
+      saludo={ctx.user.firstName || nombre}
+      institucion={ctx.institution.name}
+      rol={rol}
+      rolDescripcion={EDU_ROLE_DESCRIPTIONS[ctx.role] ?? ""}
+      nombreCompleto={nombre}
+      correo={ctx.user.email}
+      ciudad={[ctx.institution.city, ctx.institution.state].filter(Boolean).join(", ")}
+      aviso={
+        aviso
+          ? {
+              title: aviso.title,
+              detail: aviso.detail,
+              warn: aviso.level === "expired" || aviso.level === "inactive",
+            }
+          : null
+      }
+      tablero={tablero}
+      almacenamiento={almacenamiento}
+      miAgenda={miAgenda}
+      sedeActiva={
+        sede.active
+          ? { id: sede.active.id, name: sede.active.name, timezone: sede.timezone }
+          : null
+      }
+      sedeTodasLabel={sede.allLabel}
+      porSede={porSede}
+      proximamente={EDU_UPCOMING_AREAS}
+      pie={`Zona horaria del instituto: ${ctx.institution.timezone}${
+        ctx.institution.contractEndsAt
           ? ` · Contrato vigente hasta el ${formatEduContractDate(ctx.institution.contractEndsAt)}`
-          : ""}
-      </p>
-    </div>
+          : ""
+      }`}
+    />
   );
 }

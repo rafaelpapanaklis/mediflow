@@ -3,7 +3,7 @@ export const dynamic = "force-dynamic";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ChevronLeft } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { getEduContext } from "@/lib/edu-auth";
 import { hasEduPermission } from "@/lib/edu/permissions";
 import { eduVisibility, EDU_VISIBILITY_NONE_DETAIL } from "@/lib/edu/visibility";
@@ -89,7 +89,7 @@ export default async function InstitutoBitacoraPage(
       <header className="edu-pagehead">
         <div>
           <Link href="/instituto/evaluacion" className="edu-btn edu-btn--quiet edu-btn--sm">
-            <ChevronLeft size={15} />
+            <ArrowLeft size={15} />
             Evaluación
           </Link>
           <h1 className="edu-page__title">Bitácora académica</h1>

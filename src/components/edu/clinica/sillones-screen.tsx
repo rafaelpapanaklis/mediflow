@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Armchair, Clock, Plus, Trash2 } from "lucide-react";
+import { Armchair, Plus } from "lucide-react";
 import { EduModal } from "@/components/edu/edu-modal";
 import { eduRequest } from "@/components/edu/edu-http";
 import {
@@ -113,30 +113,30 @@ export function EduSillonesScreen({ rows, canManage, campuses }: EduSillonesScre
               <span>Número</span>
               <span>Sillón</span>
               <span>Horario</span>
-              <span>Citas</span>
+              <span className="edu-rowhead__num">Citas</span>
               <span />
             </div>
 
             {rows.map((c) => (
               <div key={c.id} className={`edu-row ${c.isActive ? "" : "edu-row--off"}`}>
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-linea">
                   <span className="edu-cell__label">Número</span>
                   <span className="edu-cell__value edu-cell__value--strong">{c.number}</span>
                 </div>
 
-                <div className="edu-cell edu-cell--wide">
+                <div className="edu-cell edu-cell--l-pri edu-cell--wide">
                   <span className="edu-cell__label">Sillón</span>
                   <span className="edu-cell__value edu-cell__value--strong">{c.name}</span>
                   {variasSedes && <span className="edu-tag edu-tag--info">{c.campusName}</span>}
                   {!c.isActive && <span className="edu-tag edu-tag--muted">Dado de baja</span>}
                 </div>
 
-                <div className="edu-cell edu-cell--wide">
+                <div className="edu-cell edu-cell--l-linea">
                   <span className="edu-cell__label">Horario</span>
                   <span className="edu-cell__value">{eduDescribeSchedule(c.schedules)}</span>
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--num edu-cell--l-linea">
                   <span className="edu-cell__label">Citas próximas</span>
                   <span className="edu-cell__value">{c.upcoming}</span>
                 </div>
@@ -146,18 +146,17 @@ export function EduSillonesScreen({ rows, canManage, campuses }: EduSillonesScre
                     <>
                       <button
                         type="button"
-                        className="edu-btn edu-btn--ghost edu-btn--sm"
+                        className="edu-btn edu-btn--quiet edu-btn--sm"
                         onClick={() => {
                           setFlash(null);
                           setHorario(c);
                         }}
                       >
-                        <Clock size={15} />
                         Horario
                       </button>
                       <button
                         type="button"
-                        className="edu-btn edu-btn--ghost edu-btn--sm"
+                        className="edu-btn edu-btn--quiet edu-btn--sm"
                         onClick={() => {
                           setFlash(null);
                           setEditando(c);
@@ -708,11 +707,10 @@ function EditarHorario({
 
             <button
               type="button"
-              className="edu-btn edu-btn--ghost edu-btn--sm"
+              className="edu-btn edu-btn--danger edu-btn--sm"
               onClick={() => setFranjas((prev) => prev.filter((x) => x.key !== f.key))}
               aria-label="Quitar franja"
             >
-              <Trash2 size={15} />
               Quitar
             </button>
           </div>

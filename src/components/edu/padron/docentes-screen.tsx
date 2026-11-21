@@ -131,10 +131,9 @@ export function EduDocentesScreen({ teachers, assignments, canAssign }: EduDocen
         {q && (
           <button
             type="button"
-            className="edu-btn edu-btn--ghost edu-btn--sm"
+            className="edu-btn edu-btn--quiet edu-btn--sm"
             onClick={() => setQ("")}
           >
-            <X size={15} />
             Limpiar
           </button>
         )}
@@ -167,7 +166,7 @@ export function EduDocentesScreen({ teachers, assignments, canAssign }: EduDocen
           <div className="edu-rowhead" aria-hidden="true">
             <span>Docente</span>
             <span>Correo</span>
-            <span>Estudiantes hoy</span>
+            <span className="edu-rowhead__num">Estudiantes hoy</span>
             <span>Estado</span>
             <span />
           </div>
@@ -177,7 +176,7 @@ export function EduDocentesScreen({ teachers, assignments, canAssign }: EduDocen
             const expandido = abierto === t.id;
             return (
               <div key={t.id} className={`edu-row ${t.isActive ? "" : "edu-row--off"}`}>
-                <div className="edu-cell edu-cell--wide">
+                <div className="edu-cell edu-cell--l-pri">
                   <span className="edu-cell__label">Docente</span>
                   <span className="edu-cell__value edu-cell__value--strong">
                     <EduPersonaLink kind="docente" id={t.id}>
@@ -187,27 +186,27 @@ export function EduDocentesScreen({ teachers, assignments, canAssign }: EduDocen
                   {t.phone && <span className="edu-cell__sub">{t.phone}</span>}
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-linea">
                   <span className="edu-cell__label">Correo</span>
                   <span className="edu-cell__value">{t.email}</span>
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--num edu-cell--l-linea">
                   <span className="edu-cell__label">Estudiantes hoy</span>
                   <span className="edu-cell__value edu-cell__value--strong">{t.currentStudents}</span>
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-etq">
                   <span className="edu-cell__label">Estado</span>
                   <span className={`edu-tag ${t.isActive ? "edu-tag--ok" : "edu-tag--muted"}`}>
                     {t.isActive ? "Activo" : "Inactivo"}
                   </span>
                 </div>
 
-                <div className="edu-cell__actions">
+                <div className="edu-cell__actions edu-acad-acciones">
                   <button
                     type="button"
-                    className="edu-btn edu-btn--ghost edu-btn--sm"
+                    className="edu-btn edu-btn--quiet edu-btn--sm"
                     onClick={() => setAbierto(expandido ? null : t.id)}
                     aria-expanded={expandido}
                     disabled={t.currentStudents === 0}

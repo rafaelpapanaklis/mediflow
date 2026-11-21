@@ -1,7 +1,6 @@
 export const dynamic = "force-dynamic";
 
 import type { Metadata } from "next";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getEduContext } from "@/lib/edu-auth";
 import { hasEduPermission } from "@/lib/edu/permissions";
@@ -99,10 +98,12 @@ export default async function InstitutoCortePage() {
 
   return (
     <div className="edu-page">
-      <header className="edu-pagehead">
-        <div>
-          <h1 className="edu-page__title">Corte de caja</h1>
-          <p className="edu-page__lead">
+      {/* Diseño A · la cabecera («Corte de caja», su frase y las acciones)
+          la pinta EduCorteScreen: «Cerrar turno» —la acción llena de la
+          pantalla— abre un diálogo que vive allá. Aquí se arma la frase. */}
+      <EduCorteScreen
+        lead={
+          <>
             Es el corte del <strong>turno</strong>, no el del día: la ventana va de la apertura
             hasta ahora. Si el turno lleva varios días abierto, esta pantalla te lo dice.
             {corte.campusLabel
@@ -110,16 +111,12 @@ export default async function InstitutoCortePage() {
               : sede.showPicker
                 ? " Elige arriba en qué sede estás: desde esta ola cada sede tiene su propio turno y su propio arqueo."
                 : ""}
-          </p>
-        </div>
-        <div className="edu-pagehead__actions">
-          <Link href="/instituto/caja" className="edu-btn edu-btn--ghost edu-btn--sm">
-            Volver a Caja
-          </Link>
-        </div>
-      </header>
-
-      <EduCorteScreen corte={corte} labels={labels} canCorte={canCorte} />
+          </>
+        }
+        corte={corte}
+        labels={labels}
+        canCorte={canCorte}
+      />
     </div>
   );
 }

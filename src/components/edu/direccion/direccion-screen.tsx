@@ -7,10 +7,8 @@ import {
   AlertTriangle,
   ArrowDownRight,
   ArrowUpRight,
-  Download,
+  ChevronRight,
   Minus,
-  Printer,
-  RefreshCw,
 } from "lucide-react";
 import { EduModal } from "@/components/edu/edu-modal";
 import { eduRequest } from "@/components/edu/edu-http";
@@ -25,6 +23,7 @@ import {
   EDU_DIR_PERIODOS,
   EDU_DIR_PERIODO_LABELS,
   EDU_DIR_REFRESCO_MS,
+  EDU_DIR_SEMAFORO_LABELS,
   EDU_DIR_SEMAFORO_TAG,
   EDU_DIR_SILLON_BAJO,
   EDU_DIR_SILLON_LABELS,
@@ -107,12 +106,12 @@ const CLASE_POR_SEMAFORO: Record<EduDirSemaforo, string> = {
   NEUTRO: "",
 };
 
-const PUNTO_POR_SEMAFORO: Record<EduDirSemaforo, string> = {
-  ACTUAR: "edu-dir-punto edu-dir-punto--actuar",
-  VIGILAR: "edu-dir-punto edu-dir-punto--vigilar",
-  OK: "edu-dir-punto edu-dir-punto--ok",
-  NEUTRO: "edu-dir-punto",
-};
+/** La etiqueta dice con PALABRAS lo que el filo dice con color (igual que
+ *  en Inicio). Solo sale cuando hay algo que decir: «Va bien» y «Sin
+ *  juicio» no son un aviso. */
+function avisa(semaforo: EduDirSemaforo): boolean {
+  return semaforo === "ACTUAR" || semaforo === "VIGILAR";
+}
 
 export function EduDireccionScreen({ ahora: ahoraSSR, panel }: EduDireccionScreenProps) {
   const router = useRouter();
@@ -415,7 +414,10 @@ function FiltrosBar({
 
   return (
     <div className="edu-dir-filtros">
-      <div className="edu-dir-filtros__fila">
+      {/* UNA sola barra: el periodo, la especialidad, el rango cuando toca y,
+          a la derecha, lo que se hace con el tablero. Si no caben, bajan de
+          renglón solos. */}
+      <div className="edu-dir-filtros__barra">
         <div className="edu-seg" role="group" aria-label="Periodo">
           {EDU_DIR_PERIODOS.map((p) => (
             <button
@@ -431,7 +433,7 @@ function FiltrosBar({
           ))}
         </div>
 
-        <label className="edu-field" style={{ minWidth: 200 }}>
+        <label className="edu-field edu-dir-filtros__esp">
           <span className="edu-field__label">Especialidad</span>
           <select
             className="edu-input edu-input--sm"
@@ -456,23 +458,52 @@ function FiltrosBar({
           </select>
         </label>
 
-        <span className="edu-dir-filtros__sep" />
+        {v.periodo === "rango" && (
+          <div className="edu-dir-rango">
+            <label className="edu-field">
+              <span className="edu-field__label">Desde</span>
+              <input
+                type="date"
+                className="edu-input edu-input--sm"
+                value={desde}
+                max={hasta}
+                onChange={(e) => setDesde(e.target.value)}
+              />
+            </label>
+            <label className="edu-field">
+              <span className="edu-field__label">Hasta</span>
+              <input
+                type="date"
+                className="edu-input edu-input--sm"
+                value={hasta}
+                min={desde}
+                onChange={(e) => setHasta(e.target.value)}
+              />
+            </label>
+            <button
+              type="button"
+              className="edu-btn edu-btn--primary edu-btn--sm"
+              disabled={navegando}
+              onClick={() => irA({ periodo: "rango", desde, hasta })}
+            >
+              Aplicar
+            </button>
+          </div>
+        )}
 
-        <div className="edu-dir-filtros__fila edu-dir-noprint">
+        <div className="edu-dir-filtros__acciones edu-dir-noprint">
           <button
             type="button"
-            className="edu-btn edu-btn--ghost edu-btn--sm"
+            className="edu-btn edu-btn--quiet edu-btn--sm"
             onClick={refrescar}
             disabled={navegando}
           >
-            <RefreshCw size={15} />
             Actualizar
           </button>
           <a
             className="edu-btn edu-btn--ghost edu-btn--sm"
             href={`/api/instituto/direccion/export${qs ? `?${qs}` : ""}`}
           >
-            <Download size={15} />
             Exportar CSV
           </a>
           <button
@@ -480,68 +511,38 @@ function FiltrosBar({
             className="edu-btn edu-btn--ghost edu-btn--sm"
             onClick={() => window.print()}
           >
-            <Printer size={15} />
             Imprimir
           </button>
         </div>
       </div>
 
-      {v.periodo === "rango" && (
-        <div className="edu-dir-rango">
-          <label className="edu-field">
-            <span className="edu-field__label">Desde</span>
-            <input
-              type="date"
-              className="edu-input edu-input--sm"
-              value={desde}
-              max={hasta}
-              onChange={(e) => setDesde(e.target.value)}
-            />
-          </label>
-          <label className="edu-field">
-            <span className="edu-field__label">Hasta</span>
-            <input
-              type="date"
-              className="edu-input edu-input--sm"
-              value={hasta}
-              min={desde}
-              onChange={(e) => setHasta(e.target.value)}
-            />
-          </label>
-          <button
-            type="button"
-            className="edu-btn edu-btn--primary edu-btn--sm"
-            disabled={navegando}
-            onClick={() => irA({ periodo: "rango", desde, hasta })}
-          >
-            Aplicar
-          </button>
+      {/* Debajo de la barra, en una línea: qué franja se está mirando y cómo
+          se lee el color. Sin caja: es contexto, no un control. */}
+      <div className="edu-dir-filtros__pie">
+        <div className="edu-dir-ventana">
+          <span className="edu-dir-ventana__label">{v.label}</span>
+          <span>{v.compara}</span>
+          {panel.especialidadNombre && <span className="edu-chip">{panel.especialidadNombre}</span>}
         </div>
-      )}
 
-      <div className="edu-dir-ventana">
-        <span className="edu-dir-ventana__label">{v.label}</span>
-        <span>{v.compara}</span>
-        {panel.especialidadNombre && <span className="edu-tag">{panel.especialidadNombre}</span>}
-      </div>
-
-      <div className="edu-dir-leyenda">
-        <span className="edu-dir-leyenda__item">
-          <span className="edu-dir-punto edu-dir-punto--actuar" aria-hidden="true" />
-          Rojo: alguien tiene que actuar
-        </span>
-        <span className="edu-dir-leyenda__item">
-          <span className="edu-dir-punto edu-dir-punto--vigilar" aria-hidden="true" />
-          Ámbar: vigilar
-        </span>
-        <span className="edu-dir-leyenda__item">
-          <span className="edu-dir-punto edu-dir-punto--ok" aria-hidden="true" />
-          Verde: va bien
-        </span>
-        <span className="edu-dir-leyenda__item">
-          <span className="edu-dir-punto" aria-hidden="true" />
-          Gris: es un dato, no un juicio
-        </span>
+        <div className="edu-dir-leyenda">
+          <span className="edu-dir-leyenda__item">
+            <span className="edu-dir-punto edu-dir-punto--actuar" aria-hidden="true" />
+            Rojo: alguien tiene que actuar
+          </span>
+          <span className="edu-dir-leyenda__item">
+            <span className="edu-dir-punto edu-dir-punto--vigilar" aria-hidden="true" />
+            Ámbar: vigilar
+          </span>
+          <span className="edu-dir-leyenda__item">
+            <span className="edu-dir-punto edu-dir-punto--ok" aria-hidden="true" />
+            Verde: va bien
+          </span>
+          <span className="edu-dir-leyenda__item">
+            <span className="edu-dir-punto" aria-hidden="true" />
+            Gris: es un dato, no un juicio
+          </span>
+        </div>
       </div>
     </div>
   );
@@ -739,13 +740,14 @@ function BloqueAhora({
               key={s.chairId}
               className={`edu-dir-sillon edu-dir-sillon--${s.estado.toLowerCase().replace("_", "-")}`}
             >
-              <p className="edu-dir-sillon__n">
-                <span>Sillón {s.number}</span>
-                <span className={PUNTO_POR_SEMAFORO[EDU_DIR_SILLON_SEMAFORO[s.estado]]} aria-hidden="true" />
-              </p>
+              <p className="edu-dir-sillon__n">Sillón {s.number}</p>
               {s.estado === "LIBRE" ? (
                 <>
-                  <p className="edu-dir-sillon__quien">{s.name}</p>
+                  {/* «Sillón 4» ya está en el rótulo de arriba: el nombre solo
+                      se repite cuando dice otra cosa («Unidad de cirugía»). */}
+                  {s.name.trim() !== `Sillón ${s.number}` && (
+                    <p className="edu-dir-sillon__quien">{s.name}</p>
+                  )}
                   <p className="edu-dir-sillon__estado">Libre</p>
                 </>
               ) : (
@@ -853,10 +855,10 @@ function BloqueEspecialidades({
           <div className="edu-table edu-table--especialidades">
             <div className="edu-rowhead" aria-hidden="true">
               <span>Especialidad</span>
-              <span>Estudiantes</span>
-              <span>En clínica hoy</span>
-              <span>Pacientes</span>
-              <span>Cobrado</span>
+              <span className="edu-rowhead__num">Estudiantes</span>
+              <span className="edu-rowhead__num">En clínica hoy</span>
+              <span className="edu-rowhead__num">Pacientes</span>
+              <span className="edu-rowhead__num">Cobrado</span>
               <span>Avance del ciclo</span>
               <span>Estado</span>
             </div>
@@ -869,23 +871,23 @@ function BloqueEspecialidades({
                 title={`Filtrar el tablero a ${e.programName}`}
               >
                 <div className="edu-row">
-                  <span className="edu-cell edu-cell--wide">
+                  <span className="edu-cell edu-cell--l-pri">
                     <span className="edu-cell__label">Especialidad</span>
                     <span className="edu-cell__value edu-cell__value--strong">{e.programName}</span>
                   </span>
-                  <span className="edu-cell">
+                  <span className="edu-cell edu-cell--num">
                     <span className="edu-cell__label">Estudiantes</span>
                     <span className="edu-cell__value">{e.alumnos}</span>
                   </span>
-                  <span className="edu-cell">
+                  <span className="edu-cell edu-cell--num">
                     <span className="edu-cell__label">En clínica hoy</span>
                     <span className="edu-cell__value">{e.enClinicaHoy}</span>
                   </span>
-                  <span className="edu-cell">
+                  <span className="edu-cell edu-cell--num">
                     <span className="edu-cell__label">Pacientes</span>
                     <span className="edu-cell__value">{e.pacientes}</span>
                   </span>
-                  <span className="edu-cell">
+                  <span className="edu-cell edu-cell--num">
                     <span className="edu-cell__label">Cobrado</span>
                     <span className="edu-cell__value">{eduMoney(e.cobradoCents)}</span>
                   </span>
@@ -911,7 +913,7 @@ function BloqueEspecialidades({
                       </span>
                     </span>
                   </span>
-                  <span className="edu-cell">
+                  <span className="edu-cell edu-cell--l-etq">
                     <span className="edu-cell__label">Estado</span>
                     <span
                       className={`edu-tag ${EDU_DIR_SEMAFORO_TAG[eduDirSemaforoDeAtraso(e.estado)]}`}
@@ -919,7 +921,7 @@ function BloqueEspecialidades({
                       {eduDirAtrasoLabel(e.estado)}
                     </span>
                   </span>
-                  <span className="edu-cell edu-cell--wide">
+                  <span className="edu-cell edu-cell--wide edu-dir-esp__motivo">
                     <span className="edu-cell__sub">{e.motivo}</span>
                   </span>
                 </div>
@@ -931,24 +933,24 @@ function BloqueEspecialidades({
 
       {panel.cobradoSinCaso > 0 && (
         <div className="edu-dir-money">
-        <button
-          type="button"
-          className="edu-dir-money__fila edu-dir-money__fila--vigilar"
-          onClick={() =>
-            abrirLocal(
-              "Cobrado sin especialidad",
-              "Caja cobra sin abrir expediente clínico, así que un cobro solo se puede atribuir a una especialidad cuando trae caso. Esto es lo que quedó fuera del reparto de arriba: no se reparte a ojo.",
-              [],
-            )
-          }
-        >
-          <span className="edu-dir-money__k">Cobrado que no se puede atribuir (sin caso)</span>
-          <span className="edu-dir-money__v">{eduMoney(panel.cobradoSinCaso)}</span>
-          <span className="edu-dir-money__nota">
-            Colgarle el caso al cobro desde la ficha del paciente es lo que hace que este dinero
-            aparezca en su especialidad.
-          </span>
-        </button>
+          <button
+            type="button"
+            className="edu-dir-money__fila edu-dir-money__fila--vigilar"
+            onClick={() =>
+              abrirLocal(
+                "Cobrado sin especialidad",
+                "Caja cobra sin abrir expediente clínico, así que un cobro solo se puede atribuir a una especialidad cuando trae caso. Esto es lo que quedó fuera del reparto de arriba: no se reparte a ojo.",
+                [],
+              )
+            }
+          >
+            <span className="edu-dir-money__k">Cobrado que no se puede atribuir (sin caso)</span>
+            <span className="edu-dir-money__v">{eduMoney(panel.cobradoSinCaso)}</span>
+            <span className="edu-dir-money__nota">
+              Colgarle el caso al cobro desde la ficha del paciente es lo que hace que este dinero
+              aparezca en su especialidad.
+            </span>
+          </button>
         </div>
       )}
     </section>
@@ -980,7 +982,7 @@ function BloqueAlumnos({ panel }: { panel: EduDirPanel }) {
             <p className="edu-dir-caja__lead">Por pacientes distintos atendidos.</p>
           </div>
           {panel.masActivos.length === 0 ? (
-            <p className="edu-note" style={{ padding: "12px 14px" }}>
+            <p className="edu-note edu-dir-caja__vacio">
               Ningún estudiante terminó una cita en este periodo.
             </p>
           ) : (
@@ -994,7 +996,7 @@ function BloqueAlumnos({ panel }: { panel: EduDirPanel }) {
             <p className="edu-dir-caja__lead">Contra lo esperado a esta altura del ciclo.</p>
           </div>
           {panel.atrasados.length === 0 ? (
-            <p className="edu-note" style={{ padding: "12px 14px" }}>
+            <p className="edu-note edu-dir-caja__vacio">
               Nadie va por debajo de lo esperado. Si tampoco hay requisitos capturados, esto dice
               lo mismo que un cero: captúralos en Requisitos.
             </p>
@@ -1077,7 +1079,7 @@ function BloqueDinero({
         />
       </div>
 
-      <h3 className="edu-dir-caja__title">El desglose que es un control</h3>
+      <h3 className="edu-dir-bloque__sub">El desglose que es un control</h3>
       <p className="edu-dir-bloque__lead">
         La tarifa de <strong>paciente de estudiante</strong> es más barata que la de público general.
         Estas cuatro filas cruzan la lista de precios que se APLICÓ con el origen REAL del
@@ -1127,7 +1129,7 @@ function BloqueDinero({
         )}
       </div>
 
-      <div className="edu-dir-cifras">
+      <div className="edu-dir-cifras edu-dir-cifras--2">
         <CifraViva
           label="Ticket promedio"
           value={d.ticketPromedioCents === null ? "—" : eduMoney(d.ticketPromedioCents)}
@@ -1302,7 +1304,7 @@ function BloqueUso({
         no hay contra qué dividir: queda fuera de la ocupación y se dice cuántos son.
       </p>
 
-      <div className="edu-dir-cifras">
+      <div className="edu-dir-cifras edu-dir-cifras--3">
         <CifraViva
           label="Ocupación promedio"
           value={eduDirPctLabel(u.ocupacion)}
@@ -1385,9 +1387,21 @@ function Cifra({
 
   const cuerpo = (
     <>
-      <span className="edu-dir-cifra__label">{cifra.label}</span>
-      <span className={`edu-dir-cifra__n ${esDinero ? "edu-dir-cifra__n--dinero" : ""}`}>
-        {cifra.value}
+      <span className="edu-dir-cifra__label">
+        {cifra.label}
+        {cifra.detalle && (
+          <ChevronRight className="edu-dir-cifra__abre" size={16} aria-hidden="true" />
+        )}
+      </span>
+      <span className="edu-dir-cifra__fila">
+        <span className={`edu-dir-cifra__n ${esDinero ? "edu-dir-cifra__n--dinero" : ""}`}>
+          {cifra.value}
+        </span>
+        {avisa(cifra.semaforo) && (
+          <span className={`edu-tag ${EDU_DIR_SEMAFORO_TAG[cifra.semaforo]}`}>
+            {EDU_DIR_SEMAFORO_LABELS[cifra.semaforo]}
+          </span>
+        )}
       </span>
       {cifra.variacion && (
         <span className="edu-dir-cifra__var">
@@ -1404,19 +1418,8 @@ function Cifra({
       {cifra.detalle ? (
         <button
           type="button"
+          className="edu-dir-cifra__abrir"
           onClick={() => onAbrir(cifra.detalle as EduDirDetalleKey)}
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            gap: 4,
-            border: 0,
-            background: "transparent",
-            padding: 0,
-            font: "inherit",
-            color: "inherit",
-            textAlign: "left",
-            cursor: "pointer",
-          }}
         >
           {cuerpo}
         </button>
@@ -1460,9 +1463,19 @@ function CifraViva({
 }) {
   const cuerpo = (
     <>
-      <span className="edu-dir-cifra__label">{label}</span>
-      <span className={`edu-dir-cifra__n ${dinero ? "edu-dir-cifra__n--dinero" : ""}`}>
-        {value}
+      <span className="edu-dir-cifra__label">
+        {label}
+        {onAbrir && <ChevronRight className="edu-dir-cifra__abre" size={16} aria-hidden="true" />}
+      </span>
+      <span className="edu-dir-cifra__fila">
+        <span className={`edu-dir-cifra__n ${dinero ? "edu-dir-cifra__n--dinero" : ""}`}>
+          {value}
+        </span>
+        {avisa(semaforo) && (
+          <span className={`edu-tag ${EDU_DIR_SEMAFORO_TAG[semaforo]}`}>
+            {EDU_DIR_SEMAFORO_LABELS[semaforo]}
+          </span>
+        )}
       </span>
       <span className="edu-dir-cifra__note">{note}</span>
     </>
