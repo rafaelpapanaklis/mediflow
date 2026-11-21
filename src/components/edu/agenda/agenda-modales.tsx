@@ -562,11 +562,15 @@ export function EduAgendaDetalle({
             <h3 className="edu-section__title">Qué está pasando</h3>
           </div>
           <div className="edu-actions">
-            {clinicos.map((s) => (
+            {/* DISEÑO A · Un botón lleno por diálogo: el SIGUIENTE estado (el
+                primero de la lista). Los demás pasos van suaves, y mientras
+                está abierto «Reagendar» —que trae su propio botón lleno en
+                el pie— ninguno. */}
+            {clinicos.map((s, i) => (
               <button
                 key={s}
                 type="button"
-                className="edu-btn edu-btn--primary edu-btn--sm"
+                className={`edu-btn ${i === 0 && !reagendando ? "edu-btn--primary" : "edu-btn--tonal"} edu-btn--sm`}
                 onClick={() => mover(s)}
                 disabled={busy}
               >

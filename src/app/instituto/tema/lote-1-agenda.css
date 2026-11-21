@@ -65,6 +65,11 @@
   gap: 8px;
 }
 
+/* Abierto, el botón se queda hundido: dice que la barra de abajo es suya. */
+.edu-ag__filtrobtn[aria-expanded="true"] {
+  background: var(--edu-gris-100);
+}
+
 /* El número de filtros puestos, dentro del botón «Filtros». */
 .edu-ag__filtron {
   display: inline-grid;
@@ -993,7 +998,6 @@
   --fp-proximo-soft: var(--edu-warn-soft);
   --fp-ocupado: var(--edu-danger);
   --fp-ocupado-soft: var(--edu-danger-soft);
-  --fp-accent-line: var(--edu-500);
   gap: 12px;
 }
 
@@ -1020,6 +1024,11 @@
 
 .edu-plano__modotexto {
   font-size: 13.5px;
+}
+
+/* El icono no se encoge cuando la frase ocupa dos renglones. */
+.edu-plano__modotexto > svg {
+  flex: none;
 }
 
 /* ── El editor del plano ─────────────────────────────────────────────── */
@@ -1068,4 +1077,64 @@
   font-size: 12.5px;
   font-weight: 650;
   letter-spacing: 0;
+}
+
+/* ── La capa compartida del piso, dentro del instituto ───────────────────
+   `components/floor-plan` es de los dos productos y su hoja es un CSS
+   Module: sus clases salen con sufijo (`floor-plan_chairBadge__x1y2`), así
+   que desde aquí solo se las puede nombrar por el trozo fijo del nombre.
+   Es un apaño acotado a `.edu-plano` / `.edu-planoed` (el dental ni se
+   entera) y falla hacia lo seguro: si allá renombran una clase, la pieza
+   vuelve a verse como hoy. Lo limpio es que esa capa exponga estas cuatro
+   cosas como variables `--fp-*` (pedido en el reporte de ws2-t4).
+   Qué se corrige: mayúsculas con espaciado, pesos de 700+, píldoras y la
+   letra por debajo de 12.5 que no depende del ancho de una tarjeta. */
+:is(.edu-plano, .edu-planoed) [class*="chairBadge"],
+:is(.edu-plano, .edu-planoed) [class*="popState"],
+:is(.edu-plano, .edu-planoed) [class*="popLabel"],
+:is(.edu-plano, .edu-planoed) [class*="panelTitle"],
+:is(.edu-plano, .edu-planoed) [class*="legendTitle"] {
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+:is(.edu-plano, .edu-planoed) [class*="panelTitle"] {
+  font-size: 13.5px;
+  color: var(--edu-text-1);
+}
+
+:is(.edu-plano, .edu-planoed) [class*="panelGroupLabel"] {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+:is(.edu-plano, .edu-planoed) [class*="chairName"],
+:is(.edu-plano, .edu-planoed) [class*="popTitle"] {
+  font-weight: 650;
+}
+
+:is(.edu-plano, .edu-planoed) [class*="countValue"] {
+  font-weight: 650;
+}
+
+:is(.edu-plano, .edu-planoed) [class*="chairNum"],
+:is(.edu-plano, .edu-planoed) [class*="slotTime"],
+:is(.edu-plano, .edu-planoed) [class*="popKey"] {
+  font-weight: 600;
+}
+
+:is(.edu-plano, .edu-planoed) [class*="slotSecondary"] {
+  font-size: 12.5px;
+}
+
+/* Los conteos y la etiqueta de un turno: caja de 6 de radio, no píldora. */
+:is(.edu-plano, .edu-planoed) [class*="counts"] > li,
+:is(.edu-plano, .edu-planoed) [class*="slotTag"] {
+  border-radius: var(--edu-radius-tag);
+}
+
+:is(.edu-plano, .edu-planoed) [class*="slotTag"] {
+  font-weight: 550;
 }
