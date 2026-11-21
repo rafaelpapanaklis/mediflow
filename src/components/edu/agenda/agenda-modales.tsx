@@ -43,9 +43,9 @@ import { eduAgendaRowIsClosed, type EduAgendaDrop } from "@/lib/edu/agenda-rejil
  */
 
 export const EDU_AG_TAG_BY_STATUS: Record<EduAppointmentStatus, string> = {
-  SCHEDULED: "edu-tag--info",
+  SCHEDULED: "edu-tag--info edu-tag--hueca",
   CHECKED_IN: "edu-tag--info",
-  IN_CHAIR: "edu-tag--warn",
+  IN_CHAIR: "edu-tag--warn edu-tag--hueca",
   IN_PROGRESS: "edu-tag--warn",
   COMPLETED: "edu-tag--ok",
   CANCELLED: "edu-tag--muted",
@@ -562,11 +562,15 @@ export function EduAgendaDetalle({
             <h3 className="edu-section__title">Qué está pasando</h3>
           </div>
           <div className="edu-actions">
-            {clinicos.map((s) => (
+            {/* DISEÑO A · Un botón lleno por diálogo: el SIGUIENTE estado (el
+                primero de la lista). Los demás pasos van suaves, y mientras
+                está abierto «Reagendar» —que trae su propio botón lleno en
+                el pie— ninguno. */}
+            {clinicos.map((s, i) => (
               <button
                 key={s}
                 type="button"
-                className="edu-btn edu-btn--primary edu-btn--sm"
+                className={`edu-btn ${i === 0 && !reagendando ? "edu-btn--primary" : "edu-btn--tonal"} edu-btn--sm`}
                 onClick={() => mover(s)}
                 disabled={busy}
               >

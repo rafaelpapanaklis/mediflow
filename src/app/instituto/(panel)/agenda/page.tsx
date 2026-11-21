@@ -1,7 +1,6 @@
 export const dynamic = "force-dynamic";
 
 import type { Metadata } from "next";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getEduContext } from "@/lib/edu-auth";
 import { hasEduPermission } from "@/lib/edu/permissions";
@@ -168,59 +167,60 @@ export default async function InstitutoAgendaPage(
     // `edu-ag-page` quita el tope de 1100 px de `.edu-page`: con 32 sillones
     // ese tope deja siete columnas y media a la vista. Ver edu-theme.css.
     <div className="edu-page edu-ag-page">
-      <header className="edu-pagehead">
-        <div>
-          <h1 className="edu-page__title">Agenda</h1>
-          <p className="edu-page__lead">
-            {/* Ola 12: a esta pantalla solo llega quien ve el día ENTERO
-                (alcance "all") — los alcances recortados se redirigieron a
-                /mi-dia más arriba, así que aquí ya no hay copys por rol. */}
-            Las citas de la clínica, por sillón.{" "}
-            {sede.active
-              ? `Estás viendo ${sede.active.name}; las horas están en su hora local (${sede.timezone}).`
-              : `Las horas están en la hora del instituto (${sede.timezone}).`}
-          </p>
-        </div>
-        {canAssign && (
-          <div className="edu-pagehead__actions">
-            <Link href="/instituto/agenda/tamizaje" className="edu-btn edu-btn--ghost edu-btn--sm">
-              Valoración
-            </Link>
-          </div>
-        )}
-      </header>
-
-      {/* 🔴 Dos husos en la MISMA rejilla no se pueden pintar sin mentir:
-          las 9:00 de una sede y las 9:00 de la otra no son el mismo
-          instante, y una columna que las ponga a la misma altura dice que
-          sí. En vez de inventarse una conversión que nadie pidió, se avisa
-          y se deja elegir sede arriba. */}
-      {sede.mixedTimezones && (
-        <div className="edu-banner edu-banner--warn" role="status">
-          <div>
-            <p className="edu-banner__title">Estás viendo sedes en husos distintos</p>
-            <p className="edu-banner__detail">
-              Las horas de abajo están todas en {sede.timezone}, la del instituto — así que
-              las de las sedes en otro huso NO son su hora local. Elige una sede arriba para
-              ver su agenda con su hora.
-            </p>
-          </div>
-        </div>
-      )}
-
-      {sede.locked && (
-        <div className="edu-banner edu-banner--warn" role="status">
-          <div>
-            <p className="edu-banner__title">Tu cuenta no tiene ninguna sede</p>
-            <p className="edu-banner__detail">
-              Alguien te dejó marcado en sedes que ya no existen, así que aquí no hay citas
-              que mostrarte. Pídele a la dirección que te dé una sede en Sedes.
-            </p>
-          </div>
-        </div>
-      )}
-
       <EduAgendaScreen
+        /* DISEÑO A · La cabecera (`edu-pagehead`) la pinta la pantalla, que
+           es donde viven «Bloqueos» y «Nueva cita»: el botón lleno de la
+           pantalla va junto al título, como en el resto del panel. El
+           título y la frase siguen escritos AQUÍ —dependen de la sede— y
+           viajan enteros. */
+        encabezado={
+          <div>
+            <h1 className="edu-page__title">Agenda</h1>
+            <p className="edu-page__lead">
+              {/* Ola 12: a esta pantalla solo llega quien ve el día ENTERO
+                  (alcance "all") — los alcances recortados se redirigieron a
+                  /mi-dia más arriba, así que aquí ya no hay copys por rol. */}
+              Las citas de la clínica, por sillón.{" "}
+              {sede.active
+                ? `Estás viendo ${sede.active.name}; las horas están en su hora local (${sede.timezone}).`
+                : `Las horas están en la hora del instituto (${sede.timezone}).`}
+            </p>
+          </div>
+        }
+        puedeValorar={canAssign}
+        avisos={
+          <>
+            {/* 🔴 Dos husos en la MISMA rejilla no se pueden pintar sin mentir:
+                las 9:00 de una sede y las 9:00 de la otra no son el mismo
+                instante, y una columna que las ponga a la misma altura dice que
+                sí. En vez de inventarse una conversión que nadie pidió, se avisa
+                y se deja elegir sede arriba. */}
+            {sede.mixedTimezones && (
+              <div className="edu-banner edu-banner--warn" role="status">
+                <div>
+                  <p className="edu-banner__title">Estás viendo sedes en husos distintos</p>
+                  <p className="edu-banner__detail">
+                    Las horas de abajo están todas en {sede.timezone}, la del instituto — así que
+                    las de las sedes en otro huso NO son su hora local. Elige una sede arriba para
+                    ver su agenda con su hora.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {sede.locked && (
+              <div className="edu-banner edu-banner--warn" role="status">
+                <div>
+                  <p className="edu-banner__title">Tu cuenta no tiene ninguna sede</p>
+                  <p className="edu-banner__detail">
+                    Alguien te dejó marcado en sedes que ya no existen, así que aquí no hay citas
+                    que mostrarte. Pídele a la dirección que te dé una sede en Sedes.
+                  </p>
+                </div>
+              </div>
+            )}
+          </>
+        }
         rows={page.rows}
         days={page.days}
         truncated={page.truncated}
