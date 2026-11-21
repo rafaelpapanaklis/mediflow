@@ -117,8 +117,9 @@ export default async function EstudianteResumenPage(props: { params: Promise<{ i
       {veCasos && (
         <section className="edu-section">
           <div className="edu-section__head">
-            <h2 className="edu-section__title">Casos</h2>
-            <span className="edu-count">{casos.rows.length}</span>
+            <h2 className="edu-section__title">
+              Casos <span className="edu-section__n">{casos.rows.length}</span>
+            </h2>
           </div>
           {casos.rows.length === 0 ? (
             <p className="edu-note">No tiene casos que te toquen.</p>
@@ -152,8 +153,9 @@ export default async function EstudianteResumenPage(props: { params: Promise<{ i
       {veAgenda && (
         <section className="edu-section">
           <div className="edu-section__head">
-            <h2 className="edu-section__title">Lo que tiene por delante</h2>
-            <span className="edu-count">{proximas.length}</span>
+            <h2 className="edu-section__title">
+              Lo que tiene por delante <span className="edu-section__n">{proximas.length}</span>
+            </h2>
           </div>
           {proximas.length === 0 ? (
             <p className="edu-note">No tiene citas próximas que te toquen.</p>

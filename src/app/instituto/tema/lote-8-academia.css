@@ -10,6 +10,7 @@
 
    Clases de este lote (prefijo `edu-` + …):
    alta-*, ed-*, f-estado, f-generacion, f-programa, imp-*, q, g-*, doc-q, detail, assign, chiplist, creds, preview, eq-*, ep-*
+   y las nuevas de este lote: acad-* (acciones de fila, paginación, opciones de casilla…)
 
    Reglas (la guía completa es GUIA-DISENO-A.md):
    · solo var(--edu-…): ni un hex, ni un rgba con números a mano;
@@ -19,3 +20,689 @@
      repiten también esas variantes: una regla suelta de esta hoja les gana
      a todas.
    ═══════════════════════════════════════════════════════════════════════ */
+
+/* ═══════════════════════════════════════════════════════════════════════
+   1 · LAS ACCIONES DE FILA — `.edu-acad-acciones`
+   Se pone JUNTO a `.edu-cell__actions` (la pieza común no se toca). En una
+   fila no hay botones con borde: lo que queda es texto («Editar»,
+   «Permisos», «Desactivar»). En la forma LISTA (teléfono) van juntas a la
+   izquierda, alineadas con el texto del renglón, y no repartidas por el
+   ancho (en celular `.edu-btn--sm` crece con `flex: 1 1 auto`, pensado
+   para botones con borde).
+   ═══════════════════════════════════════════════════════════════════════ */
+.edu-acad-acciones {
+  flex-wrap: wrap;
+  gap: 0 10px;
+  margin: -2px 0 -6px -8px;
+}
+
+.edu-acad-acciones > .edu-btn {
+  flex: 0 0 auto;
+  /* `--quiet` trae 8 px de relleno y `--danger` 11: juntos no alinean. */
+  padding-inline: 8px;
+}
+
+/* En la forma TABLA la celda vuelve a su sitio: a la derecha y sin sangría.
+   Cada tabla pide su forma con SU umbral (los que declara la base). */
+@container edu-tabla (min-width: 700px) {
+  .edu-table--docentes .edu-acad-acciones {
+    gap: 0 4px;
+    margin: 0;
+  }
+}
+
+@container edu-tabla (min-width: 762px) {
+  .edu-table--rotaciones .edu-acad-acciones {
+    gap: 0 4px;
+    margin: 0;
+  }
+}
+
+@container edu-tabla (min-width: 880px) {
+  .edu-table--programas .edu-acad-acciones {
+    gap: 0 4px;
+    margin: 0;
+  }
+}
+
+@container edu-tabla (min-width: 900px) {
+  :is(.edu-table--padron, .edu-table--equipo, .edu-table--generaciones) .edu-acad-acciones {
+    gap: 0 4px;
+    margin: 0;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   2 · LA PAGINACIÓN DEL PADRÓN — Anteriores · «Del 1 al 300» · Siguientes
+   ═══════════════════════════════════════════════════════════════════════ */
+.edu-acad-paginas {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-top: 12px;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   3 · PIEZAS SUELTAS DE LOS MODALES (lo que antes iba en `style={{…}}`)
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* Un campo que ocupa las dos columnas de un `.edu-formgrid--2`. */
+.edu-acad-ancho {
+  grid-column: 1 / -1;
+}
+
+/* La casilla «dar de baja también su cuenta» cuelga debajo del Estado. */
+.edu-acad-baja {
+  margin-top: 10px;
+}
+
+/* Una pila de casillas (las sedes de una cuenta). */
+.edu-acad-opciones {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.edu-acad-opcion,
+.edu-acad-permiso {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 36px;
+  padding: 6px 0;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.edu-acad-opcion input[type="checkbox"],
+.edu-acad-permiso input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  flex-shrink: 0;
+  accent-color: var(--edu-600);
+  cursor: pointer;
+}
+
+.edu-acad-opcion > span,
+.edu-acad-permiso > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* «Dejarle todas las sedes»: texto, pegado a la izquierda de su campo. */
+.edu-acad-suelto {
+  align-self: flex-start;
+}
+
+@media (pointer: coarse) {
+  .edu-acad-opcion,
+  .edu-acad-permiso {
+    min-height: 44px;
+  }
+}
+
+/* El icono que acompaña a una nota (alineado a la letra, no centrado). */
+.edu-acad-icono {
+  margin-right: 4px;
+  vertical-align: -2px;
+}
+
+/* La lista de renglones del archivo (importar padrón). */
+.edu-acad-lista {
+  margin-top: 10px;
+}
+
+.edu-acad-lista__tabla {
+  margin-top: 8px;
+}
+
+.edu-acad-lista__resto {
+  margin-top: 6px;
+}
+
+/* El «volver» y, en la ficha del estudiante, la bitácora: en una fila. */
+.edu-acad-volver {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   4 · ASIGNACIONES — `.edu-chiplist` / `.edu-assign`
+   Eran una nube de píldoras (999 px de radio, una por persona o por caso).
+   Pasan a UNA caja con un renglón por elemento, separados por una línea,
+   que es como se lee una lista de nombres. Las usan también Pacientes,
+   Casos, Plan, Odontograma y Caja: heredan este vestido (el reparto de
+   lotes lo dice: las asignaciones son de Academia).
+   ═══════════════════════════════════════════════════════════════════════ */
+.edu-chiplist {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+  background: var(--edu-surface);
+}
+
+.edu-assign {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 10px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--edu-line);
+  border-radius: 0;
+  background: transparent;
+  font-size: 14px;
+  color: var(--edu-text-1);
+}
+
+.edu-assign:last-child {
+  border-bottom: 0;
+}
+
+.edu-assign > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Un movimiento retirado del historial (lo usa el odontograma): el texto
+   tachado dice «esto ya no está»; el renglón conserva su contraste. */
+.edu-assign--baja > span:first-child {
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+  color: var(--edu-text-2);
+}
+
+/* La «x» que cierra una asignación: texto rojo sin caja, del alto de un
+   botón de fila. */
+.edu-assign__x {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: var(--edu-radius-control);
+  color: var(--edu-danger);
+}
+
+@media (pointer: coarse) {
+  .edu-assign__x {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/* El detalle que se despliega bajo un docente (sus estudiantes vigentes):
+   una línea sólida arriba, no punteada, y aire suficiente. */
+.edu-detail {
+  gap: 10px;
+  margin-top: 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--edu-line);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   5 · EL PANEL DE CREDENCIALES — `.edu-creds`
+   Lo único que no se puede volver a ver (la contraseña temporal) tiene que
+   verse distinto del resto: ahora lo dice un FILO ámbar a la izquierda
+   sobre una tarjeta blanca (la guía prohíbe teñir la tarjeta entera).
+   ═══════════════════════════════════════════════════════════════════════ */
+.edu-creds {
+  padding: 16px;
+  border: 1px solid var(--edu-line);
+  border-left: 4px solid var(--edu-warn-dot);
+  border-radius: var(--edu-radius);
+  background: var(--edu-surface);
+  box-shadow: none;
+}
+
+.edu-creds__pass code {
+  border-radius: var(--edu-radius-tag);
+  background: var(--edu-surface-2);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   6 · LA VISTA PREVIA DEL ALTA MASIVA — `.edu-preview`
+   Se queda como caja con su propio scroll; solo suben a 12.5 px los
+   renglones crudos y el radio sigue al de la tarjeta.
+   ═══════════════════════════════════════════════════════════════════════ */
+.edu-preview__crudo {
+  font-size: 12.5px;
+}
+
+.edu-preview__fila--mal {
+  background: var(--edu-danger-soft);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   7 · LA REJILLA DEL PADRÓN (Estudiantes)
+   Instrument Sans es ~10 % más ancha que la letra con la que se midió la
+   columna de matrícula: «ENDO-2025-01» partía en dos renglones a 104 px.
+   Sube a 116 y la columna de acciones baja de 96 a 84 (ahora solo lleva
+   «Editar», en texto), así que la SUMA de pistas no cambia (790 px) y el
+   umbral de la forma tabla sigue siendo el de la base (900 px):
+      116 + 150 + 130 + 74 + 116 + 120 + 84 = 790
+   + 6 huecos × 12 = 72 + padding 28 + bordes 2 = 892 px.
+   ═══════════════════════════════════════════════════════════════════════ */
+.edu-table--padron {
+  --edu-cols: 116px minmax(150px, 1.6fr) minmax(130px, 1.2fr) 74px 116px minmax(120px, 1.1fr) 84px;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   8 · CABECERA Y PAGINACIÓN EN CELULAR
+   En celular las acciones de la cabecera ocupan el ancho y la principal
+   sube sola a primera; un enlace de texto («Especialidades y
+   generaciones») va al final, después de los botones.
+   ═══════════════════════════════════════════════════════════════════════ */
+.edu-acad-cab-link {
+  order: 3;
+}
+
+@media (min-width: 720px) {
+  .edu-acad-cab-link {
+    order: 0;
+  }
+}
+
+.edu-acad-paginas > .edu-btn {
+  flex: 0 0 auto;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   9 · LA FORMA LISTA: el nombre se lleva el ancho y la etiqueta el suyo
+   La base reparte la lista en DOS columnas iguales: el nombre se quedaba
+   con la mitad (y un correo se partía en dos renglones) aunque la etiqueta
+   de estatus mida 90 px. Aquí la columna del nombre es `1fr` y la de la
+   etiqueta, `auto`. Solo vale mientras la tabla es lista: cada tabla pide
+   su forma tabla con SU umbral, así que cada una se acota con el suyo.
+   ═══════════════════════════════════════════════════════════════════════ */
+@container edu-tabla (max-width: 699.98px) {
+  .edu-table--docentes > .edu-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+
+@container edu-tabla (max-width: 761.98px) {
+  .edu-table--rotaciones > .edu-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+
+@container edu-tabla (max-width: 879.98px) {
+  .edu-table--programas > .edu-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+
+@container edu-tabla (max-width: 899.98px) {
+  :is(.edu-table--padron, .edu-table--equipo, .edu-table--generaciones) > .edu-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   10 · LAS REJILLAS DE ACADEMIA, REPARTIDAS PARA QUE LAS ACCIONES CAIGAN EN
+   UN RENGLÓN
+   Las acciones de fila pasaron de botones con borde y icono a texto
+   («Editar», «Permisos», «Desactivar»): la pista de acciones tiene que
+   medir lo que miden esas palabras o se apilan una bajo otra. Se pagan con
+   pistas que sobraban (una clave o un conteo no necesitan 104 px). Cada
+   tabla conserva la SUMA de sus pistas —y con ella el umbral de la base
+   (regla 6 de la cabecera de edu-theme.css)—:
+
+   programas      150 + 80 + 92 + 92 + 88 + 100 + 164 = 766  (igual que antes)
+   generaciones   120 + 120 + 118 + 118 + 80 + 100 + 132 = 788  (igual)
+   docentes       150 + 150 + 110 + 96 + 112 = 618  (igual)
+   equipo         150 + 170 + 108 + 120 + 116 + 140 = 804  (antes 800: la
+                  tabla pide 898 px y el umbral de la base es 900)
+   ═══════════════════════════════════════════════════════════════════════ */
+.edu-table--programas {
+  --edu-cols: minmax(150px, 1.6fr) 80px 92px 92px 88px 100px 164px;
+}
+
+.edu-table--generaciones {
+  --edu-cols: minmax(120px, 1.2fr) minmax(120px, 1.2fr) 118px 118px 80px 100px 132px;
+}
+
+.edu-table--docentes {
+  --edu-cols: minmax(150px, 1.5fr) minmax(150px, 1.4fr) 110px 96px 112px;
+}
+
+.edu-table--equipo {
+  --edu-cols: minmax(150px, 1.5fr) minmax(170px, 1.5fr) 108px 120px 116px 140px;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   11 · LAS TABLAS DE LAS PESTAÑAS DE FICHA (estudiante y docente)
+   Agenda, Casos, Pacientes y Estudiantes eran un `<table>` suelto dentro
+   de `.edu-table`: sin relleno, encabezados centrados y sin separación
+   (la base no lo viste; el reparto las daba por «ya quedó por herencia» y
+   NO era cierto). Ahora llevan el marcado común (`.edu-tablewrap >
+   .edu-table.edu-table--acad-X > .edu-rowhead + .edu-row > .edu-cell`) y
+   aquí está su forma TABLA, calculada pista a pista (regla 3 de la base):
+   agenda (doc y alumno)   92 + 112 + 130 + 150 + 120 + 110 + 120 = 834 px de pistas
+                           + 6 huecos × 12 = 72 + padding 28 + bordes 2 = 936 px  → 940
+   casos (docente)         160 + 160 + 120 + 130 + 100 + 100 = 770 + 60 + 30 = 860
+   casos (alumno)          160 + 120 + 150 + 130 + 100 + 100 = 760 + 60 + 30 = 850  → 860
+   pacientes (alumno)      100 + 160 + 64 + 130 + 64 + 130 + 110 = 758 + 72 + 30 = 860
+   alumnos (docente)       130 + 180 + 120 = 430 + 24 + 30 = 484  → 500
+   La forma LISTA (por defecto) es la de la base; solo se afina su rejilla
+   (nombre `1fr`, etiqueta `auto`) como en el resto de Academia.
+   ═══════════════════════════════════════════════════════════════════════ */
+.edu-table--acad-agenda-doc {
+  --edu-cols: 92px 112px minmax(130px, 1.3fr) minmax(150px, 1.4fr) minmax(120px, 1fr) 110px 120px;
+}
+
+.edu-table--acad-agenda-alu {
+  --edu-cols: 92px 112px minmax(130px, 1.3fr) minmax(150px, 1.4fr) minmax(120px, 1fr) 110px 120px;
+}
+
+.edu-table--acad-casos-doc {
+  --edu-cols: minmax(160px, 1.5fr) minmax(160px, 1.4fr) minmax(120px, 1fr) 130px 100px 100px;
+}
+
+.edu-table--acad-casos-alu {
+  --edu-cols: minmax(160px, 1.5fr) minmax(120px, 1fr) minmax(150px, 1.2fr) 130px 100px 100px;
+}
+
+.edu-table--acad-pacientes-alu {
+  --edu-cols: 100px minmax(160px, 1.6fr) 64px 130px 64px minmax(130px, 1fr) minmax(110px, 1fr);
+}
+
+.edu-table--acad-alumnos-doc {
+  --edu-cols: 130px minmax(180px, 2fr) 120px;
+}
+
+@container edu-tabla (max-width: 939.98px) {
+  :is(.edu-table--acad-agenda-doc,
+       .edu-table--acad-agenda-alu) > .edu-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+
+@container edu-tabla (min-width: 940px) {
+  :is(.edu-table--acad-agenda-doc,
+       .edu-table--acad-agenda-alu) {
+    gap: 0;
+    min-width: fit-content;
+    background: var(--edu-surface);
+    border: 1px solid var(--edu-line);
+    border-radius: var(--edu-radius);
+  }
+
+  :is(.edu-table--acad-agenda-doc,
+       .edu-table--acad-agenda-alu) .edu-rowhead {
+    display: grid;
+    grid-template-columns: var(--edu-cols);
+    gap: 12px;
+    align-items: center;
+    padding: 10px 14px;
+    background: var(--edu-surface-2);
+    border-radius: var(--edu-radius) var(--edu-radius) 0 0;
+    border-bottom: 1px solid var(--edu-line);
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--edu-text-3);
+  }
+
+  :is(.edu-table--acad-agenda-doc,
+       .edu-table--acad-agenda-alu) > .edu-row {
+    grid-template-columns: var(--edu-cols);
+    gap: 12px;
+    align-items: center;
+    min-height: 54px;
+    padding: 8px 14px;
+    border: 0;
+    border-bottom: 1px solid var(--edu-line);
+    border-radius: 0;
+  }
+
+  :is(.edu-table--acad-agenda-doc,
+       .edu-table--acad-agenda-alu) > .edu-row:last-child {
+    border-bottom: 0;
+    border-radius: 0 0 var(--edu-radius) var(--edu-radius);
+  }
+
+  :is(.edu-table--acad-agenda-doc,
+       .edu-table--acad-agenda-alu) .edu-cell__label {
+    display: none;
+  }
+
+  /* forma TABLA: las ayudas de la lista (--l-) se apagan */
+  :is(.edu-table--acad-agenda-doc,
+       .edu-table--acad-agenda-alu) [class*="edu-cell--l-"] {
+    grid-column: auto;
+    grid-row: auto;
+    justify-self: auto;
+  }
+
+  :is(.edu-table--acad-agenda-doc,
+       .edu-table--acad-agenda-alu) .edu-cell--l-linea {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 1px;
+  }
+
+  :is(.edu-table--acad-agenda-doc,
+       .edu-table--acad-agenda-alu) > .edu-row > .edu-cell--l-oculta {
+    display: flex;
+  }
+
+  :is(.edu-table--acad-agenda-doc,
+       .edu-table--acad-agenda-alu) .edu-cell__value {
+    font-size: 13.5px;
+  }
+
+  :is(.edu-table--acad-agenda-doc,
+       .edu-table--acad-agenda-alu) .edu-cell__value--strong {
+    font-size: 14px;
+  }
+
+  :is(.edu-table--acad-agenda-doc,
+       .edu-table--acad-agenda-alu) .edu-cell--num {
+    align-items: flex-end;
+    text-align: right;
+  }
+}
+
+@container edu-tabla (max-width: 859.98px) {
+  :is(.edu-table--acad-casos-doc,
+       .edu-table--acad-casos-alu,
+       .edu-table--acad-pacientes-alu) > .edu-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+
+@container edu-tabla (min-width: 860px) {
+  :is(.edu-table--acad-casos-doc,
+       .edu-table--acad-casos-alu,
+       .edu-table--acad-pacientes-alu) {
+    gap: 0;
+    min-width: fit-content;
+    background: var(--edu-surface);
+    border: 1px solid var(--edu-line);
+    border-radius: var(--edu-radius);
+  }
+
+  :is(.edu-table--acad-casos-doc,
+       .edu-table--acad-casos-alu,
+       .edu-table--acad-pacientes-alu) .edu-rowhead {
+    display: grid;
+    grid-template-columns: var(--edu-cols);
+    gap: 12px;
+    align-items: center;
+    padding: 10px 14px;
+    background: var(--edu-surface-2);
+    border-radius: var(--edu-radius) var(--edu-radius) 0 0;
+    border-bottom: 1px solid var(--edu-line);
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--edu-text-3);
+  }
+
+  :is(.edu-table--acad-casos-doc,
+       .edu-table--acad-casos-alu,
+       .edu-table--acad-pacientes-alu) > .edu-row {
+    grid-template-columns: var(--edu-cols);
+    gap: 12px;
+    align-items: center;
+    min-height: 54px;
+    padding: 8px 14px;
+    border: 0;
+    border-bottom: 1px solid var(--edu-line);
+    border-radius: 0;
+  }
+
+  :is(.edu-table--acad-casos-doc,
+       .edu-table--acad-casos-alu,
+       .edu-table--acad-pacientes-alu) > .edu-row:last-child {
+    border-bottom: 0;
+    border-radius: 0 0 var(--edu-radius) var(--edu-radius);
+  }
+
+  :is(.edu-table--acad-casos-doc,
+       .edu-table--acad-casos-alu,
+       .edu-table--acad-pacientes-alu) .edu-cell__label {
+    display: none;
+  }
+
+  /* forma TABLA: las ayudas de la lista (--l-) se apagan */
+  :is(.edu-table--acad-casos-doc,
+       .edu-table--acad-casos-alu,
+       .edu-table--acad-pacientes-alu) [class*="edu-cell--l-"] {
+    grid-column: auto;
+    grid-row: auto;
+    justify-self: auto;
+  }
+
+  :is(.edu-table--acad-casos-doc,
+       .edu-table--acad-casos-alu,
+       .edu-table--acad-pacientes-alu) .edu-cell--l-linea {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 1px;
+  }
+
+  :is(.edu-table--acad-casos-doc,
+       .edu-table--acad-casos-alu,
+       .edu-table--acad-pacientes-alu) > .edu-row > .edu-cell--l-oculta {
+    display: flex;
+  }
+
+  :is(.edu-table--acad-casos-doc,
+       .edu-table--acad-casos-alu,
+       .edu-table--acad-pacientes-alu) .edu-cell__value {
+    font-size: 13.5px;
+  }
+
+  :is(.edu-table--acad-casos-doc,
+       .edu-table--acad-casos-alu,
+       .edu-table--acad-pacientes-alu) .edu-cell__value--strong {
+    font-size: 14px;
+  }
+
+  :is(.edu-table--acad-casos-doc,
+       .edu-table--acad-casos-alu,
+       .edu-table--acad-pacientes-alu) .edu-cell--num {
+    align-items: flex-end;
+    text-align: right;
+  }
+}
+
+@container edu-tabla (max-width: 499.98px) {
+  :is(.edu-table--acad-alumnos-doc) > .edu-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+
+@container edu-tabla (min-width: 500px) {
+  :is(.edu-table--acad-alumnos-doc) {
+    gap: 0;
+    min-width: fit-content;
+    background: var(--edu-surface);
+    border: 1px solid var(--edu-line);
+    border-radius: var(--edu-radius);
+  }
+
+  :is(.edu-table--acad-alumnos-doc) .edu-rowhead {
+    display: grid;
+    grid-template-columns: var(--edu-cols);
+    gap: 12px;
+    align-items: center;
+    padding: 10px 14px;
+    background: var(--edu-surface-2);
+    border-radius: var(--edu-radius) var(--edu-radius) 0 0;
+    border-bottom: 1px solid var(--edu-line);
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--edu-text-3);
+  }
+
+  :is(.edu-table--acad-alumnos-doc) > .edu-row {
+    grid-template-columns: var(--edu-cols);
+    gap: 12px;
+    align-items: center;
+    min-height: 54px;
+    padding: 8px 14px;
+    border: 0;
+    border-bottom: 1px solid var(--edu-line);
+    border-radius: 0;
+  }
+
+  :is(.edu-table--acad-alumnos-doc) > .edu-row:last-child {
+    border-bottom: 0;
+    border-radius: 0 0 var(--edu-radius) var(--edu-radius);
+  }
+
+  :is(.edu-table--acad-alumnos-doc) .edu-cell__label {
+    display: none;
+  }
+
+  /* forma TABLA: las ayudas de la lista (--l-) se apagan */
+  :is(.edu-table--acad-alumnos-doc) [class*="edu-cell--l-"] {
+    grid-column: auto;
+    grid-row: auto;
+    justify-self: auto;
+  }
+
+  :is(.edu-table--acad-alumnos-doc) .edu-cell--l-linea {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 1px;
+  }
+
+  :is(.edu-table--acad-alumnos-doc) > .edu-row > .edu-cell--l-oculta {
+    display: flex;
+  }
+
+  :is(.edu-table--acad-alumnos-doc) .edu-cell__value {
+    font-size: 13.5px;
+  }
+
+  :is(.edu-table--acad-alumnos-doc) .edu-cell__value--strong {
+    font-size: 14px;
+  }
+
+  :is(.edu-table--acad-alumnos-doc) .edu-cell--num {
+    align-items: flex-end;
+    text-align: right;
+  }
+}
+
+/* En celular `.edu-btn--sm` crece (`flex: 1 1 auto`, pensado para botones con
+   borde): en el «volver» de la ficha repartía «Estudiantes» y «Bitácora
+   académica» por todo el ancho. Aquí cada uno mide lo suyo. */
+.edu-acad-volver > .edu-btn {
+  flex: 0 0 auto;
+}

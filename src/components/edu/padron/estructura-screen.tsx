@@ -100,7 +100,7 @@ export function EduEstructuraScreen({ programs, cohorts }: EduEstructuraScreenPr
           </div>
           <button
             type="button"
-            className="edu-btn edu-btn--primary edu-btn--sm"
+            className="edu-btn edu-btn--ghost"
             onClick={() => {
               setFlash(null);
               setNuevoPrograma(true);
@@ -133,44 +133,44 @@ export function EduEstructuraScreen({ programs, cohorts }: EduEstructuraScreenPr
                 <span>Especialidad</span>
                 <span>Clave</span>
                 <span>Duración</span>
-                <span>Generaciones</span>
-                <span>Estudiantes</span>
+                <span className="edu-rowhead__num">Generaciones</span>
+                <span className="edu-rowhead__num">Estudiantes</span>
                 <span>Estado</span>
                 <span />
               </div>
 
               {programs.map((p) => (
                 <div key={p.id} className={`edu-row ${p.isActive ? "" : "edu-row--off"}`}>
-                  <div className="edu-cell edu-cell--wide">
+                  <div className="edu-cell edu-cell--l-pri">
                     <span className="edu-cell__label">Especialidad</span>
                     <span className="edu-cell__value edu-cell__value--strong">{p.name}</span>
                   </div>
-                  <div className="edu-cell">
+                  <div className="edu-cell edu-cell--l-linea">
                     <span className="edu-cell__label">Clave</span>
                     <span className="edu-cell__value">{p.code}</span>
                   </div>
-                  <div className="edu-cell">
+                  <div className="edu-cell edu-cell--l-linea">
                     <span className="edu-cell__label">Duración</span>
                     <span className="edu-cell__value">{p.durationSemesters} semestres</span>
                   </div>
-                  <div className="edu-cell">
+                  <div className="edu-cell edu-cell--num edu-cell--l-linea">
                     <span className="edu-cell__label">Generaciones</span>
                     <span className="edu-cell__value">{p.cohorts}</span>
                   </div>
-                  <div className="edu-cell">
+                  <div className="edu-cell edu-cell--num edu-cell--l-linea">
                     <span className="edu-cell__label">Estudiantes</span>
                     <span className="edu-cell__value">{p.students}</span>
                   </div>
-                  <div className="edu-cell">
+                  <div className="edu-cell edu-cell--l-etq">
                     <span className="edu-cell__label">Estado</span>
                     <span className={`edu-tag ${p.isActive ? "edu-tag--ok" : "edu-tag--muted"}`}>
                       {p.isActive ? "Activo" : "Inactivo"}
                     </span>
                   </div>
-                  <div className="edu-cell__actions">
+                  <div className="edu-cell__actions edu-acad-acciones">
                     <button
                       type="button"
-                      className="edu-btn edu-btn--ghost edu-btn--sm"
+                      className="edu-btn edu-btn--quiet edu-btn--sm"
                       onClick={() => {
                         setFlash(null);
                         setProgramaEnEdicion(p);
@@ -183,7 +183,7 @@ export function EduEstructuraScreen({ programs, cohorts }: EduEstructuraScreenPr
                       <>
                         <button
                           type="button"
-                          className="edu-btn edu-btn--ghost edu-btn--sm"
+                          className="edu-btn edu-btn--quiet edu-btn--sm"
                           onClick={() => setConfirmar(null)}
                           disabled={busyId === p.id}
                         >
@@ -191,7 +191,7 @@ export function EduEstructuraScreen({ programs, cohorts }: EduEstructuraScreenPr
                         </button>
                         <button
                           type="button"
-                          className="edu-btn edu-btn--primary edu-btn--sm"
+                          className="edu-btn edu-btn--danger edu-btn--sm"
                           onClick={() => alternar("programas", p.id, false)}
                           disabled={busyId === p.id}
                           title={`${p.students} ${p.students === 1 ? "estudiante sigue inscrito" : "estudiantes siguen inscritos"}: no se les borra nada, pero nadie más se podrá inscribir aquí.`}
@@ -236,7 +236,7 @@ export function EduEstructuraScreen({ programs, cohorts }: EduEstructuraScreenPr
           </div>
           <button
             type="button"
-            className="edu-btn edu-btn--primary edu-btn--sm"
+            className="edu-btn edu-btn--primary"
             onClick={() => {
               setFlash(null);
               setNuevaGeneracion(true);
@@ -271,46 +271,46 @@ export function EduEstructuraScreen({ programs, cohorts }: EduEstructuraScreenPr
                 <span>Especialidad</span>
                 <span>Inicio</span>
                 <span>Fin</span>
-                <span>Estudiantes</span>
+                <span className="edu-rowhead__num">Estudiantes</span>
                 <span>Estado</span>
                 <span />
               </div>
 
               {cohorts.map((c) => (
                 <div key={c.id} className={`edu-row ${c.isActive ? "" : "edu-row--off"}`}>
-                  <div className="edu-cell edu-cell--wide">
+                  <div className="edu-cell edu-cell--l-pri">
                     <span className="edu-cell__label">Generación</span>
                     <span className="edu-cell__value edu-cell__value--strong">{c.name}</span>
                   </div>
-                  <div className="edu-cell">
+                  <div className="edu-cell edu-cell--l-linea">
                     <span className="edu-cell__label">Especialidad</span>
                     <span className="edu-cell__value">{c.programName}</span>
                     <span className="edu-cell__sub">{c.programCode}</span>
                   </div>
-                  <div className="edu-cell">
+                  <div className="edu-cell edu-cell--l-linea">
                     <span className="edu-cell__label">Inicio</span>
                     <span className="edu-cell__value">{formatEduDate(c.startDate)}</span>
                   </div>
-                  <div className="edu-cell">
+                  <div className="edu-cell edu-cell--l-linea">
                     <span className="edu-cell__label">Fin</span>
                     <span className="edu-cell__value">
                       {c.endDate ? formatEduDate(c.endDate) : "Sin fecha"}
                     </span>
                   </div>
-                  <div className="edu-cell">
+                  <div className="edu-cell edu-cell--num edu-cell--l-linea">
                     <span className="edu-cell__label">Estudiantes</span>
                     <span className="edu-cell__value">{c.students}</span>
                   </div>
-                  <div className="edu-cell">
+                  <div className="edu-cell edu-cell--l-etq">
                     <span className="edu-cell__label">Estado</span>
                     <span className={`edu-tag ${c.isActive ? "edu-tag--ok" : "edu-tag--muted"}`}>
                       {c.isActive ? "Abierta" : "Cerrada"}
                     </span>
                   </div>
-                  <div className="edu-cell__actions">
+                  <div className="edu-cell__actions edu-acad-acciones">
                     <button
                       type="button"
-                      className="edu-btn edu-btn--ghost edu-btn--sm"
+                      className="edu-btn edu-btn--quiet edu-btn--sm"
                       onClick={() => {
                         setFlash(null);
                         setGeneracionEnEdicion(c);

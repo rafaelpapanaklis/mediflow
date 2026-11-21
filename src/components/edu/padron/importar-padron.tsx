@@ -552,12 +552,9 @@ export function EduImportarPadron({
                   instituto ENTERO. Es la regla de la ola de sedes (sin filas
                   = todas) y es justo la que sorprende leída al derecho, así
                   que se dice con todas las letras. */}
-              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <div className="edu-acad-opciones">
                 {sedes.map((c) => (
-                  <label
-                    key={c.id}
-                    style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13.5 }}
-                  >
+                  <label key={c.id} className="edu-acad-opcion">
                     <input
                       type="checkbox"
                       checked={campusIds.includes(c.id)}
@@ -570,7 +567,7 @@ export function EduImportarPadron({
                       }
                       disabled={busy}
                     />
-                    <span style={{ overflowWrap: "anywhere" }}>{eduCampusLabel(c)}</span>
+                    <span>{eduCampusLabel(c)}</span>
                   </label>
                 ))}
               </div>
@@ -634,7 +631,7 @@ export function EduImportarPadron({
 
           {!sim && (
             <p className="edu-note">
-              <FileUp size={13} style={{ verticalAlign: "-2px", marginRight: 4 }} />
+              <FileUp size={13} className="edu-acad-icono" />
               Nada se escribe al leer el archivo: primero se enseña qué se crearía y qué chocaría,
               y solo después se confirma.
             </p>
@@ -659,7 +656,7 @@ function ListaFilas({ titulo, filas }: { titulo: string; filas: EduImportFila[] 
   const visibles = filas.slice(0, MAX_PINTADOS);
 
   return (
-    <div style={{ marginTop: 10 }}>
+    <div className="edu-acad-lista">
       <button
         type="button"
         className="edu-btn edu-btn--ghost edu-btn--sm"
@@ -670,7 +667,7 @@ function ListaFilas({ titulo, filas }: { titulo: string; filas: EduImportFila[] 
       </button>
 
       {abierto && (
-        <div className="edu-tablewrap" style={{ marginTop: 8 }}>
+        <div className="edu-tablewrap edu-acad-lista__tabla">
           <div className="edu-table">
             {visibles.map((f) => (
               <div
@@ -703,7 +700,7 @@ function ListaFilas({ titulo, filas }: { titulo: string; filas: EduImportFila[] 
                   ))}
                   {f.avisos.map((a, i) => (
                     <span className="edu-cell__sub" key={`a${i}`}>
-                      <AlertTriangle size={12} style={{ verticalAlign: "-2px", marginRight: 4 }} />
+                      <AlertTriangle size={12} className="edu-acad-icono" />
                       {a}
                     </span>
                   ))}
@@ -712,7 +709,7 @@ function ListaFilas({ titulo, filas }: { titulo: string; filas: EduImportFila[] 
             ))}
           </div>
           {filas.length > visibles.length && (
-            <p className="edu-note" style={{ marginTop: 6 }}>
+            <p className="edu-note edu-acad-lista__resto">
               Y {filas.length - visibles.length} más que no caben en pantalla. Se tratan igual.
             </p>
           )}

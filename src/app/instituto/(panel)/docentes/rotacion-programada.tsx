@@ -93,13 +93,49 @@ export function EduRotacionProgramadaPanel({
     <section className="edu-section">
       <div className="edu-section__head">
         <div>
-          <h2 className="edu-section__title">Rotaciones programadas</h2>
+          <h2 className="edu-section__title">
+            Rotaciones programadas <span className="edu-section__n">{rows.length}</span>
+          </h2>
           <p className="edu-section__lead">
             Relevos de docente con fecha de arranque. Hasta que llegue esa fecha no cambia nada: el
             padrón, la agenda y el acceso al expediente siguen contando al titular de hoy.
           </p>
         </div>
-        <span className="edu-count">{rows.length}</span>
+        {/* Diseño A · «Programar rotación» es la acción de esta sección (y la
+            única llena de la pantalla): va a la derecha de su título, no en
+            un renglón aparte debajo. Los dos botones son la MISMA acción:
+            uno activo para quien puede repartir y uno apagado, con motivo,
+            para quien no. */}
+        {canAssign ? (
+          <button
+            type="button"
+            className="edu-btn edu-btn--primary"
+            onClick={() => {
+              setFlash(null);
+              setCreando(true);
+            }}
+            disabled={students.length === 0 || teachers.length === 0}
+            title={
+              students.length === 0 || teachers.length === 0
+                ? "Hacen falta al menos un estudiante activo y un docente para programar una rotación."
+                : undefined
+            }
+          >
+            <CalendarClock size={16} />
+            Programar rotación
+          </button>
+        ) : (
+          // Deshabilitado CON motivo, nunca un botón que no hace nada.
+          <button
+            type="button"
+            className="edu-btn edu-btn--primary"
+            disabled
+            title="Repartir alumnos pide el permiso supervision.assign, que por defecto solo lleva la dirección."
+          >
+            <CalendarClock size={16} />
+            Programar rotación
+          </button>
+        )}
       </div>
 
       {flash && (
@@ -121,36 +157,6 @@ export function EduRotacionProgramadaPanel({
             ? "Nada programado"
             : `${rows.length} ${rows.length === 1 ? "rotación" : "rotaciones"} por arrancar`}
         </span>
-        {canAssign ? (
-          <button
-            type="button"
-            className="edu-btn edu-btn--primary edu-btn--sm"
-            onClick={() => {
-              setFlash(null);
-              setCreando(true);
-            }}
-            disabled={students.length === 0 || teachers.length === 0}
-            title={
-              students.length === 0 || teachers.length === 0
-                ? "Hacen falta al menos un estudiante activo y un docente para programar una rotación."
-                : undefined
-            }
-          >
-            <CalendarClock size={16} />
-            Programar rotación
-          </button>
-        ) : (
-          // Deshabilitado CON motivo, nunca un botón que no hace nada.
-          <button
-            type="button"
-            className="edu-btn edu-btn--primary edu-btn--sm"
-            disabled
-            title="Repartir alumnos pide el permiso supervision.assign, que por defecto solo lleva la dirección."
-          >
-            <CalendarClock size={16} />
-            Programar rotación
-          </button>
-        )}
       </div>
 
       {rows.length === 0 ? (
@@ -173,14 +179,14 @@ export function EduRotacionProgramadaPanel({
             </div>
             {rows.map((r) => (
               <div key={r.id} className="edu-row">
-                <div className="edu-cell edu-cell--wide">
+                <div className="edu-cell edu-cell--l-pri">
                   <span className="edu-cell__label">Estudiante</span>
                   <span className="edu-cell__value edu-cell__value--strong">{r.studentName}</span>
                   <span className="edu-cell__sub">
                     {r.matricula} · {r.programName}
                   </span>
                 </div>
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-linea">
                   <span className="edu-cell__label">Docente que entra</span>
                   <span className="edu-cell__value">{r.supervisorName}</span>
                   {/* «De X a Y» y no solo «Y»: sin el titular de hoy, la
@@ -189,17 +195,17 @@ export function EduRotacionProgramadaPanel({
                     {r.titularActual ? `Hoy lo lleva ${r.titularActual}` : "Hoy no tiene titular"}
                   </span>
                 </div>
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-linea">
                   <span className="edu-cell__label">Desde</span>
                   <span className="edu-cell__value">{fecha(r.startsAt)}</span>
                 </div>
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-etq">
                   <span className="edu-cell__label">Tipo</span>
-                  <span className="edu-cell__value">
+                  <span className="edu-tag edu-tag--plana">
                     {r.isPrimary ? "Titular" : "Apoyo"}
                   </span>
                 </div>
-                <div className="edu-cell__actions">
+                <div className="edu-cell__actions edu-acad-acciones">
                   {canAssign ? (
                     <button
                       type="button"
