@@ -1015,3 +1015,29 @@
     grid-column: 1 / -1;
   }
 }
+
+/* ═══════════════════════════════════════════════════════════════════════
+   REVISIÓN VISUAL DE LA RAMA UNIDA (ws2-t1, 21-nov-2026)
+   Los cobros en el teléfono: ocho renglones por cobro y el nombre partido
+   en dos. El nombre se lleva el ancho (la etiqueta, el suyo) y «Total» y
+   «Saldo» van en UN renglón, cada uno con su rótulo al lado: el total a la
+   izquierda y el saldo a la derecha, bajo el estatus. Solo mientras la
+   tabla es lista (1060 px es el umbral de la base).
+   ═══════════════════════════════════════════════════════════════════════ */
+@container edu-tabla (max-width: 1059.98px) {
+  .edu-table--cobros > .edu-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .edu-table--cobros > .edu-row > .edu-cell--num {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 6px;
+  }
+
+  .edu-table--cobros > .edu-row > .edu-cell--num + .edu-cell--num {
+    justify-self: end;
+    justify-content: flex-end;
+  }
+}

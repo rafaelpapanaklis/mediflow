@@ -706,3 +706,99 @@
 .edu-acad-volver > .edu-btn {
   flex: 0 0 auto;
 }
+
+/* ═══════════════════════════════════════════════════════════════════════
+   14 · REVISIÓN VISUAL DE LA RAMA UNIDA (ws2-t1, 21-nov-2026)
+   Las listas de Academia en el teléfono bajaban cada columna como un
+   renglón suelto: ocho renglones por estudiante, cinco por cita (y la
+   agenda de un estudiante trae 300). Aquí se juntan los datos cortos en un
+   mismo renglón, como en el diseño. Solo mientras la tabla es lista: cada
+   bloque se acota con el umbral de SU tabla.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* ── Estudiantes: nombre + estatus · matrícula con su acción a la derecha ·
+   especialidad y generación con el semestre a la derecha · docente ── */
+@container edu-tabla (max-width: 899.98px) {
+  .edu-table--padron > .edu-row > .edu-cell--l-linea:first-child {
+    grid-row: 2;
+    align-self: center;
+  }
+
+  .edu-table--padron > .edu-row > .edu-acad-acciones {
+    grid-row: 2;
+    justify-self: end;
+    margin: -4px -8px -4px 0;
+  }
+
+  .edu-table--padron > .edu-row > .edu-cell--l-pri + .edu-cell {
+    grid-row: 3;
+    grid-column: 1;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 6px;
+  }
+
+  .edu-table--padron > .edu-row > .edu-cell--l-pri + .edu-cell > .edu-cell__label {
+    display: none;
+  }
+
+  /* El semestre ya no baila con el ancho de la etiqueta de arriba: va
+     pegado a la derecha, con su rótulo en la misma línea. */
+  .edu-table--padron > .edu-row > .edu-cell--num {
+    grid-row: 3;
+    grid-column: 2;
+    flex-direction: row;
+    align-items: baseline;
+    justify-self: end;
+    gap: 6px;
+  }
+
+  .edu-table--padron > .edu-row > .edu-cell--l-etq + .edu-cell--l-linea {
+    grid-row: 4;
+  }
+}
+
+/* ── Docentes: «Estudiantes hoy» y su acción, en un renglón ── */
+@container edu-tabla (max-width: 699.98px) {
+  .edu-table--docentes > .edu-row > .edu-cell--l-pri + .edu-cell--l-linea {
+    grid-row: 2;
+  }
+
+  .edu-table--docentes > .edu-row > .edu-cell--num {
+    grid-row: 3;
+    align-self: center;
+  }
+
+  .edu-table--docentes > .edu-row > .edu-acad-acciones {
+    grid-row: 3;
+    justify-self: end;
+    margin: -4px -8px -4px 0;
+  }
+}
+
+/* ── La agenda de una ficha (estudiante o docente): día y hora, juntos ── */
+@container edu-tabla (max-width: 939.98px) {
+  :is(.edu-table--acad-agenda-doc,
+       .edu-table--acad-agenda-alu) > .edu-row > .edu-cell--l-linea:first-child {
+    grid-row: 2;
+  }
+
+  :is(.edu-table--acad-agenda-doc,
+       .edu-table--acad-agenda-alu) > .edu-row > .edu-cell--l-linea:first-child + .edu-cell--l-linea {
+    grid-row: 2;
+    justify-self: end;
+  }
+}
+
+/* ── El resumen de la ficha de estudiante: sus casos y sus citas son
+   renglones (dato fuerte + contexto + etiqueta), no texto corrido. La pieza
+   es `.edu-nota-lista`, la misma de «Últimas citas» en la ficha del
+   paciente; aquí solo se le da a cada renglón el ancho entero para que el
+   contexto baje debajo del dato y no a su lado. ── */
+.edu-acad-renglon {
+  flex-wrap: nowrap;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+}

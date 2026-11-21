@@ -1506,8 +1506,9 @@ function FichaCuerpo({
 
       {/* El pie va DENTRO del cuerpo y no en `footer` del modal porque los
           botones dependen del formulario, y el formulario no existe hasta
-          que llegó la fila fresca. */}
-      <div className="edu-actions">
+          que llegó la fila fresca. `edu-pac-pie` lo deja pegado al pie de la
+          hoja mientras el formulario se desplaza (lote-3-pacientes.css, 8c). */}
+      <div className="edu-actions edu-pac-pie">
         <button type="button" className="edu-btn edu-btn--ghost" onClick={onClose} disabled={busy}>
           {soloLectura ? "Cerrar" : "Cancelar"}
         </button>

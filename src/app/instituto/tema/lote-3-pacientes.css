@@ -758,3 +758,118 @@ a.edu-fichadato:focus-visible {
     margin: 0;
   }
 }
+
+/* ═══════════════════════════════════════════════════════════════════════
+   8 · REVISIÓN VISUAL DE LA RAMA UNIDA (ws2-t1, 21-nov-2026)
+   Lo que salió al mirar las capturas del panel unido con ojos nuevos. Va al
+   final para ganar por orden; las reglas de arriba que esto deja sin efecto
+   se quedan donde están (se limpian en la pasada de CSS muerto).
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* ── 8a · La ficha en el teléfono: las pestañas, cerca de la cabecera ──
+   Con Dirección había CINCO renglones de botones y enlaces entre los datos
+   del paciente y las pestañas: «Agendar cita», cuatro botones de dos en dos,
+   «Imprimir resumen» y la fila ARCO en dos renglones. Las pestañas empezaban
+   a ~860 px y en un iPhone no se veía nada del paciente sin deslizar.
+     · Las acciones del día van en UNA tira que se desliza con el pulgar
+       (como las pestañas), con la primera siempre a la vista.
+     · La fila ARCO (bitácora, dar de baja, anonimizar, fusionar) baja al
+       pie de la ficha: son actos raros de dirección y ahí siguen, enteros.
+       Solo cambia el orden en pantalla; en el código va donde iba. */
+@media (max-width: 719.98px) {
+  .edu-acciones-ficha:not(.edu-acciones-ficha--arco) {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    /* El anillo de foco necesita 3 px que `overflow` recortaría. */
+    margin: -9px 0 -3px;
+    padding: 3px 0;
+    mask-image: linear-gradient(to right, black calc(100% - 28px), transparent);
+    -webkit-mask-image: linear-gradient(to right, black calc(100% - 28px), transparent);
+  }
+
+  .edu-acciones-ficha:not(.edu-acciones-ficha--arco)::-webkit-scrollbar {
+    display: none;
+  }
+
+  .edu-acciones-ficha:not(.edu-acciones-ficha--arco) > .edu-btn {
+    flex: 0 0 auto;
+  }
+
+  /* El hueco del final: al llegar al tope, el último botón sale del
+     desvanecido y se lee entero. */
+  .edu-acciones-ficha:not(.edu-acciones-ficha--arco)::after {
+    content: "";
+    flex: 0 0 20px;
+  }
+
+  .edu-acciones-ficha--arco {
+    order: 99;
+    margin: 6px 0 0 -8px;
+    padding-top: 10px;
+    border-top: 1px solid var(--edu-line);
+  }
+}
+
+/* ── 8b · La lista de pacientes en el teléfono: cuatro renglones, no seis ──
+   Cada columna bajaba como un renglón suelto con su rótulo y el nombre se
+   partía en dos porque su columna medía medio renglón. Ahora, como en el
+   diseño: nombre + estatus · edad y quién lo trajo · folio y teléfono en un
+   renglón · casos con sus acciones a la derecha. El correo y el segundo
+   teléfono viven en la ficha (el aviso «Sin WhatsApp» sí se queda).
+   Solo mientras la tabla es lista: 842 px es el umbral de la base. */
+@container edu-tabla (max-width: 841.98px) {
+  .edu-table--pacientes > .edu-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  /* Folio (primera celda) y Contacto (la que sigue al nombre): un renglón. */
+  .edu-table--pacientes > .edu-row > .edu-cell--l-linea:first-child {
+    grid-row: 2;
+    align-self: center;
+  }
+
+  .edu-table--pacientes > .edu-row > .edu-cell--l-pri + .edu-cell--l-linea {
+    grid-row: 2;
+    justify-self: end;
+    justify-content: flex-end;
+    align-items: center;
+    max-width: 68%;
+  }
+
+  .edu-table--pacientes > .edu-row > .edu-cell--l-pri + .edu-cell--l-linea > :is(.edu-cell__label, .edu-cell__sub) {
+    display: none;
+  }
+
+  /* Casos (la que sigue al estatus) y las acciones: un renglón. */
+  .edu-table--pacientes > .edu-row > .edu-cell--l-etq + .edu-cell--l-linea {
+    grid-row: 3;
+    align-self: center;
+  }
+
+  .edu-table--pacientes > .edu-row > .edu-pac-acciones {
+    grid-row: 3;
+    justify-self: end;
+    margin: -4px -8px -6px 0;
+  }
+}
+
+/* ── 8c · REVISIÓN (hallazgo mecánico 2 de ws2-t3): en la ficha rápida
+   («Editar» de la lista) el formulario mide cinco pantallas y «Guardar
+   cambios» estaba al fondo. Su renglón («Cancelar» + «Guardar») se queda
+   pegado al pie del cuerpo que se desplaza: siempre a la vista. El pie va
+   dentro del cuerpo y no en el `footer` del modal porque depende del
+   formulario (lo explica `FichaCuerpo`); eso no cambia, solo se pega.
+   El margen negativo se come el relleno de abajo del cuerpo (16 px) para
+   que al llegar al final no dé un salto. ── */
+.edu-modal__body > .edu-pac-pie {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin-bottom: -16px;
+  padding: 10px 0 12px;
+  background: var(--edu-surface);
+  border-top: 1px solid var(--edu-line);
+}

@@ -173,6 +173,25 @@ export function EduPacienteTabs({
     medir();
   }, [medir, tabs, pathname]);
 
+  // REVISIÓN VISUAL (ws2-t1): con el PULGAR la tira no colapsa, y la pestaña
+  // abierta podía quedar fuera de la vista: en un iPhone, estando en
+  // «Recetas» (la última), la barra enseñaba «Resumen · Datos · Agenda ·
+  // Casos · Salud» y ninguna encendida — no se sabía dónde estabas. Si la
+  // activa no se ve entera, la TIRA se desplaza hasta dejarla al centro. Se
+  // mueve `scrollLeft` de la tira (no `scrollIntoView`, que arrastraría
+  // también la página) y va ANTES del desvanecido para que éste se decida
+  // con la tira ya en su sitio.
+  useEfectoDeMedida(() => {
+    const nav = tira.current;
+    const on = nav?.querySelector<HTMLElement>(".edu-tab--on");
+    if (!nav || !on) return;
+    const caja = nav.getBoundingClientRect();
+    const r = on.getBoundingClientRect();
+    if (r.left < caja.left || r.right > caja.right) {
+      nav.scrollLeft += r.left - caja.left - (caja.width - r.width) / 2;
+    }
+  }, [activo, caben, colapsa, tabs]);
+
   // El desvanecido se decide MIDIENDO la tira ya pintada, no deduciéndolo:
   // vale igual con el pulgar (la tira entera se arrastra) que con ratón
   // (si el botón «Más ▾» salió más ancho de lo reservado, lo que quedó
