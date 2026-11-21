@@ -85,10 +85,10 @@ export default async function InstitutoDatosPage() {
           </p>
         </div>
         <div className="edu-pagehead__actions">
-          <Link href="/instituto/direccion" className="edu-btn edu-btn--ghost edu-btn--sm">
+          <Link href="/instituto/direccion" className="edu-btn edu-btn--ghost">
             Dirección
           </Link>
-          <Link href="/instituto/sedes" className="edu-btn edu-btn--ghost edu-btn--sm">
+          <Link href="/instituto/sedes" className="edu-btn edu-btn--ghost">
             Sedes
           </Link>
         </div>

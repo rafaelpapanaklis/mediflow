@@ -2,7 +2,6 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Link2, RefreshCw, Send, Unplug } from "lucide-react";
 import { EduModal } from "@/components/edu/edu-modal";
 import { eduRequest } from "@/components/edu/edu-http";
 import { EduPersonaLink } from "@/components/edu/persona/persona-link";
@@ -132,7 +131,15 @@ export function EduWhatsappScreen({
 
         <div className={`edu-wa-conn edu-wa-conn--${connection.state.toLowerCase()}`}>
           <div className="edu-wa-conn__head">
-            <span className={`edu-tag ${conectado ? "edu-tag--ok" : "edu-tag--danger"}`}>
+            <span
+              className={`edu-tag ${
+                conectado
+                  ? "edu-tag--ok"
+                  : connection.state === "SIN_CONECTAR"
+                    ? "edu-tag--warn"
+                    : "edu-tag--danger"
+              }`}
+            >
               {EDU_WA_CONN_LABELS[connection.state]}
             </span>
             {connection.displayPhone && (
@@ -147,7 +154,7 @@ export function EduWhatsappScreen({
             </p>
           )}
 
-          <dl className="edu-kv">
+          <dl className="edu-kv edu-wa-kv">
             <dt className="edu-kv__k">Identificador del número</dt>
             <dd className="edu-kv__v">{connection.phoneNumberId ?? "—"}</dd>
             <dt className="edu-kv__k">Cuenta de WhatsApp Business</dt>
@@ -160,9 +167,11 @@ export function EduWhatsappScreen({
 
           {canManage && (
             <div className="edu-actions">
+              {/* El botón lleno de la pantalla es «Conectar» mientras no hay
+                  conexión; ya conectado, volver a conectar es secundario. */}
               <button
                 type="button"
-                className="edu-btn edu-btn--primary edu-btn--sm"
+                className={`edu-btn edu-btn--sm ${connection.phoneNumberId ? "edu-btn--ghost" : "edu-btn--primary"}`}
                 onClick={() => {
                   setFlash(null);
                   setError(null);
@@ -170,7 +179,6 @@ export function EduWhatsappScreen({
                 }}
                 disabled={busy}
               >
-                <Link2 size={15} />
                 {connection.phoneNumberId ? "Volver a conectar" : "Conectar WhatsApp"}
               </button>
               {connection.phoneNumberId && (
@@ -185,7 +193,6 @@ export function EduWhatsappScreen({
                     })
                   }
                 >
-                  <Unplug size={15} />
                   Desconectar
                 </button>
               )}
@@ -220,7 +227,7 @@ export function EduWhatsappScreen({
               <div key={r.kind} className={`edu-wa-aviso ${r.enabled ? "edu-wa-aviso--on" : ""}`}>
                 <div className="edu-wa-aviso__head">
                   <span className="edu-wa-aviso__name">{r.label}</span>
-                  <span className={`edu-tag ${r.enabled ? "edu-tag--ok" : "edu-tag--muted"}`}>
+                  <span className={`edu-tag ${r.enabled ? "edu-tag--ok" : "edu-tag--muted edu-tag--hueca"}`}>
                     {r.enabled ? "Encendido" : "Apagado"}
                   </span>
                 </div>
@@ -270,10 +277,10 @@ export function EduWhatsappScreen({
                 )}
 
                 {canManage && (
-                  <div className="edu-actions">
+                  <div className="edu-wa-aviso__acciones">
                     <button
                       type="button"
-                      className={`edu-btn edu-btn--sm ${r.enabled ? "edu-btn--ghost" : "edu-btn--primary"}`}
+                      className={`edu-btn edu-btn--sm ${r.enabled ? "edu-btn--ghost" : "edu-btn--tonal"}`}
                       disabled={busy || (!r.enabled && !puede)}
                       onClick={() => alternar(field, !r.enabled)}
                     >
@@ -320,7 +327,7 @@ export function EduWhatsappScreen({
           <div className="edu-actions">
             <button
               type="button"
-              className="edu-btn edu-btn--primary edu-btn--sm"
+              className="edu-btn edu-btn--ghost edu-btn--sm"
               disabled={busy}
               onClick={() => {
                 setFlash(null);
@@ -346,7 +353,6 @@ export function EduWhatsappScreen({
                 })
               }
             >
-              <RefreshCw size={15} />
               Revisar en Meta
             </button>
             <button
@@ -363,7 +369,6 @@ export function EduWhatsappScreen({
                 })
               }
             >
-              <Send size={15} />
               Correr el barrido ahora
             </button>
           </div>
@@ -548,7 +553,7 @@ function HorasAntes({
       <label className="edu-field__label" htmlFor="edu-wa-horas">
         Cuántas horas antes sale el recordatorio
       </label>
-      <div className="edu-actions">
+      <div className="edu-wa-horas">
         <input
           id="edu-wa-horas"
           className="edu-input edu-input--sm"
@@ -808,7 +813,7 @@ function FormPlantillas({
             <label className="edu-field__label" htmlFor={`edu-wa-tpl-${kind}`}>
               {EDU_WA_KIND_LABELS[kind]}
             </label>
-            <div className="edu-actions">
+            <div className="edu-wa-tplform">
               <input
                 id={`edu-wa-tpl-${kind}`}
                 className="edu-input"

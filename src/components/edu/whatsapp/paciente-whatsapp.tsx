@@ -3,7 +3,6 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Send } from "lucide-react";
 import { eduRequest } from "@/components/edu/edu-http";
 import { EduWaEnvios } from "@/components/edu/whatsapp/whatsapp-screen";
 import { eduWaPhone, eduWaPhoneLabel, type EduWaConnectionDTO, type EduWaMessageRow } from "@/lib/edu/whatsapp-core";
@@ -103,7 +102,7 @@ export function EduPacienteWhatsapp({
   }
 
   return (
-    <div className="edu-stack">
+    <div className="edu-stack edu-wa-ficha">
       {flash && (
         <div className="edu-banner edu-alert--ok" role="status">
           <div>
@@ -138,7 +137,10 @@ export function EduPacienteWhatsapp({
                   ? "La cuenta de WhatsApp del instituto no tiene método de pago válido, así que Meta rechaza los envíos. Se arregla en el Administrador comercial de Meta, no aquí."
                   : "Todavía no hay una conexión de WhatsApp utilizable."}{" "}
                 Habla con la dirección: lo configura en{" "}
-                <Link href="/instituto/whatsapp">Ajustes → WhatsApp</Link>.
+                <Link href="/instituto/whatsapp" className="edu-wa-enlace">
+                  Ajustes → WhatsApp
+                </Link>
+                .
               </p>
             </div>
           </div>
@@ -159,7 +161,7 @@ export function EduPacienteWhatsapp({
             </div>
           </div>
 
-          {cartasOn?.problem && <p className="edu-note">{cartasOn.problem}</p>}
+          {cartasOn?.problem && <p className="edu-wa-porque">{cartasOn.problem}</p>}
 
           {cartasVivas.length === 0 ? (
             <div className="edu-empty">
@@ -179,7 +181,7 @@ export function EduPacienteWhatsapp({
                   </div>
                   <button
                     type="button"
-                    className="edu-btn edu-btn--primary edu-btn--sm"
+                    className="edu-btn edu-btn--tonal edu-btn--sm"
                     disabled={
                       busy !== null || !telefono || !conectado || !cartasOn?.enabled || !cartasOn?.templateOk
                     }
@@ -191,7 +193,6 @@ export function EduPacienteWhatsapp({
                       )
                     }
                   >
-                    <Send size={15} />
                     {busy === c.id ? "Mandando…" : "Mandar"}
                   </button>
                 </div>
@@ -214,7 +215,7 @@ export function EduPacienteWhatsapp({
             </div>
           </div>
 
-          {recibosOn?.problem && <p className="edu-note">{recibosOn.problem}</p>}
+          {recibosOn?.problem && <p className="edu-wa-porque">{recibosOn.problem}</p>}
 
           {cobrosVivos.length === 0 ? (
             <div className="edu-empty">
@@ -237,7 +238,7 @@ export function EduPacienteWhatsapp({
                   </div>
                   <button
                     type="button"
-                    className="edu-btn edu-btn--primary edu-btn--sm"
+                    className="edu-btn edu-btn--tonal edu-btn--sm"
                     disabled={
                       busy !== null ||
                       !telefono ||
@@ -249,7 +250,6 @@ export function EduPacienteWhatsapp({
                       mandar({ kind: "RECIBO", chargeId: c.id }, c.id, "El recibo salió.")
                     }
                   >
-                    <Send size={15} />
                     {busy === c.id ? "Mandando…" : "Mandar"}
                   </button>
                 </div>
