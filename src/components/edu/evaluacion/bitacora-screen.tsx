@@ -212,7 +212,7 @@ export function EduBitacoraScreen({
         </div>
       </div>
 
-      <div className="edu-kpis">
+      <div className="edu-kpis edu-bit-kpis">
         <div className="edu-kpi">
           <span className="edu-kpi__label">Cómo va</span>
           <span className="edu-kpi__value">

@@ -1170,3 +1170,17 @@
 .edu-table--requisitos {
   --edu-cols: minmax(150px, 1.6fr) minmax(104px, 1fr) minmax(130px, 1.3fr) 96px 136px minmax(170px, 2fr);
 }
+
+/* ═══════════════════════════════════════════════════════════════════════
+   UNIÓN · las cifras de la Bitácora en el teléfono
+   La base ahora pone las cifras de dos en dos. Aquí la primera («Cómo va»)
+   lleva una explicación de varias líneas que en media columna se volvía una
+   tira de trece renglones: va entera, y la última también, para no dejar
+   un hueco (son cuatro).
+   ═══════════════════════════════════════════════════════════════════════ */
+@media (max-width: 719.98px) {
+  .edu-bit-kpis > .edu-kpi:first-child,
+  .edu-bit-kpis > .edu-kpi:last-child {
+    grid-column: 1 / -1;
+  }
+}

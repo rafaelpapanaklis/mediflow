@@ -4671,7 +4671,7 @@ a.edu-kpi:hover {
   border-radius: 5px;
   background: var(--edu-surface-2);
   border: 1px solid var(--edu-line);
-  font-size: 11.5px;
+  font-size: 12.5px; /* UNIÓN: 11.5 → 12.5, el mínimo del diseño A */
 }
 
 .edu-lista--off .edu-lista__sub code {
@@ -5770,13 +5770,13 @@ a.edu-kpi:hover {
 }
 
 .edu-ia__diente {
-  font-size: 11.5px;
+  font-size: 12.5px; /* UNIÓN: 11.5 → 12.5, el mínimo del diseño A */
   font-variant-numeric: tabular-nums;
   color: var(--edu-text-2);
 }
 
 .edu-ia__conf {
-  font-size: 11.5px;
+  font-size: 12.5px; /* UNIÓN: 11.5 → 12.5, el mínimo del diseño A */
   color: var(--edu-text-3);
   font-variant-numeric: tabular-nums;
 }
@@ -7764,7 +7764,8 @@ button.edu-dir-money__fila:hover {
 
 .edu-kpi__sub {
   display: block;
-  font-size: 12px;
+  /* UNIÓN: 12 → 12.5, el mínimo del diseño A (salía en el Resumen de la ficha). */
+  font-size: 12.5px;
   line-height: 1.4;
   color: var(--edu-text-3);
   overflow-wrap: anywhere;

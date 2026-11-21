@@ -1138,3 +1138,15 @@
 :is(.edu-plano, .edu-planoed) [class*="slotTag"] {
   font-weight: 550;
 }
+
+/* ═══════════════════════════════════════════════════════════════════════
+   UNIÓN · la leyenda de especialidades al tacto
+   Cada caja de la leyenda FILTRA la agenda: es un control. En pantalla
+   táctil `globals.css` la dejaba en 36 px; con las tres clases llega a los
+   44 del resto de los controles del panel.
+   ═══════════════════════════════════════════════════════════════════════ */
+@media (pointer: coarse) {
+  .edu-shell .edu-main .edu-ag__chip {
+    min-height: var(--edu-control-h);
+  }
+}

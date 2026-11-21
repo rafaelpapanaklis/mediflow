@@ -78,11 +78,14 @@ export interface EduEquipoScreenProps {
   lead: React.ReactNode;
 }
 
+// UNIÓN: el rol es un DATO, no un estatus. Iba en azul / verde / gris / ámbar
+// (Caja salía en el tono de «aviso», junto al verde de «Con acceso»); la guía
+// reserva esos colores para estatus, así que va como etiqueta plana.
 const TAG_BY_ROLE: Record<EduRole, string> = {
-  DIRECCION: "edu-tag--info",
-  DOCENTE: "edu-tag--ok",
-  ALUMNO: "edu-tag--muted",
-  CAJA: "edu-tag--warn",
+  DIRECCION: "edu-tag--plana",
+  DOCENTE: "edu-tag--plana",
+  ALUMNO: "edu-tag--plana",
+  CAJA: "edu-tag--plana",
 };
 
 /**
