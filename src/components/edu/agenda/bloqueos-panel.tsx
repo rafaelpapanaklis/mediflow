@@ -61,6 +61,12 @@ export interface EduBloqueosPanelProps {
   timezone: string;
   /** El periodo que se está enseñando, para que la lista vacía no mienta. */
   periodoLabel?: string;
+  /**
+   * DISEÑO A · Un botón lleno por pantalla. Dentro del diálogo de la agenda
+   * «Bloquear» es LA acción y va lleno; en Sillones la acción de la pantalla
+   * es «Nuevo sillón» y ésta baja a botón con borde.
+   */
+  secundario?: boolean;
 }
 
 export function EduBloqueosPanel({
@@ -70,6 +76,7 @@ export function EduBloqueosPanel({
   canManage,
   timezone,
   periodoLabel,
+  secundario = false,
 }: EduBloqueosPanelProps) {
   const router = useRouter();
   const [, startNav] = useTransition();
@@ -123,7 +130,7 @@ export function EduBloqueosPanel({
         {canManage && (
           <button
             type="button"
-            className="edu-btn edu-btn--primary edu-btn--sm"
+            className={`edu-btn ${secundario ? "edu-btn--ghost" : "edu-btn--primary"} edu-btn--sm`}
             onClick={() => {
               setFlash(null);
               setCreando(true);
@@ -164,7 +171,7 @@ export function EduBloqueosPanel({
               const alcance = eduBloqueoAlcance(b);
               return (
                 <div key={b.id} className="edu-row">
-                  <div className="edu-cell edu-cell--wide">
+                  <div className="edu-cell edu-cell--l-pri edu-cell--wide">
                     <span className="edu-cell__label">Cuándo</span>
                     <span className="edu-cell__value edu-cell__value--strong">
                       {eduBloqueoRangoLabel(b.startsAt, b.endsAt, timezone)}
@@ -189,7 +196,7 @@ export function EduBloqueosPanel({
                     <span className="edu-cell__sub">{EDU_BLOCK_ALCANCE_LABELS[alcance]}</span>
                   </div>
 
-                  <div className="edu-cell">
+                  <div className="edu-cell edu-cell--l-linea">
                     <span className="edu-cell__label">Lo puso</span>
                     <span className="edu-cell__value">{b.createdByName}</span>
                   </div>

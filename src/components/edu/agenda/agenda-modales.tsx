@@ -43,9 +43,9 @@ import { eduAgendaRowIsClosed, type EduAgendaDrop } from "@/lib/edu/agenda-rejil
  */
 
 export const EDU_AG_TAG_BY_STATUS: Record<EduAppointmentStatus, string> = {
-  SCHEDULED: "edu-tag--info",
+  SCHEDULED: "edu-tag--info edu-tag--hueca",
   CHECKED_IN: "edu-tag--info",
-  IN_CHAIR: "edu-tag--warn",
+  IN_CHAIR: "edu-tag--warn edu-tag--hueca",
   IN_PROGRESS: "edu-tag--warn",
   COMPLETED: "edu-tag--ok",
   CANCELLED: "edu-tag--muted",
