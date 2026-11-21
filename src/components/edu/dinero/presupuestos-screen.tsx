@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Copy, FileText, Plus, Search, Trash2, X } from "lucide-react";
+import { Copy, FileText, Plus, Search, Trash2 } from "lucide-react";
 import { EduModal } from "@/components/edu/edu-modal";
 import { eduRequest } from "@/components/edu/edu-http";
 import { EduPersonaLink } from "@/components/edu/persona/persona-link";
@@ -74,6 +74,8 @@ const ESTADO_LABEL: Record<EduQuoteEstadoVisible, string> = {
 const EDU_BUSQUEDA_RETARDO_MS = 300;
 
 export interface EduPresupuestosScreenProps {
+  /** Diseño A · la frase de la cabecera: la arma la página y se pinta aquí. */
+  lead: ReactNode;
   page: EduQuotesPage;
   maxRows: number;
   canCharge: boolean;
@@ -84,6 +86,7 @@ export interface EduPresupuestosScreenProps {
 }
 
 export function EduPresupuestosScreen({
+  lead,
   page,
   maxRows,
   canCharge,
@@ -137,6 +140,33 @@ export function EduPresupuestosScreen({
 
   return (
     <>
+      {/* ── Diseño A · LA CABECERA, con las acciones de la pantalla ─────
+          Una sola llena: «Nuevo presupuesto». Volver a Caja, con borde. */}
+      <header className="edu-pagehead">
+        <div>
+          <h1 className="edu-page__title">Presupuestos</h1>
+          <p className="edu-page__lead">{lead}</p>
+        </div>
+        <div className="edu-pagehead__actions">
+          <Link href="/instituto/caja" className="edu-btn edu-btn--ghost">
+            Volver a Caja
+          </Link>
+          {canCharge && (
+            <button
+              type="button"
+              className="edu-btn edu-btn--primary"
+              onClick={() => {
+                setFlash(null);
+                setNuevo(true);
+              }}
+            >
+              <Plus size={16} />
+              Nuevo presupuesto
+            </button>
+          )}
+        </div>
+      </header>
+
       {flash && (
         <div className="edu-banner edu-alert--ok" role="status">
           <div>
@@ -145,7 +175,7 @@ export function EduPresupuestosScreen({
         </div>
       )}
 
-      <div className="edu-kpis">
+      <div className="edu-kpis edu-caja-cifras">
         <div className="edu-kpi">
           <span className="edu-kpi__label">Presentado y sin respuesta</span>
           <span className="edu-kpi__value">{eduMoney(kpis.presentadoCents)}</span>
@@ -214,13 +244,12 @@ export function EduPresupuestosScreen({
         {hayFiltros && (
           <button
             type="button"
-            className="edu-btn edu-btn--ghost edu-btn--sm"
+            className="edu-btn edu-btn--quiet edu-btn--sm"
             onClick={() => {
               setQ("");
               startNav(() => router.replace("/instituto/caja/presupuestos", { scroll: false }));
             }}
           >
-            <X size={15} />
             Limpiar
           </button>
         )}
@@ -244,24 +273,6 @@ export function EduPresupuestosScreen({
             : `${rows.length} ${rows.length === 1 ? "presupuesto" : "presupuestos"}${
                 truncated ? ` (se muestran los primeros ${maxRows})` : ""
               }`}
-        </span>
-        <span className="edu-actions">
-          <Link href="/instituto/caja" className="edu-btn edu-btn--ghost edu-btn--sm">
-            Volver a Caja
-          </Link>
-          {canCharge && (
-            <button
-              type="button"
-              className="edu-btn edu-btn--primary edu-btn--sm"
-              onClick={() => {
-                setFlash(null);
-                setNuevo(true);
-              }}
-            >
-              <Plus size={16} />
-              Nuevo presupuesto
-            </button>
-          )}
         </span>
       </div>
 
@@ -291,7 +302,7 @@ export function EduPresupuestosScreen({
               <span>Folio</span>
               <span>Paciente</span>
               <span>Concepto</span>
-              <span>Total</span>
+              <span className="edu-rowhead__num">Total</span>
               <span>Estado</span>
               <span />
             </div>
@@ -303,17 +314,20 @@ export function EduPresupuestosScreen({
                   r.status === "CANCELADO" || r.status === "RECHAZADO" ? "edu-row--off" : ""
                 }`}
               >
-                <div className="edu-cell">
+                {/* Diseño A · en el teléfono: paciente + estado arriba, el
+                    folio en una línea, el concepto a todo el ancho y el
+                    total. */}
+                <div className="edu-cell edu-cell--l-linea">
                   <span className="edu-cell__label">Folio</span>
-                  <span className="edu-cell__value edu-cell__value--strong">{r.folio}</span>
+                  <span className="edu-cell__value">{r.folio}</span>
                   {r.chargeId && (
                     <span className="edu-cell__sub">Ya convertido en cobro</span>
                   )}
                 </div>
 
-                <div className="edu-cell edu-cell--wide">
+                <div className="edu-cell edu-cell--l-pri">
                   <span className="edu-cell__label">Paciente</span>
-                  <span className="edu-cell__value">
+                  <span className="edu-cell__value edu-cell__value--strong">
                     <EduPersonaLink kind="paciente" id={r.patientId}>
                       {r.patientName}
                     </EduPersonaLink>
@@ -334,7 +348,7 @@ export function EduPresupuestosScreen({
                   </span>
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--num">
                   <span className="edu-cell__label">Total</span>
                   <span className="edu-cell__value edu-precio">{eduMoney(r.totalCents)}</span>
                   {r.discountCents > 0 && (
@@ -342,7 +356,7 @@ export function EduPresupuestosScreen({
                   )}
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-etq">
                   <span className="edu-cell__label">Estado</span>
                   <span className={`edu-tag ${TAG_BY_ESTADO[r.estadoVisible]}`}>
                     {ESTADO_LABEL[r.estadoVisible]}
@@ -352,13 +366,12 @@ export function EduPresupuestosScreen({
                 <div className="edu-cell__actions">
                   <button
                     type="button"
-                    className="edu-btn edu-btn--ghost edu-btn--sm"
+                    className="edu-btn edu-btn--quiet edu-btn--sm"
                     onClick={() => {
                       setFlash(null);
                       setDetalleId(r.id);
                     }}
                   >
-                    <FileText size={15} />
                     Ver
                   </button>
                 </div>
@@ -768,7 +781,7 @@ function NuevoPresupuesto({
             )}
             <button
               type="button"
-              className="edu-btn edu-btn--ghost edu-btn--sm"
+              className="edu-btn edu-btn--ghost edu-btn--sm edu-presu-libre"
               onClick={() => setItems((prev) => [...prev, partidaVacia()])}
               disabled={items.length >= EDU_QUOTE_MAX_ITEMS}
             >
@@ -784,7 +797,7 @@ function NuevoPresupuesto({
              la base, la de escritorio se PIDE). */}
           <div className="edu-lineas">
             {items.map((it, i) => (
-              <div className="edu-linea" key={i}>
+              <div className="edu-linea edu-linea--partida" key={i}>
                 <div className="edu-linea__desc">
                   {it.procedureId ? (
                     <>
@@ -916,17 +929,17 @@ function NuevoPresupuesto({
 
                 <button
                   type="button"
-                  className="edu-btn edu-btn--ghost edu-btn--sm"
+                  className="edu-iconbtn edu-presu-quitar"
                   onClick={() => setItems((prev) => prev.filter((_, n) => n !== i))}
                   aria-label={`Quitar la partida ${i + 1}`}
                 >
-                  <Trash2 size={15} />
+                  <Trash2 size={17} />
                 </button>
               </div>
             ))}
           </div>
 
-          <div className="edu-linea">
+          <div className="edu-formgrid edu-formgrid--2">
             <div className="edu-field">
               <label className="edu-field__label" htmlFor="edu-presu-desc">
                 Descuento global (%)
@@ -1093,9 +1106,9 @@ function DetallePresupuesto({
         <div className="edu-table edu-table--partidas">
           <div className="edu-rowhead" aria-hidden="true">
             <span>Concepto</span>
-            <span>Cant.</span>
-            <span>Precio</span>
-            <span>Importe</span>
+            <span className="edu-rowhead__num">Cant.</span>
+            <span className="edu-rowhead__num">Precio</span>
+            <span className="edu-rowhead__num">Importe</span>
           </div>
           {quote.items.map((i) => (
             <div className="edu-row" key={i.id}>
@@ -1110,15 +1123,15 @@ function DetallePresupuesto({
                   </span>
                 )}
               </div>
-              <div className="edu-cell">
+              <div className="edu-cell edu-cell--num">
                 <span className="edu-cell__label">Cant.</span>
                 <span className="edu-cell__value">{i.quantity}</span>
               </div>
-              <div className="edu-cell">
+              <div className="edu-cell edu-cell--num">
                 <span className="edu-cell__label">Precio</span>
                 <span className="edu-cell__value edu-precio">{eduMoney(i.unitPriceCents)}</span>
               </div>
-              <div className="edu-cell">
+              <div className="edu-cell edu-cell--num">
                 <span className="edu-cell__label">Importe</span>
                 <span className="edu-cell__value edu-precio">{eduMoney(i.lineTotalCents)}</span>
               </div>
@@ -1162,9 +1175,7 @@ function DetallePresupuesto({
             {/* 🔴 `overflow-wrap: anywhere`: una URL con token es UN solo
                 token de 64 caracteres y sin esto fija el ancho mínimo del
                 modal en un teléfono. */}
-            <p className="edu-banner__detail" style={{ overflowWrap: "anywhere" }}>
-              {liga}
-            </p>
+            <p className="edu-banner__detail edu-presu-liga">{liga}</p>
             <button
               type="button"
               className="edu-btn edu-btn--ghost edu-btn--sm"
@@ -1187,7 +1198,7 @@ function DetallePresupuesto({
         </div>
       )}
 
-      <div className="edu-actions" style={{ flexWrap: "wrap", gap: 8, marginTop: 12 }}>
+      <div className="edu-actions edu-presu-acciones">
         {/* El PDF no cuelga de `canCharge`: quien puede VER un presupuesto
             puede imprimirlo, y el servidor exige `caja.view` igual. Un
             borrador no sale (lo dice el 409 con su porqué). */}
@@ -1253,7 +1264,7 @@ function DetallePresupuesto({
 
       {/* ── CONVERTIR ────────────────────────────────────────────────── */}
       {quote.status === "ACEPTADO" && (
-        <section className="edu-section">
+        <section className="edu-section edu-presu-bloque">
           <div className="edu-section__head">
             <div>
               <h2 className="edu-section__title">Convertir en cobro</h2>
@@ -1281,34 +1292,39 @@ function DetallePresupuesto({
             // mostrador concreto. Se dice antes de que el clic falle.
             <p className="edu-note">{sedeAviso}</p>
           ) : (
-            <div className="edu-actions" style={{ flexWrap: "wrap", gap: 8 }}>
+            // Diseño A · la llena es «Convertir en cobro»; diferir a meses
+            // es la alternativa: su campo y su botón van juntos, al lado.
+            <div className="edu-presu-convertir">
               <button
                 type="button"
-                className="edu-btn edu-btn--primary edu-btn--sm"
+                className="edu-btn edu-btn--primary"
                 onClick={() => convertir("cobro")}
                 disabled={busy}
               >
                 Convertir en cobro
               </button>
-              <label className="edu-field__label" htmlFor="edu-presu-meses">
-                Meses
-              </label>
-              <input
-                id="edu-presu-meses"
-                className="edu-input edu-input--sm"
-                inputMode="numeric"
-                value={meses}
-                onChange={(e) => setMeses(e.target.value)}
-                style={{ maxWidth: 80 }}
-              />
-              <button
-                type="button"
-                className="edu-btn edu-btn--ghost edu-btn--sm"
-                onClick={() => convertir("plan")}
-                disabled={busy}
-              >
-                Convertir y diferir a meses
-              </button>
+              <div className="edu-presu-convertir__meses">
+                <div className="edu-field">
+                  <label className="edu-field__label" htmlFor="edu-presu-meses">
+                    Meses
+                  </label>
+                  <input
+                    id="edu-presu-meses"
+                    className="edu-input"
+                    inputMode="numeric"
+                    value={meses}
+                    onChange={(e) => setMeses(e.target.value)}
+                  />
+                </div>
+                <button
+                  type="button"
+                  className="edu-btn edu-btn--ghost"
+                  onClick={() => convertir("plan")}
+                  disabled={busy}
+                >
+                  Convertir y diferir a meses
+                </button>
+              </div>
             </div>
           )}
         </section>
@@ -1316,7 +1332,7 @@ function DetallePresupuesto({
 
       {/* ── ACEPTAR EN EL MOSTRADOR ──────────────────────────────────── */}
       {canCharge && puede("ACEPTADO") && (
-        <section className="edu-section">
+        <section className="edu-section edu-presu-bloque">
           <div className="edu-field">
             <label className="edu-field__label" htmlFor="edu-presu-aceptante">
               Aceptar en el mostrador (pide quién lo acepta)
@@ -1358,7 +1374,7 @@ function DetallePresupuesto({
 
       {/* ── CANCELAR ─────────────────────────────────────────────────── */}
       {canCharge && puede("CANCELADO") && (
-        <section className="edu-section">
+        <section className="edu-section edu-presu-bloque">
           <div className="edu-field">
             <label className="edu-field__label" htmlFor="edu-presu-motivo">
               Retirar este presupuesto (pide motivo)
@@ -1377,7 +1393,7 @@ function DetallePresupuesto({
           </div>
           <button
             type="button"
-            className="edu-btn edu-btn--ghost edu-btn--sm"
+            className="edu-btn edu-btn--danger edu-btn--sm"
             onClick={() =>
               llamar(
                 `/api/instituto/presupuestos/${quote.id}`,

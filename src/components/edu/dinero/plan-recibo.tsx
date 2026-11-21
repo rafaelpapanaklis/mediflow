@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, Printer } from "lucide-react";
+import { Printer } from "lucide-react";
 import { eduMoney } from "@/lib/edu/dinero-core";
 import { eduFechaLarga, type EduPlanRow } from "@/lib/edu/pagos-core";
 import { EduPersonaLink } from "@/components/edu/persona/persona-link";
@@ -51,19 +51,15 @@ export function EduPlanRecibo({
   return (
     <>
       <div className="edu-actions edu-pagos-noprint">
-        <Link href="/instituto/caja/planes" className="edu-btn edu-btn--ghost edu-btn--sm">
-          <ArrowLeft size={15} />
+        <Link href="/instituto/caja/planes" className="edu-btn edu-btn--ghost">
           Pagos a meses
         </Link>
-        <Link
-          href={`/instituto/pacientes/${plan.patientId}/pagos`}
-          className="edu-btn edu-btn--ghost edu-btn--sm"
-        >
+        <Link href={`/instituto/pacientes/${plan.patientId}/pagos`} className="edu-btn edu-btn--ghost">
           Ver al paciente
         </Link>
         <button
           type="button"
-          className="edu-btn edu-btn--primary edu-btn--sm"
+          className="edu-btn edu-btn--primary"
           onClick={() => window.print()}
         >
           <Printer size={15} />

@@ -125,10 +125,13 @@ export default async function InstitutoCajaPage(
 
   return (
     <div className="edu-page">
-      <header className="edu-pagehead">
-        <div>
-          <h1 className="edu-page__title">Caja</h1>
-          <p className="edu-page__lead">
+      {/* Diseño A · la cabecera («Caja», su frase y las acciones de la
+          pantalla) la pinta EduCajaScreen: el botón lleno «Cobrar» abre un
+          diálogo que vive allá, y va en la cabecera, no debajo de los
+          filtros. Aquí se arma la frase, que depende de la sede. */}
+      <EduCajaScreen
+        lead={
+          <>
             Eliges al paciente y el sistema pone su tarifa: si lo trajo un estudiante, paga la lista de
             estudiante, y lo dice con el nombre de quien lo trajo. Aquí no se teclean precios.
             {sede.active
@@ -136,11 +139,8 @@ export default async function InstitutoCajaPage(
               : sede.showPicker
                 ? " Estás viendo los cobros de todas tus sedes; elige una arriba para cobrar."
                 : ""}
-          </p>
-        </div>
-      </header>
-
-      <EduCajaScreen
+          </>
+        }
         page={page}
         filters={filters}
         maxRows={EDU_CAJA_MAX_ROWS}
