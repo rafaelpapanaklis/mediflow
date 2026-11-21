@@ -106,7 +106,7 @@ export function EduAntecedentesCard({ patientId, antecedentes, canEdit }: EduAnt
   }
 
   return (
-    <section className="edu-section" id="antecedentes">
+    <section className="edu-section edu-datos" id="antecedentes">
       <div className="edu-section__head">
         <h2 className="edu-section__title">Antecedentes médicos</h2>
         {canEdit && !editando && (
@@ -141,7 +141,7 @@ export function EduAntecedentesCard({ patientId, antecedentes, canEdit }: EduAnt
 
       {!editando && estado !== "SIN_REGISTRAR" && (
         <>
-          <div className="edu-kv edu-kv--2">
+          <div className="edu-kv edu-kv--2 edu-pac-kv">
             <div>
               <span className="edu-kv__k">Alergias</span>
               <span className="edu-kv__v">
@@ -317,7 +317,7 @@ export function EduAntecedentesCard({ patientId, antecedentes, canEdit }: EduAnt
             </button>
             <button
               type="button"
-              className="edu-btn edu-btn--primary"
+              className="edu-btn edu-btn--tonal"
               onClick={guardar}
               disabled={guardando}
             >

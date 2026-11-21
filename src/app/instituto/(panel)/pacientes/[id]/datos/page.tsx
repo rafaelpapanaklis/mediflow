@@ -150,11 +150,11 @@ export default async function PacienteDatosPage(props: { params: Promise<{ id: s
         idPrefix="edu-datos"
       />
 
-      <section className="edu-section">
+      <section className="edu-section edu-datos">
         <div className="edu-section__head">
           <h2 className="edu-section__title">Origen</h2>
         </div>
-        <div className="edu-kv">
+        <div className="edu-kv edu-pac-kv">
           <div>
             <span className="edu-kv__k">Lo trajo</span>
             <span className="edu-kv__v">
@@ -193,7 +193,7 @@ export default async function PacienteDatosPage(props: { params: Promise<{ id: s
 
       {/* ── H-27 · DATOS FISCALES, EN SOLO LECTURA ─────────────────────── */}
       {veDinero && (
-        <section className="edu-section">
+        <section className="edu-section edu-datos">
           <div className="edu-section__head">
             <div>
               <h2 className="edu-section__title">Datos fiscales</h2>
@@ -209,7 +209,7 @@ export default async function PacienteDatosPage(props: { params: Promise<{ id: s
 
           {fiscal ? (
             <>
-              <div className="edu-kv edu-kv--2">
+              <div className="edu-kv edu-kv--2 edu-pac-kv">
                 <div>
                   <span className="edu-kv__k">RFC</span>
                   <span className="edu-kv__v">{fiscal.rfc}</span>

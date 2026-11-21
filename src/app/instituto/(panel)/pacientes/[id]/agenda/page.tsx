@@ -44,10 +44,13 @@ import { EduCitaCancelar } from "@/components/edu/expediente/paciente-acciones";
  * la historia del paciente es UNA. La sede de cada cita se PINTA cuando
  * las filas cruzan más de una.
  */
+/* Diseño A: punto HUECO = «todavía no», lleno = «ya». Con eso «Agendada»
+   se distingue de «Llegó» y «En el sillón» de «En tratamiento» sin más
+   colores (la tabla de los siete estados está en la guía del diseño). */
 const TAG_BY_STATUS: Record<EduAppointmentStatus, string> = {
-  SCHEDULED: "edu-tag--info",
+  SCHEDULED: "edu-tag--info edu-tag--hueca",
   CHECKED_IN: "edu-tag--info",
-  IN_CHAIR: "edu-tag--warn",
+  IN_CHAIR: "edu-tag--warn edu-tag--hueca",
   IN_PROGRESS: "edu-tag--warn",
   COMPLETED: "edu-tag--ok",
   CANCELLED: "edu-tag--muted",
@@ -72,41 +75,42 @@ function Cita({
   /** `agenda.manage`: cancelar libera el hueco y toca el cobro. */
   canManage: boolean;
 }) {
+  /* Diseño A: la cita es un RENGLÓN de una lista (cuándo + estatus
+     arriba, con quién y dónde debajo), no una tarjeta por cita. Mismos
+     datos, mismos enlaces y el mismo botón de cancelar. */
   return (
-    <article className="edu-nota">
-      <div className="edu-nota__head">
-        <div>
-          <span className="edu-nota__when">
-            {eduFormatDayShort(a.dayISO)} · {a.startLabel}–{a.endLabel}
-          </span>
-          <span className="edu-nota__who">
-            <EduPersonaLink kind="estudiante" id={a.studentId}>
-              {a.studentMatricula} · {a.studentName}
-            </EduPersonaLink>
-            {a.supervisorName ? (
-              <>
-                {" · supervisa "}
-                <EduPersonaLink kind="docente" id={a.supervisorUserId}>
-                  {a.supervisorName}
-                </EduPersonaLink>
-              </>
-            ) : (
-              ""
-            )}
-          </span>
-        </div>
+    <article className="edu-pac-cita">
+      <div className="edu-pac-cita__cab">
+        <span className="edu-pac-cita__cuando">
+          {eduFormatDayShort(a.dayISO)} · {a.startLabel}–{a.endLabel}
+        </span>
         <span className={`edu-tag ${TAG_BY_STATUS[a.status]}`}>
           {EDU_APPOINTMENT_STATUS_LABELS[a.status]}
         </span>
       </div>
-      <p className="edu-estudio__meta">
+      <p className="edu-pac-cita__meta">
         {EDU_APPOINTMENT_TYPE_LABELS[a.type]} · {a.chairName}
         {conSede ? ` · ${a.chairCampusName}` : ""}
         {a.caseProgramName ? ` · caso de ${a.caseProgramName}` : ""}
         {a.notes ? ` · ${a.notes}` : ""}
       </p>
+      <p className="edu-pac-cita__quien">
+        <EduPersonaLink kind="estudiante" id={a.studentId}>
+          {a.studentMatricula} · {a.studentName}
+        </EduPersonaLink>
+        {a.supervisorName ? (
+          <>
+            {" · supervisa "}
+            <EduPersonaLink kind="docente" id={a.supervisorUserId}>
+              {a.supervisorName}
+            </EduPersonaLink>
+          </>
+        ) : (
+          ""
+        )}
+      </p>
       {CANCELABLES.includes(a.status) && (
-        <div className="edu-actions">
+        <div className="edu-pac-cita__acciones">
           <EduCitaCancelar
             patientId={patientId}
             appointmentId={a.id}
@@ -176,8 +180,9 @@ export default async function PacienteAgendaPage(props: { params: Promise<{ id: 
 
       <section className="edu-section">
         <div className="edu-section__head">
-          <h2 className="edu-section__title">Próximas</h2>
-          <span className="edu-count">{futuras.length}</span>
+          <h2 className="edu-section__title">
+            Próximas <span className="edu-section__n">{futuras.length}</span>
+          </h2>
         </div>
         {futuras.length === 0 ? (
           <div className="edu-empty">
@@ -188,7 +193,7 @@ export default async function PacienteAgendaPage(props: { params: Promise<{ id: 
             </p>
           </div>
         ) : (
-          <div className="edu-stack edu-stack--tight">
+          <div className="edu-pac-citas">
             {futuras.map((a) => (
               <Cita
                 key={a.id}
@@ -204,13 +209,14 @@ export default async function PacienteAgendaPage(props: { params: Promise<{ id: 
 
       <section className="edu-section">
         <div className="edu-section__head">
-          <h2 className="edu-section__title">Pasadas</h2>
-          <span className="edu-count">{pasadas.length}</span>
+          <h2 className="edu-section__title">
+            Pasadas <span className="edu-section__n">{pasadas.length}</span>
+          </h2>
         </div>
         {pasadas.length === 0 ? (
           <p className="edu-note">Todavía no tiene citas pasadas que te toquen.</p>
         ) : (
-          <div className="edu-stack edu-stack--tight">
+          <div className="edu-pac-citas">
             {pasadas.map((a) => (
               <Cita
                 key={a.id}
