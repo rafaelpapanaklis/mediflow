@@ -60,8 +60,9 @@ export default async function EstudiantePacientesPage(
     <div className="edu-stack">
       <section className="edu-section">
         <div className="edu-section__head">
-          <h2 className="edu-section__title">Pacientes atendidos</h2>
-          <span className="edu-count">{page.rows.length}</span>
+          <h2 className="edu-section__title">
+            Pacientes atendidos <span className="edu-section__n">{page.rows.length}</span>
+          </h2>
         </div>
 
         {scope.kind !== "all" && page.rows.length > 0 && (
@@ -90,31 +91,39 @@ export default async function EstudiantePacientesPage(
             </p>
           </div>
         ) : (
-          <div className="edu-table">
-            <table>
-              <thead>
-                <tr>
-                  <th>Folio</th>
-                  <th>Paciente</th>
-                  <th>Edad</th>
-                  <th>Por qué</th>
-                  <th>Citas</th>
-                  <th>Casos</th>
-                  <th>Última visita</th>
-                </tr>
-              </thead>
-              <tbody>
-                {page.rows.map((p) => (
-                  <tr key={p.patientId}>
-                    <td>{p.folio}</td>
-                    <td>
+          <div className="edu-tablewrap">
+            <div className="edu-table edu-table--acad-pacientes-alu">
+              <div className="edu-rowhead" aria-hidden="true">
+                <span>Folio</span>
+                <span>Paciente</span>
+                <span className="edu-rowhead__num">Edad</span>
+                <span>Por qué</span>
+                <span className="edu-rowhead__num">Citas</span>
+                <span>Casos</span>
+                <span>Última visita</span>
+              </div>
+              {page.rows.map((p) => (
+                <div key={p.patientId} className="edu-row">
+                  <div className="edu-cell edu-cell--l-linea">
+                    <span className="edu-cell__label">Folio</span>
+                    <span className="edu-cell__value">{p.folio}</span>
+                  </div>
+                  <div className="edu-cell edu-cell--l-pri">
+                    <span className="edu-cell__label">Paciente</span>
+                    <span className="edu-cell__value edu-cell__value--strong">
                       {/* 🔴 EL CLIC QUE PIDIÓ RAFAEL: de aquí al expediente. */}
                       <EduPersonaLink kind="paciente" id={p.patientId}>
                         {p.name}
                       </EduPersonaLink>
-                    </td>
-                    <td>{p.ageYears === null ? "—" : `${p.ageYears}`}</td>
-                    <td>
+                    </span>
+                  </div>
+                  <div className="edu-cell edu-cell--num edu-cell--l-oculta">
+                    <span className="edu-cell__label">Edad</span>
+                    <span className="edu-cell__value">{p.ageYears === null ? "—" : `${p.ageYears}`}</span>
+                  </div>
+                  <div className="edu-cell edu-cell--l-etq">
+                    <span className="edu-cell__label">Por qué</span>
+                    <span className="edu-tag edu-tag--plana">
                       {[
                         p.porCaso ? "Caso" : null,
                         p.porCita ? "Cita" : null,
@@ -122,17 +131,26 @@ export default async function EstudiantePacientesPage(
                       ]
                         .filter(Boolean)
                         .join(" · ")}
-                    </td>
-                    <td>{p.citas}</td>
-                    <td>
+                    </span>
+                  </div>
+                  <div className="edu-cell edu-cell--num edu-cell--l-linea">
+                    <span className="edu-cell__label">Citas</span>
+                    <span className="edu-cell__value">{p.citas}</span>
+                  </div>
+                  <div className="edu-cell edu-cell--l-linea">
+                    <span className="edu-cell__label">Casos</span>
+                    <span className="edu-cell__value">
                       {p.casosAbiertos > 0 ? `${p.casosAbiertos} abierto` : "—"}
                       {p.casosCerrados > 0 ? ` · ${p.casosCerrados} cerrado` : ""}
-                    </td>
-                    <td>{p.ultimaVisitaLabel ?? "Sin visitas"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </span>
+                  </div>
+                  <div className="edu-cell edu-cell--l-linea">
+                    <span className="edu-cell__label">Última visita</span>
+                    <span className="edu-cell__value">{p.ultimaVisitaLabel ?? "Sin visitas"}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         )}
       </section>

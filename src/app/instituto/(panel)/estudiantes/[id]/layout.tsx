@@ -4,8 +4,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import {
-  ArrowLeft,
-  BookOpen,
   CalendarCheck,
   CalendarRange,
   ClipboardList,
@@ -134,9 +132,8 @@ export default async function InstitutoEstudianteLayout(
 
   return (
     <div className="edu-page">
-      <p>
-        <Link href="/instituto/padron" className="edu-btn edu-btn--ghost edu-btn--sm">
-          <ArrowLeft size={15} />
+      <p className="edu-fichahero__volver edu-acad-volver">
+        <Link href="/instituto/padron" className="edu-btn edu-btn--quiet edu-btn--sm">
           Estudiantes
         </Link>
         {veBitacora && (
@@ -144,7 +141,6 @@ export default async function InstitutoEstudianteLayout(
             href={`/instituto/evaluacion/${alumno.id}`}
             className="edu-btn edu-btn--ghost edu-btn--sm"
           >
-            <BookOpen size={15} />
             Bitácora académica
           </Link>
         )}

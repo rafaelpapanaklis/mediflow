@@ -3,7 +3,7 @@ export const dynamic = "force-dynamic";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ArrowLeft, BadgeCheck, ClipboardList, Mail, Phone, Users } from "lucide-react";
+import { BadgeCheck, ClipboardList, Mail, Phone, Users } from "lucide-react";
 import { getEduContext } from "@/lib/edu-auth";
 import { hasEduPermission, type EduPermissionKey } from "@/lib/edu/permissions";
 import { getEduDocenteFicha } from "@/lib/edu/docente";
@@ -102,9 +102,8 @@ export default async function InstitutoDocenteLayout(
 
   return (
     <div className="edu-page">
-      <p>
-        <Link href="/instituto/docentes" className="edu-btn edu-btn--ghost edu-btn--sm">
-          <ArrowLeft size={15} />
+      <p className="edu-fichahero__volver edu-acad-volver">
+        <Link href="/instituto/docentes" className="edu-btn edu-btn--quiet edu-btn--sm">
           Docentes
         </Link>
       </p>

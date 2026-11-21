@@ -85,25 +85,22 @@ export default async function InstitutoPadronPage(
 
   return (
     <div className="edu-page">
-      <header className="edu-pagehead">
-        <div>
-          <h1 className="edu-page__title">Estudiantes</h1>
-          <p className="edu-page__lead">
-            {page.scope.kind === "supervised"
-              ? "Los estudiantes que supervisas hoy. Cuando la dirección te asigne o te quite alguno, esta lista lo refleja sola."
-              : "Todos los estudiantes del instituto, con su generación, su semestre y el docente que los supervisa."}
-          </p>
-        </div>
-        {canManage && (
-          <div className="edu-pagehead__actions">
-            <Link href="/instituto/padron/estructura" className="edu-btn edu-btn--ghost edu-btn--sm">
+      <EduPadronScreen
+        // Diseño A · la cabecera la pinta la pantalla (ahí vive el botón lleno
+        // «Inscribir estudiante»); el texto y el enlace los sigue decidiendo
+        // el servidor, que es quien conoce el alcance y los permisos.
+        lead={
+          page.scope.kind === "supervised"
+            ? "Los estudiantes que supervisas hoy. Cuando la dirección te asigne o te quite alguno, esta lista lo refleja sola."
+            : "Todos los estudiantes del instituto, con su generación, su semestre y el docente que los supervisa."
+        }
+        headLinks={
+          canManage ? (
+            <Link href="/instituto/padron/estructura" className="edu-btn edu-btn--quiet edu-acad-cab-link">
               Especialidades y generaciones
             </Link>
-          </div>
-        )}
-      </header>
-
-      <EduPadronScreen
+          ) : null
+        }
         rows={page.rows}
         truncated={page.truncated}
         // 🔴 H-106 · la página que se está enseñando. Va del servidor y no

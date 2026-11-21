@@ -54,8 +54,9 @@ export default async function EstudianteCasosPage(props: { params: Promise<{ id:
     <div className="edu-stack">
       <section className="edu-section">
         <div className="edu-section__head">
-          <h2 className="edu-section__title">Sus casos</h2>
-          <span className="edu-count">{rows.length}</span>
+          <h2 className="edu-section__title">
+            Sus casos <span className="edu-section__n">{rows.length}</span>
+          </h2>
         </div>
 
         {scope.kind !== "all" && rows.length > 0 && (
@@ -78,28 +79,33 @@ export default async function EstudianteCasosPage(props: { params: Promise<{ id:
             </p>
           </div>
         ) : (
-          <div className="edu-table">
-            <table>
-              <thead>
-                <tr>
-                  <th>Paciente</th>
-                  <th>Especialidad</th>
-                  <th>Docente</th>
-                  <th>Estado</th>
-                  <th>Abierto</th>
-                  <th>Cerrado</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((c) => (
-                  <tr key={c.id}>
-                    <td>
+          <div className="edu-tablewrap">
+            <div className="edu-table edu-table--acad-casos-alu">
+              <div className="edu-rowhead" aria-hidden="true">
+                <span>Paciente</span>
+                <span>Especialidad</span>
+                <span>Docente</span>
+                <span>Estado</span>
+                <span>Abierto</span>
+                <span>Cerrado</span>
+              </div>
+              {rows.map((c) => (
+                <div key={c.id} className="edu-row">
+                  <div className="edu-cell edu-cell--l-pri">
+                    <span className="edu-cell__label">Paciente</span>
+                    <span className="edu-cell__value edu-cell__value--strong">
                       <EduPersonaLink kind="paciente" id={c.patientId}>
                         {c.patientFolio} · {c.patientName}
                       </EduPersonaLink>
-                    </td>
-                    <td>{c.programName}</td>
-                    <td>
+                    </span>
+                  </div>
+                  <div className="edu-cell edu-cell--l-linea">
+                    <span className="edu-cell__label">Especialidad</span>
+                    <span className="edu-cell__value">{c.programName}</span>
+                  </div>
+                  <div className="edu-cell edu-cell--l-linea">
+                    <span className="edu-cell__label">Docente</span>
+                    <span className="edu-cell__value">
                       {c.supervisorName ? (
                         <EduPersonaLink kind="docente" id={c.supervisorUserId}>
                           {c.supervisorName}
@@ -107,14 +113,23 @@ export default async function EstudianteCasosPage(props: { params: Promise<{ id:
                       ) : (
                         "Sin docente"
                       )}
-                    </td>
-                    <td>{c.statusLabel}</td>
-                    <td>{c.openedLabel}</td>
-                    <td>{c.closedLabel ?? "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </span>
+                  </div>
+                  <div className="edu-cell edu-cell--l-etq">
+                    <span className="edu-cell__label">Estado</span>
+                    <span className="edu-tag edu-tag--plana">{c.statusLabel}</span>
+                  </div>
+                  <div className="edu-cell edu-cell--l-linea">
+                    <span className="edu-cell__label">Abierto</span>
+                    <span className="edu-cell__value">{c.openedLabel}</span>
+                  </div>
+                  <div className="edu-cell edu-cell--l-linea">
+                    <span className="edu-cell__label">Cerrado</span>
+                    <span className="edu-cell__value">{c.closedLabel ?? "—"}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         )}
       </section>

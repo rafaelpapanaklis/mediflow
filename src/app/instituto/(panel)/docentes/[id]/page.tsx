@@ -91,8 +91,9 @@ export default async function DocenteResumenPage(props: { params: Promise<{ id: 
       {vePadron && (
         <section className="edu-section">
           <div className="edu-section__head">
-            <h2 className="edu-section__title">Sus estudiantes</h2>
-            <span className="edu-count">{estudiantes.rows.length}</span>
+            <h2 className="edu-section__title">
+              Sus estudiantes <span className="edu-section__n">{estudiantes.rows.length}</span>
+            </h2>
           </div>
           {estudiantes.restringido ? (
             <p className="edu-note">
