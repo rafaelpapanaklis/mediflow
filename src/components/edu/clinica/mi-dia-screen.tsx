@@ -96,11 +96,11 @@ function AvisoBloqueos({
         </p>
         <div className="edu-banner__detail">
           {bloqueos.map((b) => (
-            <p key={b.id} style={{ margin: 0 }}>
+            <p key={b.id} className="edu-slot-aviso__linea">
               {eduBloqueoRangoLabel(b.startsAt, b.endsAt, timezone)} · {eduBloqueoLinea(b)}
             </p>
           ))}
-          <p style={{ margin: "6px 0 0" }}>
+          <p className="edu-slot-aviso__pie">
             Un bloqueo cierra la agenda para lo que venga:{" "}
             <strong>las citas que ya estaban siguen aquí</strong> y hay que reagendarlas a mano. Si
             alguna de las de abajo cae dentro, avisa a recepción.
@@ -111,10 +111,16 @@ function AvisoBloqueos({
   );
 }
 
-const TAG_BY_STATUS: Record<EduAppointmentStatus, string> = {
-  SCHEDULED: "edu-tag--info",
+/**
+ * Diseño A · el estado de una cita se lee con DOS señales: el tono y el
+ * punto. Punto hueco = «todavía no» (Agendada, En el sillón); lleno = «ya»
+ * (Llegó, En tratamiento). Lo usa también Valoración, que es la misma
+ * tarjeta.
+ */
+export const EDU_SLOT_TAG_BY_STATUS: Record<EduAppointmentStatus, string> = {
+  SCHEDULED: "edu-tag--info edu-tag--hueca",
   CHECKED_IN: "edu-tag--info",
-  IN_CHAIR: "edu-tag--warn",
+  IN_CHAIR: "edu-tag--warn edu-tag--hueca",
   IN_PROGRESS: "edu-tag--warn",
   COMPLETED: "edu-tag--ok",
   CANCELLED: "edu-tag--muted",
@@ -175,66 +181,88 @@ export function EduMiDiaScreen({
     }
   }
 
+  // Diseño A · UN botón lleno por pantalla: el siguiente estado de la cita
+  // que toca AHORA (la que está en el sillón; si no hay ninguna, la primera
+  // del día que todavía se puede mover). En las demás tarjetas el siguiente
+  // estado va suave, y el segundo camino de una misma tarjeta, con borde.
+  const laQueToca =
+    vista === "hoy"
+      ? (enSillon.find((r) => botonesDe(r.status).length > 0) ??
+        resto.find((r) => botonesDe(r.status).length > 0) ??
+        null)
+      : null;
+
   function tarjeta(a: EduAppointmentRow, destacada: boolean, conBotones: boolean) {
     const botones = conBotones ? botonesDe(a.status) : [];
     const caso = casoDe(a);
     return (
       <article
         key={a.id}
-        className={`edu-slot ${destacada ? "edu-slot--tamizaje" : ""} ${
+        className={`edu-slot ${destacada ? "edu-slot--ahora" : ""} ${
           a.status === "COMPLETED" ? "edu-slot--done" : ""
         } ${a.status === "CANCELLED" || a.status === "NO_SHOW" ? "edu-slot--off" : ""}`}
-        style={{ cursor: "default" }}
       >
-        <span className="edu-slot__time">
-          {a.startLabel}–{a.endLabel} · {a.chairName}
-        </span>
-        <span className="edu-slot__name">
-          <EduPersonaLink kind="paciente" id={a.patientId}>
-            {a.patientName}
-          </EduPersonaLink>
-        </span>
-        <span className="edu-slot__meta">
-          Folio {a.patientFolio}
-          {scopeKind === "own" ? null : (
-            <>
-              {" · "}
-              <EduPersonaLink kind="estudiante" id={a.studentId}>
-                {a.studentMatricula} {a.studentName}
-              </EduPersonaLink>
-            </>
-          )}
-          {" · "}
-          {a.supervisorName ? (
-            <>
-              supervisa{" "}
-              <EduPersonaLink kind="docente" id={a.supervisorUserId}>
-                {a.supervisorName}
-              </EduPersonaLink>
-            </>
-          ) : (
-            "sin docente asignado"
-          )}
-        </span>
-        {/* Ola 12 · en qué va el caso, de un golpe. Una cita suelta lo
-            dice también: "sin caso" es información, no un hueco. */}
-        <span className="edu-slot__meta">{caso ?? "Sin caso enganchado todavía"}</span>
-        {a.notes && <span className="edu-slot__meta">{a.notes}</span>}
-
-        <span className="edu-slot__tags">
-          <span className="edu-tag edu-tag--muted">{EDU_APPOINTMENT_TYPE_LABELS[a.type]}</span>
-          <span className={`edu-tag ${TAG_BY_STATUS[a.status]}`}>
-            {EDU_APPOINTMENT_STATUS_LABELS[a.status]}
+        <div className="edu-slot__cuando">
+          <span className="edu-slot__time">
+            {a.startLabel}–{a.endLabel}
           </span>
-        </span>
+          <span className="edu-slot__sillon">{a.chairName}</span>
+        </div>
+
+        <div className="edu-slot__cuerpo">
+          <span className="edu-slot__name">
+            <EduPersonaLink kind="paciente" id={a.patientId}>
+              {a.patientName}
+            </EduPersonaLink>
+          </span>
+          <span className="edu-slot__meta">
+            Folio {a.patientFolio}
+            {scopeKind === "own" ? null : (
+              <>
+                {" · "}
+                <EduPersonaLink kind="estudiante" id={a.studentId}>
+                  {a.studentMatricula} {a.studentName}
+                </EduPersonaLink>
+              </>
+            )}
+            {" · "}
+            {a.supervisorName ? (
+              <>
+                supervisa{" "}
+                <EduPersonaLink kind="docente" id={a.supervisorUserId}>
+                  {a.supervisorName}
+                </EduPersonaLink>
+              </>
+            ) : (
+              "sin docente asignado"
+            )}
+          </span>
+          {/* Ola 12 · en qué va el caso, de un golpe. Una cita suelta lo
+              dice también: "sin caso" es información, no un hueco. */}
+          <span className="edu-slot__meta">{caso ?? "Sin caso enganchado todavía"}</span>
+          {a.notes && <span className="edu-slot__nota">{a.notes}</span>}
+
+          <span className="edu-slot__tags">
+            <span className={`edu-tag ${EDU_SLOT_TAG_BY_STATUS[a.status]}`}>
+              {EDU_APPOINTMENT_STATUS_LABELS[a.status]}
+            </span>
+            <span className="edu-tag edu-tag--plana">{EDU_APPOINTMENT_TYPE_LABELS[a.type]}</span>
+          </span>
+        </div>
 
         {botones.length > 0 && (
-          <div className="edu-actions" style={{ marginTop: 8 }}>
-            {botones.map((s) => (
+          <div className="edu-slot__acc">
+            {botones.map((s, i) => (
               <button
                 key={s}
                 type="button"
-                className="edu-btn edu-btn--primary edu-btn--sm"
+                className={`edu-btn ${
+                  i > 0
+                    ? "edu-btn--ghost"
+                    : laQueToca?.id === a.id
+                      ? "edu-btn--primary"
+                      : "edu-btn--tonal"
+                }`}
                 onClick={() => mover(a, s)}
                 disabled={busyId === a.id}
               >
@@ -303,13 +331,11 @@ export function EduMiDiaScreen({
               // jueves no traes nada" también es la respuesta.
               return (
                 <section key={d} className={`edu-semana__dia ${esHoy ? "edu-semana__dia--hoy" : ""}`}>
-                  <div className="edu-section__head">
-                    <h2 className="edu-section__title" style={{ textTransform: "capitalize" }}>
-                      {eduFormatDayShort(d)}
-                      {esHoy ? " · hoy" : ""}
-                    </h2>
-                    <span className="edu-count">{delDia.length}</span>
-                  </div>
+                  <h2 className="edu-semana__titulo">
+                    <span className="edu-semana__fecha">{eduFormatDayShort(d)}</span>
+                    {esHoy ? " · hoy" : ""}
+                    {delDia.length > 0 && <span className="edu-section__n">{delDia.length}</span>}
+                  </h2>
                   {/* Un día cerrado se DICE, aunque tenga citas: «sin citas»
                       y «ese día no hay clínica» son dos respuestas
                       distintas, y solo una obliga a llamar a alguien. */}
@@ -319,11 +345,9 @@ export function EduMiDiaScreen({
                     </p>
                   ))}
                   {delDia.length === 0 ? (
-                    <p className="edu-note">Sin citas.</p>
+                    <p className="edu-semana__sin">Sin citas.</p>
                   ) : (
-                    <div className="edu-stack edu-stack--tight">
-                      {delDia.map((a) => tarjeta(a, false, false))}
-                    </div>
+                    <div className="edu-slot-lista">{delDia.map((a) => tarjeta(a, false, false))}</div>
                   )}
                 </section>
               );
@@ -352,9 +376,7 @@ export function EduMiDiaScreen({
 
       <AvisoBloqueos bloqueos={bloqueos} timezone={timezone} vista="hoy" />
 
-      <p className="edu-note" style={{ textTransform: "capitalize" }}>
-        {dayLabel}
-      </p>
+      <p className="edu-slot-dia">{dayLabel}</p>
 
       {rows.length === 0 ? (
         <div className="edu-empty">
@@ -369,29 +391,23 @@ export function EduMiDiaScreen({
         <>
           {enSillon.length > 0 && (
             <section className="edu-section">
-              <div className="edu-section__head">
-                <h2 className="edu-section__title">En el sillón ahora</h2>
-                <span className="edu-count">{enSillon.length}</span>
-              </div>
-              <div className="edu-stack edu-stack--tight">
-                {enSillon.map((a) => tarjeta(a, true, true))}
-              </div>
+              <h2 className="edu-section__title">
+                En el sillón ahora
+                <span className="edu-section__n">{enSillon.length}</span>
+              </h2>
+              <div className="edu-slot-lista">{enSillon.map((a) => tarjeta(a, true, true))}</div>
             </section>
           )}
 
           <section className="edu-section">
-            <div className="edu-section__head">
-              <h2 className="edu-section__title">
-                {enSillon.length > 0 ? "El resto del día" : "Tus citas de hoy"}
-              </h2>
-              <span className="edu-count">{resto.length}</span>
-            </div>
+            <h2 className="edu-section__title">
+              {enSillon.length > 0 ? "El resto del día" : "Tus citas de hoy"}
+              <span className="edu-section__n">{resto.length}</span>
+            </h2>
             {resto.length === 0 ? (
               <p className="edu-note">Nada más por hoy.</p>
             ) : (
-              <div className="edu-stack edu-stack--tight">
-                {resto.map((a) => tarjeta(a, false, true))}
-              </div>
+              <div className="edu-slot-lista">{resto.map((a) => tarjeta(a, false, true))}</div>
             )}
           </section>
         </>

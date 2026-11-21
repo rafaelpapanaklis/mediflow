@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Download, Search, X } from "lucide-react";
+import { Search } from "lucide-react";
 import {
   EDU_CASO_ESPERA_TAG,
   eduCasosPanelQuery,
@@ -315,13 +315,12 @@ export function EduCasosScreen({
         {hayFiltros && (
           <button
             type="button"
-            className="edu-btn edu-btn--ghost edu-btn--sm"
+            className="edu-btn edu-btn--quiet edu-btn--sm"
             onClick={() => {
               setQ("");
               startNav(() => router.replace("/instituto/casos", { scroll: false }));
             }}
           >
-            <X size={15} />
             Limpiar
           </button>
         )}
@@ -360,7 +359,6 @@ export function EduCasosScreen({
               exportar(`/api/instituto/casos/export${exportQs ? `?${exportQs}` : ""}`)
             }
           >
-            <Download size={15} />
             {exportando ? "Preparando…" : "Exportar CSV"}
           </button>
         )}
@@ -414,7 +412,7 @@ export function EduCasosScreen({
               const cerrado = c.espera.kind === "cerrado";
               return (
                 <div key={c.id} className={`edu-row ${cerrado ? "edu-row--off" : ""}`}>
-                  <div className="edu-cell edu-cell--wide">
+                  <div className="edu-cell edu-cell--l-pri">
                     <span className="edu-cell__label">Paciente</span>
                     <span className="edu-cell__value edu-cell__value--strong">
                       {/* 🔴 H-25 · UN ENLACE QUE LLEVA A UN 404 NO SE PINTA.
@@ -453,7 +451,7 @@ export function EduCasosScreen({
                     <span className="edu-cell__sub">Folio {c.patientFolio}</span>
                   </div>
 
-                  <div className="edu-cell">
+                  <div className="edu-cell edu-cell--l-linea">
                     <span className="edu-cell__label">Estudiante</span>
                     <span className="edu-cell__value">
                       <EduPersonaLink kind="estudiante" id={c.studentId}>
@@ -463,7 +461,7 @@ export function EduCasosScreen({
                     <span className="edu-cell__sub">{c.studentMatricula}</span>
                   </div>
 
-                  <div className="edu-cell">
+                  <div className="edu-cell edu-cell--l-oculta">
                     <span className="edu-cell__label">Docente</span>
                     <span className="edu-cell__value">
                       <EduPersonaLink kind="docente" id={c.supervisorUserId}>
@@ -472,7 +470,7 @@ export function EduCasosScreen({
                     </span>
                   </div>
 
-                  <div className="edu-cell">
+                  <div className="edu-cell edu-cell--l-linea">
                     <span className="edu-cell__label">Especialidad</span>
                     <span className="edu-cell__value">{c.programName}</span>
                     <span className="edu-cell__sub">
@@ -480,20 +478,20 @@ export function EduCasosScreen({
                     </span>
                   </div>
 
-                  <div className="edu-cell">
+                  <div className="edu-cell edu-cell--l-oculta">
                     <span className="edu-cell__label">Abierto</span>
                     <span className="edu-cell__value">{c.openedLabel}</span>
                     {c.closedLabel && <span className="edu-cell__sub">cerró {c.closedLabel}</span>}
                   </div>
 
-                  <div className="edu-cell">
+                  <div className="edu-cell edu-cell--l-etq">
                     <span className="edu-cell__label">Estado</span>
                     <span className={`edu-tag ${TAG_BY_CASE_STATUS[c.status]}`}>
                       {c.statusLabel}
                     </span>
                   </div>
 
-                  <div className="edu-cell">
+                  <div className="edu-cell edu-cell--l-linea edu-casos-espera">
                     <span className="edu-cell__label">Esperando</span>
                     {cerrado ? (
                       <span className="edu-cell__value">—</span>
