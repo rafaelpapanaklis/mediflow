@@ -243,7 +243,7 @@ export function EduEstudiosScreen({
             <p>
               <button
                 type="button"
-                className="edu-btn edu-btn--primary edu-btn--sm"
+                className="edu-btn edu-btn--ghost edu-btn--sm"
                 onClick={() => startNav(() => router.refresh())}
                 disabled={navigating}
               >
@@ -294,7 +294,6 @@ export function EduEstudiosScreen({
                   className="edu-estudio__thumb"
                   onClick={() => setVer(e)}
                   aria-label={`Abrir ${e.name}`}
-                  style={{ cursor: "pointer", padding: 0, font: "inherit" }}
                 >
                   {e.isImage && e.url ? (
                     // eslint-disable-next-line @next/next/no-img-element
@@ -337,7 +336,7 @@ export function EduEstudiosScreen({
                 <div className="edu-actions edu-estudios-acc">
                   <button
                     type="button"
-                    className="edu-btn edu-btn--ghost edu-btn--sm"
+                    className="edu-btn edu-btn--quiet edu-btn--sm"
                     onClick={() => setVer(e)}
                   >
                     Abrir

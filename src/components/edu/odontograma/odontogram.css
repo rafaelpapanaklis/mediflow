@@ -272,3 +272,11 @@
   .odo-app .odo-chart-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
   .odo-app .odo-chart { min-width: 620px; }
 }
+
+/* ── Diseño A (lote 5) · dos estilos que vivían EN LÍNEA en DetailPanel.tsx ──
+   El renglón de la arcada bajo el tipo de diente, y la mini-paleta del panel
+   (mismas pestañas que la paleta grande, más apretadas). Solo se mudaron de
+   sitio; los colores salen de las variables de arriba. */
+.odo-app .odo-dt-type--arcada { color: var(--ink-2); font-weight: 600; }
+.odo-app .odo-pal-tabs--mini { border-bottom: 1px solid var(--line-2); margin-bottom: 10px; }
+.odo-app .odo-pal-tabs--mini .odo-tab { padding: 7px 9px; font-size: 12.5px; }
