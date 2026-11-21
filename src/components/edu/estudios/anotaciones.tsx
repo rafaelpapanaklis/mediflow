@@ -135,7 +135,7 @@ export function EduEstudioAnotaciones({
           <div className="edu-actions">
             <button
               type="button"
-              className={`edu-btn edu-btn--sm ${marcando ? "edu-btn--primary" : "edu-btn--ghost"}`}
+              className={`edu-btn edu-btn--sm ${marcando ? "edu-btn--tonal" : "edu-btn--ghost"}`}
               onClick={() => setMarcando((v) => !v)}
               disabled={busy || lleno}
               aria-pressed={marcando}
@@ -191,7 +191,7 @@ export function EduEstudioAnotaciones({
                   />
                   <button
                     type="button"
-                    className="edu-btn edu-btn--ghost edu-btn--sm"
+                    className="edu-iconbtn"
                     aria-label={`Quitar la marca ${i + 1}`}
                     disabled={busy}
                     onClick={() => {
@@ -199,7 +199,7 @@ export function EduEstudioAnotaciones({
                       setLista((prev) => prev.filter((_, j) => j !== i));
                     }}
                   >
-                    <X size={14} />
+                    <X size={16} />
                   </button>
                 </li>
               ))}

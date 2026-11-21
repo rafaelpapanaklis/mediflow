@@ -19,3 +19,1111 @@
      repiten también esas variantes: una regla suelta de esta hoja les gana
      a todas.
    ═══════════════════════════════════════════════════════════════════════ */
+
+/* ═══════════════════════════════════════════════════════════════════════
+   1 · ESTUDIOS — la galería
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* La tarjeta: plana, con su línea, y el texto pegado (nombre + dos renglones
+   de apoyo). `--edu-shadow-1` ya vale nada, pero se escribe: esta tarjeta no
+   levanta aunque un día vuelva la sombra. */
+.edu-estudio {
+  gap: 3px;
+  padding: 10px 10px 6px;
+  box-shadow: none;
+}
+
+/* La miniatura ES el botón que abre el estudio (antes llevaba el cursor, el
+   relleno y la letra en un `style` en línea). El icono de un archivo sin
+   imagen va en gris, no en índigo: aquí no es ni acción ni estado. */
+.edu-estudio__thumb {
+  height: 148px;
+  margin-bottom: 7px;
+  padding: 0;
+  font: inherit;
+  color: var(--edu-gris-300);
+  border: 0;
+  border-radius: var(--edu-radius-control);
+  cursor: pointer;
+}
+
+/* El foco es el del vertical: sin el `box-shadow: none`, globals.css cuela
+   el anillo violeta del dental. */
+.edu-estudio__thumb:focus-visible {
+  outline: 2px solid var(--edu-500);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+.edu-estudio__name {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.edu-estudio__meta {
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.edu-estudio__notes {
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+/* «Abrir» es texto discreto (la miniatura ya abre): se corre su relleno
+   para que la palabra caiga a plomo con el nombre de arriba. */
+.edu-estudios-acc {
+  margin-top: auto;
+  margin-left: -8px;
+  padding-top: 2px;
+}
+
+/* 🔴 EN EL TELÉFONO LA GALERÍA ES UNA LISTA: miniatura a la izquierda y los
+   datos a su derecha, para que quepan cuatro o cinco estudios por pantalla
+   en vez de uno y medio.
+   `@media` y no `@container`: por debajo de 600 px no hay columna del menú
+   (el cajón aparece a 1024), así que la ventana SÍ es el ancho del
+   contenido — la regla 1 de la base protege de 1024 para arriba. */
+@media (max-width: 599px) {
+  .edu-estudios {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .edu-estudio {
+    display: grid;
+    grid-template-columns: 92px minmax(0, 1fr);
+    column-gap: 12px;
+    row-gap: 2px;
+    align-content: start;
+    padding: 10px 12px 4px 10px;
+  }
+
+  .edu-estudio__thumb {
+    grid-column: 1;
+    grid-row: 1 / span 6;
+    align-self: start;
+    height: 76px;
+    margin-bottom: 6px;
+  }
+
+  .edu-estudio > :not(.edu-estudio__thumb) {
+    grid-column: 2;
+  }
+
+  /* «Abrir» se queda a la izquierda, bajo los datos: la regla común de
+     `.edu-actions` en el teléfono lo estiraba y lo dejaba centrado. */
+  .edu-estudios-acc {
+    margin-top: 0;
+    padding-top: 0;
+    justify-content: flex-start;
+  }
+
+  .edu-estudios-acc > .edu-btn {
+    flex: 0 0 auto;
+  }
+}
+
+/* ── La subida: caja y barra de progreso ─────────────────────────────── */
+.edu-upload {
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--edu-radius-control);
+}
+
+/* La misma barra que `.edu-progreso` de la base (8 px, pista gris, 4 de
+   radio): antes era una píldora sobre índigo suave. */
+.edu-progress {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--edu-gris-100);
+}
+
+.edu-progress__bar {
+  border-radius: 4px;
+}
+
+/* ── El visor chico (imagen o PDF dentro del modal común) ────────────── */
+.edu-visor {
+  gap: 14px;
+}
+
+.edu-visor__marco {
+  border: 0;
+  border-radius: var(--edu-radius-control);
+}
+
+.edu-visor__pdf {
+  border-radius: var(--edu-radius-control);
+}
+
+/* ── La hoja a pantalla completa (CBCT, DICOM, malla) ────────────────────
+   El lienzo NO se toca. Lo de alrededor: título con el peso del diseño
+   (650; el 700 no existe en la letra nueva), botones centrados con el
+   título y un poco más de aire entre el visor y lo que va debajo. */
+.edu-vsr__head {
+  align-items: center;
+  gap: 8px;
+}
+
+/* «Descargar» mide lo suyo: en el teléfono el botón se estiraba y dejaba
+   el nombre del estudio en seis letras y tres puntos. */
+.edu-vsr__head > .edu-btn {
+  flex: 0 0 auto;
+  width: auto;
+}
+
+.edu-vsr__title {
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.edu-vsr__sub {
+  margin-top: 2px;
+  font-size: 13px;
+}
+
+.edu-vsr__body {
+  gap: 16px;
+  padding: 12px;
+  padding-left: max(12px, env(safe-area-inset-left));
+  padding-right: max(12px, env(safe-area-inset-right));
+}
+
+.edu-vsr__cargando {
+  font-size: 13.5px;
+}
+
+.edu-vsr__lienzo--dicom {
+  border-radius: var(--edu-radius);
+}
+
+@media (min-width: 720px) {
+  .edu-vsr__body {
+    padding: 16px 20px 20px;
+  }
+
+  .edu-vsr__head {
+    padding: 12px 12px 12px 20px;
+  }
+}
+
+/* ── Marcas sobre la imagen ──────────────────────────────────────────────
+   La etiqueta deja de ser píldora de 11 px en negrita: 12.5/600 y 6 de
+   radio, sobre el negro del visor hecho translúcido con `color-mix` (no
+   con un rgba a mano). El PUNTO sigue ámbar: tiene que verse encima de una
+   radiografía, que es gris sobre negro. */
+.edu-estudios-anot__texto {
+  left: 12px;
+  padding: 3px 7px;
+  border-radius: var(--edu-radius-tag);
+  font-size: 12.5px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--edu-visor) 78%, transparent);
+}
+
+.edu-estudios-anot__lista {
+  gap: 8px;
+}
+
+/* El número de la fila es un índice, no un aviso: gris. */
+.edu-estudios-anot__num {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--edu-radius-tag);
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--edu-text-2);
+  background: var(--edu-gris-100);
+}
+
+.edu-estudios-anot__fila .edu-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* ── Retirados (estudios y fotos): plegado, apagado, y en lista ──────────
+   Sin fondo propio ni filo a la izquierda (el filo se reserva para avisar):
+   renglones separados por una línea, como cualquier lista del panel. */
+.edu-retirados {
+  background: transparent;
+}
+
+.edu-retirados__head {
+  min-height: var(--edu-control-h);
+  padding: 0 12px;
+  border-radius: var(--edu-radius);
+}
+
+.edu-retirados__head:focus-visible {
+  outline: 2px solid var(--edu-500);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+
+/* 44 px con el dedo: (0,3,0) para ganarle a los 36 de globals.css. */
+@media (pointer: coarse) {
+  .edu-retirados > .edu-retirados__head.edu-retirados__head {
+    min-height: 44px;
+  }
+}
+
+.edu-retirados__title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.edu-retirados__cuerpo {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px 4px;
+}
+
+.edu-retirados__vacio {
+  padding-bottom: 10px;
+  font-size: 13.5px;
+}
+
+.edu-retirados__lista {
+  gap: 0;
+}
+
+.edu-retirados__item {
+  gap: 2px;
+  padding: 10px 0;
+  border-left: 0;
+  border-top: 1px solid var(--edu-line);
+  border-radius: 0;
+  background: none;
+}
+
+.edu-retirados__que {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.edu-retirados__meta {
+  font-size: 12.5px;
+}
+
+.edu-retirados__motivo {
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   2 · FOTOS
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* «obligatoria» junto al rótulo de la etapa: una etiqueta de aviso (6 de
+   radio, sin borde), no una píldora. */
+.edu-fotos-obl {
+  margin-left: 6px;
+  padding: 2px 7px;
+  border: 0;
+  border-radius: var(--edu-radius-tag);
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--edu-warn);
+  background: var(--edu-warn-soft);
+}
+
+/* El icono del vacío: gris. El índigo es para lo que se pulsa. */
+.edu-fotos-vacio__icono {
+  width: 44px;
+  height: 44px;
+  margin-bottom: 6px;
+  border-radius: var(--edu-radius);
+  color: var(--edu-text-3);
+  background: var(--edu-gris-100);
+}
+
+/* ── La barra de filtros: etapa (segmentado) + vista (desplegable) ───── */
+.edu-fotos-filtros {
+  align-items: center;
+  gap: 10px 12px;
+}
+
+/* La caja que DESPLAZA el segmentado cuando las cinco etapas no caben (un
+   teléfono de 360). `.edu-seg` es pieza común y no se toca: lo que se
+   desplaza es su envoltorio. */
+.edu-fotos-etapas {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-radius: 9px;
+}
+
+.edu-fotos-etapas::-webkit-scrollbar {
+  display: none;
+}
+
+/* El contador de cada etapa: cifras del mismo ancho para que 1 y 11 no
+   muevan el botón, y más apagado que el nombre. */
+.edu-fotos-etapas__n {
+  margin-left: 6px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--edu-text-3);
+}
+
+.edu-fotos-filtros__vista {
+  flex: 0 1 240px;
+  min-width: 180px;
+}
+
+/* El rótulo «Vista» sigue en el DOM para el lector de pantalla; a la vista
+   sobra, porque la primera opción ya dice «Todas las vistas». Con él
+   encima, el desplegable quedaba 22 px más bajo que el segmentado. */
+.edu-fotos-filtros__vista > .edu-field__label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (max-width: 599px) {
+  .edu-fotos-filtros__vista {
+    flex: 1 1 100%;
+  }
+}
+
+/* ── Un grupo de etapa ───────────────────────────────────────────────── */
+.edu-fotos-grupo {
+  gap: 10px;
+}
+
+.edu-fotos-grupo__head {
+  align-items: baseline;
+  gap: 8px;
+}
+
+.edu-fotos-grupo__title {
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.005em;
+}
+
+.edu-fotos-grupo__vacio {
+  padding: 12px 14px;
+  font-size: 13.5px;
+  background: transparent;
+  border: 1px dashed var(--edu-line-strong);
+  border-radius: var(--edu-radius-control);
+}
+
+/* ── La rejilla y la tarjeta ─────────────────────────────────────────────
+   156 px de mínimo: en un teléfono de 360 siguen entrando DOS
+   ((360 − 28 − 10) / 2 = 161; con 176 caía a UNA columna de fotos enormes,
+   visto en la muestra) y en computadora la tarjeta deja de ser una
+   estampilla de 135 px con dos botones apilados (a 1440 salen seis). */
+.edu-fotos-rejilla {
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+  gap: 10px;
+}
+
+.edu-fotos-tarjeta {
+  gap: 8px;
+  padding: 8px 8px 2px;
+  box-shadow: none;
+}
+
+.edu-fotos-tarjeta__mini {
+  border: 0;
+  border-radius: var(--edu-radius-control);
+}
+
+.edu-fotos-tarjeta__mini:focus-visible,
+.edu-fotos-comp__mitad:focus-visible {
+  outline: 2px solid var(--edu-500);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+.edu-fotos-tarjeta__pie {
+  gap: 1px;
+  padding: 0 2px;
+}
+
+.edu-fotos-tarjeta__vista {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.edu-fotos-tarjeta__meta {
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.edu-fotos-tarjeta__nota {
+  margin-top: 3px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+/* Las acciones de la tarjeta son TEXTO (Corregir discreto, Retirar rojo) en
+   un renglón, una a cada lado: antes eran dos cajas con borde apiladas, 94 px
+   de botones por foto en el teléfono. */
+.edu-fotos-tarjeta__acc {
+  flex-direction: row;
+  justify-content: space-between;
+  gap: 0;
+  margin: auto -4px 0;
+}
+
+/* ── El comparador ───────────────────────────────────────────────────── */
+.edu-fotos-comp {
+  gap: 14px;
+  padding: 16px;
+  box-shadow: none;
+}
+
+.edu-fotos-comp__head {
+  align-items: center;
+  gap: 10px 16px;
+}
+
+.edu-fotos-comp__lead {
+  margin-top: 2px;
+  font-size: 13.5px;
+  max-width: 66ch;
+}
+
+/* A y B son dos letras, no dos estados: grises las dos. Cuál es el «antes»
+   lo dice la etiqueta escrita sobre cada imagen. */
+.edu-fotos-comp__ab,
+.edu-fotos-comp__ab--a,
+.edu-fotos-comp__ab--b {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--edu-radius-tag);
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--edu-text-2);
+  background: var(--edu-gris-100);
+}
+
+/* Con la tarjeta angosta (un teléfono), cada letra va con SU desplegable:
+   «A + foto A» en un renglón y «⇄ + B + foto B» en el siguiente. Antes la
+   B se quedaba sola al final del primer renglón, lejos de su desplegable. */
+@container edu-comparador (max-width: 480px) {
+  .edu-fotos-comp__picks > select.edu-fotos-comp__sel:first-of-type {
+    flex-basis: calc(100% - 40px);
+  }
+}
+
+.edu-fotos-comp__vacio {
+  font-size: 13.5px;
+  font-weight: 500;
+  background: transparent;
+  border-radius: var(--edu-radius-control);
+}
+
+.edu-fotos-comp__marco {
+  border: 0;
+  border-radius: var(--edu-radius-control);
+}
+
+.edu-fotos-comp__mitad {
+  border: 0;
+  border-radius: var(--edu-radius-control);
+}
+
+.edu-fotos-comp__tirador {
+  width: 40px;
+  height: 40px;
+  color: var(--edu-text-1);
+}
+
+.edu-fotos-comp__tag {
+  padding: 4px 8px;
+  border-radius: var(--edu-radius-tag);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  background: color-mix(in srgb, var(--edu-visor) 74%, transparent);
+}
+
+@media (pointer: coarse) {
+  /* El tirador se agarra con el pulgar. */
+  .edu-fotos-comp__tirador {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/* ── El visor de fotos a pantalla completa: solo la letra ────────────── */
+.edu-fotos-visor__cuenta {
+  font-size: 13.5px;
+}
+
+.edu-fotos-visor__pie {
+  font-size: 13px;
+}
+
+.edu-fotos-visor__ayuda {
+  font-size: 12.5px;
+}
+
+.edu-fotos-rota__txt {
+  font-size: 12.5px;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   3 · ODONTOGRAMA
+
+   El DIBUJO no se toca: ni la geometría, ni los colores de los hallazgos,
+   ni los de las especialidades (son dato clínico, y siempre van con su
+   nombre al lado). Se viste lo que lo rodea: la barra, el marco del
+   dibujo, la paleta, el panel del diente y las dos listas de abajo.
+
+   🔴 TODO lo que apunta dentro de `.odo-app` lleva TRES clases o más
+   (`.edu-odo .odo-app .x`): odontogram.css pone `.odo-app .x` (0,2,0) y se
+   carga con la página, DESPUÉS de esta hoja. Con dos clases ganaría él.
+
+   🔴 LA ISLA SIGUE CLARA. `.odo-app` conserva su fondo blanco fijo aunque
+   un día exista el modo oscuro: sus variables se enganchan a la escala
+   `--edu-gris-*` (que no cambia en oscuro) y no a `--edu-surface` /
+   `--edu-text-1` (que sí). Es la decisión que ya estaba escrita en
+   odontogram.css y en la base; aquí solo cambian los grises por los del
+   diseño A.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+.edu-odo {
+  gap: 14px;
+}
+
+.edu-odo__barra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px 20px;
+}
+
+.edu-odo__dent {
+  flex: 0 1 260px;
+  min-width: 200px;
+}
+
+.edu-odo__dent > .edu-field__hint {
+  max-width: 44ch;
+}
+
+.edu-odo__resumen {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: right;
+}
+
+.edu-odo__resumen > .edu-kv__v {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 599px) {
+  .edu-odo__dent {
+    flex: 1 1 100%;
+  }
+
+  .edu-odo__resumen {
+    text-align: left;
+  }
+}
+
+/* El renglón que dice qué pasa al tocar: es la instrucción de la pantalla,
+   así que se lee (13.5, gris de texto secundario), no se esconde en 12.5. */
+.edu-odo__saving {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--edu-text-2);
+}
+
+.edu-odo__lienzo {
+  background: var(--edu-gris-0);
+}
+
+.edu-odo .odo-app {
+  --bg: var(--edu-gris-0);
+  --card: var(--edu-gris-0);
+  --ink: var(--edu-gris-900);
+  --ink-2: var(--edu-gris-700);
+  --ink-3: var(--edu-gris-500);
+  --line: var(--edu-gris-200);
+  --line-2: var(--edu-gris-200);
+  --radius: var(--edu-radius);
+  --shadow: none;
+  /* La letra del vertical: odontogram.css pide `--font-sans`, que bajo
+     /instituto es la del panel dental (IBM Plex), no Instrument Sans. */
+  font-family: var(--edu-font);
+  border-radius: var(--edu-radius);
+}
+
+/* Rótulos de arcada: minúsculas de 12.5, sin versalitas espaciadas. */
+.edu-odo .odo-app .odo-arch-label {
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.edu-odo .odo-app .odo-arch-label.top {
+  margin: 10px 0 4px;
+}
+
+.edu-odo .odo-app .odo-arch-label.bottom {
+  margin: 4px 0 6px;
+}
+
+.edu-odo .odo-app .odo-num {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.edu-odo .odo-app .odo-cell.sel {
+  background: var(--edu-50);
+  outline: 2px solid var(--edu-600);
+}
+
+/* La leyenda de especialidades. */
+.edu-odo .odo-app .odo-legend {
+  gap: 6px 18px;
+  margin-top: 8px;
+  padding: 12px 14px;
+}
+
+.edu-odo .odo-app .odo-leg-item {
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.edu-odo .odo-app .odo-leg-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+/* ── La paleta ───────────────────────────────────────────────────────── */
+.edu-odo .odo-app .odo-palette {
+  box-shadow: none;
+}
+
+.edu-odo .odo-app .odo-pal-tabs {
+  gap: 0 2px;
+  padding: 4px 8px 0;
+  border-bottom-color: var(--edu-gris-200);
+}
+
+.edu-odo .odo-app .odo-tab {
+  border-bottom-width: 2px;
+  padding: 10px 11px;
+  font-size: 13.5px;
+  font-weight: 550;
+}
+
+.edu-odo .odo-app .odo-tab.on {
+  font-weight: 600;
+}
+
+.edu-odo .odo-app .odo-pal-items {
+  gap: 8px;
+  padding: 12px;
+}
+
+.edu-odo .odo-app .odo-chip {
+  border-width: 1px;
+  border-radius: var(--edu-radius-control);
+  min-width: 96px;
+  padding: 8px 8px 7px;
+  transition: none;
+}
+
+.edu-odo .odo-app .odo-chip.eraser {
+  min-width: 78px;
+}
+
+.edu-odo .odo-app .odo-chip.on {
+  background: var(--edu-gris-25);
+}
+
+.edu-odo .odo-app .odo-chip-lb {
+  font-size: 12.5px;
+  font-weight: 500;
+  max-width: 108px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .edu-odo .odo-app .odo-cell:hover {
+    background: var(--edu-gris-25);
+  }
+
+  .edu-odo .odo-app .odo-cell.sel:hover {
+    background: var(--edu-50);
+  }
+
+  .edu-odo .odo-app .odo-num:hover {
+    background: var(--edu-gris-100);
+    color: var(--edu-700);
+  }
+
+  .edu-odo .odo-app .odo-chip:not(:disabled):hover {
+    border-color: var(--edu-gris-300);
+    background: var(--edu-gris-25);
+    transform: none;
+  }
+
+  .edu-odo .odo-app .odo-dt-close:hover {
+    background: var(--edu-gris-100);
+  }
+
+  .edu-odo .odo-app .odo-find-rm:not(:disabled):hover,
+  .edu-odo .odo-app .odo-btn.danger:not(:disabled):hover {
+    border-color: transparent;
+    color: var(--edu-danger);
+    background: var(--edu-danger-soft);
+  }
+}
+
+/* En el teléfono las pestañas de especialidad van en UN renglón que se
+   desplaza, en vez de partirse en tres; y los hallazgos, en una rejilla de
+   columnas iguales para que el dedo no tenga que apuntar. */
+@media (max-width: 599px) {
+  .edu-odo .odo-app .odo-pal-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .edu-odo .odo-app .odo-pal-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .edu-odo .odo-app .odo-tab {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  .edu-odo .odo-app .odo-pal-items {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  }
+
+  .edu-odo .odo-app .odo-pal-items .odo-chip,
+  .edu-odo .odo-app .odo-pal-items .odo-chip.eraser {
+    min-width: 0;
+  }
+}
+
+/* ── El panel del diente ─────────────────────────────────────────────────
+   Hoja lateral como las del panel: cortina del vertical (sin desenfoque),
+   sombra de hoja y, en el teléfono, todo el ancho. */
+.edu-odo .odo-app .odo-detail-backdrop {
+  z-index: 80;
+  background: var(--edu-scrim);
+  backdrop-filter: none;
+}
+
+.edu-odo .odo-app .odo-detail {
+  box-shadow: var(--edu-shadow-3);
+}
+
+.edu-odo .odo-app .odo-dt-head {
+  padding: 16px 16px 14px 20px;
+}
+
+.edu-odo .odo-app .odo-dt-num {
+  font-size: 24px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.edu-odo .odo-app .odo-dt-type {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.edu-odo .odo-app .odo-dt-type--arcada {
+  font-weight: 600;
+}
+
+.edu-odo .odo-app .odo-dt-close {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--edu-radius-control);
+  background: transparent;
+  font-size: 22px;
+}
+
+.edu-odo .odo-app .odo-viewtabs {
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--edu-gris-100);
+}
+
+.edu-odo .odo-app .odo-viewtab {
+  min-height: 34px;
+  padding: 0 14px;
+  border-radius: 6px;
+  font-size: 13.5px;
+  font-weight: 550;
+}
+
+.edu-odo .odo-app .odo-viewtab.on {
+  color: var(--edu-gris-900);
+  font-weight: 600;
+  box-shadow: var(--edu-shadow-pill);
+}
+
+.edu-odo .odo-app .odo-3d-stage,
+.edu-odo .odo-app .odo-2d-stage {
+  background: var(--edu-gris-50);
+  border-radius: var(--edu-radius);
+}
+
+.edu-odo .odo-app .odo-3d-hint {
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.edu-odo .odo-app .odo-3d-reset {
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: var(--edu-radius-tag);
+  font-size: 12.5px;
+  font-weight: 550;
+  background: var(--edu-gris-0);
+}
+
+.edu-odo .odo-app .odo-section-t {
+  margin: 20px 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--edu-gris-700);
+}
+
+.edu-odo .odo-app .odo-dt-pick,
+.edu-odo .odo-app .odo-dt-locked {
+  font-size: 13px;
+}
+
+.edu-odo .odo-app .odo-surf-btn {
+  border-width: 1px;
+  border-radius: var(--edu-radius-control);
+  min-width: 60px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.edu-odo .odo-app .odo-surf-btn small {
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.edu-odo .odo-app .odo-find {
+  border-radius: var(--edu-radius-control);
+}
+
+.edu-odo .odo-app .odo-find-lb {
+  font-size: 13.5px;
+  font-weight: 550;
+}
+
+.edu-odo .odo-app .odo-find-loc {
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.edu-odo .odo-app .odo-find-rm {
+  min-width: 32px;
+  min-height: 32px;
+  font-size: 18px;
+}
+
+.edu-odo .odo-app .odo-empty {
+  font-size: 13px;
+}
+
+.edu-odo .odo-app .odo-note {
+  border-width: 1px;
+  border-color: var(--edu-gris-300);
+  border-radius: var(--edu-radius-control);
+  font-size: 14px;
+}
+
+.edu-odo .odo-app .odo-note:focus {
+  border-color: var(--edu-500);
+  box-shadow: var(--edu-ring);
+}
+
+.edu-odo .odo-app .odo-btn {
+  min-height: var(--edu-control-h);
+  padding: 0 14px;
+  border-width: 1px;
+  border-color: var(--edu-gris-300);
+  border-radius: var(--edu-radius-control);
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--edu-gris-900);
+}
+
+/* «Limpiar diente» es la acción que destruye: texto rojo, sin caja. */
+.edu-odo .odo-app .odo-btn.danger {
+  flex: 0 0 auto;
+  border-color: transparent;
+  color: var(--edu-danger);
+}
+
+.edu-odo .odo-app .odo-pal-tabs--mini {
+  padding: 0;
+}
+
+@media (max-width: 599px) {
+  .edu-odo .odo-app .odo-detail {
+    width: 100%;
+    max-width: 100vw;
+  }
+}
+
+/* CON EL DEDO: lo que se pulsa dentro del odontograma mide 44. La regla de
+   globals.css deja 36 a cualquier botón en pantalla táctil con (0,2,1);
+   estos selectores llevan (0,3,0) o más y le ganan. */
+@media (pointer: coarse) {
+  .edu-odo .odo-app .odo-tab,
+  .edu-odo .odo-app .odo-viewtab,
+  .edu-odo .odo-app .odo-btn {
+    min-height: 44px;
+  }
+
+  .edu-odo .odo-app .odo-num {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .edu-odo .odo-app .odo-dt-close,
+  .edu-odo .odo-app .odo-find-rm {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+  }
+
+  .edu-odo .odo-app .odo-3d-reset {
+    min-height: 44px;
+  }
+
+  .edu-odo .odo-app .odo-surf-btn {
+    min-width: 64px;
+    min-height: 48px;
+  }
+
+  .edu-odo .odo-app .odo-dt-pal .odo-chip {
+    min-width: 64px;
+    min-height: 56px;
+  }
+}
+
+/* ── Las dos listas de abajo (movimientos y estado de cada hallazgo) ─────
+   UNA caja, un renglón por acto, la etiqueta a la derecha. */
+/* La cabecera de cada lista: el título a la izquierda y «Actualizar»
+   SIEMPRE a su derecha, también en el teléfono (ahí la cabecera común lo
+   bajaba a un renglón propio en una lista y en la otra no). */
+.edu-odo__cabeza {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+
+.edu-odo__cabeza > :first-child {
+  min-width: 0;
+}
+
+.edu-odo__cabeza > .edu-btn {
+  flex: 0 0 auto;
+  width: auto;
+  margin-right: -8px;
+}
+
+.edu-odo-lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  background: var(--edu-surface);
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+}
+
+.edu-odo-acto {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px 14px;
+  padding: 11px 14px;
+}
+
+.edu-odo-acto + .edu-odo-acto {
+  border-top: 1px solid var(--edu-line);
+}
+
+.edu-odo-acto__txt {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.edu-odo-acto__que {
+  font-size: 14px;
+  color: var(--edu-text-1);
+  overflow-wrap: anywhere;
+}
+
+.edu-odo-acto__que > strong {
+  font-weight: 600;
+}
+
+.edu-odo-acto__quien {
+  font-size: 13px;
+  color: var(--edu-text-3);
+  overflow-wrap: anywhere;
+}
+
+.edu-odo-acto > .edu-tag {
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+
+/* Lo retirado se tacha y se apaga, como antes — pero solo el QUÉ: el quién
+   y el cuándo de un retiro son justo lo que hay que poder leer. */
+.edu-odo-acto--baja .edu-odo-acto__que {
+  color: var(--edu-text-3);
+  text-decoration: line-through;
+}
+
+/* En el teléfono la etiqueta baja a su propio renglón: una como «Retirado
+   19 nov 2026, 10:00 por Dra. …» no cabe al lado de nada, y `.edu-tag` no
+   parte renglón. Aquí sí se le deja partir. */
+@media (max-width: 599px) {
+  .edu-odo-acto {
+    flex-direction: column;
+  }
+
+  .edu-odo-acto > .edu-tag {
+    max-width: 100%;
+    min-height: 24px;
+    height: auto;
+    padding-top: 3px;
+    padding-bottom: 3px;
+    white-space: normal;
+  }
+}

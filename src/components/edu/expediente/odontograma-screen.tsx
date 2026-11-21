@@ -469,14 +469,16 @@ export function EduOdontogramaScreen({
         </p>
       )}
 
-      <div className="edu-toolbar">
-        <div className="edu-field">
+      {/* Diseño A · la barra ya no es una caja: el selector mide lo suyo a
+          la izquierda y el resumen de lo marcado va a la derecha. */}
+      <div className="edu-odo__barra">
+        <div className="edu-field edu-odo__dent">
           <label className="edu-field__label" htmlFor="edu-odo-denticion">
             Dentición
           </label>
           <select
             id="edu-odo-denticion"
-            className="edu-input edu-input--sm"
+            className="edu-input"
             value={dentition}
             onChange={(e) => setDentition(e.target.value as Dentition)}
           >
@@ -494,8 +496,8 @@ export function EduOdontogramaScreen({
             </span>
           )}
         </div>
-        <div className="edu-field">
-          <span className="edu-field__label">Marcado</span>
+        <div className="edu-odo__resumen">
+          <span className="edu-kv__k">Marcado</span>
           <span className="edu-kv__v">
             {resumen.teeth} {resumen.teeth === 1 ? "diente" : "dientes"} · {resumen.findings}{" "}
             {resumen.findings === 1 ? "hallazgo" : "hallazgos"}
@@ -633,18 +635,20 @@ function LibroDeMovimientos({
 
   return (
     <section className="edu-section">
-      <div className="edu-section__head">
+      <div className="edu-section__head edu-odo__cabeza">
         <div>
-          <h2 className="edu-section__title">Quién marcó qué, y quién lo quitó</h2>
+          <h2 className="edu-section__title">
+            Quién marcó qué, y quién lo quitó
+            <span className="edu-section__n">{rows.length}</span>
+          </h2>
           <p className="edu-section__lead">
             Un renglón por ACTO: marcar, quitar, volver a marcar y cambiar la nota. Sobrevive a
             que el mismo hallazgo se ponga y se quite mil veces.
           </p>
         </div>
-        <span className="edu-count">{rows.length}</span>
         <button
           type="button"
-          className="edu-btn edu-btn--ghost edu-btn--sm"
+          className="edu-btn edu-btn--quiet edu-btn--sm"
           onClick={() => startNav(() => router.refresh())}
           disabled={actualizando}
         >
@@ -695,22 +699,30 @@ function LibroDeMovimientos({
           </p>
         </div>
       ) : (
-        <ul className="edu-chiplist">
+        /* Diseño A · una LISTA en una caja (un renglón por acto, la etiqueta
+           a la derecha) y no una nube de píldoras: una frase larga dentro
+           de una píldora se partía en cuatro renglones en el teléfono y la
+           etiqueta se salía de la pantalla. Las palabras son las mismas. */
+        <ul className="edu-odo-lista">
           {visibles.map((e) => (
             <li
               key={e.id}
-              className={`edu-assign ${e.action === "QUITA" ? "edu-assign--baja" : ""}`}
+              className={`edu-odo-acto ${e.action === "QUITA" ? "edu-odo-acto--baja" : ""}`}
             >
-              <span>
-                <strong>
-                  Diente {eduOdontoEventPieza(e.tooth, e.surface === EDU_TOOTH_WHOLE ? "" : e.surface)}
-                </strong>{" "}
-                ·{" "}
-                {e.condition === EDU_ODONTOGRAM_NOTE_KEY
-                  ? `nota${e.notes ? `: ${e.notes}` : ""}`
-                  : eduConditionLabel(e.condition)}{" "}
-                · {e.actorName} · {e.createdLabel}
-                {e.reason ? ` · ${e.reason}` : ""}
+              <span className="edu-odo-acto__txt">
+                <span className="edu-odo-acto__que">
+                  <strong>
+                    Diente {eduOdontoEventPieza(e.tooth, e.surface === EDU_TOOTH_WHOLE ? "" : e.surface)}
+                  </strong>{" "}
+                  ·{" "}
+                  {e.condition === EDU_ODONTOGRAM_NOTE_KEY
+                    ? `nota${e.notes ? `: ${e.notes}` : ""}`
+                    : eduConditionLabel(e.condition)}
+                </span>
+                <span className="edu-odo-acto__quien">
+                  {e.actorName} · {e.createdLabel}
+                  {e.reason ? ` · ${e.reason}` : ""}
+                </span>
               </span>
               <span
                 className={`edu-tag ${
@@ -734,7 +746,7 @@ function LibroDeMovimientos({
         <p>
           <button
             type="button"
-            className="edu-btn edu-btn--ghost edu-btn--sm"
+            className="edu-btn edu-btn--quiet edu-btn--sm"
             onClick={() => setVerTodo(true)}
           >
             Ver los {ocultos} movimientos restantes
@@ -811,9 +823,19 @@ function HistorialDeHallazgos({
 
   return (
     <section className="edu-section">
-      <div className="edu-section__head">
-        <h2 className="edu-section__title">Estado de cada hallazgo</h2>
-        <span className="edu-count">{historial.length}</span>
+      <div className="edu-section__head edu-odo__cabeza">
+        <h2 className="edu-section__title">
+          Estado de cada hallazgo
+          <span className="edu-section__n">{historial.length}</span>
+        </h2>
+        <button
+          type="button"
+          className="edu-btn edu-btn--quiet edu-btn--sm"
+          onClick={() => startNav(() => router.refresh())}
+          disabled={actualizando}
+        >
+          {actualizando ? "Actualizando…" : "Actualizar"}
+        </button>
       </div>
       {/* Honestidad, no adorno: los hallazgos se guardan de uno en uno y sin
           recargar (marcar y esperar medio segundo por diente es
@@ -849,26 +871,19 @@ function HistorialDeHallazgos({
           </div>
         </div>
       )}
-      <p>
-        <button
-          type="button"
-          className="edu-btn edu-btn--ghost edu-btn--sm"
-          onClick={() => startNav(() => router.refresh())}
-          disabled={actualizando}
-        >
-          {actualizando ? "Actualizando…" : "Actualizar"}
-        </button>
-      </p>
-      <ul className="edu-chiplist">
+      <ul className="edu-odo-lista">
         {visibles.map((e) => (
-          <li key={e.id} className={`edu-assign ${e.deletedAt ? "edu-assign--baja" : ""}`}>
-            <span>
-              <strong>Diente {e.tooth}</strong>
-              {e.surface !== EDU_TOOTH_WHOLE ? ` · cara ${e.surface}` : ""} ·{" "}
-              {e.condition === EDU_ODONTOGRAM_NOTE_KEY
-                ? `nota: ${e.notes ?? ""}`
-                : eduConditionLabel(e.condition)}{" "}
-              · {e.recordedByName} · {e.recordedLabel}
+          <li key={e.id} className={`edu-odo-acto ${e.deletedAt ? "edu-odo-acto--baja" : ""}`}>
+            <span className="edu-odo-acto__txt">
+              <span className="edu-odo-acto__que">
+                <strong>Diente {e.tooth}</strong>
+                {e.surface !== EDU_TOOTH_WHOLE ? ` · cara ${e.surface}` : ""} ·{" "}
+                {e.condition === EDU_ODONTOGRAM_NOTE_KEY
+                  ? `nota: ${e.notes ?? ""}`
+                  : eduConditionLabel(e.condition)}
+              </span>
+              <span className="edu-odo-acto__quien">
+              {e.recordedByName} · {e.recordedLabel}
               {/* DESDE CUÁNDO, y solo cuando difiere de la marca de hoy:
                   `recordedAt` se pisa en cada remarcado, así que en un
                   hallazgo reconfirmado las dos fechas cuentan cosas
@@ -876,6 +891,7 @@ function HistorialDeHallazgos({
               {e.firstRecordedLabel !== e.recordedLabel
                 ? ` · marcado por primera vez el ${e.firstRecordedLabel}`
                 : ""}
+              </span>
             </span>
             {e.deletedAt ? (
               <span className="edu-tag edu-tag--muted">
@@ -911,7 +927,7 @@ function HistorialDeHallazgos({
         <p>
           <button
             type="button"
-            className="edu-btn edu-btn--ghost edu-btn--sm"
+            className="edu-btn edu-btn--quiet edu-btn--sm"
             onClick={() => setVerTodo(true)}
           >
             Ver los {ocultas} hallazgos restantes
