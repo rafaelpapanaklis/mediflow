@@ -563,12 +563,16 @@ body:has(.edu-auth) {
   color: var(--edu-text-3);
 }
 
+/* REVISIÓN (hallazgo mecánico 1 de ws2-t3): la opción «Especialidades y
+   generaciones» no cabe en el lateral y salía recortada con «…» en todas las
+   pantallas de Dirección. Un rótulo largo baja a un segundo renglón en vez
+   de recortarse; los de un renglón miden lo mismo que antes. */
 .edu-nav__label {
   flex: 1;
   min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  padding: 5px 0;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 
 .edu-nav__item:hover {
@@ -729,6 +733,23 @@ body:has(.edu-auth) {
 
   .edu-main {
     padding: 28px 32px 64px;
+  }
+}
+
+/* REVISIÓN (hallazgo mecánico 4 de ws2-t3): los 44 px del objetivo táctil
+   entraban solo por debajo de 720 px, así que una TABLETA usada con el dedo
+   (un iPad en vertical mide 768) se quedaba con botones de 34–40 px. Quien
+   apunta con el dedo recibe los 44 px mida lo que mida su pantalla; con
+   ratón nada cambia. Igual que en el teléfono, se cambia la VARIABLE. */
+@media (pointer: coarse) and (min-width: 720px) {
+  .edu-shell,
+  .edu-auth {
+    --edu-control-h: 44px;
+    --edu-control-h-sm: 44px;
+  }
+
+  .edu-nav__item {
+    min-height: 44px;
   }
 }
 
@@ -1266,11 +1287,16 @@ textarea.edu-input {
   color: var(--edu-text-1);
 }
 
+/* REVISIÓN VISUAL (ws2-t1): como todo aviso del diseño A, caja blanca con
+   filo —aquí rojo— y no la franja entera teñida. Era el último aviso que
+   seguía con el fondo de color (la «diferencia 6» de la unión). */
 .edu-alert {
   padding: 11px 14px;
+  border: 1px solid var(--edu-line);
+  border-left: 3px solid var(--edu-danger-dot);
   border-radius: var(--edu-radius-control);
   font-size: 14px;
-  background: var(--edu-danger-soft);
+  background: var(--edu-surface);
   color: var(--edu-danger);
 }
 
@@ -1609,6 +1635,15 @@ select.edu-input[size] {
   display: none;
 }
 
+/* REVISIÓN VISUAL (ws2-t1): un renglón SIN etiqueta de estatus no le guarda
+   media fila a nadie: el nombre se lleva el ancho entero. Sin esto, en
+   Requisitos, Rúbricas o las versiones de un requisito el nombre se partía
+   en tres renglones con la mitad derecha vacía. Va en `:where()` para pesar
+   lo mismo que la ayuda de arriba: la forma tabla la sigue apagando. */
+:where(.edu-table > .edu-row:not(:has(> .edu-cell--l-etq))) > .edu-cell--l-pri {
+  grid-column: 1 / -1;
+}
+
 .edu-cell--l-linea {
   grid-column: 1 / -1;
   flex-direction: row;
@@ -1661,6 +1696,16 @@ select.edu-input[size] {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+/* REVISIÓN VISUAL (ws2-t1): las acciones de una fila son botones de TEXTO,
+   que traen 8 px de relleno: sin esto arrancaban 8 px adentro del texto del
+   renglón en Requisitos, Caja, Tarifarios, Procedimientos, Rúbricas y la
+   bitácora, y a ras en Pacientes y Academia (que ya lo corregían en su
+   hoja). Era la «diferencia 2» de la unión. En `:where()` para que cualquier
+   hoja de lote la pise sin subir el peso. */
+:where(.edu-table > .edu-row) > .edu-cell__actions {
+  margin-left: -8px;
 }
 
 /* ── EL ENVOLTORIO QUE SE MIDE A SÍ MISMO ───────────────────────────────
@@ -5085,6 +5130,14 @@ a.edu-kpi:hover {
   white-space: pre;
   overflow-x: auto;
   resize: vertical;
+}
+
+/* REVISIÓN (hallazgo mecánico 6 de ws2-t3): Safari de iPhone hace zoom al
+   enfocar un campo de menos de 16 px. En el teléfono, 16. */
+@media (max-width: 719.98px) {
+  .edu-textarea {
+    font-size: 16px;
+  }
 }
 
 /* ── La vista previa del pegado ────────────────────────────────────────

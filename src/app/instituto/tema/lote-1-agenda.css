@@ -1150,3 +1150,54 @@
     min-height: var(--edu-control-h);
   }
 }
+
+/* ═══════════════════════════════════════════════════════════════════════
+   REVISIÓN VISUAL DE LA RAMA UNIDA (ws2-t1, 21-nov-2026)
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* ── Clínica en vivo: la ocupada se sigue distinguiendo, sin pared roja ──
+   Con una sede llena, diez tarjetas con el fondo entero en rosa eran una
+   pantalla roja (y la guía pide filo, no fondo). Se conserva la intención
+   de este lote —que la ocupada se distinga de un vistazo— con el mismo
+   tono a menos de la mitad: el filo, el número y la etiqueta siguen en
+   rojo. */
+.edu-viva__card--ocupado {
+  background: color-mix(in srgb, var(--viva-ocupado-soft) 38%, var(--edu-surface));
+}
+
+/* ── Sillones en el teléfono: cuatro renglones, no seis ──
+   El número sube al renglón del nombre (a la derecha) y las citas
+   próximas comparten renglón con sus acciones. Solo mientras la tabla es
+   lista (780 px es el umbral de la base). */
+@container edu-tabla (max-width: 779.98px) {
+  .edu-table--sillones > .edu-row > .edu-cell--l-linea:first-child {
+    grid-row: 1;
+    justify-self: end;
+    align-self: start;
+  }
+
+  .edu-table--sillones > .edu-row > .edu-cell--l-pri + .edu-cell--l-linea {
+    grid-row: 2;
+  }
+
+  .edu-table--sillones > .edu-row > .edu-cell--num {
+    grid-row: 3;
+    align-self: center;
+  }
+
+  .edu-table--sillones > .edu-row > .edu-cell__actions {
+    grid-row: 3;
+    justify-self: end;
+    /* El texto del último botón, a ras del borde (trae 8 px de relleno). */
+    margin-right: -8px;
+  }
+}
+
+/* ── REVISIÓN (hallazgo mecánico 3 de ws2-t3): la última línea de ayuda del
+   piso («El piso se ve **desde arriba** y entero…») es un renglón de la
+   leyenda, que allá es `display: flex`: el texto, la negrita y el resto de
+   la frase salían como tres columnas separadas. Dentro del instituto es un
+   párrafo corrido. Mismo apaño acotado que el resto de esta capa. ── */
+:is(.edu-plano, .edu-planoed) [class*="legendHelp"] {
+  display: block;
+}

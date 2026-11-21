@@ -10,6 +10,19 @@ import { eduVisibility } from "@/lib/edu/visibility";
 import { EduDenied } from "@/components/edu/edu-denied";
 import { EduPersonaLink } from "@/components/edu/persona/persona-link";
 
+/* REVISIÓN VISUAL (ws2-t1): el estado va como ETIQUETA, igual que en Casos y
+   en la ficha del paciente. Mismos tonos que `casos-screen.tsx` y que la
+   pestaña Casos del paciente; es solo presentación. */
+const TAG_CASO: Record<string, string> = {
+  SCREENING: "edu-tag--info",
+  ASSIGNED: "edu-tag--info",
+  IN_TREATMENT: "edu-tag--ok",
+  ON_HOLD: "edu-tag--warn",
+  COMPLETED: "edu-tag--muted",
+  TRANSFERRED: "edu-tag--muted",
+  ABANDONED: "edu-tag--danger",
+};
+
 /**
  * LOS CASOS QUE SUPERVISA.
  *
@@ -141,7 +154,7 @@ export default async function DocenteCasosPage(props: { params: Promise<{ id: st
                   </div>
                   <div className="edu-cell edu-cell--l-etq">
                     <span className="edu-cell__label">Estado</span>
-                    <span className="edu-tag edu-tag--plana">{c.statusLabel}</span>
+                    <span className={`edu-tag ${TAG_CASO[c.status] ?? "edu-tag--muted"}`}>{c.statusLabel}</span>
                   </div>
                   <div className="edu-cell edu-cell--l-linea">
                     <span className="edu-cell__label">Abierto</span>

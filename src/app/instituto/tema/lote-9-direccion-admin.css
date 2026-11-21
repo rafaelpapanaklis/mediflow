@@ -2047,3 +2047,13 @@ button.edu-dir-money__fila--fuerte:hover {
 .edu-wa-ficha {
   gap: 22px;
 }
+
+/* ═══════════════════════════════════════════════════════════════════════
+   REVISIÓN VISUAL DE LA RAMA UNIDA (ws2-t1, 21-nov-2026)
+   «La clínica ahora» en el teléfono: los sillones van de dos en dos y un
+   «Libre» junto a uno ocupado se estiraba a su alto (una caja grande y
+   vacía). Cada tarjeta mide lo que mide su contenido.
+   ═══════════════════════════════════════════════════════════════════════ */
+.edu-dir-sillones {
+  align-items: start;
+}

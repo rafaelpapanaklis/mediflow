@@ -11,6 +11,29 @@ import { eduFormatDayShort } from "@/lib/edu/agenda-core";
 import { EDU_APPOINTMENT_STATUS_LABELS } from "@/lib/edu/types";
 import { EduPersonaLink } from "@/components/edu/persona/persona-link";
 
+/* REVISIÓN VISUAL (ws2-t1): el estado va como ETIQUETA, igual que en Casos y
+   en la ficha del paciente. Mismos tonos que `casos-screen.tsx` y que la
+   pestaña Casos del paciente; es solo presentación. */
+const TAG_CASO: Record<string, string> = {
+  SCREENING: "edu-tag--info",
+  ASSIGNED: "edu-tag--info",
+  IN_TREATMENT: "edu-tag--ok",
+  ON_HOLD: "edu-tag--warn",
+  COMPLETED: "edu-tag--muted",
+  TRANSFERRED: "edu-tag--muted",
+  ABANDONED: "edu-tag--danger",
+};
+
+const TAG_CITA: Record<string, string> = {
+  SCHEDULED: "edu-tag--info edu-tag--hueca",
+  CHECKED_IN: "edu-tag--info",
+  IN_CHAIR: "edu-tag--warn edu-tag--hueca",
+  IN_PROGRESS: "edu-tag--warn",
+  COMPLETED: "edu-tag--ok",
+  CANCELLED: "edu-tag--muted",
+  NO_SHOW: "edu-tag--danger",
+};
+
 /**
  * RESUMEN: los números del alumno, sus casos abiertos y lo que tiene por
  * delante.
@@ -124,24 +147,31 @@ export default async function EstudianteResumenPage(props: { params: Promise<{ i
           {casos.rows.length === 0 ? (
             <p className="edu-note">No tiene casos que te toquen.</p>
           ) : (
-            <ul className="edu-chiplist">
+            <ul className="edu-nota-lista">
               {casos.rows.slice(0, 10).map((c) => (
-                <li key={c.id} className="edu-assign">
-                  <span>
-                    <EduPersonaLink kind="paciente" id={c.patientId}>
-                      {c.patientFolio} · {c.patientName}
-                    </EduPersonaLink>{" "}
-                    · {c.programName} · {c.statusLabel}
-                    {c.supervisorName ? (
-                      <>
-                        {" · supervisa "}
-                        <EduPersonaLink kind="docente" id={c.supervisorUserId}>
-                          {c.supervisorName}
-                        </EduPersonaLink>
-                      </>
-                    ) : (
-                      " · sin docente"
-                    )}
+                <li key={c.id} className="edu-nota-lista__item">
+                  <span className="edu-nota-lista__que edu-acad-renglon">
+                    <strong>
+                      <EduPersonaLink kind="paciente" id={c.patientId}>
+                        {c.patientFolio} · {c.patientName}
+                      </EduPersonaLink>
+                    </strong>
+                    <span className="edu-nota-lista__det">
+                      {c.programName}
+                      {c.supervisorName ? (
+                        <>
+                          {" · supervisa "}
+                          <EduPersonaLink kind="docente" id={c.supervisorUserId}>
+                            {c.supervisorName}
+                          </EduPersonaLink>
+                        </>
+                      ) : (
+                        " · sin docente"
+                      )}
+                    </span>
+                  </span>
+                  <span className={`edu-tag ${TAG_CASO[c.status] ?? "edu-tag--muted"}`}>
+                    {c.statusLabel}
                   </span>
                 </li>
               ))}
@@ -160,19 +190,27 @@ export default async function EstudianteResumenPage(props: { params: Promise<{ i
           {proximas.length === 0 ? (
             <p className="edu-note">No tiene citas próximas que te toquen.</p>
           ) : (
-            <ul className="edu-chiplist">
+            <ul className="edu-nota-lista">
               {proximas.map((a) => (
-                <li key={a.id} className="edu-assign">
-                  <span>
+                <li key={a.id} className="edu-nota-lista__item">
+                  <span className="edu-nota-lista__que edu-acad-renglon">
                     {/* El día viene YA calculado en la zona del instituto
                         (dayISO): formatear el instante aquí lo pintaría en la
                         del navegador, y una cita de las 19:00 en Tijuana
                         saldría al día siguiente. */}
-                    {eduFormatDayShort(a.dayISO)} {a.startLabel} ·{" "}
-                    <EduPersonaLink kind="paciente" id={a.patientId}>
-                      {a.patientName}
-                    </EduPersonaLink>{" "}
-                    · {a.chairName} · {EDU_APPOINTMENT_STATUS_LABELS[a.status]}
+                    <strong>
+                      {eduFormatDayShort(a.dayISO)} {a.startLabel}
+                    </strong>
+                    <span className="edu-nota-lista__det">
+                      <EduPersonaLink kind="paciente" id={a.patientId}>
+                        {a.patientName}
+                      </EduPersonaLink>
+                      {" · "}
+                      {a.chairName}
+                    </span>
+                  </span>
+                  <span className={`edu-tag ${TAG_CITA[a.status] ?? "edu-tag--muted"}`}>
+                    {EDU_APPOINTMENT_STATUS_LABELS[a.status]}
                   </span>
                 </li>
               ))}

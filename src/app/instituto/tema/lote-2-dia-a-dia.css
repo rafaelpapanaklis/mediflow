@@ -1184,3 +1184,48 @@
     grid-column: 1 / -1;
   }
 }
+
+/* ═══════════════════════════════════════════════════════════════════════
+   REVISIÓN VISUAL DE LA RAMA UNIDA (ws2-t1, 21-nov-2026)
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* ── Evaluación: los contadores, uno por renglón en el teléfono ──
+   Así los pensó este lote (ver arriba) y así van en el diseño. Al unir, la
+   regla de la base «las cifras de dos en dos» los alcanzó también y el
+   texto quedó estrujado en media pantalla («Fuera de la cuenta» bajaba en
+   siete renglones de tres palabras). */
+@media (max-width: 719.98px) {
+  .edu-kpis.edu-ev-kpis {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ── Casos, Evaluación y la bitácora en el teléfono: el nombre se lleva el
+   ancho y la etiqueta, el suyo ──
+   La base reparte la lista en dos columnas iguales y el nombre se partía en
+   dos renglones con sitio de sobra a su derecha. Igual que hizo Academia
+   con sus tablas: cada una se acota con SU umbral. */
+@container edu-tabla (max-width: 1059.98px) {
+  .edu-table--casos > .edu-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+
+@container edu-tabla (max-width: 979.98px) {
+  .edu-table--evaluacion > .edu-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  /* «Horas» queda a la izquierda y «Promedio», que cae bajo la etiqueta,
+     se alinea con ella a la derecha. */
+  .edu-table--evaluacion > .edu-row > .edu-cell--num + .edu-cell--num {
+    align-items: flex-end;
+    text-align: right;
+  }
+}
+
+@container edu-tabla (max-width: 879.98px) {
+  .edu-table--bitacora > .edu-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}

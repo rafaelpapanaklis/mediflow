@@ -988,3 +988,12 @@
   justify-content: flex-end;
   gap: 8px;
 }
+
+/* ── REVISIÓN (hallazgo mecánico 6 de ws2-t3): el editor de la carta de
+   consentimiento medía 13 px; Safari de iPhone hace zoom al enfocar un
+   campo de menos de 16. En el teléfono, 16. ── */
+@media (max-width: 719.98px) {
+  .edu-consent__editor {
+    font-size: 16px;
+  }
+}
