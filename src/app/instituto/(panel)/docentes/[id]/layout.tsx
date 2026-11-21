@@ -3,7 +3,7 @@ export const dynamic = "force-dynamic";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { BadgeCheck, ClipboardList, Mail, Phone, Users } from "lucide-react";
+import { ArrowLeft, BadgeCheck, ClipboardList, Mail, Phone, Users } from "lucide-react";
 import { getEduContext } from "@/lib/edu-auth";
 import { hasEduPermission, type EduPermissionKey } from "@/lib/edu/permissions";
 import { getEduDocenteFicha } from "@/lib/edu/docente";
@@ -104,6 +104,8 @@ export default async function InstitutoDocenteLayout(
     <div className="edu-page">
       <p className="edu-fichahero__volver edu-acad-volver">
         <Link href="/instituto/docentes" className="edu-btn edu-btn--quiet edu-btn--sm">
+          {/* UNIÓN: la misma flecha que el «volver» de la ficha del paciente. */}
+          <ArrowLeft size={15} />
           Docentes
         </Link>
       </p>

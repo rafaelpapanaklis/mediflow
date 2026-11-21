@@ -1415,6 +1415,13 @@ textarea.edu-input {
   .edu-pagehead__actions > .edu-seg {
     flex: 1 1 100%;
   }
+
+  /* UNIÓN (pedido del lote 8): un enlace de TEXTO entre las acciones va al
+     final y con su ancho; si no, quedaba estirado en medio de los botones. */
+  .edu-pagehead__actions > .edu-btn--quiet {
+    flex: 0 0 auto;
+    order: 3;
+  }
 }
 
 @media (min-width: 720px) {
