@@ -218,12 +218,12 @@ export function EduFormasPago({
                 </span>
                 <button
                   type="button"
-                  className="edu-assign__x"
+                  className="edu-iconbtn"
                   aria-label={`Quitar la forma de pago ${i + 1}`}
                   onClick={() => quitar(p.key)}
                   disabled={disabled}
                 >
-                  <X size={16} />
+                  <X size={17} />
                 </button>
               </div>
             )}

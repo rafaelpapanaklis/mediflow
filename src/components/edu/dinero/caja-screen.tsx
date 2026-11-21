@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Plus, Search, X } from "lucide-react";
@@ -69,6 +69,11 @@ import {
  * ═══════════════════════════════════════════════════════════════════════
  */
 export interface EduCajaScreenProps {
+  /**
+   * Diseño A · la frase de la cabecera. La arma la página (depende de la
+   * sede) y se pinta aquí, junto al título y a las acciones de la pantalla.
+   */
+  lead: ReactNode;
   page: EduChargesPage;
   filters: EduChargeFilters;
   maxRows: number;
@@ -136,6 +141,7 @@ const TAG_BY_STATUS: Record<EduChargeStatus, string> = {
 };
 
 export function EduCajaScreen({
+  lead,
   page,
   filters,
   maxRows,
@@ -193,6 +199,45 @@ export function EduCajaScreen({
 
   return (
     <>
+      {/* ── Diseño A · LA CABECERA, con las acciones de la pantalla ─────
+          Una sola llena: «Cobrar». «Pagos a meses» y «Presupuestos» son
+          secundarias (con borde). En el teléfono ocupan el ancho y la
+          llena sube sola a primera (lo hace `.edu-pagehead__actions`). */}
+      <header className="edu-pagehead">
+        <div>
+          <h1 className="edu-page__title">Caja</h1>
+          <p className="edu-page__lead">{lead}</p>
+        </div>
+        <div className="edu-pagehead__actions">
+          <Link href="/instituto/caja/planes" className="edu-btn edu-btn--ghost">
+            Pagos a meses
+          </Link>
+          {/* 🔴 Ola C·2 · PRESUPUESTOS (fila 26 del comparativo con el
+              dental). Cuelga de Caja y no del menú principal a propósito:
+              un presupuesto es la antesala de un cobro, lo llevan las
+              mismas personas y se convierte en uno con un clic. El enlace
+              NO cuelga de `canCharge` — quien puede VER la caja puede ver
+              lo que se le propuso a un paciente; crear sí pide
+              `caja.charge`, y eso lo decide la pantalla de allá. */}
+          <Link href="/instituto/caja/presupuestos" className="edu-btn edu-btn--ghost">
+            Presupuestos
+          </Link>
+          {canCharge && (
+            <button
+              type="button"
+              className="edu-btn edu-btn--primary"
+              onClick={() => {
+                setFlash(null);
+                setCobrando(true);
+              }}
+            >
+              <Plus size={16} />
+              Cobrar
+            </button>
+          )}
+        </div>
+      </header>
+
       {flash && (
         <div className="edu-banner edu-alert--ok" role="status">
           <div>
@@ -212,12 +257,12 @@ export function EduCajaScreen({
           ya está en el mostrador. Lo que pasa es que esos cobros no entran
           en ningún corte, y eso se dice aquí en vez de descubrirse al
           cerrar. */}
-      <div className={`edu-banner ${turnoAbierto ? "" : "edu-banner--warn"}`}>
-        <div>
-          <p className="edu-banner__title">
+      <div className={`edu-caja-turno ${turnoAbierto ? "" : "edu-caja-turno--sin"}`}>
+        <div className="edu-caja-turno__txt">
+          <p className="edu-caja-turno__tit">
             {turnoAbierto ? `Turno abierto desde ${turnoAbierto.openedAtLabel}` : "No hay turno de caja abierto"}
           </p>
-          <p className="edu-banner__detail">
+          <p className="edu-caja-turno__det">
             {turnoAbierto
               ? "Todo lo que se cobre y se pague ahora entra en este corte."
               : applied.fallbackSinTurno
@@ -231,6 +276,68 @@ export function EduCajaScreen({
           </Link>
         )}
       </div>
+
+      {rows.length > 0 && (
+        // 🔴 Los cancelados NO están en estas sumas. Un cobro anulado no es
+        // dinero de la escuela ni deuda del paciente, y contarlo es
+        // exactamente el bug que el producto dental ya pagó.
+        //
+        // 🔴 H-57 · Y CADA CIFRA DICE SOBRE QUÉ SE CALCULÓ. El aviso de
+        // truncado vivía pegado al CONTADOR DE FILAS, tres bloques más
+        // arriba, así que dirección leía "Por cobrar $41,300" y decidía la
+        // cobranza del mes sobre la cartera de los 300 cobros más
+        // recientes sin saberlo.
+        <div className="edu-kpis edu-caja-cifras">
+          <div className="edu-kpi">
+            <span className="edu-kpi__label">Cobrado</span>
+            <span className="edu-kpi__value">{eduMoney(totals.totalCents)}</span>
+            {truncated && (
+              <span className="edu-kpi__note">Solo de los {maxRows} cobros que caben aquí.</span>
+            )}
+          </div>
+          <div className="edu-kpi">
+            <span className="edu-kpi__label">Pagado de estos cobros</span>
+            <span className="edu-kpi__value">{eduMoney(totals.paidCents)}</span>
+            <span className="edu-kpi__note">
+              {/* 🔴 H-49 · ESTO NO ES "lo que entró hoy". Suma lo pagado de
+                  estos cobros EN TODA SU VIDA, y el filtro del turno mira
+                  el turno DEL COBRO: un martes que solo cobra deudas de
+                  ayer marcaba "$0" con el cajón lleno. */}
+              {truncated
+                ? `En toda la vida de esos ${maxRows} cobros, no solo hoy.`
+                : "En toda la vida de estos cobros, no solo hoy."}
+            </span>
+          </div>
+          <div className="edu-kpi">
+            <span className="edu-kpi__label">Por cobrar</span>
+            <span className="edu-kpi__value">{eduMoney(totals.balanceCents)}</span>
+            {truncated && (
+              <span className="edu-kpi__note">
+                Solo de los {maxRows} más recientes: la deuda más vieja no está en esta cifra.
+              </span>
+            )}
+          </div>
+          {/* 🔴 H-49 · EL NÚMERO HONESTO DEL TURNO, y el camino al corte.
+              Sale de los PAGOS sellados con este turno —la misma fuente que
+              el corte— así que no puede discrepar de él. */}
+          {page.turnoNetCents !== null && (
+            <div className="edu-kpi">
+              <span className="edu-kpi__label">Entró en el turno</span>
+              <span className="edu-kpi__value">{eduMoney(page.turnoNetCents)}</span>
+              <span className="edu-kpi__note">
+                Pagos menos devoluciones de ESTE turno, con cobros de cualquier día.{" "}
+                {canCorte ? (
+                  <Link href="/instituto/caja/corte" className="edu-link">
+                    Ver el corte
+                  </Link>
+                ) : (
+                  "El desglose por método está en el corte."
+                )}
+              </span>
+            </div>
+          )}
+        </div>
+      )}
 
       <form
         className="edu-toolbar"
@@ -299,13 +406,12 @@ export function EduCajaScreen({
         {hayFiltros && (
           <button
             type="button"
-            className="edu-btn edu-btn--ghost edu-btn--sm"
+            className="edu-btn edu-btn--quiet edu-btn--sm"
             onClick={() => {
               setQ("");
               startNav(() => router.replace("/instituto/caja", { scroll: false }));
             }}
           >
-            <X size={15} />
             Limpiar
           </button>
         )}
@@ -319,97 +425,7 @@ export function EduCajaScreen({
                 truncated ? ` (se muestran los primeros ${maxRows})` : ""
               }`}
         </span>
-        <span className="edu-actions">
-          <Link href="/instituto/caja/planes" className="edu-btn edu-btn--ghost edu-btn--sm">
-            Pagos a meses
-          </Link>
-          {/* 🔴 Ola C·2 · PRESUPUESTOS (fila 26 del comparativo con el
-              dental). Cuelga de Caja y no del menú principal a propósito:
-              un presupuesto es la antesala de un cobro, lo llevan las
-              mismas personas y se convierte en uno con un clic. El enlace
-              NO cuelga de `canCharge` — quien puede VER la caja puede ver
-              lo que se le propuso a un paciente; crear sí pide
-              `caja.charge`, y eso lo decide la pantalla de allá. */}
-          <Link href="/instituto/caja/presupuestos" className="edu-btn edu-btn--ghost edu-btn--sm">
-            Presupuestos
-          </Link>
-          {canCharge && (
-            <button
-              type="button"
-              className="edu-btn edu-btn--primary edu-btn--sm"
-              onClick={() => {
-                setFlash(null);
-                setCobrando(true);
-              }}
-            >
-              <Plus size={16} />
-              Cobrar
-            </button>
-          )}
-        </span>
       </div>
-
-      {rows.length > 0 && (
-        // 🔴 Los cancelados NO están en estas sumas. Un cobro anulado no es
-        // dinero de la escuela ni deuda del paciente, y contarlo es
-        // exactamente el bug que el producto dental ya pagó.
-        //
-        // 🔴 H-57 · Y CADA CIFRA DICE SOBRE QUÉ SE CALCULÓ. El aviso de
-        // truncado vivía pegado al CONTADOR DE FILAS, tres bloques más
-        // arriba, así que dirección leía "Por cobrar $41,300" y decidía la
-        // cobranza del mes sobre la cartera de los 300 cobros más
-        // recientes sin saberlo.
-        <div className="edu-kpis">
-          <div className="edu-kpi">
-            <span className="edu-kpi__label">Cobrado</span>
-            <span className="edu-kpi__value">{eduMoney(totals.totalCents)}</span>
-            {truncated && (
-              <span className="edu-kpi__note">Solo de los {maxRows} cobros que caben aquí.</span>
-            )}
-          </div>
-          <div className="edu-kpi">
-            <span className="edu-kpi__label">Pagado de estos cobros</span>
-            <span className="edu-kpi__value">{eduMoney(totals.paidCents)}</span>
-            <span className="edu-kpi__note">
-              {/* 🔴 H-49 · ESTO NO ES "lo que entró hoy". Suma lo pagado de
-                  estos cobros EN TODA SU VIDA, y el filtro del turno mira
-                  el turno DEL COBRO: un martes que solo cobra deudas de
-                  ayer marcaba "$0" con el cajón lleno. */}
-              {truncated
-                ? `En toda la vida de esos ${maxRows} cobros, no solo hoy.`
-                : "En toda la vida de estos cobros, no solo hoy."}
-            </span>
-          </div>
-          <div className="edu-kpi">
-            <span className="edu-kpi__label">Por cobrar</span>
-            <span className="edu-kpi__value">{eduMoney(totals.balanceCents)}</span>
-            {truncated && (
-              <span className="edu-kpi__note">
-                Solo de los {maxRows} más recientes: la deuda más vieja no está en esta cifra.
-              </span>
-            )}
-          </div>
-          {/* 🔴 H-49 · EL NÚMERO HONESTO DEL TURNO, y el camino al corte.
-              Sale de los PAGOS sellados con este turno —la misma fuente que
-              el corte— así que no puede discrepar de él. */}
-          {page.turnoNetCents !== null && (
-            <div className="edu-kpi">
-              <span className="edu-kpi__label">Entró en el turno</span>
-              <span className="edu-kpi__value">{eduMoney(page.turnoNetCents)}</span>
-              <span className="edu-kpi__note">
-                Pagos menos devoluciones de ESTE turno, con cobros de cualquier día.{" "}
-                {canCorte ? (
-                  <Link href="/instituto/caja/corte" className="edu-auth-card__link">
-                    Ver el corte
-                  </Link>
-                ) : (
-                  "El desglose por método está en el corte."
-                )}
-              </span>
-            </div>
-          )}
-        </div>
-      )}
 
       {rows.length === 0 ? (
         <div className="edu-empty">
@@ -443,8 +459,8 @@ export function EduCajaScreen({
               <span>Folio</span>
               <span>Paciente</span>
               <span>Tarifa</span>
-              <span>Total</span>
-              <span>Saldo</span>
+              <span className="edu-rowhead__num">Total</span>
+              <span className="edu-rowhead__num">Saldo</span>
               <span>Pago</span>
               <span>Estado</span>
               <span />
@@ -452,12 +468,15 @@ export function EduCajaScreen({
 
             {rows.map((c) => (
               <div key={c.id} className={`edu-row ${c.status === "CANCELLED" ? "edu-row--off" : ""}`}>
-                <div className="edu-cell">
+                {/* Diseño A · en el teléfono cada cobro es: paciente + estado
+                    arriba, el folio en una línea, total y saldo lado a lado
+                    y con qué se pagó. La tarifa vive en el recibo. */}
+                <div className="edu-cell edu-cell--l-linea">
                   <span className="edu-cell__label">Folio</span>
-                  <span className="edu-cell__value edu-cell__value--strong">{c.folio}</span>
+                  <span className="edu-cell__value">{c.folio}</span>
                 </div>
 
-                <div className="edu-cell edu-cell--wide">
+                <div className="edu-cell edu-cell--l-pri">
                   <span className="edu-cell__label">Paciente</span>
                   <span className="edu-cell__value edu-cell__value--strong">
                     <EduPersonaLink kind="paciente" id={c.patientId}>
@@ -474,12 +493,12 @@ export function EduCajaScreen({
                   </span>
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-oculta">
                   <span className="edu-cell__label">Tarifa</span>
                   <span className="edu-cell__value">{c.feeScheduleLabel ?? "—"}</span>
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--num">
                   <span className="edu-cell__label">Total</span>
                   <span className="edu-cell__value edu-precio">{eduMoney(c.totalCents)}</span>
                   {c.discountCents > 0 && (
@@ -487,7 +506,7 @@ export function EduCajaScreen({
                   )}
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--num">
                   <span className="edu-cell__label">Saldo</span>
                   <span className="edu-cell__value edu-precio">{eduMoney(c.balanceCents)}</span>
                 </div>
@@ -498,7 +517,7 @@ export function EduCajaScreen({
                     sabe cada cuándo paga"), y el dato ya venía derivado del
                     servidor sin pintarse. Sin plan, los métodos: "Efectivo",
                     "Efectivo + Crédito". */}
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-linea">
                   <span className="edu-cell__label">Pago</span>
                   {c.plan ? (
                     <>
@@ -524,7 +543,7 @@ export function EduCajaScreen({
                   )}
                 </div>
 
-                <div className="edu-cell">
+                <div className="edu-cell edu-cell--l-etq">
                   <span className="edu-cell__label">Estado</span>
                   {/* Un cobro con plan activo NO es "Por cobrar": se está
                       cobrando, mes a mes. Se deriva aquí, en la UI, y no con
@@ -540,7 +559,7 @@ export function EduCajaScreen({
                 <div className="edu-cell__actions">
                   <button
                     type="button"
-                    className="edu-btn edu-btn--ghost edu-btn--sm"
+                    className="edu-btn edu-btn--quiet edu-btn--sm"
                     onClick={() => {
                       setFlash(null);
                       setRecibo(c);
@@ -553,7 +572,7 @@ export function EduCajaScreen({
                       peor que no tenerlo. */}
                   {canInvoice && c.status !== "CANCELLED" && (
                     <Link
-                      className="edu-btn edu-btn--ghost edu-btn--sm"
+                      className="edu-btn edu-btn--quiet edu-btn--sm"
                       href={`/instituto/facturacion?cobro=${c.id}`}
                     >
                       Facturar
@@ -1146,12 +1165,31 @@ function Cobrar({
         <>
           {/* ── 2 · La tarifa, dicha con su nombre ────────────────── */}
           <div className="edu-tarifa">
-            <p className="edu-tarifa__quien">
-              <EduPersonaLink kind="paciente" id={tarifa.patientId}>
-                {tarifa.patientName}
-              </EduPersonaLink>{" "}
-              <span className="edu-tarifa__folio">{tarifa.patientFolio}</span>
-            </p>
+            <div className="edu-tarifa__cabeza">
+              <p className="edu-tarifa__quien">
+                <EduPersonaLink kind="paciente" id={tarifa.patientId}>
+                  {tarifa.patientName}
+                </EduPersonaLink>{" "}
+                <span className="edu-tarifa__folio">{tarifa.patientFolio}</span>
+              </p>
+              <button
+                type="button"
+                className="edu-btn edu-btn--quiet edu-btn--sm"
+                onClick={() => {
+                  setTarifa(null);
+                  setLineas([]);
+                  setResultados(null);
+                  setListaElegida("");
+                  // 🔴 H-46 · CLAVE NUEVA. Sin esto, el ticket del paciente
+                  // siguiente reusaba la clave del anterior y el servidor
+                  // devolvía aquel cobro con `duplicado: true`.
+                  setIdemKey(eduNuevaClaveIdem());
+                }}
+                disabled={busy}
+              >
+                Cambiar de paciente
+              </button>
+            </div>
             {tarifa.applied ? (
               <p className="edu-tarifa__lista">
                 <span className="edu-tag edu-tag--info">{tarifa.applied.feeScheduleName}</span>{" "}
@@ -1207,23 +1245,6 @@ function Cobrar({
                 </span>
               </div>
             )}
-            <button
-              type="button"
-              className="edu-btn edu-btn--quiet edu-btn--sm"
-              onClick={() => {
-                setTarifa(null);
-                setLineas([]);
-                setResultados(null);
-                setListaElegida("");
-                // 🔴 H-46 · CLAVE NUEVA. Sin esto, el ticket del paciente
-                // siguiente reusaba la clave del anterior y el servidor
-                // devolvía aquel cobro con `duplicado: true`.
-                setIdemKey(eduNuevaClaveIdem());
-              }}
-              disabled={busy}
-            >
-              Cambiar de paciente
-            </button>
           </div>
 
           {/* ── 3 · Los conceptos ──────────────────────────────────── */}
@@ -1268,7 +1289,7 @@ function Cobrar({
           ) : (
             <div className="edu-lineas">
               {lineas.map((l) => (
-                <div className="edu-linea" key={l.key}>
+                <div className="edu-linea edu-linea--editar" key={l.key}>
                   <div className="edu-linea__desc">
                     <span className="edu-linea__name">{l.description}</span>
                     <span className="edu-linea__sub">
@@ -1327,11 +1348,11 @@ function Cobrar({
 
                   <button
                     type="button"
-                    className="edu-assign__x"
+                    className="edu-iconbtn"
                     aria-label={`Quitar ${l.description}`}
                     onClick={() => setLineas((ls) => ls.filter((x) => x.key !== l.key))}
                   >
-                    <X size={16} />
+                    <X size={17} />
                   </button>
                 </div>
               ))}
@@ -1391,7 +1412,7 @@ function Cobrar({
           ) : (
             <button
               type="button"
-              className="edu-btn edu-btn--quiet edu-btn--sm"
+              className="edu-btn edu-btn--quiet edu-btn--sm edu-cobro-libre"
               onClick={() => setLibre(true)}
             >
               Agregar concepto libre (material, placa…)
@@ -1900,7 +1921,7 @@ function Recibo({
             </div>
             <Link
               href={`/instituto/caja/planes/${charge.plan.id}/recibo`}
-              className="edu-btn edu-btn--ghost edu-btn--sm"
+              className="edu-btn edu-btn--ghost edu-btn--sm edu-rec-calendario"
             >
               Imprimir calendario
             </Link>
@@ -1987,7 +2008,7 @@ function Recibo({
       )}
 
       {!cancelado && !conPlan && modo === "ver" && (
-        <div className="edu-actions">
+        <div className="edu-actions edu-rec-acciones">
           {canCharge && !liquidado && (
             <button
               type="button"
