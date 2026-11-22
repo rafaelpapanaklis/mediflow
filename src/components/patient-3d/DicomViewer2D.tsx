@@ -2,7 +2,9 @@
 // Visor DICOM 2D. Decodifica un archivo .dcm SIN comprimir (Implicit/Explicit VR
 // Little/Big Endian) con dicom-parser y lo pinta a un <canvas> aplicando
 // window/level (brillo/contraste), con zoom, paneo y navegación de frames.
-// Para DICOM comprimido (JPEG/JPEG2000) o a color muestra un aviso + descarga.
+// DICOM comprimido (JPEG/JPEG-LS/JPEG2000/RLE) se descomprime con el mismo códec
+// que los sets CBCT (decodeSliceAsync); si ni así se puede, o es a color,
+// muestra un aviso + descarga.
 // Incluye panel de Notas del modelo (PatientFile.doctorNotes) como el visor 3D.
 //
 // Nota: este es el visor 2D (cortes). El render volumétrico 3D / MPR de sets
@@ -13,6 +15,7 @@ import dicomParser from "dicom-parser";
 import { Download, Loader2, RotateCcw, Save, Sun, Contrast as ContrastIcon, Layers } from "lucide-react";
 import toast from "react-hot-toast";
 import { fetchWithCache } from "@/lib/dicom-cache";
+import { decodeSliceAsync } from "./dicom-decode-core";
 
 interface Props {
   url: string;
@@ -117,6 +120,28 @@ function decodeDicom(buf: ArrayBuffer): DicomImage {
   return { rows, cols, pixels: out, frames, frameLen, defaultCenter: dc, defaultWidth: dw, invert };
 }
 
+// DICOM comprimido → DicomImage vía decodeSliceAsync (dicom-decode-core). null
+// si el códec no lo soporta; el llamador muestra entonces el aviso + descarga.
+async function decodeCompressedDicom(buf: ArrayBuffer): Promise<DicomImage | null> {
+  const slices = await decodeSliceAsync(buf, 0);
+  if (!slices || slices.length === 0) return null;
+  const { rows, cols } = slices[0];
+  const same = slices.filter((s) => s.rows === rows && s.cols === cols);
+  const frameLen = rows * cols;
+  const pixels = new Float32Array(frameLen * same.length);
+  same.forEach((s, k) => pixels.set(s.pixels.subarray(0, frameLen), k * frameLen));
+  return {
+    rows,
+    cols,
+    pixels,
+    frames: same.length,
+    frameLen,
+    defaultCenter: slices[0].center,
+    defaultWidth: Math.max(1, slices[0].width),
+    invert: slices[0].invert,
+  };
+}
+
 export default function DicomViewer2D({ url, name, fileId, patientId, initialNotes = "" }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [img, setImg] = useState<DicomImage | null>(null);
@@ -139,7 +164,18 @@ export default function DicomViewer2D({ url, name, fileId, patientId, initialNot
         // Cache por fileId (IndexedDB): reabrir el mismo .dcm no lo re-descarga.
         const blob = await fetchWithCache(fileId, url);
         const buf = await blob.arrayBuffer();
-        const decoded = decodeDicom(buf);
+        let decoded: DicomImage;
+        try {
+          decoded = decodeDicom(buf);
+        } catch (e: any) {
+          // Comprimido (JPEG baseline/lossless, JPEG-LS, JPEG2000, RLE): la MISMA
+          // ruta que ya descomprime los sets CBCT (códec WASM, carga perezosa).
+          // Antes se quedaba en «DICOM comprimido» con solo un botón de descarga.
+          if (e?.code !== "compressed") throw e;
+          const viaCodec = await decodeCompressedDicom(buf);
+          if (!viaCodec) throw e;
+          decoded = viaCodec;
+        }
         if (cancelled) return;
         setImg(decoded);
         setCenter(decoded.defaultCenter);

@@ -21,6 +21,7 @@ import {
   registrarSubidaRechazada,
   limiteSubidasPorUsuario,
 } from "@/lib/uploads/validar-archivo";
+import { isMeshFileError, type MeshProblem } from "@/lib/mesh-problem";
 import { registrarMovimientoDelPaciente } from "@/lib/movimientos-paciente/registrar";
 import { textoArchivo } from "@/lib/movimientos-paciente/textos";
 
@@ -173,11 +174,11 @@ export async function GET(_req: NextRequest, props: { params: Promise<{ id: stri
       deletedAt: null, // NOM-024 §7 — oculta modelos 3D borrados lógicamente
       OR: [
         { category: "SCAN_STL" as any },
-        { name: { endsWith: ".stl" } },
-        { name: { endsWith: ".ply" } },
-        { name: { endsWith: ".obj" } },
-        { name: { endsWith: ".dcm" } },
-        { name: { endsWith: ".dicom" } },
+        { name: { endsWith: ".stl", mode: "insensitive" } },
+        { name: { endsWith: ".ply", mode: "insensitive" } },
+        { name: { endsWith: ".obj", mode: "insensitive" } },
+        { name: { endsWith: ".dcm", mode: "insensitive" } },
+        { name: { endsWith: ".dicom", mode: "insensitive" } },
       ],
     },
     orderBy: { createdAt: "desc" },
@@ -348,6 +349,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
   // clinicId) para que el visor cargue rápido. El original se conserva intacto.
   // Si la conversión o su subida fallan, la respuesta sigue OK (webUrl = "").
   let webUrl = "";
+  let meshProblem: MeshProblem | null = null;
   if (isMeshExt(ext) && file.size <= MAX_CONVERT_SIZE) {
     try {
       const { convertMeshToWebGlb } = await import("@/lib/mesh-to-glb");
@@ -367,10 +369,14 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
         webUrl = await signMaybeUrl(webPath).catch(() => "");
       }
     } catch (e) {
+      // Malla que el visor tampoco podrá mostrar (dañada, nube de puntos, no es
+      // STL/PLY/OBJ): el original se conserva igual (NOM-004), pero se le dice a
+      // la UI para que avise AHORA y no cuando el doctor abra el visor.
+      if (isMeshFileError(e)) meshProblem = e.code;
       console.error("[models-3d] mesh→GLB conversion skipped:", (e as Error)?.message ?? e);
     }
   }
 
   const signedUrl = await signMaybeUrl(record.url).catch(() => "");
-  return NextResponse.json({ ...record, url: signedUrl, webUrl }, { status: 201 });
+  return NextResponse.json({ ...record, url: signedUrl, webUrl, meshProblem }, { status: 201 });
 }

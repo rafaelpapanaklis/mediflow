@@ -4,23 +4,31 @@
 // (decimación moderada + compresión Meshopt). NO sustituye al archivo original,
 // que se conserva intacto para CAM/impresión. Pensado para correr en el route
 // de subida (runtime nodejs); el caller lo trata como best-effort: si lanza,
-// la subida del original NO debe fallar.
+// la subida del original NO debe fallar (y el visor usa el original).
 //
-// Pipeline:
-//   1. Parseo con los loaders de three (los mismos que usa el visor cliente).
+// Pipeline (versión 2, nov-2026):
+//   1. parseMesh() — el MISMO parser que usa el visor con el original
+//      (src/lib/mesh-parse.ts): indexado, compacto, color por vértice lineal.
 //   2. weld()      → malla indexada y deduplicada (requisito de simplify).
 //   3. simplify()  → decimación moderada con MeshoptSimplifier (bordes bloqueados).
 //   4. normales suaves recalculadas sobre la malla YA decimada.
-//   5. meshopt()   → EXT_meshopt_compression (+ KHR_mesh_quantization).
+//   5. meshopt()   → EXT_meshopt_compression (+ KHR_mesh_quantization): POSITION
+//      sale como int16 normalizado y la escala real queda en la matriz del nodo.
+//   6. Marca asset.extras.dalecontrolMesh = { version: 2, sourceBox, … } y
+//      AUTOVALIDACIÓN: se relee el GLB, se des-cuantiza y su caja tiene que
+//      coincidir con la del original; si no, se lanza y no se sube nada.
+//
+// v2 frente a v1: COLOR_0 se conserva (los PLY de iTero/Medit traen el color de
+// la encía y los dientes) y existe la marca de versión con la caja del original,
+// que el visor usa para decidir si se fía del GLB (src/lib/mesh-web-glb.ts).
 
 import * as THREE from "three";
-import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
-import { PLYLoader } from "three/examples/jsm/loaders/PLYLoader.js";
-import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { Document, NodeIO, Logger } from "@gltf-transform/core";
 import { KHRMeshQuantization, EXTMeshoptCompression } from "@gltf-transform/extensions";
 import { weld, simplify, prune, dedup, meshopt } from "@gltf-transform/functions";
 import { MeshoptEncoder, MeshoptSimplifier, MeshoptDecoder } from "meshoptimizer";
+import { parseMesh, boxesAgree, type ParsedMesh, type Vec3 } from "./mesh-parse";
+import { WEB_GLB_EXTRAS_KEY, WEB_GLB_VERSION } from "./mesh-web-glb";
 
 export type MeshExt = "stl" | "ply" | "obj";
 
@@ -35,65 +43,6 @@ export function isConvertibleMeshExt(ext: string): ext is MeshExt {
 const WEB_TRIANGLE_BUDGET = 250_000;
 const SOFT_DECIMATE_ABOVE = 50_000;
 const SOFT_DECIMATE_RATIO = 0.6;
-
-function toArrayBuffer(input: ArrayBuffer | Uint8Array): ArrayBuffer {
-  if (input instanceof ArrayBuffer) return input;
-  return input.buffer.slice(input.byteOffset, input.byteOffset + input.byteLength) as ArrayBuffer;
-}
-
-// OBJ puede traer varios meshes; fusionamos SUS posiciones (en world-space) en
-// una sola malla no indexada. Ignoramos materiales/uv: solo geometría para ver.
-function objToPositions(group: THREE.Object3D): Float32Array {
-  group.updateMatrixWorld(true);
-  const chunks: Float32Array[] = [];
-  const v = new THREE.Vector3();
-  group.traverse((o: any) => {
-    if (!o.isMesh || !o.geometry) return;
-    let g: THREE.BufferGeometry = o.geometry;
-    if (g.index) g = g.toNonIndexed();
-    const pos = g.getAttribute("position");
-    if (!pos) return;
-    const arr = Float32Array.from(pos.array as ArrayLike<number>);
-    for (let i = 0; i < arr.length; i += 3) {
-      v.set(arr[i], arr[i + 1], arr[i + 2]).applyMatrix4(o.matrixWorld);
-      arr[i] = v.x;
-      arr[i + 1] = v.y;
-      arr[i + 2] = v.z;
-    }
-    chunks.push(arr);
-  });
-  const total = chunks.reduce((s, c) => s + c.length, 0);
-  if (total === 0) throw new Error("OBJ sin geometría");
-  const out = new Float32Array(total);
-  let off = 0;
-  for (const c of chunks) {
-    out.set(c, off);
-    off += c.length;
-  }
-  return out;
-}
-
-// Parseo crudo → posiciones (+ índice si el formato lo trae). El weld/dedup lo
-// hace gltf-transform después; aquí solo extraemos la geometría base.
-function parseRaw(
-  input: ArrayBuffer | Uint8Array,
-  ext: MeshExt,
-): { position: Float32Array; index: Uint32Array | null } {
-  const ab = toArrayBuffer(input);
-
-  if (ext === "obj") {
-    const text = new TextDecoder().decode(new Uint8Array(ab));
-    const group = new OBJLoader().parse(text);
-    return { position: objToPositions(group), index: null };
-  }
-
-  const raw = ext === "stl" ? new STLLoader().parse(ab) : new PLYLoader().parse(ab);
-  const pos = raw.getAttribute("position");
-  if (!pos || pos.count === 0) throw new Error(`malla ${ext} sin vértices`);
-  const position = Float32Array.from(pos.array as ArrayLike<number>);
-  const index = raw.index ? Uint32Array.from(raw.index.array as ArrayLike<number>) : null;
-  return { position, index };
-}
 
 function pickRatio(triCount: number): number {
   if (triCount > WEB_TRIANGLE_BUDGET) return WEB_TRIANGLE_BUDGET / triCount;
@@ -122,8 +71,16 @@ export async function convertMeshToWebGlb(
   input: ArrayBuffer | Uint8Array,
   ext: MeshExt,
 ): Promise<Uint8Array> {
-  const { position, index } = parseRaw(input, ext);
-  const triCount = index ? index.length / 3 : position.length / 9;
+  const parsed = parseMesh(input, ext);
+  return convertParsedMeshToWebGlb(parsed);
+}
+
+export async function convertParsedMeshToWebGlb(parsed: ParsedMesh): Promise<Uint8Array> {
+  const geo = parsed.geometry;
+  const position = geo.getAttribute("position").array as Float32Array;
+  const index = geo.index!.array as Uint32Array;
+  const color = parsed.hasColor ? (geo.getAttribute("color").array as Float32Array) : null;
+  const triCount = parsed.triangles;
   if (triCount < 1) throw new Error("malla sin triángulos");
 
   // Documento glTF mínimo: una malla, un primitive, una escena.
@@ -136,8 +93,10 @@ export async function convertMeshToWebGlb(
   // y TS lo ve como Float32Array<ArrayBufferLike>; el dato en runtime es correcto.
   const posAcc = doc.createAccessor().setType("VEC3").setArray(position as any).setBuffer(buffer);
   const prim = doc.createPrimitive().setMode(4 /* TRIANGLES */).setAttribute("POSITION", posAcc);
-  if (index) {
-    prim.setIndices(doc.createAccessor().setType("SCALAR").setArray(index as any).setBuffer(buffer));
+  prim.setIndices(doc.createAccessor().setType("SCALAR").setArray(index as any).setBuffer(buffer));
+  if (color) {
+    // COLOR_0 de glTF es LINEAL, igual que el color que entrega parseMesh.
+    prim.setAttribute("COLOR_0", doc.createAccessor().setType("VEC3").setArray(color as any).setBuffer(buffer));
   }
   const mesh = doc.createMesh().addPrimitive(prim);
   doc.createScene().addChild(doc.createNode().setMesh(mesh));
@@ -162,9 +121,62 @@ export async function convertMeshToWebGlb(
   // Compresión Meshopt (cuantización + EXT_meshopt_compression).
   await doc.transform(meshopt({ encoder: MeshoptEncoder, level: "medium" }));
 
+  const asset = doc.getRoot().getAsset();
+  asset.extras = {
+    ...((asset.extras as Record<string, unknown> | undefined) ?? {}),
+    [WEB_GLB_EXTRAS_KEY]: {
+      version: WEB_GLB_VERSION,
+      sourceFormat: parsed.format,
+      sourceBox: parsed.box,
+      sourceVertices: parsed.vertices,
+      sourceTriangles: parsed.triangles,
+      hasColor: parsed.hasColor,
+    },
+  };
+
   const io = new NodeIO()
     .registerExtensions([KHRMeshQuantization, EXTMeshoptCompression])
     .registerDependencies({ "meshopt.encoder": MeshoptEncoder, "meshopt.decoder": MeshoptDecoder });
 
-  return io.writeBinary(doc);
+  const glb = await io.writeBinary(doc);
+  await assertGlbMatchesSource(io, glb, parsed.box);
+  return glb;
+}
+
+/**
+ * Relee el GLB recién escrito, des-cuantiza POSITION (accessor normalizado +
+ * matriz del nodo) y exige que su caja coincida con la del original. Es la
+ * red que habría frenado un GLB con la escala o la traslación mal puestas.
+ */
+async function assertGlbMatchesSource(io: NodeIO, glb: Uint8Array, source: { min: Vec3; max: Vec3 }): Promise<void> {
+  await MeshoptDecoder.ready;
+  const doc = await io.readBinary(glb);
+  const min: Vec3 = [Infinity, Infinity, Infinity];
+  const max: Vec3 = [-Infinity, -Infinity, -Infinity];
+  const m = new THREE.Matrix4();
+  const v = new THREE.Vector3();
+  const el: number[] = [];
+  for (const node of doc.getRoot().listNodes()) {
+    const mesh = node.getMesh();
+    if (!mesh) continue;
+    m.fromArray(node.getWorldMatrix() as unknown as number[]);
+    for (const prim of mesh.listPrimitives()) {
+      const pos = prim.getAttribute("POSITION");
+      if (!pos) continue;
+      for (let i = 0; i < pos.getCount(); i++) {
+        pos.getElement(i, el); // des-normaliza si el accessor es normalizado
+        v.set(el[0], el[1], el[2]).applyMatrix4(m);
+        for (let d = 0; d < 3; d++) {
+          const c = v.getComponent(d);
+          if (c < min[d]) min[d] = c;
+          if (c > max[d]) max[d] = c;
+        }
+      }
+    }
+  }
+  if (!boxesAgree({ min, max }, source)) {
+    throw new Error(
+      `GLB web no coincide con el original: caja ${JSON.stringify({ min, max })} vs ${JSON.stringify(source)}`,
+    );
+  }
 }

@@ -13,6 +13,7 @@ import { recordUsageNoCharge } from "@/lib/ai-billing/record-usage";
 import { cortarSiIaApagada } from "@/lib/ai-billing/interruptores.server";
 import { AI_FEATURE_XRAY_ANALYSIS } from "@/lib/ai-billing/types";
 import type { XrayAnalysisMode } from "@prisma/client";
+import { imagenParaVision } from "@/lib/xray-vision-image";
 
 // Prompt legacy preservado para tests/imports residuales. El flujo activo
 // usa getModeConfig().systemPrompt según el modo seleccionado.
@@ -394,8 +395,18 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
       return NextResponse.json({ error: "No se pudo descargar la imagen" }, { status: 500 });
     }
     const buffer = Buffer.from(await data.arrayBuffer());
-    imageBase64 = buffer.toString("base64");
-    mediaType = file.mimeType || "image/jpeg";
+    // TIFF de sensor, >5 MB o sin mimeType → JPEG que la API sí acepta
+    // (src/lib/xray-vision-image.ts). BMP/HEIC no los lee sharp: mensaje claro
+    // en vez del error crudo de la API.
+    const lista = await imagenParaVision(buffer, file.mimeType);
+    if (!lista) {
+      return NextResponse.json(
+        { error: "Este formato de imagen no se puede analizar con IA. Guárdala como JPG o PNG y vuelve a subirla." },
+        { status: 415 },
+      );
+    }
+    imageBase64 = lista.data.toString("base64");
+    mediaType = lista.mediaType;
   } else {
     return NextResponse.json({ error: "Ruta de imagen inválida" }, { status: 500 });
   }

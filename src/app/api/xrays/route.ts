@@ -74,11 +74,11 @@ export async function GET(req: NextRequest) {
       NOT: {
         OR: [
           { category: "SCAN_STL" as any },
-          { name: { endsWith: ".stl" } },
-          { name: { endsWith: ".ply" } },
-          { name: { endsWith: ".obj" } },
-          { name: { endsWith: ".dcm" } },
-          { name: { endsWith: ".dicom" } },
+          { name: { endsWith: ".stl", mode: "insensitive" } },
+          { name: { endsWith: ".ply", mode: "insensitive" } },
+          { name: { endsWith: ".obj", mode: "insensitive" } },
+          { name: { endsWith: ".dcm", mode: "insensitive" } },
+          { name: { endsWith: ".dicom", mode: "insensitive" } },
         ],
       },
     },

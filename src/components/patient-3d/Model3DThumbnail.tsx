@@ -11,13 +11,13 @@
 
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
-import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
-import { PLYLoader } from "three/examples/jsm/loaders/PLYLoader.js";
-import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
-import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { Box, Loader2, Layers } from "lucide-react";
 import { useT } from "@/i18n/i18n-provider";
 import { fetchWithCache } from "@/lib/dicom-cache";
+import { parseMesh } from "@/lib/mesh-parse";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
+import { readWebGlbMeta, geometryFromGltfScene, webGlbRejection } from "@/lib/mesh-web-glb";
 import { getCachedThumb, putCachedThumb } from "@/lib/thumb-cache";
 import type { Model3DFormat } from "./Model3DViewer";
 
@@ -68,6 +68,26 @@ function disposeObject(obj: THREE.Object3D) {
   });
 }
 
+// GLB web (~1 MB, ya decimado): la miniatura sale de ahí cuando existe y el
+// visor lo aceptaría (misma regla, src/lib/mesh-web-glb.ts). null → original.
+async function loadWebGlbGeometry(webUrl: string, fmt: Model3DFormat): Promise<THREE.BufferGeometry | null> {
+  try {
+    const loader = new GLTFLoader();
+    loader.setMeshoptDecoder(MeshoptDecoder);
+    const gltf = await loader.loadAsync(webUrl);
+    const geo = geometryFromGltfScene(gltf.scene);
+    if (webGlbRejection(readWebGlbMeta(gltf.asset), fmt === "dicom" ? null : fmt, geo)) {
+      geo?.dispose();
+      return null;
+    }
+    return geo;
+  } catch {
+    return null;
+  }
+}
+
+class HeavyOriginal extends Error {}
+
 // Carga el modelo y le aplica el mismo material que el visor para coherencia.
 // La descarga se rutea por la cache IndexedDB (fetchWithCache por fileId) cuando
 // hay fileId, evitando re-descargar de Supabase; si no, cae a un fetch normal.
@@ -77,46 +97,24 @@ async function loadObject(
   url: string,
   fmt: Model3DFormat,
   fileId?: string,
+  webUrl?: string,
+  allowOriginal = true,
 ): Promise<THREE.Object3D> {
+  const fromGlb = webUrl ? await loadWebGlbGeometry(webUrl, fmt) : null;
+  if (fromGlb) return meshForThumb(fromGlb);
+  // Sin GLB utilizable, un original pesado solo se baja bajo demanda (hover/foco).
+  if (!allowOriginal) throw new HeavyOriginal();
   const blob = fileId ? await fetchWithCache(fileId, url) : await (await fetch(url)).blob();
   const buf = await blob.arrayBuffer();
 
-  if (fmt === "obj") {
-    const group = new OBJLoader().parse(new TextDecoder().decode(new Uint8Array(buf)));
-    group.traverse((child) => {
-      const mesh = child as THREE.Mesh;
-      if (mesh.isMesh) {
-        mesh.geometry?.computeVertexNormals?.();
-        mesh.material = new THREE.MeshPhongMaterial({
-          color: TOOTH_COLOR,
-          specular: 0x222222,
-          shininess: 70,
-          side: THREE.DoubleSide,
-        });
-      }
-    });
-    return group;
-  }
+  // Mismo parser que el visor (src/lib/mesh-parse.ts): formato por contenido,
+  // vértices soldados (STL/OBJ suaves), color por vértice del PLY ya lineal.
+  // Un archivo dañado lanza MeshFileError y la tarjeta cae a su icono.
+  return meshForThumb(parseMesh(buf, fmt === "dicom" ? null : fmt).geometry);
+}
 
-  let geo: THREE.BufferGeometry;
-  if (fmt === "ply") {
-    geo = new PLYLoader().parse(buf);
-    // PLY puede traer sus propias normales: solo recalculamos si faltan (no las
-    // forzamos para no estropear el sombreado que el archivo ya define).
-    if (!geo.hasAttribute("normal")) geo.computeVertexNormals();
-    // PLYLoader (r184) ya convierte los colores por vértice de sRGB a lineal al
-    // parsear; con el outputColorSpace sRGB por defecto se ven correctos. No
-    // reconvertir aquí: duplicaría la corrección y oscurecería.
-  } else {
-    // STL llega NO indexado con normales por cara → aspecto facetado. Para un
-    // sombreado suave: borramos la normal por cara (si no, mergeVertices no
-    // fusionaría posiciones coincidentes con normales distintas), fusionamos
-    // vértices duplicados y recalculamos normales suaves.
-    geo = new STLLoader().parse(buf);
-    geo.deleteAttribute("normal");
-    geo = mergeVertices(geo);
-    geo.computeVertexNormals();
-  }
+function meshForThumb(geo: THREE.BufferGeometry): THREE.Mesh {
+  if (!geo.hasAttribute("normal")) geo.computeVertexNormals();
   const hasColor = geo.hasAttribute("color");
   const material = new THREE.MeshPhongMaterial({
     color: hasColor ? 0xffffff : TOOTH_COLOR,
@@ -142,6 +140,8 @@ async function renderToDataUrl(
   fmt: Model3DFormat,
   signal: AbortSignal,
   fileId?: string,
+  webUrl?: string,
+  allowOriginal = true,
 ): Promise<string> {
   // Cache-hit: salta por completo el semáforo y el contexto WebGL.
   if (fileId) {
@@ -164,7 +164,7 @@ async function renderToDataUrl(
   try {
     const work = (async (): Promise<string> => {
       if (signal.aborted) throw new Error("aborted");
-      const obj = await loadObject(url, fmt, fileId);
+      const obj = await loadObject(url, fmt, fileId, webUrl, allowOriginal);
       // Si ya venció el timeout (o se abortó), no crear el contexto WebGL.
       if (settled) throw new Error("timeout");
       if (signal.aborted) throw new Error("aborted");
@@ -243,10 +243,12 @@ interface Props {
   sizeBytes?: number | null;
   name: string;
   fileId?: string;
+  /** GLB web hermano: si existe, la miniatura sale de él (automática a cualquier tamaño). */
+  webUrl?: string;
   onOpen?: () => void;
 }
 
-export default function Model3DThumbnail({ url, format, sizeBytes, name, fileId, onOpen }: Props) {
+export default function Model3DThumbnail({ url, format, sizeBytes, name, fileId, webUrl, onOpen }: Props) {
   const t = useT();
   const fmt: Model3DFormat = format ?? "stl";
   const isDicom = fmt === "dicom"; // DICOM no se renderiza como malla: placeholder.
@@ -258,7 +260,9 @@ export default function Model3DThumbnail({ url, format, sizeBytes, name, fileId,
   const ref = useRef<HTMLButtonElement | null>(null);
   const startedKeyRef = useRef<string | null>(null); // último modelo/intento ya iniciado.
 
-  const auto = typeof sizeBytes === "number" && sizeBytes > 0 && sizeBytes <= AUTO_MAX_BYTES;
+  const smallOriginal = typeof sizeBytes === "number" && sizeBytes > 0 && sizeBytes <= AUTO_MAX_BYTES;
+  // Con GLB web la miniatura pesa ~1 MB aunque el original pese 100: automática.
+  const auto = smallOriginal || !!webUrl;
 
   // IntersectionObserver: marca la tarjeta como visible (con margen de prefetch).
   useEffect(() => {
@@ -297,7 +301,8 @@ export default function Model3DThumbnail({ url, format, sizeBytes, name, fileId,
     startedKeyRef.current = key;
     const controller = new AbortController();
     setPhase("loading");
-    renderToDataUrl(url, fmt, controller.signal, fileId)
+    // El original pesado solo se baja si el usuario lo pidió (hover/foco/reintento).
+    renderToDataUrl(url, fmt, controller.signal, fileId, webUrl, smallOriginal || requested || retry > 0)
       .then((dataUrl) => {
         if (!controller.signal.aborted) {
           setImg(dataUrl);
@@ -309,7 +314,7 @@ export default function Model3DThumbnail({ url, format, sizeBytes, name, fileId,
       });
     // El cleanup solo corre en desmontaje real o si cambia url/fmt/retry/fileId.
     return () => controller.abort();
-  }, [visible, auto, requested, url, fmt, isDicom, retry, fileId]);
+  }, [visible, auto, requested, url, fmt, isDicom, retry, fileId, webUrl, smallOriginal]);
 
   // Reintenta una sola vez un render fallido (al pasar/enfocar el ícono de error).
   const retryRender = () => {

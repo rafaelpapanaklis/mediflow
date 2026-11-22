@@ -95,8 +95,19 @@ async function passthrough(file: File): Promise<PreparedUpload> {
   return { blob: file, fileName: file.name, size: file.size };
 }
 
+// HEIC/HEIF (iPhone): solo Safari lo pinta en <img>, y el servidor no lo puede
+// convertir (sharp no trae HEVC). Si se subía tal cual, la foto quedaba en
+// blanco y sin miniatura para cualquiera que abriera el expediente en Chrome,
+// Edge o Firefox. Ahora: si este navegador lo decodifica (Safari), se convierte
+// SIEMPRE a JPEG aquí; si no, se rechaza con un mensaje que dice qué hacer.
+class HeicNoLegible extends Error {}
+function isHeic(file: File): boolean {
+  return /\.(heic|heif)$/i.test(file.name) || /^image\/hei[cf]/i.test(file.type);
+}
+
 async function prepareUpload(file: File): Promise<PreparedUpload> {
-  if (file.size <= CLIENT_COMPRESS_THRESHOLD) return passthrough(file);
+  const heic = isHeic(file);
+  if (!heic && file.size <= CLIENT_COMPRESS_THRESHOLD) return passthrough(file);
   try {
     const bitmap = await createImageBitmap(file, {
       imageOrientation: "from-image",
@@ -109,6 +120,7 @@ async function prepareUpload(file: File): Promise<PreparedUpload> {
     const ctx2d = canvas.getContext("2d");
     if (!ctx2d) {
       bitmap.close();
+      if (heic) throw new HeicNoLegible();
       return passthrough(file);
     }
     ctx2d.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
@@ -116,15 +128,18 @@ async function prepareUpload(file: File): Promise<PreparedUpload> {
     const blob = await new Promise<Blob | null>((resolve) =>
       canvas.toBlob(resolve, "image/jpeg", 0.85),
     );
-    if (!blob || blob.size >= file.size) return passthrough(file);
+    if (!blob && heic) throw new HeicNoLegible();
+    // Un HEIC se convierte aunque el JPEG pese más: lo que importa es que se vea.
+    if (!blob || (!heic && blob.size >= file.size)) return passthrough(file);
     return {
       blob,
       fileName: `${file.name.replace(/\.[^.]+$/, "")}.jpg`,
       size: blob.size,
     };
-  } catch {
-    // HEIC u otro formato que el browser no decodifica → se manda el
-    // original y el server intenta con sharp.
+  } catch (e) {
+    if (heic || e instanceof HeicNoLegible) throw new HeicNoLegible();
+    // Otro formato que el browser no decodifica → se manda el original y el
+    // servidor lo valida (validarArchivo).
     return passthrough(file);
   }
 }
@@ -277,6 +292,11 @@ export function PatientPhotosTab({ patientId, onCountChange }: PatientPhotosTabP
             okCount += 1;
           }
         } catch (e) {
+          if (e instanceof HeicNoLegible) {
+            errors.push(`${file.name}: ${t("patients.fotosTab.heicNoLegible")}`);
+            setUploading({ done: i + 1, total: files.length });
+            continue;
+          }
           errors.push(`${file.name}: ${e instanceof Error ? e.message : String(e)}`);
         }
         setUploading({ done: i + 1, total: files.length });
