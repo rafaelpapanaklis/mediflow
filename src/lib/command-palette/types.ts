@@ -21,6 +21,8 @@ export interface CommandItem {
   trailing?: ReactNode;
   sub?: string;
   icon?: LucideIcon;
+  /** ws1-t5: foto (URL firmada) que sustituye al icono, p. ej. la foto de perfil del paciente. Si falla, vuelve el icono. */
+  imagen?: string;
   shortcut?: string;
   tone?: "brand" | "success" | "warning" | "danger" | "info" | "neutral";
   run: (ctx: CommandContext) => void | Promise<void>;
@@ -48,6 +50,8 @@ export interface RemoteSearchResult {
     lastName: string;
     patientNumber: string | null;
     phone: string | null;
+    /** ws1-t5: foto de perfil firmada. Solo viene si el paciente tiene foto. */
+    fotoUrl?: string;
     /** Tiene o tuvo un caso de ortodoncia. Solo viene `true` si la sede tiene
      *  el módulo y quien busca tiene el permiso del módulo. */
     casoOrtodoncia?: boolean;

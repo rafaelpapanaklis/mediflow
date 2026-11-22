@@ -18,6 +18,7 @@ import {
 import { accesoOrtodonciaParaPaleta } from "@/lib/command-palette/ortodoncia";
 import { hasPermission } from "@/lib/auth/permissions";
 import { hasActiveOrthodonticsModule } from "@/lib/orthodontics/access";
+import { firmarFotosDePacientes } from "@/lib/patients/foto-perfil";
 import {
   COOKIE_VISTA_PREVIA_SIN_MODULO,
   moduloActivoALaVista,
@@ -151,7 +152,7 @@ export async function GET(req: NextRequest) {
           ...patientVis,
         ],
       },
-      select: { id: true, firstName: true, lastName: true, patientNumber: true, phone: true },
+      select: { id: true, clinicId: true, firstName: true, lastName: true, patientNumber: true, phone: true, photoUrl: true },
       take: 5,
       orderBy: { createdAt: "desc" },
     }),
@@ -214,13 +215,17 @@ export async function GET(req: NextRequest) {
     if (rankedInvoices.length === 5) break;
   }
 
+  // ws1-t5: foto de perfil firmada (≤ 5 pacientes, UNA llamada a Storage, solo paths de su clínica).
+  const fotos = await firmarFotosDePacientes(patients);
+
   return NextResponse.json({
-    patients: patients.map(p => ({
+    patients: patients.map((p, i) => ({
       id: p.id,
       firstName: p.firstName,
       lastName: p.lastName,
       patientNumber: p.patientNumber,
       phone: p.phone,
+      ...(fotos[i] ? { fotoUrl: fotos[i] } : {}),
       ...(conCaso.has(p.id) ? { casoOrtodoncia: true } : {}),
     })),
     appointments: appointments.map(a => ({

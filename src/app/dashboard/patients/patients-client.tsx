@@ -58,6 +58,7 @@ import styles from "./patients.module.css";
 // encendido para la clínica; apagado, ni una clase de más.
 import { CLASES_REDISENO } from "@/components/dashboard/pacientes-rediseno/raiz";
 import { mensajeDeError } from "@/lib/errores/mensaje-de-error";
+import { FotoSobreIniciales } from "@/components/dashboard/paciente-foto/foto-sobre-iniciales";
 
 /* ─── Types ─── */
 
@@ -89,6 +90,8 @@ interface PatientRow {
    */
   originClinicName?: string | null;
   createdAt: string;
+  /** ws1-t5: foto de perfil firmada por /api/patients?v=2 (solo las filas de la página). null = iniciales. */
+  fotoUrl?: string | null;
 }
 
 /**
@@ -1339,6 +1342,7 @@ function PatientRowComp({
           <div className={styles.patientCell}>
             <span className={`${styles.avatar} ${AVATAR_TINTS[idx % AVATAR_TINTS.length]}`}>
               {initials(p)}
+              <FotoSobreIniciales src={p.fotoUrl} alt="" />
               {p.isVip && <span className={styles.vipBadge}><Star size={8} strokeWidth={1.75} fill="currentColor" /></span>}
             </span>
             <span className={styles.patientInfo}>
@@ -1533,6 +1537,7 @@ function PatientsGrid({
             <div className={styles.gridTop}>
               <span className={`${styles.avatar} ${styles.avatarLg} ${AVATAR_TINTS[idx % AVATAR_TINTS.length]}`}>
                 {initials(p)}
+                <FotoSobreIniciales src={p.fotoUrl} alt="" />
                 {p.isVip && <span className={styles.vipBadge}><Star size={9} strokeWidth={1.75} fill="currentColor" /></span>}
               </span>
               <div style={{ flex: 1, minWidth: 0 }}>

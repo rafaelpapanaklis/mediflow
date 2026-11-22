@@ -27,6 +27,7 @@ import {
 import { findPatientIdsBySearch } from "@/lib/patients/patient-search";
 import { splitPatientDuplicates, validatePatientCreateBody } from "@/lib/patients/patient-create-core";
 import { ESTADOS_DE_VISITA, ultimaVisita } from "@/lib/patients/ultima-visita";
+import { firmarFotosDePacientes } from "@/lib/patients/foto-perfil";
 
 export const dynamic = "force-dynamic";
 
@@ -557,13 +558,25 @@ async function v2Handler(
   const totalPages = Math.max(1, Math.ceil(total / limit));
   const hasMore = page < totalPages;
 
+  // ws1-t5: foto de perfil firmada SOLO para la página que se manda (≤ limit filas), en UNA llamada
+  // a Storage. La clínica que se comprueba es la de la fila (un prestado guarda su foto en su sede).
+  const filaCruda = new Map(rawPatients.map((p) => [p.id, p]));
+  const fotos = await firmarFotosDePacientes(
+    pageSlice.map((p) => ({
+      id: p.id,
+      clinicId: filaCruda.get(p.id)?.clinicId ?? "",
+      photoUrl: filaCruda.get(p.id)?.photoUrl ?? null,
+    })),
+  );
+  const paginaConFoto = pageSlice.map((p, i) => ({ ...p, fotoUrl: fotos[i] }));
+
   return NextResponse.json({
     // P1-N1, defensa en profundidad. HOY es no-op: `enriched` se arma campo por
     // campo, sin `...p`, así que nunca llevó `portalToken`. Se deja porque esa
     // proyección es exactamente el tipo de código que alguien "simplifica" a un
     // `...p` un martes, y ahí el token se iría al navegador multiplicado por las
     // 50 filas de la página. El que SÍ filtraba es el handler legacy de abajo.
-    patients: stripPatientSecrets(pageSlice),
+    patients: stripPatientSecrets(paginaConFoto),
     total,
     page,
     pageSize: limit,

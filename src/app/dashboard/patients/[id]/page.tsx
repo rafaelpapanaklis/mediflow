@@ -8,6 +8,7 @@ import { getPatientVisibility, clinicScopeFilter, sharedRecordScope, ownPrivateR
 import { getPatientCreditBalance } from "@/lib/patient-credit";
 import { patientVisibilityAnd } from "@/lib/patient-visibility";
 import { stripPatientSecrets } from "@/lib/patient-secrets";
+import { firmarFotoDelPaciente } from "@/lib/patients/foto-perfil";
 import { notFound } from "next/navigation";
 import { cookies, headers } from "next/headers";
 import { logRead } from "@/lib/audit";
@@ -599,6 +600,8 @@ export default async function PatientDetailPage(
     ...stripPatientSecrets(patient),
     records:  canViewRecords ? patient.records  : [],
     invoices: canViewBilling ? patient.invoices : [],
+    // ws1-t5: foto de perfil firmada (TTL corto) y solo si el path es de la carpeta de SU clínica.
+    fotoUrl: await firmarFotoDelPaciente(patient),
   };
 
   const serializedRecords = (canViewRecords ? patient.records : []).map(r => ({

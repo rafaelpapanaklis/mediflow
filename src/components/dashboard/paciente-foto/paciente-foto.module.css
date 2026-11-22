@@ -1,0 +1,300 @@
+/* ═══════════════════════════════════════════════════════════════════
+   Foto de perfil del paciente (ws1-t5).
+
+   La foto se pinta ENCIMA de las iniciales (que quedan debajo): si la URL
+   firmada caduca o falla, la imagen se quita y vuelven a verse las
+   iniciales, sin hueco. El avatar que la contiene pone `position: relative`.
+
+   La ventana vive en un portal (fuera de la ficha), así que monta ella misma
+   las clases del rediseño (`CLASES_REDISENO`) y lee los tokens `--pr-*`
+   con su versión oscura. Aquí no hay hex.
+   ═══════════════════════════════════════════════════════════════════ */
+
+.conFoto { position: relative; }
+
+.foto {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+  display: block;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* ── Avatar como botón (cabecera de la ficha, quien puede editar) ── */
+.avatarBoton {
+  position: relative;
+  display: inline-flex;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: none;
+  border-radius: inherit;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+}
+.avatarBoton:focus-visible {
+  outline: 2px solid var(--pr-activo, var(--brand));
+  outline-offset: 3px;
+}
+.avatarBoton .camaraChip {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: var(--pr-tarjeta, var(--bg-card));
+  color: var(--pr-activo, var(--brand));
+  border: 1px solid var(--pr-borde, var(--border-soft));
+  box-shadow: var(--pr-sombra-2, 0 2px 8px rgba(0, 0, 0, 0.12));
+  transition: transform 0.12s ease;
+}
+.avatarBoton:hover .camaraChip { transform: scale(1.08); }
+
+/* ── Ventana ── */
+.capa {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: rgba(13, 10, 23, 0.55);
+  backdrop-filter: blur(2px);
+}
+
+.ventana {
+  position: fixed;
+  z-index: 201;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(440px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  background: var(--pr-tarjeta);
+  color: var(--pr-texto);
+  border: 1px solid var(--pr-borde);
+  border-radius: var(--pr-radio);
+  box-shadow: var(--pr-sombra-2);
+  padding: 20px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.ventana:focus { outline: none; }
+
+.cabeza {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.titulo { font-size: 16px; font-weight: 700; margin: 0; color: var(--pr-texto); }
+.descripcion { margin: 2px 0 0; color: var(--pr-texto-3); font-size: 12.5px; }
+
+.cerrar {
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--pr-radio-s);
+  background: transparent;
+  color: var(--pr-texto-3);
+  cursor: pointer;
+}
+.cerrar:hover { background: var(--pr-hover); color: var(--pr-texto); }
+.cerrar:focus-visible { box-shadow: var(--pr-foco); outline: none; }
+
+/* Vista de la foto actual (paso «elegir») */
+.actual {
+  display: grid;
+  place-items: center;
+  margin: 4px 0 16px;
+}
+.actualAvatar {
+  position: relative;
+  width: 132px;
+  height: 132px;
+  border-radius: 999px;
+  background: var(--pr-activo-suave);
+  color: var(--pr-activo);
+  display: grid;
+  place-items: center;
+  font-size: 40px;
+  font-weight: 700;
+  letter-spacing: -0.5px;
+  overflow: hidden;
+}
+
+/* Marco del recorte y de la cámara: cuadrado que se adapta a 390 px */
+.marco {
+  position: relative;
+  width: min(300px, calc(100vw - 72px));
+  aspect-ratio: 1 / 1;
+  margin: 0 auto;
+  border-radius: var(--pr-radio-s);
+  overflow: hidden;
+  background: var(--pr-texto);
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+.marco:active { cursor: grabbing; }
+.marco:focus-visible { box-shadow: var(--pr-foco); outline: none; }
+
+.marcoImagen {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  max-width: none;
+  max-height: none;
+  transform-origin: center center;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* Guía redonda: oscurece las esquinas para enseñar cómo se verá en redondo,
+   sin dejar de ver el cuadrado completo que se guarda. */
+.guia {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background: radial-gradient(circle closest-side at center, transparent calc(100% - 1px), rgba(13, 10, 23, 0.45) 100%);
+}
+.guia::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+}
+
+.video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: var(--pr-texto);
+}
+
+.estadoCamara {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--pr-tarjeta);
+  font-size: 12.5px;
+  padding: 16px;
+  text-align: center;
+}
+
+.zoomFila {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px auto 4px;
+  width: min(300px, calc(100vw - 72px));
+}
+.zoomFila input[type="range"] {
+  flex: 1;
+  accent-color: var(--pr-activo);
+  min-width: 0;
+  height: 36px;
+}
+.zoomBoton {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: var(--pr-radio-s);
+  border: 1px solid var(--pr-borde);
+  background: var(--pr-tarjeta);
+  color: var(--pr-texto-2);
+  cursor: pointer;
+}
+.zoomBoton:hover { background: var(--pr-hover); }
+.zoomBoton:focus-visible { box-shadow: var(--pr-foco); outline: none; }
+
+.ayuda {
+  text-align: center;
+  color: var(--pr-texto-3);
+  font-size: 12px;
+  margin: 6px 0 0;
+}
+
+.aviso {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border-radius: var(--pr-radio-s);
+  background: var(--pr-alerta-suave);
+  color: var(--pr-alerta);
+  font-size: 12.5px;
+}
+.avisoPeligro {
+  background: var(--pr-peligro-suave);
+  color: var(--pr-peligro);
+}
+
+/* Botones */
+.acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+.accionesColumna { flex-direction: column; }
+.accionesColumna .boton { width: 100%; }
+
+.boton {
+  flex: 1 1 auto;
+  min-height: 38px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: var(--pr-radio-s);
+  border: 1px solid var(--pr-borde);
+  background: var(--pr-tarjeta);
+  color: var(--pr-texto);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.boton:hover:not(:disabled) { background: var(--pr-hover); }
+.boton:focus-visible { box-shadow: var(--pr-foco); outline: none; }
+.boton:disabled { opacity: 0.55; cursor: default; }
+
+.botonPrincipal {
+  background: var(--pr-activo);
+  border-color: var(--pr-activo);
+  color: var(--pr-activo-texto);
+}
+.botonPrincipal:hover:not(:disabled) { background: var(--pr-activo); filter: brightness(1.08); }
+
+.botonPeligro { color: var(--pr-peligro); }
+.botonPeligro:hover:not(:disabled) { background: var(--pr-peligro-suave); }
+
+.oculto {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.girando { animation: girar 0.9s linear infinite; }
+@keyframes girar { to { transform: rotate(360deg); } }

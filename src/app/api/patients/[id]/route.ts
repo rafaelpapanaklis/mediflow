@@ -23,6 +23,7 @@ import { APPT_AUTO_TYPE } from "@/lib/reminders/config";
 import { WA_REMINDER_PENDING_STATUSES } from "@/lib/whatsapp/reminder-status";
 import { linkOrphanThreadsToPatient } from "@/lib/whatsapp/inbox-log";
 import { marcarPendienteEnTx } from "@/lib/anticipos/cita-cancelada.server";
+import { firmarFotoDelPaciente } from "@/lib/patients/foto-perfil";
 
 export async function GET(req: NextRequest, props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
@@ -89,12 +90,15 @@ export async function GET(req: NextRequest, props: { params: Promise<{ id: strin
   // Lo mismo con las facturas y sus pagos (nº12) y con las citas (H6): sin su permiso no viajan.
   const invoices = verCobros ? patient.invoices : [];
   const appointments = verAgenda ? patient.appointments : [];
+  // ws1-t5: la foto de perfil, firmada y solo si el path es de la carpeta de SU clínica.
+  const fotoUrl = await firmarFotoDelPaciente(patient);
 
   return NextResponse.json({
     ...stripPatientSecrets(patient),
     records,
     invoices,
     appointments,
+    fotoUrl,
     originClinicName:
       patient.clinicId === ctx.clinicId
         ? null

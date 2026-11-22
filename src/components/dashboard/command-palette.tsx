@@ -223,6 +223,7 @@ export function CommandPalette({ open, onOpenChange, apariencia }: CommandPalett
           label: name || (p.patientNumber ?? "—"),
           sub: sub || undefined,
           icon: UserIcon,
+          imagen: p.fotoUrl || undefined,
           run: (c) => c.push(`/dashboard/patients/${p.id}`),
         });
         // Paciente con caso de ortodoncia: debajo de su ficha, su caso.
@@ -626,6 +627,9 @@ function CommandRow({
 }) {
   const Icon = item.icon;
   const vestir = vestidor(apariencia);
+  // ws1-t5: la foto del paciente en lugar del icono; si la URL firmada falla, vuelve el icono.
+  const [imagenFallida, setImagenFallida] = useState<string | null>(null);
+  const imagen = item.imagen && imagenFallida !== item.imagen ? item.imagen : null;
   return (
     <div
       id={`cmd-item-${idx}`}
@@ -645,7 +649,21 @@ function CommandRow({
         transition: "background 0.08s",
       }, c.opcion)}
     >
-      {Icon && (
+      {imagen ? (
+        // eslint-disable-next-line @next/next/no-img-element -- URL firmada de Storage, de vida corta
+        <img
+          src={imagen}
+          alt=""
+          width={22}
+          height={22}
+          loading="lazy"
+          decoding="async"
+          draggable={false}
+          onError={() => setImagenFallida(imagen)}
+          style={{ width: 22, height: 22, borderRadius: 999, objectFit: "cover", flexShrink: 0, margin: "-3px" }}
+          data-foto-paciente
+        />
+      ) : Icon && (
         <Icon
           size={16}
           {...vestir({ color: isActive ? "var(--brand)" : "var(--text-3)", flexShrink: 0 }, c.opcionIcono)}

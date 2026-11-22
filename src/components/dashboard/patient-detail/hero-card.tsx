@@ -2,6 +2,7 @@
 
 import { alergiasReales } from "@/lib/alergias-reales";
 import { useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import * as Popover from "@radix-ui/react-popover";
 import {
@@ -29,6 +30,7 @@ import {
   Baby,
   Download,
   Loader2,
+  Camera,
 } from "lucide-react";
 import { formatCurrency } from "@/lib/utils";
 import { ageFromDob } from "@/lib/format";
@@ -41,7 +43,15 @@ import { construirAlertas, hayRiesgo } from "@/components/dashboard/pacientes-re
 import { fechaCorta } from "@/components/dashboard/pacientes-rediseno/fechas";
 import { ROPA_MENU_FICHA } from "@/components/dashboard/portales-rediseno/ropa";
 import { useT } from "@/i18n/i18n-provider";
+import { CLASE_CON_FOTO, FotoSobreIniciales } from "@/components/dashboard/paciente-foto/foto-sobre-iniciales";
+import fotoStyles from "@/components/dashboard/paciente-foto/paciente-foto.module.css";
 import styles from "./patient-detail.module.css";
+
+// ws1-t5: la ventana de la foto (cámara, recorte) se descarga solo cuando alguien toca el avatar.
+const EditorFotoPaciente = dynamic(
+  () => import("@/components/dashboard/paciente-foto/editor-foto-paciente").then((m) => m.EditorFotoPaciente),
+  { ssr: false },
+);
 
 export interface HeroCardProps {
   patient: {
@@ -161,6 +171,11 @@ export interface HeroCardProps {
     denticion: string;
     cambra: string | null;
   } | null;
+  /** ws1-t5: URL firmada de la foto de perfil; null/ausente = se ven las iniciales. */
+  fotoUrl?: string | null;
+  /** ws1-t5: quien puede editar al paciente (y es de esta sede) pone, cambia o quita la foto. */
+  puedeCambiarFoto?: boolean;
+  onFotoCambiada?: (fotoUrl: string | null) => void;
 }
 
 /**
@@ -216,6 +231,9 @@ export function HeroCard({
   originClinicName = null,
   rediseno = false,
   pediatria = null,
+  fotoUrl = null,
+  puedeCambiarFoto = false,
+  onFotoCambiada,
 }: HeroCardProps) {
   const t = useT();
   const textosSalud = useTextosSaludCapturada();
@@ -223,6 +241,7 @@ export function HeroCard({
   const salud = estadoSalud(questionnaireStatus);
   const router = useRouter();
   const [moreOpen, setMoreOpen] = useState(false);
+  const [editorFoto, setEditorFoto] = useState(false);
   const age = ageFromDob(patient.dob);
   const fullName = `${patient.firstName} ${patient.lastName}`.trim();
   const initials = patientInitials(patient.firstName, patient.lastName);
@@ -544,9 +563,46 @@ export function HeroCard({
       aria-label={t("patients.heroCard.summaryAria")}
     >
       <div className={styles.heroMain}>
-        <div className={styles.heroAvatarRing} aria-hidden>
-          <div className={styles.heroAvatar}>{initials}</div>
-        </div>
+        {/* ws1-t5: la foto de perfil va ENCIMA de las iniciales (si falla, vuelven a verse). Quien puede
+            editar al paciente la pone o la cambia tocando el avatar. */}
+        {puedeCambiarFoto ? (
+          <div className={styles.heroAvatarRing}>
+            <button
+              type="button"
+              className={fotoStyles.avatarBoton}
+              onClick={() => setEditorFoto(true)}
+              aria-label={t("patients.foto.cambiarDe", { name: fullName })}
+              title={t("patients.foto.cambiarDe", { name: fullName })}
+              data-foto-avatar
+            >
+              <div className={`${styles.heroAvatar} ${CLASE_CON_FOTO}`}>
+                {initials}
+                <FotoSobreIniciales src={fotoUrl} alt="" />
+              </div>
+              <span className={fotoStyles.camaraChip} aria-hidden>
+                <Camera size={13} strokeWidth={2} />
+              </span>
+            </button>
+          </div>
+        ) : (
+          <div className={styles.heroAvatarRing} aria-hidden>
+            <div className={`${styles.heroAvatar} ${CLASE_CON_FOTO}`}>
+              {initials}
+              <FotoSobreIniciales src={fotoUrl} alt="" />
+            </div>
+          </div>
+        )}
+        {puedeCambiarFoto && editorFoto && (
+          <EditorFotoPaciente
+            abierto={editorFoto}
+            onCerrar={() => setEditorFoto(false)}
+            patientId={patient.id}
+            nombre={fullName}
+            iniciales={initials}
+            fotoUrl={fotoUrl}
+            onCambiada={(u) => onFotoCambiada?.(u)}
+          />
+        )}
 
         <div className={styles.heroInfo}>
           <h1 className={styles.heroName}>{fullName}</h1>
