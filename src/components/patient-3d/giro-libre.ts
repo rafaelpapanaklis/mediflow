@@ -1,33 +1,38 @@
 /**
- * Cámara «tipo tocadiscos sin topes» para los visores de mallas (escaneos
- * intraorales): Model3DViewer (dental e Instituto) y STLViewer3D de ortodoncia.
+ * Cámara de los visores de mallas (escaneos intraorales): Model3DViewer (dental
+ * e Instituto) y STLViewer3D de ortodoncia.
  *
  * Historia:
  *  · OrbitControls topaba el ángulo polar: una arcada superior no se podía
  *    voltear (Rafael, 22-nov-2026, escaneo de Ma. Teresa).
- *  · TrackballControls (d13c9d0d5) giraba libre, pero «rodaba»: arrastrar en
- *    círculos ladeaba el modelo y costaba enderezarlo; la inercia lo seguía
- *    girando al soltar.
- *  · Ahora, como los visores de escáner intraoral:
- *      - arrastre horizontal → gira alrededor del eje vertical DEL MODELO (+Y,
- *        el «arriba» de la vista Frontal), con el sentido corregido si la
- *        arcada está volteada;
- *      - arrastre vertical → gira alrededor del eje horizontal de la PANTALLA,
- *        sin tope: pasa por encima y por debajo y voltea la arcada;
- *      - ningún arrastre ladea (roll): el vector «derecha» de la cámara sigue
- *        perpendicular al eje del modelo. Ladear solo con los botones ⟲ ⟳;
+ *  · TrackballControls (d13c9d0d5) giraba libre, pero con inercia y un pan
+ *    que movía el centro de giro.
+ *  · «Tocadiscos» (4f87c77b9): el arrastre horizontal giraba alrededor del eje
+ *    vertical DEL MODELO. Visto en Oclusal ese eje apunta a la cámara y el
+ *    modelo daba vueltas sobre sí mismo en lugar de voltearse: no se veían los
+ *    molares de lado (Rafael, 22-nov-2026).
+ *  · Ahora, giro incremental en EJES DE PANTALLA, el modelo sigue al dedo o al
+ *    ratón respecto de lo que se ve en ese momento:
+ *      - arrastrar a la izquierda/derecha → voltea alrededor del eje vertical de
+ *        la PANTALLA (el «arriba» de la cámara), por el centro del modelo;
+ *      - arrastrar arriba/abajo → alrededor del eje horizontal de la PANTALLA;
+ *      - un arrastre en diagonal es UN giro alrededor del eje de pantalla
+ *        perpendicular al trazo; sin topes, en cualquier orientación;
+ *      - el ladeo solo se acumula con trazos curvos; se corrige con
+ *        «Enderezar», con ⟲ ⟳ o girando dos dedos;
  *      - siempre alrededor del centro de la caja del modelo. El pan es un
  *        desplazamiento de la IMAGEN (setViewOffset), así que no mueve el
  *        centro de giro y sigue al cursor 1:1;
  *      - sensibilidad fija por píxel (ratón y dedo igual) y SIN inercia.
+ *    Auto-rotar sí gira alrededor del eje del modelo (como un expositor).
  *
  * El estado de la cámara es solo camera.position, camera.up, `centro` y `pan`.
  * Toda operación re-ortonormaliza «arriba» contra la dirección de mirada, así
  * que no hay polos ni posiciones degeneradas.
  *
- * Sin React. La parte pura (ControlesTocadiscos) se prueba en node con three
- * real (test:visor-3d); crearGiroLibre añade punteros, rueda y el bucle de
- * render bajo demanda.
+ * Sin React. La parte pura (ControlesGiro) se prueba en node con three real
+ * (test:visor-3d); crearGiroLibre añade punteros, rueda, gestos de Safari y el
+ * bucle de render bajo demanda.
  */
 import * as THREE from "three";
 
@@ -41,12 +46,14 @@ export const VEL_CONTINUA_RAD_S = THREE.MathUtils.degToRad(90);
 export const AUTO_ROTAR_RAD_S = ((2 * Math.PI) / 60) * 1.2;
 /** Cada clic de + / − acerca o aleja este factor. */
 export const PASO_ZOOM = 1.25;
-/** Eje vertical del modelo (el «arriba» de la vista Frontal). */
+/** Eje vertical del modelo (el «arriba» de la vista Frontal). Solo Auto-rotar y Enderezar lo usan. */
 export const EJE_MODELO: Readonly<THREE.Vector3> = new THREE.Vector3(0, 1, 0);
 
 const CLIC_PX = 6;
 const DOBLE_CLIC_MS = 350;
 const DOBLE_CLIC_PX = 16;
+/** Dos dedos: el giro entre ellos ladea solo tras pasar este umbral (un pellizco o pan no ladea). */
+const UMBRAL_LADEO_DEDOS_RAD = THREE.MathUtils.degToRad(12);
 
 export type VistaRapida = "front" | "occlusal" | "lateral";
 export type TipoGiro = "h" | "v" | "roll" | "zoom";
@@ -99,10 +106,10 @@ export function ladeoDe(camera: THREE.Camera, centro: THREE.Vector3 = new THREE.
 const _q = new THREE.Quaternion();
 
 /**
- * Cámara tocadiscos, sin DOM. Cada operación deja la cámara mirando a `centro`
+ * Cámara en ejes de pantalla, sin DOM. Cada operación deja la cámara mirando a `centro`
  * y llama `alCambiar` (el visor pide un frame).
  */
-export class ControlesTocadiscos {
+export class ControlesGiro {
   readonly camera: THREE.PerspectiveCamera;
   readonly centro = new THREE.Vector3();
   readonly pan = new THREE.Vector2();
@@ -141,14 +148,14 @@ export class ControlesTocadiscos {
     this.aplicar(this.ojo().applyQuaternion(_q), this.camera.up.clone().applyQuaternion(_q));
   }
 
-  /** +1 si el modelo está derecho, −1 si está volteado (se fija al empezar cada arrastre). */
-  signoArriba(): 1 | -1 {
-    return this.camera.up.dot(EJE_MODELO) < 0 ? -1 : 1;
+  /** Eje vertical de la PANTALLA (el «arriba» de la cámara) en el mundo. */
+  private ejeVerticalPantalla(): THREE.Vector3 {
+    return this.camera.up.clone().normalize();
   }
 
-  /** rad > 0: el modelo gira hacia la derecha (como arrastrar a la derecha). Eje: el del modelo. */
-  girarHorizontal(rad: number, signo: 1 | -1 = this.signoArriba()): void {
-    this.rotar(EJE_MODELO as THREE.Vector3, -rad * signo);
+  /** rad > 0: el modelo se voltea hacia la derecha (como arrastrar a la derecha). Eje: vertical de la pantalla. */
+  girarHorizontal(rad: number): void {
+    this.rotar(this.ejeVerticalPantalla(), -rad);
   }
 
   /** rad > 0: el frente del modelo sube (como arrastrar hacia arriba). Eje: horizontal de la pantalla. */
@@ -156,18 +163,34 @@ export class ControlesTocadiscos {
     this.rotar(derechaDe(this.camera, this.centro), rad);
   }
 
-  /** rad > 0: el modelo se ladea en sentido horario en la pantalla. Único modo de cambiar el ladeo. */
+  /** Auto-rotar: rad > 0 gira el modelo alrededor de SU eje vertical, como un expositor. */
+  girarSobreEje(rad: number): void {
+    const signo = this.camera.up.dot(EJE_MODELO) < 0 ? -1 : 1;
+    this.rotar(EJE_MODELO as THREE.Vector3, -rad * signo);
+  }
+
+  /** rad > 0: el modelo se ladea en sentido horario en la pantalla. */
   ladear(rad: number): void {
     const z = this.ojo().normalize();
     _q.setFromAxisAngle(z, rad);
     this.aplicar(this.ojo(), this.camera.up.clone().applyQuaternion(_q));
   }
 
-  /** Arrastre de (dx, dy) píxeles: mismo arrastre = mismo ángulo, a cualquier zoom. */
-  arrastrarPx(dx: number, dy: number, signo: 1 | -1 = this.signoArriba()): void {
-    if (this.noRotate) return;
-    if (dx) this.girarHorizontal(dx * ROT_RAD_POR_PX, signo);
-    if (dy) this.girarVertical(-dy * ROT_RAD_POR_PX);
+  /**
+   * Arrastre de (dx, dy) píxeles (y hacia abajo, como en pantalla): el modelo
+   * sigue al puntero. Un solo giro alrededor del eje de pantalla perpendicular
+   * al trazo, de |trazo|·ROT_RAD_POR_PX: mismo arrastre = mismo ángulo, a
+   * cualquier zoom y en cualquier orientación.
+   */
+  arrastrarPx(dx: number, dy: number): void {
+    if (this.noRotate || (!dx && !dy)) return;
+    // Giro del MODELO: ω = (dy·derecha + dx·arriba)·K. La cámara gira al revés.
+    const w = derechaDe(this.camera, this.centro)
+      .multiplyScalar(dy)
+      .addScaledVector(this.ejeVerticalPantalla(), dx);
+    const largo = w.length();
+    if (largo < 1e-12) return;
+    this.rotar(w.divideScalar(largo), -Math.hypot(dx, dy) * ROT_RAD_POR_PX);
   }
 
   /** «Arriba» del modelo hacia arriba en pantalla, sin cambiar desde dónde se mira. */
@@ -267,7 +290,7 @@ export class ControlesTocadiscos {
 }
 
 export interface GiroLibre {
-  controles: ControlesTocadiscos;
+  controles: ControlesGiro;
   /** Pide un frame (escena cambiada fuera de la cámara) y arranca el bucle si estaba parado. */
   pedirFrame: () => void;
   /** Vuelve a medir el lienzo (tras un resize). */
@@ -282,7 +305,7 @@ export interface GiroLibre {
  * Punteros (ratón y táctil), rueda y bucle de render bajo demanda sobre `lienzo`.
  *  · botón izquierdo o un dedo: gira (nada si noRotate: Medir);
  *  · botón derecho, central o izquierdo con Mayús/Ctrl/⌘: pan;
- *  · dos dedos: pellizco (zoom) + pan con el punto medio;
+ *  · dos dedos: pellizco (zoom) + pan con el punto medio; girarlos > 12° ladea;
  *  · rueda: zoom; doble clic o doble toque sin arrastre: opts.alDobleClic.
  * No escucha el teclado: las teclas las maneja el visor solo con el foco en él.
  */
@@ -306,7 +329,7 @@ export function crearGiroLibre(
     const dt = Math.min(Math.max((ahora - ultimo) / 1000, 0), 0.1);
     ultimo = ahora;
     if (continuo) controles.continuo(continuo.tipo, continuo.signo, dt);
-    if (opts.autoRotar?.()) controles.girarHorizontal(AUTO_ROTAR_RAD_S * dt);
+    if (opts.autoRotar?.()) controles.girarSobreEje(AUTO_ROTAR_RAD_S * dt);
     if (pendiente) {
       pendiente = false;
       opts.dibujar();
@@ -321,26 +344,31 @@ export function crearGiroLibre(
       raf = requestAnimationFrame(bucle);
     }
   };
-  const controles = new ControlesTocadiscos(camera, pedirFrame);
+  const controles = new ControlesGiro(camera, pedirFrame);
   const medir = () => controles.medir(lienzo.clientWidth, lienzo.clientHeight);
   medir();
 
   // ---- Punteros ----
   const punteros = new Map<number, { x: number; y: number }>();
   let modo: "nada" | "girar" | "mover" | "dedos" = "nada";
-  let signo: 1 | -1 = 1;
   let previo = { x: 0, y: 0 };
   let bajada = { x: 0, y: 0, movido: false };
-  let dedos = { dist: 0, mx: 0, my: 0 };
+  let dedos = { dist: 0, mx: 0, my: 0, ang: 0 };
+  /** Giro acumulado de los dos dedos en este gesto; ladea solo al pasar el umbral. */
+  let ladeoDedos = { acum: 0, activo: false };
   let ultimoClic = { x: 0, y: 0, t: -Infinity };
 
   const medirDedos = () => {
     const [a, b] = [...punteros.values()];
-    return { dist: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+    return {
+      dist: Math.hypot(a.x - b.x, a.y - b.y),
+      mx: (a.x + b.x) / 2,
+      my: (a.y + b.y) / 2,
+      ang: Math.atan2(b.y - a.y, b.x - a.x),
+    };
   };
   const empezarUno = (x: number, y: number, deGiro: boolean) => {
     modo = deGiro ? (controles.noRotate ? "nada" : "girar") : "mover";
-    signo = controles.signoArriba();
     previo = { x, y };
   };
 
@@ -360,6 +388,7 @@ export function crearGiroLibre(
       modo = "dedos";
       bajada.movido = true; // un pellizco nunca es doble toque.
       dedos = medirDedos();
+      ladeoDedos = { acum: 0, activo: false };
     }
   };
   const alMover = (e: PointerEvent) => {
@@ -371,6 +400,15 @@ export function crearGiroLibre(
       const n = medirDedos();
       if (n.dist > 0 && dedos.dist > 0) controles.zoom(dedos.dist / n.dist);
       controles.moverPx(n.mx - dedos.mx, n.my - dedos.my);
+      // Girar los dos dedos = ladear (en pantalla y hacia abajo, atan2 crece en sentido horario).
+      let da = n.ang - dedos.ang;
+      if (da > Math.PI) da -= 2 * Math.PI;
+      else if (da < -Math.PI) da += 2 * Math.PI;
+      if (ladeoDedos.activo) controles.ladear(da);
+      else if (Math.abs((ladeoDedos.acum += da)) > UMBRAL_LADEO_DEDOS_RAD) {
+        ladeoDedos.activo = true;
+        controles.ladear(ladeoDedos.acum);
+      }
       dedos = n;
       return;
     }
@@ -379,7 +417,7 @@ export function crearGiroLibre(
     const dx = e.clientX - previo.x;
     const dy = e.clientY - previo.y;
     previo = { x: e.clientX, y: e.clientY };
-    if (modo === "girar") controles.arrastrarPx(dx, dy, signo);
+    if (modo === "girar") controles.arrastrarPx(dx, dy);
     else if (modo === "mover") controles.moverPx(dx, dy);
   };
   const alSoltar = (e: PointerEvent, cancelado = false) => {
@@ -416,6 +454,14 @@ export function crearGiroLibre(
     controles.zoom(Math.exp(THREE.MathUtils.clamp(px, -200, 200) * 0.0015));
   };
   const alMenu = (e: Event) => e.preventDefault();
+  // Safari (iPad/iPhone): sus gestos propios (gesturestart/change/end) y el
+  // touchmove harían zoom o scroll de la PÁGINA mientras se toca el lienzo.
+  // touch-action: none ya lo pide; esto lo asegura en WebKit. No se cancela
+  // touchstart para no perder el clic de Marcar/Medir.
+  const bloquear = (e: Event) => {
+    if (e.cancelable) e.preventDefault();
+  };
+  const GESTOS = ["gesturestart", "gesturechange", "gestureend", "touchmove"] as const;
 
   lienzo.style.touchAction = "none";
   lienzo.addEventListener("pointerdown", alBajar);
@@ -424,6 +470,7 @@ export function crearGiroLibre(
   lienzo.addEventListener("pointercancel", alCancelar);
   lienzo.addEventListener("wheel", alRueda, { passive: false });
   lienzo.addEventListener("contextmenu", alMenu);
+  for (const g of GESTOS) lienzo.addEventListener(g, bloquear, { passive: false });
 
   return {
     controles,
@@ -447,6 +494,7 @@ export function crearGiroLibre(
       lienzo.removeEventListener("pointercancel", alCancelar);
       lienzo.removeEventListener("wheel", alRueda);
       lienzo.removeEventListener("contextmenu", alMenu);
+      for (const g of GESTOS) lienzo.removeEventListener(g, bloquear);
       lienzo.style.touchAction = "";
     },
   };

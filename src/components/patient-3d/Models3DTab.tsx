@@ -520,14 +520,16 @@ export function Models3DTab({
       {/* Modal del visor */}
       {viewer && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+          // Si no cabe (celular horizontal), el fondo hace scroll; centrado con my-auto
+          // para no cortar la cabecera como lo hace items-center.
+          className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto overscroll-contain bg-black/70 p-4"
           role="dialog"
           aria-modal="true"
           aria-label={t("patients.models3d.viewerTitle", { name: viewer.name })}
           onClick={() => setViewer(null)}
         >
           <div
-            className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-6xl overflow-hidden"
+            className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-6xl my-auto overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between px-4 py-3 border-b border-border gap-3">
@@ -551,7 +553,7 @@ export function Models3DTab({
                   · .dcm / .dicom  → DicomViewer2D (corte único 2D)
                   · .stl/.ply/.obj → Model3DViewer (malla 3D)
                 El clinicId y la signed URL los resuelve el API; multi-tenant intacto. */}
-            <div className="p-3 max-h-[80vh] overflow-y-auto">
+            <div className="p-3 max-h-[80vh] supports-[height:100dvh]:max-h-[calc(100dvh_-_160px)] overflow-y-auto">
               {isZipFile(viewer) ? (
                 <DicomSetViewer
                   url={viewer.url}

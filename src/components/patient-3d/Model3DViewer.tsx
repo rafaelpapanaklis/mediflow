@@ -6,9 +6,9 @@
 // expediente cuando nadie abre un modelo.
 //
 // El modelo es ESTÁTICO por defecto: solo se mueve cuando el usuario arrastra
-// (giro «tocadiscos sin topes» alrededor del centro del modelo, ./giro-libre:
-// horizontal sobre el eje del modelo, vertical sobre el de la pantalla, nunca
-// ladea por arrastrar). Mando superpuesto (./mando-visor-3d): girar 15°,
+// (giro en ejes de PANTALLA alrededor del centro del modelo, ./giro-libre: el
+// modelo sigue al puntero respecto de lo que se ve, sin topes y sin inercia;
+// dos dedos: pellizco, pan y ladeo). Mando superpuesto (./mando-visor-3d): girar 15°,
 // ladear, zoom, Enderezar e Inicio; doble clic sobre el modelo = Inicio.
 // Hay un toggle "Auto-rotar" APAGADO por defecto que gira el modelo con
 // CUALQUIER herramienta activa y respeta prefers-reduced-motion (con movimiento reducido nunca rota).
@@ -1251,8 +1251,10 @@ export default function Model3DViewer({
                 apiRef.current?.mando.detenerContinuo();
               }
             }}
-            className="relative w-full focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
-            style={{ height: 520, background: "#0b0d11", borderRadius: 8, border: "1px solid var(--border)" }}
+            // 520 px, salvo en una pantalla baja (iPhone con las barras de Safari,
+            // ~664 px): ahí el lienzo cede alto para que el modal quepa entero.
+            className="relative w-full h-[520px] supports-[height:100dvh]:h-[min(520px,max(300px,calc(100dvh_-_330px)))] focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+            style={{ background: "#0b0d11", borderRadius: 8, border: "1px solid var(--border)" }}
           >
             {status === "loading" && (
               <div className="absolute inset-0 z-10 flex items-center justify-center text-xs text-white/70">

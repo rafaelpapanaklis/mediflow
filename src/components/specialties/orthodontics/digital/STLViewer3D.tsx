@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
-// Giro «tocadiscos sin topes» y mando manual, igual que el visor de Modelos 3D.
+// Giro en ejes de pantalla sin topes y mando manual, igual que el visor de Modelos 3D.
 import { crearGiroLibre, poseDeVista } from "@/components/patient-3d/giro-libre";
 import { MandoVisor3D, type AccionesMando } from "@/components/patient-3d/mando-visor-3d";
 
