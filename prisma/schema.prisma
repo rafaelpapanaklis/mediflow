@@ -1385,6 +1385,15 @@ model Patient {
   // CUALQUIER lectura de patients revienta.
   visibleUserIds String[] @default([])
 
+  // Foto de perfil (ws1-t5). Guarda el PATH dentro del bucket PRIVADO
+  // patient-files (`<clinicId>/<patientId>/foto-perfil/<archivo>`), nunca una
+  // URL: se muestra con URL firmada y solo si el path es de la clínica del
+  // paciente (src/lib/patients/foto-perfil.ts). «Quitar foto» la deja en null
+  // y NO borra el objeto. Columna real en sql/ws1-t5-foto-perfil-paciente.sql:
+  // APLICARLA ANTES del deploy, porque toda lectura de patients sin `select`
+  // la pide y revienta (P2022) si no existe.
+  photoUrl String?
+
   // Portal del paciente
   portalToken       String?   @unique
   portalTokenExpiry DateTime?

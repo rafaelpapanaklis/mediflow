@@ -133,3 +133,12 @@ export const ESTADO_PRESUPUESTO: Record<string, string> = {
 export function estadoDePresupuesto(status: string | null | undefined): string {
   return (status && ESTADO_PRESUPUESTO[status]) || "otro estado";
 }
+
+/**
+ * Foto de perfil del paciente (ws1-t5). Categoría «perfil» (la ve todo el equipo). Nunca el path ni el
+ * nombre del archivo: basta con saber que la foto se puso, se cambió o se quitó.
+ */
+export const textoFotoDePerfil = {
+  guardada: (teniaFoto: boolean) => (teniaFoto ? "Cambió la foto de perfil" : "Puso la foto de perfil"),
+  quitada: () => "Quitó la foto de perfil",
+};

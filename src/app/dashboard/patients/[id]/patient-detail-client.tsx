@@ -1162,6 +1162,9 @@ export function PatientDetailClient({
     setRecords(initialRecords);
   }, [initialRecords]);
   const [showEdit, setShowEdit] = useState(false);
+  // ws1-t5: foto de perfil (URL firmada que trae la página). Cambiarla o quitarla la actualiza aquí
+  // sin recargar la ficha.
+  const [fotoUrl, setFotoUrl] = useState<string | null>(patient.fotoUrl ?? null);
   // Modal de "Eliminar paciente" (archivar vs. borrado definitivo). Solo se
   // puede abrir desde el menú del hero card, que ya exige "patients.delete".
   const [showDelete, setShowDelete] = useState(false);
@@ -2134,6 +2137,11 @@ export function PatientDetailClient({
           onCobrarHoy={canViewBilling ? () => setCobrarHoyAbierto(true) : undefined}
           puedeCobrar={permisosCobro?.cobrar !== false}
           canEdit={canEditPatient}
+          // ws1-t5: foto de perfil. La cambia quien puede editar al paciente, y solo si es de esta
+          // sede (un prestado de otra sede se ve pero no se edita, igual que el PATCH).
+          fotoUrl={fotoUrl}
+          puedeCambiarFoto={canEditPatient && !originClinicName}
+          onFotoCambiada={setFotoUrl}
           canDelete={canDeletePatient}
           onDelete={() => setShowDelete(true)}
           canExportRecord={canExportRecord}
