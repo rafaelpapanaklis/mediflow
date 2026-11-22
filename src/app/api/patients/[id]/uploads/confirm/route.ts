@@ -46,6 +46,7 @@ import {
   studyPathPrefix,
 } from "@/lib/uploads/patient-study-upload";
 import { registrarSubidaRechazada } from "@/lib/uploads/validar-archivo";
+import { isMeshFileError, type MeshProblem } from "@/lib/mesh-problem";
 import { registrarMovimientoDelPaciente } from "@/lib/movimientos-paciente/registrar";
 import { textoArchivo } from "@/lib/movimientos-paciente/textos";
 
@@ -265,6 +266,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
   // GLB web-optimizado hermano (best-effort) para que el visor cargue rápido. Si
   // falla, la respuesta sigue OK con webUrl vacío y el visor usa el original.
   let webUrl = "";
+  let meshProblem: MeshProblem | null = null;
   if (bytes && isMeshExt(ext)) {
     try {
       const { convertMeshToWebGlb } = await import("@/lib/mesh-to-glb");
@@ -283,6 +285,10 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
         webUrl = await signMaybeUrl(webPath).catch(() => "");
       }
     } catch (e) {
+      // Malla que el visor tampoco podrá mostrar (dañada, nube de puntos, no es
+      // STL/PLY/OBJ): el original se conserva igual (NOM-004), pero se le dice a
+      // la UI para que avise AHORA y no cuando el doctor abra el visor.
+      if (isMeshFileError(e)) meshProblem = e.code;
       console.error("[uploads/confirm] mesh→GLB conversion skipped:", (e as Error)?.message ?? e);
     }
   }
@@ -293,6 +299,9 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
       ...record,
       url: signedUrl,
       webUrl,
+      // La malla no se podrá mostrar en el visor (ver MeshProblem); null si OK
+      // o si no se inspeccionó (archivo grande).
+      meshProblem,
       // Le dice a la UI si este archivo pasó por el procesamiento automático.
       // `false` NO es un error: es un estudio grande guardado tal cual.
       inspected,

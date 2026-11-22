@@ -112,6 +112,27 @@ function unprocessedReason(name: string, size: number | null): "mesh" | "cbct" |
   return null;
 }
 
+/**
+ * Tipo del estudio con el `name` primero y, si no trae extensión (filas
+ * migradas, nombres como «arcada_stl»), el path de la URL firmada (sin el
+ * query) y el mimeType. Sin esto un .zip o un .stl con nombre raro abría el
+ * visor equivocado y daba error.
+ */
+function urlPath(url: string): string {
+  return (url || "").split("?")[0].split("#")[0];
+}
+function isZipFile(f: { name: string; url: string; mimeType: string | null }): boolean {
+  return isZip(f.name) || isZip(urlPath(f.url)) || f.mimeType === "application/zip";
+}
+function formatOf(f: { name: string; url: string; mimeType: string | null }): Model3DFormat | undefined {
+  const byName = formatFromName(f.name) ?? formatFromName(urlPath(f.url));
+  if (byName) return byName;
+  if (f.mimeType === "application/dicom") return "dicom";
+  if (f.mimeType === "model/stl") return "stl";
+  if (f.mimeType === "model/obj") return "obj";
+  return undefined;
+}
+
 function formatFromName(name: string): Model3DFormat | undefined {
   const ext = name.split(".").pop()?.toLowerCase();
   if (ext === "stl" || ext === "ply" || ext === "obj") return ext;
@@ -195,7 +216,17 @@ export function Models3DTab({
             },
           });
           setFiles((prev) => [created as Model3DFile, ...prev]);
-          toast.success(t("patients.models3d.uploadSuccess"));
+          // El servidor ya intentó leer la malla al convertirla: si no se podrá
+          // ver en 3D (dañada, nube de puntos…) se avisa ya, con el motivo.
+          const meshProblem = (created as { meshProblem?: string | null }).meshProblem;
+          if (meshProblem) {
+            toast.error(
+              `${t("patients.models3d.uploadSavedNotViewable")} ${t(`patients.models3d.fileError_${meshProblem}`)}`,
+              { duration: 9000 },
+            );
+          } else {
+            toast.success(t("patients.models3d.uploadSuccess"));
+          }
         } catch (err: any) {
           // Cancelar es una decisión del usuario, no un fallo: aviso neutro.
           if (err instanceof UploadCancelled) {
@@ -400,7 +431,7 @@ export function Models3DTab({
       {/* Tarjetas de modelos */}
       {files.map((f) => (
         <div key={f.id} className="bg-card border border-border rounded-xl p-4 flex items-center gap-4">
-          {isZip(f.name) ? (
+          {isZipFile(f) ? (
             <button
               type="button"
               onClick={() => openViewer(f)}
@@ -419,10 +450,11 @@ export function Models3DTab({
           ) : (
             <Model3DThumbnail
               url={f.url}
-              format={formatFromName(f.name)}
+              format={formatOf(f)}
               sizeBytes={f.size}
               name={f.name}
               fileId={f.id}
+              webUrl={f.webUrl}
               onOpen={() => openViewer(f)}
             />
           )}
@@ -520,7 +552,7 @@ export function Models3DTab({
                   · .stl/.ply/.obj → Model3DViewer (malla 3D)
                 El clinicId y la signed URL los resuelve el API; multi-tenant intacto. */}
             <div className="p-3 max-h-[80vh] overflow-y-auto">
-              {isZip(viewer.name) ? (
+              {isZipFile(viewer) ? (
                 <DicomSetViewer
                   url={viewer.url}
                   name={viewer.name}
@@ -529,7 +561,7 @@ export function Models3DTab({
                   liteUrl={viewer.liteUrl}
                   initialNotes={viewer.doctorNotes ?? ""}
                 />
-              ) : formatFromName(viewer.name) === "dicom" ? (
+              ) : formatOf(viewer) === "dicom" ? (
                 <DicomViewer2D
                   url={viewer.url}
                   name={viewer.name}
@@ -541,7 +573,7 @@ export function Models3DTab({
                 <Model3DViewer
                   url={viewer.url}
                   webUrl={viewer.webUrl}
-                  format={formatFromName(viewer.name)}
+                  format={formatOf(viewer)}
                   patientId={patientId}
                   fileId={viewer.id}
                   initialNotes={viewer.doctorNotes ?? ""}

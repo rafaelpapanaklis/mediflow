@@ -101,11 +101,14 @@ const UNCOMPRESSED = new Set([
   "1.2.840.10008.1.2.2", // Explicit VR Big Endian
 ]);
 
-// ¿El nombre de entrada del .zip parece un corte DICOM? Acepta *.dcm/*.dicom o
-// archivos sin extensión (muchos sets traen los cortes sin extensión). El
-// llamador debe además descartar las entradas de directorio (f.dir).
+// ¿El nombre de entrada del .zip parece un corte DICOM? Acepta *.dcm/*.dicom/
+// *.ima (Siemens), archivos sin extensión (muchos sets traen los cortes sin
+// extensión) y nombres por UID («1.2.840.113619…123», «CT.1.2.392…48»), cuya
+// «extensión» es un número: antes se descartaban y el set daba «no contiene
+// cortes DICOM legibles». Lo que pase el filtro y no sea DICOM se salta al
+// decodificar. El llamador debe además descartar los directorios (f.dir).
 export function isDicomEntryName(name: string): boolean {
-  return /\.(dcm|dicom)$/i.test(name) || !/\.[a-z0-9]+$/i.test(name);
+  return /\.(dcm|dicom|ima)$/i.test(name) || /\.\d+$/.test(name) || !/\.[a-z0-9]+$/i.test(name);
 }
 
 function firstNum(s: string | undefined, fallback: number): number {

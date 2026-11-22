@@ -24,14 +24,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
-import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
-import { PLYLoader } from "three/examples/jsm/loaders/PLYLoader.js";
-import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { CSS2DRenderer, CSS2DObject } from "three/examples/jsm/renderers/CSS2DRenderer.js";
-import { mergeVertices, mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from "three-mesh-bvh";
 import {
   Ruler,
@@ -52,6 +48,8 @@ import {
 import toast from "react-hot-toast";
 import { useT } from "@/i18n/i18n-provider";
 import { fetchWithCache } from "@/lib/dicom-cache";
+import { parseMesh, isMeshFileError, type MeshProblem } from "@/lib/mesh-parse";
+import { readWebGlbMeta, geometryFromGltfScene, webGlbRejection } from "@/lib/mesh-web-glb";
 
 // three-mesh-bvh — acelera el raycast de MEDICIÓN. Sin BVH, intersectObject()
 // prueba triángulo por triángulo: en arcadas densas (cientos de miles de tris)
@@ -217,6 +215,9 @@ export default function Model3DViewer({
   const isDicom = resolvedFormat === "dicom";
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  // Por qué no se pudo mostrar: decide el mensaje (archivo dañado, nube de
+  // puntos, formato no soportado…) en vez de un error genérico o una malla basura.
+  const [errorCode, setErrorCode] = useState<MeshProblem | "download" | null>(null);
   const [mode, setMode] = useState<ToolMode>("rotate");
   const [unit, setUnit] = useState<MeasureUnit>("mm");
   const [measureCount, setMeasureCount] = useState(0);
@@ -262,9 +263,11 @@ export default function Model3DViewer({
     if (!container) return;
 
     if (!fmt) {
+      setErrorCode("unsupported");
       setStatus("error");
       return;
     }
+    setErrorCode(null);
     setStatus("loading");
     setMeasureCount(0);
     setMarks([]);
@@ -443,7 +446,10 @@ export default function Model3DViewer({
 
     const onLoadError = (err: unknown) => {
       if (disposed) return;
-      console.error("[Model3DViewer] load failed", err);
+      // Un archivo que no se puede mostrar es un caso esperado (aviso), no un fallo nuestro.
+      if (isMeshFileError(err)) console.warn("[Model3DViewer] archivo no mostrable:", err.code, err.message);
+      else console.error("[Model3DViewer] load failed", err);
+      setErrorCode(isMeshFileError(err) ? err.code : "download");
       setStatus("error");
     };
 
@@ -513,8 +519,8 @@ export default function Model3DViewer({
     };
 
     const meshFromGeometry = (geometry: THREE.BufferGeometry) => {
-      // Solo recalculamos normales si la geometría no las trae (p. ej. PLY que
-      // las incluye debe respetarlas; STL ya las recalculó tras el welding).
+      // Solo recalculamos normales si la geometría no las trae (el PLY que las
+      // incluye se respeta; STL/OBJ llegan soldados y sin normales → suaves).
       if (!geometry.hasAttribute("normal")) geometry.computeVertexNormals();
       // BVH: picks de medición O(log n) en vez de O(tris) (parche three-mesh-bvh).
       geometry.computeBoundsTree();
@@ -548,88 +554,50 @@ export default function Model3DViewer({
     const loadOriginal = async () => {
       const blob = await fetchOriginalBlob();
       if (disposed) return;
-      if (fmt === "stl") {
-        // STL llega NO indexado con normales por cara → aspecto facetado. Para
-        // un sombreado suave: borramos la normal por cara (si no, mergeVertices
-        // no fusionaría posiciones coincidentes con normales distintas),
-        // fusionamos vértices duplicados y recalculamos normales suaves.
-        let geometry = new STLLoader().parse(await blob.arrayBuffer());
-        geometry.deleteAttribute("normal");
-        geometry = mergeVertices(geometry);
-        geometry.computeVertexNormals();
-        addObject(meshFromGeometry(geometry));
-      } else if (fmt === "ply") {
-        // PLYLoader (r184) ya convierte los colores por vértice de sRGB a
-        // lineal al parsear (setRGB(..., SRGBColorSpace)); con el
-        // outputColorSpace sRGB por defecto del renderer se ven correctos.
-        // No reconvertir aquí: duplicaría la corrección y oscurecería.
-        addObject(meshFromGeometry(new PLYLoader().parse(await blob.arrayBuffer())));
-      } else {
-        // OBJ → Group; aplicamos material uniforme a cada mesh para uniformar
-        // escaneos sin .mtl.
-        const group = new OBJLoader().parse(await blob.text());
-        group.traverse((child) => {
-          const mesh = child as THREE.Mesh;
-          if (mesh.isMesh) {
-            mesh.geometry?.computeVertexNormals?.();
-            mesh.geometry?.computeBoundsTree?.(); // BVH para medición rápida.
-            mesh.material = new THREE.MeshPhongMaterial({
-              color: COLOR_PRESETS[DEFAULT_COLOR],
-              specular: 0x222222,
-              shininess: 70,
-              side: THREE.DoubleSide,
-            });
-          }
-        });
-        addObject(group);
-      }
+      // Un solo parser para STL/PLY/OBJ (src/lib/mesh-parse.ts), el mismo que usa
+      // el servidor para el GLB web: decide el formato por el CONTENIDO, suelda
+      // vértices (sombreado suave en STL/OBJ), conserva el color por vértice del
+      // PLY (ya lineal) y sus normales, y lanza MeshFileError con un código claro
+      // si el archivo está dañado, es una nube de puntos o no es una malla.
+      const parsed = parseMesh(await blob.arrayBuffer(), fmt);
+      if (parsed.notes.length) console.info("[Model3DViewer]", parsed.notes.join(" · "));
+      if (disposed) return;
+      addObject(meshFromGeometry(parsed.geometry));
     };
 
     // RUTA RÁPIDA: GLB web-optimizado (webUrl). Lo genera el servidor al subir la
     // malla (Meshopt + decimación) CONSERVANDO la escala real. Devuelve true si
     // logró montar una malla; false → el caller cae a loadOriginal() sin
-    // regresión. El GLB puede venir CUANTIZADO (KHR_mesh_quantization): la
-    // dequantización queda en la matriz del nodo, por eso horneamos la
-    // world-matrix en la geometría (updateWorldMatrix + applyMatrix4) → las
-    // mediciones dan los MISMOS mm que el original.
+    // regresión. El GLB viene CUANTIZADO (KHR_mesh_quantization): POSITION es
+    // int16 normalizado y la escala real vive en la matriz del nodo.
+    // geometryFromGltfScene des-cuantiza a Float32 ANTES de hornear la matriz:
+    // hornearla sobre el Int16Array lo desbordaba y la arcada salía como un cubo
+    // de picos y rayas (bug de jun–nov 2026, src/lib/mesh-web-glb.ts). Además se
+    // descarta el GLB si es v1 de un PLY (sin color) o si su caja no coincide
+    // con la del original declarada en el propio GLB.
     const tryLoadWebGlb = async (): Promise<boolean> => {
       if (!webUrl) return false;
-      let scene: THREE.Object3D;
+      let gltf: { scene: THREE.Object3D; asset?: unknown };
       try {
         const loader = new GLTFLoader();
         loader.setMeshoptDecoder(MeshoptDecoder); // EXT_meshopt_compression.
-        scene = (await loader.loadAsync(webUrl)).scene;
+        gltf = await loader.loadAsync(webUrl);
       } catch (err) {
         console.warn("[Model3DViewer] GLB web load failed → fallback al original", err);
         return false;
       }
       if (disposed) return true; // visor desmontado durante la carga: nada que montar.
-      // Reúne TODAS las mallas del GLB en world-space (hornea la matriz del nodo).
-      const geometries: THREE.BufferGeometry[] = [];
-      scene.updateMatrixWorld(true);
-      scene.traverse((child) => {
-        const mesh = child as THREE.Mesh;
-        if (mesh.isMesh && mesh.geometry) {
-          mesh.updateWorldMatrix(true, false);
-          const g = mesh.geometry.clone();
-          g.applyMatrix4(mesh.matrixWorld);
-          geometries.push(g);
-        }
-      });
-      if (geometries.length === 0) return false; // GLB sin mallas → fallback.
-      let geometry: THREE.BufferGeometry | null;
-      if (geometries.length === 1) {
-        geometry = geometries[0];
-      } else {
-        // mergeGeometries devuelve null si los atributos no son compatibles.
-        geometry = mergeGeometries(geometries, false);
-        for (const g of geometries) g.dispose();
-        if (!geometry) return false; // no se pudo fusionar → fallback al original.
+      const geometry = geometryFromGltfScene(gltf.scene);
+      const rejection = webGlbRejection(readWebGlbMeta(gltf.asset), fmt, geometry);
+      if (rejection) {
+        console.info(`[Model3DViewer] GLB web descartado (${rejection}) → original`);
+        geometry?.dispose();
+        return false;
       }
       // MISMO pipeline que el original: NO usamos el material del GLB, sino el
       // material clínico del visor (meshFromGeometry), con BVH (computeBoundsTree)
       // para el picking y el mismo encuadre por bounding box → se ve y mide igual.
-      addObject(meshFromGeometry(geometry));
+      addObject(meshFromGeometry(geometry!));
       return true;
     };
 
@@ -1265,7 +1233,7 @@ export default function Model3DViewer({
             )}
             {status === "error" && (
               <div className="absolute inset-0 z-10 flex items-center justify-center text-xs text-rose-300 px-6 text-center">
-                {t("patients.models3d.loadError")}
+                {t(errorCode && errorCode !== "download" ? `patients.models3d.fileError_${errorCode}` : "patients.models3d.loadError")}
               </div>
             )}
           </div>

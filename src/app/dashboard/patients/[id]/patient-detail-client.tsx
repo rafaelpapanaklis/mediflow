@@ -3622,7 +3622,7 @@ export function PatientDetailClient({
                             className="w-32 h-24 bg-black rounded-lg overflow-hidden flex-shrink-0 relative cursor-pointer hover:opacity-90 transition-opacity group focus-visible:outline-none focus-visible:shadow-[var(--ring)]"
                             aria-label={t("patients.xrays.openViewerAria", { name: f.name })}
                           >
-                            <img src={f.url} alt={f.name} className="w-full h-full object-cover opacity-90" />
+                            <img src={f.previewUrl || f.url} alt={f.name} className="w-full h-full object-cover opacity-90" />
                             <div className="absolute inset-0 flex items-center justify-center bg-black/0 group-hover:bg-black/40 transition-colors">
                               <span className="text-white text-[10px] font-bold opacity-0 group-hover:opacity-100 transition-opacity">
                                 {t("patients.xrays.openViewer")}

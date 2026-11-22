@@ -146,9 +146,11 @@ export async function uploadClinicalPhotoAction(
       return fail(msg, "PLAN_LIMIT_STORAGE");
     }
 
-    // Compresión + thumbnail (best-effort). HEIC/HEIF pueden fallar según la
-    // plataforma de sharp → se sube el original tal cual y sin thumbnail (la
-    // UI cae al blobUrl).
+    // Compresión + thumbnail (best-effort). HEIC/HEIF ya no llegan aquí:
+    // validarArchivo(FOTO_CLINICA) los rechaza con MENSAJE_HEIC porque sharp no
+    // los decodifica (antes se guardaban tal cual y salían en blanco y sin
+    // miniatura fuera de Safari). Si sharp fallara con otra cosa, se sube el
+    // original tal cual y sin thumbnail.
     let mainBody: Buffer = Buffer.from(rawBytes);
     let mainContentType = contentType;
     let mainFileName = fileName;

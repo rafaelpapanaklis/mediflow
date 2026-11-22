@@ -1,0 +1,610 @@
+/**
+ * Visor 3D de escaneos intraorales: parseo (src/lib/mesh-parse.ts), GLB web
+ * (src/lib/mesh-to-glb.ts) y su lectura en el visor (src/lib/mesh-web-glb.ts).
+ *
+ * Origen: White Smile Qro (nov-2026) — «al subir un .stl o .ply al modelo 3D no
+ * se ve correctamente». Causa: el visor horneaba la matriz del nodo del GLB
+ * cuantizado DENTRO del Int16Array normalizado (desborde) → cubo de 2×2×2 de
+ * picos y rayas. Pasaba con todo GLB generado desde el 22-jun-2026.
+ *
+ * Todo con mallas SINTÉTICAS (mesh-synth.ts) con la misma estructura que los
+ * archivos reales (cabecera iTero leída de producción, 4 KB).
+ *
+ *   npm run test:visor-3d
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
+import { NodeIO } from "@gltf-transform/core";
+import { KHRMeshQuantization, EXTMeshoptCompression } from "@gltf-transform/extensions";
+import { MeshoptDecoder as MeshoptDecoderNode } from "meshoptimizer";
+
+import { parseMesh, detectMeshFormat, boxesAgree, isMeshFileError, type ParsedMesh, type Vec3 } from "../../../lib/mesh-parse";
+import { convertMeshToWebGlb } from "../../../lib/mesh-to-glb";
+import {
+  readWebGlbMeta,
+  geometryFromGltfScene,
+  webGlbRejection,
+  geometryBox,
+  WEB_GLB_EXTRAS_KEY,
+} from "../../../lib/mesh-web-glb";
+import { validateModel3D } from "../../../lib/validate-upload";
+import { extOfName, safeStudyFileName, studyStoragePath } from "../../../lib/uploads/patient-study-upload";
+import { isDicomEntryName, decodeSlice, decodeSliceAsync } from "../dicom-decode-core";
+import {
+  archGrid,
+  concatMeshes,
+  meshBox,
+  writePly,
+  iteroPly,
+  stlBinary,
+  stlAscii,
+  objGroups,
+  type SynthMesh,
+  type PlyType,
+  type PlyProp,
+} from "./mesh-synth";
+
+// ---------------------------------------------------------------------------
+// utilidades
+// ---------------------------------------------------------------------------
+
+const EPS = 1e-4;
+
+function assertBox(actual: { min: Vec3; max: Vec3 }, expected: { min: Vec3; max: Vec3 }, tol = EPS, msg = "") {
+  for (let d = 0; d < 3; d++) {
+    assert.ok(Math.abs(actual.min[d] - expected.min[d]) <= tol, `${msg} min[${d}] ${actual.min[d]} vs ${expected.min[d]}`);
+    assert.ok(Math.abs(actual.max[d] - expected.max[d]) <= tol, `${msg} max[${d}] ${actual.max[d]} vs ${expected.max[d]}`);
+  }
+}
+
+function assertParsed(p: ParsedMesh, m: SynthMesh, msg: string) {
+  assert.equal(p.vertices, m.pos.length / 3, `${msg}: vértices`);
+  assert.equal(p.triangles, m.idx.length / 3, `${msg}: triángulos`);
+  assertBox(p.box, meshBox(m), EPS, msg);
+  const pos = p.geometry.getAttribute("position");
+  assert.ok(pos.array instanceof Float32Array, `${msg}: position Float32`);
+  assert.ok(p.geometry.index, `${msg}: indexada`);
+}
+
+/** Carga un GLB con el MISMO GLTFLoader + MeshoptDecoder que el navegador. */
+async function loadGlbLikeViewer(glb: Uint8Array): Promise<{ scene: THREE.Group; asset: unknown }> {
+  const ab = glb.buffer.slice(glb.byteOffset, glb.byteOffset + glb.byteLength) as ArrayBuffer;
+  const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder);
+  return new Promise((res, rej) => loader.parse(ab, "", (g: any) => res({ scene: g.scene, asset: g.asset }), rej));
+}
+
+/** Rejilla espacial para «¿hay un vértice original cerca de este punto?». */
+function nearIndex(pos: Float32Array, cell = 0.5) {
+  const map = new Map<string, number[]>();
+  const key = (x: number, y: number, z: number) => `${Math.floor(x / cell)},${Math.floor(y / cell)},${Math.floor(z / cell)}`;
+  for (let i = 0; i < pos.length; i += 3) {
+    const k = key(pos[i], pos[i + 1], pos[i + 2]);
+    let l = map.get(k);
+    if (!l) map.set(k, (l = []));
+    l.push(i);
+  }
+  return (x: number, y: number, z: number): number => {
+    let best = Infinity;
+    const cx = Math.floor(x / cell), cy = Math.floor(y / cell), cz = Math.floor(z / cell);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) {
+      for (const i of map.get(`${cx + a},${cy + b},${cz + c}`) ?? []) {
+        const d = Math.hypot(pos[i] - x, pos[i + 1] - y, pos[i + 2] - z);
+        if (d < best) best = d;
+      }
+    }
+    return best;
+  };
+}
+
+/**
+ * El GLB web, leído EXACTAMENTE como el visor, tiene la misma forma y escala
+ * que el original: misma caja y cada punto muestreado cae sobre un vértice
+ * original (meshopt colapsa aristas sobre vértices existentes; el error es solo
+ * el de cuantización, micras).
+ */
+async function assertGlbMatches(glb: Uint8Array, source: ParsedMesh, msg: string) {
+  const { scene, asset } = await loadGlbLikeViewer(glb);
+  const meta = readWebGlbMeta(asset);
+  assert.equal(meta.version, 2, `${msg}: versión del GLB`);
+  const g = geometryFromGltfScene(scene);
+  assert.ok(g, `${msg}: el GLB tiene malla`);
+  assert.equal(webGlbRejection(meta, source.format, g), null, `${msg}: el visor acepta el GLB`);
+  assertBox(geometryBox(g!)!, source.box, 0.02, `${msg} caja GLB`);
+  const near = nearIndex(source.geometry.getAttribute("position").array as Float32Array);
+  const pos = g!.getAttribute("position");
+  const step = Math.max(1, Math.floor(pos.count / 300));
+  let worst = 0;
+  for (let i = 0; i < pos.count; i += step) worst = Math.max(worst, near(pos.getX(i), pos.getY(i), pos.getZ(i)));
+  assert.ok(worst < 0.02, `${msg}: punto del GLB a ${worst.toFixed(4)} mm del original`);
+  assert.equal(g!.hasAttribute("color"), source.hasColor, `${msg}: color por vértice conservado`);
+  return { g: g!, meta };
+}
+
+// ---------------------------------------------------------------------------
+// 1. El caso de White Smile: PLY de iTero
+// ---------------------------------------------------------------------------
+
+// >65 535 vértices (índices de 32 bits) y >50 000 triángulos (se decima).
+const ARCH = archGrid(400, 120);
+
+test("iTero: el PLY con `int object` antes de la lista se parsea completo", () => {
+  const p = parseMesh(iteroPly(ARCH), "ply");
+  assertParsed(p, ARCH, "iTero");
+  assert.equal(p.format, "ply");
+  assert.ok(p.hasColor, "trae color por vértice");
+  assert.ok(p.hasFileNormals, "trae normales");
+  // Color lineal (sRGB 236 → ~0.84 lineal), igual que el PLYLoader r184.
+  const c = p.geometry.getAttribute("color");
+  assert.ok(Math.abs(c.getX(1) - new THREE.Color().setRGB(236 / 255, 0, 0, THREE.SRGBColorSpace).r) < 1e-4);
+});
+
+test("iTero: causa raíz — hornear la matriz sobre el GLB cuantizado lo mete en el cubo [-1,1]", async () => {
+  const glb = await convertMeshToWebGlb(iteroPly(ARCH), "ply");
+  const { scene } = await loadGlbLikeViewer(glb);
+  scene.updateMatrixWorld(true);
+  let mesh: THREE.Mesh | null = null;
+  scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) mesh = o as THREE.Mesh; });
+  assert.ok(mesh);
+  const m = mesh as unknown as THREE.Mesh;
+  const pos = m.geometry.getAttribute("position") as THREE.BufferAttribute;
+  assert.ok(pos.normalized, "POSITION viene normalizado (KHR_mesh_quantization)");
+  assert.ok(!(pos.array instanceof Float32Array), "POSITION viene en enteros");
+  // Lo que hacía el visor antes: clone() + applyMatrix4 sobre los enteros.
+  const old = m.geometry.clone();
+  old.applyMatrix4(m.matrixWorld);
+  old.computeBoundingBox();
+  const ob = old.boundingBox!;
+  assert.ok(ob.max.x <= 1.0001 && ob.min.x >= -1.0001, "el visor viejo encerraba la arcada en [-1,1]");
+  // Lo que hace ahora.
+  const g = geometryFromGltfScene(scene)!;
+  const box = geometryBox(g)!;
+  assert.ok(box.max[0] - box.min[0] > 50, `ancho de arcada real en mm (${box.max[0] - box.min[0]})`);
+});
+
+test("iTero: el GLB web v2 tiene la misma forma, escala y color que el original", async () => {
+  const ply = iteroPly(ARCH);
+  const src = parseMesh(ply, "ply");
+  const glb = await convertMeshToWebGlb(ply, "ply");
+  const { meta } = await assertGlbMatches(glb, src, "iTero GLB");
+  assert.equal(meta.sourceFormat, "ply");
+  assert.equal(meta.sourceTriangles, ARCH.idx.length / 3);
+  assert.ok(meta.hasColor);
+});
+
+test("GLB ya subidos (v1, sin marca): se usan des-cuantizados, salvo los de PLY (sin color) → original", async () => {
+  const ply = iteroPly(ARCH);
+  const glb = await convertMeshToWebGlb(ply, "ply");
+  // Simula un GLB de jun–nov 2026: sin asset.extras y sin COLOR_0.
+  const io = new NodeIO()
+    .registerExtensions([KHRMeshQuantization, EXTMeshoptCompression])
+    .registerDependencies({ "meshopt.decoder": MeshoptDecoderNode });
+  await MeshoptDecoderNode.ready;
+  const doc = await io.readBinary(glb);
+  const asset = doc.getRoot().getAsset();
+  delete (asset as any).extras;
+  for (const prim of doc.getRoot().listMeshes()[0].listPrimitives()) prim.setAttribute("COLOR_0", null);
+  // Sin codificador meshopt a mano: escribimos sin compresión pero conservando la cuantización.
+  doc.createExtension(EXTMeshoptCompression).dispose();
+  const v1 = await new NodeIO().registerExtensions([KHRMeshQuantization]).writeBinary(doc);
+
+  const { scene, asset: a1 } = await loadGlbLikeViewer(v1);
+  const meta = readWebGlbMeta(a1);
+  assert.equal(meta.version, 1);
+  const g = geometryFromGltfScene(scene);
+  assertBox(geometryBox(g!)!, parseMesh(ply, "ply").box, 0.02, "v1 des-cuantizado");
+  assert.match(String(webGlbRejection(meta, "ply", g)), /v1/);
+  assert.equal(webGlbRejection(meta, "stl", g), null, "un v1 de STL sí se usa");
+  assert.equal(webGlbRejection(meta, "obj", g), null, "un v1 de OBJ sí se usa");
+});
+
+test("el visor descarta un GLB cuya caja no coincide con la del original", () => {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(new Float32Array([-1, -1, -1, 1, 1, 1, 1, -1, 1]), 3));
+  const meta = readWebGlbMeta({ extras: { [WEB_GLB_EXTRAS_KEY]: { version: 2, sourceBox: { min: [-30, -6, 5], max: [30, 26, 9] } } } });
+  assert.match(String(webGlbRejection(meta, "stl", g)), /caja/);
+  assert.equal(webGlbRejection(readWebGlbMeta(null), "stl", null), "GLB sin mallas");
+});
+
+// ---------------------------------------------------------------------------
+// 2. Barrido PLY
+// ---------------------------------------------------------------------------
+
+const SMALL = archGrid(60, 20); // 1 200 vértices, 2 242 triángulos
+
+function plyVariant(opts: {
+  format: "ascii" | "binary_little_endian" | "binary_big_endian";
+  color: boolean;
+  normals: boolean;
+  extraVertex: boolean;
+  extraFace: "none" | "before" | "after";
+  countType: PlyType;
+  indexType: PlyType;
+  posType?: PlyType;
+}): Uint8Array {
+  const m = SMALL;
+  const vp: PlyProp[] = [];
+  const pt = opts.posType ?? "float";
+  vp.push({ name: "x", type: pt, get: (i) => m.pos[3 * i] }, { name: "y", type: pt, get: (i) => m.pos[3 * i + 1] }, { name: "z", type: pt, get: (i) => m.pos[3 * i + 2] });
+  if (opts.extraVertex) vp.push({ name: "confidence", type: "float", get: () => 0.9 }, { name: "flags", type: "uchar", get: () => 3 });
+  if (opts.normals) vp.push({ name: "nx", type: "float", get: () => 0 }, { name: "ny", type: "float", get: () => 0 }, { name: "nz", type: "float", get: () => 1 });
+  if (opts.color) vp.push({ name: "red", type: "uchar", get: () => 230 }, { name: "green", type: "uchar", get: () => 200 }, { name: "blue", type: "uchar", get: () => 190 });
+  const fp: PlyProp[] = [];
+  const list: PlyProp = { name: "vertex_indices", countType: opts.countType, itemType: opts.indexType, get: (f) => [m.idx[3 * f], m.idx[3 * f + 1], m.idx[3 * f + 2]] };
+  if (opts.extraFace === "before") fp.push({ name: "object", type: "int", get: (f) => f % 2 });
+  fp.push(list);
+  if (opts.extraFace === "after") fp.push({ name: "quality", type: "double", get: () => 1.5 }, { name: "texcoord", countType: "uchar", itemType: "float", get: () => [0, 0, 1, 0, 0, 1] });
+  return writePly({
+    format: opts.format,
+    elements: [
+      { name: "vertex", count: m.pos.length / 3, props: vp },
+      { name: "face", count: m.idx.length / 3, props: fp },
+    ],
+  });
+}
+
+for (const format of ["ascii", "binary_little_endian", "binary_big_endian"] as const) {
+  for (const color of [true, false]) {
+    for (const normals of [true, false]) {
+      test(`PLY ${format} color=${color} normales=${normals}`, () => {
+        const p = parseMesh(plyVariant({ format, color, normals, extraVertex: false, extraFace: "none", countType: "uchar", indexType: "int" }), "ply");
+        assertParsed(p, SMALL, format);
+        assert.equal(p.hasColor, color);
+        assert.equal(p.hasFileNormals, normals);
+      });
+    }
+  }
+}
+
+for (const [countType, indexType] of [["uchar", "uchar"], ["uchar", "ushort"], ["uchar", "uint"], ["int", "int"], ["ushort", "uint"]] as const) {
+  test(`PLY índices list ${countType} ${indexType}`, () => {
+    // uchar como índice solo alcanza 255 vértices: malla chica para ese caso.
+    const m = indexType === "uchar" ? archGrid(10, 10) : SMALL;
+    const bytes = writePly({
+      format: "binary_little_endian",
+      elements: [
+        { name: "vertex", count: m.pos.length / 3, props: [
+          { name: "x", type: "float", get: (i) => m.pos[3 * i] },
+          { name: "y", type: "float", get: (i) => m.pos[3 * i + 1] },
+          { name: "z", type: "float", get: (i) => m.pos[3 * i + 2] },
+        ] },
+        { name: "face", count: m.idx.length / 3, props: [
+          { name: "vertex_index", countType, itemType: indexType, get: (f) => [m.idx[3 * f], m.idx[3 * f + 1], m.idx[3 * f + 2]] },
+        ] },
+      ],
+    });
+    assertParsed(parseMesh(bytes, "ply"), m, `${countType}/${indexType}`);
+  });
+}
+
+test("PLY con propiedades extra en vértice y en cara (antes y después de la lista)", () => {
+  for (const extraFace of ["before", "after"] as const) {
+    for (const format of ["ascii", "binary_little_endian"] as const) {
+      const p = parseMesh(plyVariant({ format, color: true, normals: true, extraVertex: true, extraFace, countType: "uchar", indexType: "int" }), "ply");
+      assertParsed(p, SMALL, `${format} extra ${extraFace}`);
+    }
+  }
+});
+
+test("PLY con coordenadas double, CRLF, cuadriláteros y polígonos", () => {
+  const p = parseMesh(plyVariant({ format: "binary_little_endian", color: false, normals: false, extraVertex: false, extraFace: "none", countType: "uchar", indexType: "int", posType: "double" }), "ply");
+  assertParsed(p, SMALL, "double");
+  // Un cuadrado (quad) y un pentágono → 2 + 3 triángulos.
+  const quad = writePly({
+    format: "ascii",
+    eol: "\r\n",
+    elements: [
+      { name: "vertex", count: 5, props: [
+        { name: "x", type: "float", get: (i) => [0, 10, 10, 0, 5][i] },
+        { name: "y", type: "float", get: (i) => [0, 0, 10, 10, 15][i] },
+        { name: "z", type: "float", get: () => 0 },
+      ] },
+      { name: "face", count: 2, props: [
+        { name: "vertex_indices", countType: "uchar", itemType: "int", get: (f) => (f === 0 ? [0, 1, 2, 3] : [0, 1, 2, 4, 3]) },
+      ] },
+    ],
+  });
+  const q = parseMesh(quad, "ply");
+  assert.equal(q.triangles, 5);
+  assert.deepEqual(q.box.max, [10, 15, 0]);
+});
+
+test("PLY con colores en float (0..1) no se oscurecen", () => {
+  const m = archGrid(5, 5);
+  const bytes = writePly({
+    format: "binary_little_endian",
+    elements: [
+      { name: "vertex", count: 25, props: [
+        { name: "x", type: "float", get: (i) => m.pos[3 * i] },
+        { name: "y", type: "float", get: (i) => m.pos[3 * i + 1] },
+        { name: "z", type: "float", get: (i) => m.pos[3 * i + 2] },
+        { name: "red", type: "float", get: () => 1 },
+        { name: "green", type: "float", get: () => 1 },
+        { name: "blue", type: "float", get: () => 1 },
+      ] },
+      { name: "face", count: m.idx.length / 3, props: [
+        { name: "vertex_indices", countType: "uchar", itemType: "int", get: (f) => [m.idx[3 * f], m.idx[3 * f + 1], m.idx[3 * f + 2]] },
+      ] },
+    ],
+  });
+  const c = parseMesh(bytes, "ply").geometry.getAttribute("color");
+  assert.ok(Math.abs(c.getX(0) - 1) < 1e-6, "blanco sigue siendo blanco");
+});
+
+// ---------------------------------------------------------------------------
+// 3. Barrido STL
+// ---------------------------------------------------------------------------
+
+test("STL binario, binario con cabecera «solid», con relleno y ASCII (también en MAYÚSCULAS)", () => {
+  const cases: Array<[string, Uint8Array]> = [
+    ["binario", stlBinary(SMALL)],
+    ["binario con «solid» en la cabecera", stlBinary(SMALL, "solid exported by scanner software")],
+    ["binario «solid» + 7 bytes de relleno (el STLLoader de three lo lee como ASCII vacío)", stlBinary(SMALL, "solid model", 7)],
+    ["binario con relleno", stlBinary(SMALL, "binary", 3)],
+    ["ASCII", stlAscii(SMALL)],
+    ["ASCII en mayúsculas", stlAscii(SMALL, true)],
+  ];
+  for (const [name, bytes] of cases) {
+    const p = parseMesh(bytes, "stl");
+    assert.equal(p.format, "stl", name);
+    // STL repite vértices por triángulo: el soldado los vuelve a unir.
+    assertParsed(p, SMALL, name);
+  }
+});
+
+test("STL → GLB web con la misma forma y escala", async () => {
+  const bytes = stlBinary(ARCH, "solid iTero-like");
+  const src = parseMesh(bytes, "stl");
+  await assertGlbMatches(await convertMeshToWebGlb(bytes, "stl"), src, "STL GLB");
+});
+
+// ---------------------------------------------------------------------------
+// 4. OBJ, dos arcadas, extensión equivocada
+// ---------------------------------------------------------------------------
+
+test("OBJ con varios grupos se fusiona en una sola malla", async () => {
+  const upper = archGrid(40, 12);
+  const lower = archGrid(40, 12, [0, 0, -15]);
+  const bytes = objGroups([upper, lower], ["upper", "lower"]);
+  const p = parseMesh(bytes, "obj");
+  const both = concatMeshes(upper, lower);
+  assertParsed(p, both, "OBJ 2 grupos");
+  await assertGlbMatches(await convertMeshToWebGlb(bytes, "obj"), p, "OBJ GLB");
+});
+
+test("dos arcadas en un solo PLY: caja de las dos y GLB igual", async () => {
+  const both = concatMeshes(archGrid(200, 60), archGrid(200, 60, [0, 0, -14]));
+  const ply = iteroPly(both);
+  const p = parseMesh(ply, "ply");
+  assertParsed(p, both, "dos arcadas");
+  await assertGlbMatches(await convertMeshToWebGlb(ply, "ply"), p, "dos arcadas GLB");
+});
+
+test("el formato sale del contenido: un PLY con extensión .stl o en MAYÚSCULAS se lee igual", () => {
+  const ply = iteroPly(SMALL);
+  assert.equal(detectMeshFormat(ply), "ply");
+  const p = parseMesh(ply, "stl");
+  assertParsed(p, SMALL, "PLY renombrado");
+  assert.ok(p.notes.some((n) => /contenido es PLY/.test(n)));
+  assert.equal(extOfName("UPPER_JAW.PLY"), "ply");
+});
+
+// ---------------------------------------------------------------------------
+// 5. Archivos que de verdad no se pueden mostrar → error claro
+// ---------------------------------------------------------------------------
+
+function code(fn: () => unknown): string {
+  try {
+    fn();
+  } catch (e) {
+    assert.ok(isMeshFileError(e), `se esperaba MeshFileError, llegó ${e}`);
+    return (e as any).code;
+  }
+  return "ok";
+}
+
+test("errores claros: vacío, truncado, nube de puntos, no es malla", () => {
+  assert.equal(code(() => parseMesh(new Uint8Array(0), "stl")), "empty");
+  const ply = iteroPly(SMALL);
+  assert.equal(code(() => parseMesh(ply.subarray(0, Math.floor(ply.length * 0.6)), "ply")), "damaged", "PLY cortado a la mitad");
+  assert.equal(code(() => parseMesh(ply.subarray(0, 200), "ply")), "damaged", "PLY cortado en los vértices");
+  const stl = stlBinary(SMALL);
+  assert.equal(code(() => parseMesh(stl.subarray(0, stl.length - 120), "stl")), "damaged", "STL truncado");
+  assert.equal(code(() => parseMesh(stlBinary({ pos: new Float32Array(0), idx: new Uint32Array(0) }), "stl")), "empty");
+  // Nube de puntos: PLY sin elemento face (el PLYLoader lo devolvía sin índice
+  // y el visor lo pintaba como triángulos basura).
+  const cloud = writePly({
+    format: "binary_little_endian",
+    elements: [{ name: "vertex", count: 50, props: [
+      { name: "x", type: "float", get: (i) => i },
+      { name: "y", type: "float", get: (i) => i * 2 },
+      { name: "z", type: "float", get: () => 0 },
+    ] }],
+  });
+  assert.equal(code(() => parseMesh(cloud, "ply")), "point_cloud");
+  assert.equal(code(() => parseMesh(new TextEncoder().encode("v 0 0 0\nv 1 0 0\np 1 2\n"), "obj")), "point_cloud");
+  // Un ZIP o un PDF renombrado no es malla.
+  assert.equal(code(() => parseMesh(new TextEncoder().encode("%PDF-1.7\n%âãÏÓ\n"), "stl")), "unsupported");
+  // Índices fuera de rango en la mayoría de las caras → dañado (no media arcada en silencio).
+  const bad = writePly({
+    format: "ascii",
+    elements: [
+      { name: "vertex", count: 3, props: [{ name: "x", type: "float", get: (i) => i }, { name: "y", type: "float", get: (i) => i * i }, { name: "z", type: "float", get: () => 0 }] },
+      { name: "face", count: 4, props: [{ name: "vertex_indices", countType: "uchar", itemType: "int", get: (f) => (f === 0 ? [0, 1, 2] : [0, 1, 99]) }] },
+    ],
+  });
+  assert.equal(code(() => parseMesh(bad, "ply")), "damaged");
+});
+
+test("vértices NaN o sueltos no descuadran la caja", () => {
+  const m = archGrid(10, 10);
+  // Vértice extra lejano sin caras + uno NaN usado por una cara.
+  const nv = m.pos.length / 3;
+  const bytes = writePly({
+    format: "binary_little_endian",
+    elements: [
+      { name: "vertex", count: nv + 2, props: [
+        { name: "x", type: "float", get: (i) => (i < nv ? m.pos[3 * i] : i === nv ? 9999 : NaN) },
+        { name: "y", type: "float", get: (i) => (i < nv ? m.pos[3 * i + 1] : 0) },
+        { name: "z", type: "float", get: (i) => (i < nv ? m.pos[3 * i + 2] : 0) },
+      ] },
+      { name: "face", count: m.idx.length / 3 + 1, props: [
+        { name: "vertex_indices", countType: "uchar", itemType: "int", get: (f) => (f < m.idx.length / 3 ? [m.idx[3 * f], m.idx[3 * f + 1], m.idx[3 * f + 2]] : [0, 1, nv + 1]) },
+      ] },
+    ],
+  });
+  const p = parseMesh(bytes, "ply");
+  assertParsed(p, m, "con basura");
+  assert.ok(p.notes.some((n) => /descartados/.test(n)));
+});
+
+// ---------------------------------------------------------------------------
+// 6. Subida: validador de contenido y nombres raros
+// ---------------------------------------------------------------------------
+
+test("el validador de subida acepta todas las variantes sintéticas", async () => {
+  const all: Array<[string, Uint8Array]> = [
+    ["ply", iteroPly(SMALL)],
+    ["ply", plyVariant({ format: "ascii", color: true, normals: true, extraVertex: true, extraFace: "before", countType: "uchar", indexType: "int" })],
+    ["ply", plyVariant({ format: "binary_big_endian", color: false, normals: false, extraVertex: false, extraFace: "after", countType: "uchar", indexType: "uint" })],
+    ["stl", stlBinary(SMALL, "solid x", 5)],
+    ["stl", stlAscii(SMALL, true)],
+    ["obj", objGroups([SMALL, SMALL], ["a", "b"])],
+  ];
+  for (const [ext, b] of all) {
+    const ab = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+    assert.equal(await validateModel3D(ab, ext), null, `${ext} rechazado`);
+  }
+});
+
+test("nombres con «#», espacios, acentos y extensión en MAYÚSCULAS → path de storage seguro", () => {
+  // Regex de src/app/api/patients/[id]/uploads/confirm/route.ts (SAFE_PATH).
+  const SAFE_PATH = /^[a-zA-Z0-9/._-]+$/;
+  for (const name of ["upper_jaw_with_ditch_#329995856.ply", "Arcada Superior José Ñúñez.STL", "modelo (1) #2.Obj"]) {
+    const ext = extOfName(name);
+    assert.ok(["ply", "stl", "obj"].includes(ext), `${name} → ${ext}`);
+    const path = studyStoragePath("clinic", "patient", ext, "uuid", safeStudyFileName(name, ext));
+    assert.ok(SAFE_PATH.test(path), path);
+    assert.ok(!path.includes("#") && !path.includes(" "), path);
+    assert.equal(extOfName(path), ext);
+  }
+});
+
+test("boxesAgree tolera la decimación pero no un error de escala", () => {
+  const a = { min: [-30, -6, 5] as Vec3, max: [30, 26, 9] as Vec3 };
+  assert.ok(boxesAgree(a, { min: [-29.9, -6, 5.05], max: [30, 25.95, 9] }));
+  assert.ok(!boxesAgree(a, { min: [-1, -1, -1], max: [1, 1, 1] }));
+  assert.ok(!boxesAgree(a, { min: [-300, -60, 50], max: [300, 260, 90] }));
+});
+
+test("sets CBCT: cortes con nombre por UID, .IMA o sin extensión se aceptan; lo demás no", () => {
+  for (const n of ["IMG0001.dcm", "a/b/CT0001.DICOM", "I0000001.IMA", "1.2.840.113619.2.55.3.123", "CT.1.2.392.200036.9116.48", "DICOM/PA0/ST0/SE0/IM0", "slice_001"]) {
+    assert.ok(isDicomEntryName(n), n);
+  }
+  for (const n of ["README.txt", "visor/viewer.exe", "report.pdf", "thumb.jpg"]) assert.ok(!isDicomEntryName(n), n);
+});
+
+/**
+ * .dcm suelto COMPRIMIDO (RLE Lossless, 1.2.840.10008.1.2.5), encapsulado a mano.
+ * El visor 2D (DicomViewer2D) antes lo cortaba con «DICOM comprimido»; ahora lo
+ * pasa por decodeSliceAsync, la misma ruta con códec de los sets CBCT.
+ */
+function rleDicom(px: Uint16Array, rows: number, cols: number): Uint8Array {
+  function el(g:number,e:number,vr:string,body:Uint8Array, undef=false){const long=["OB","OW","SQ","UN","UT"].includes(vr);const h=new Uint8Array(long?12:8);const dv=new DataView(h.buffer);dv.setUint16(0,g,true);dv.setUint16(2,e,true);h[4]=vr.charCodeAt(0);h[5]=vr.charCodeAt(1);if(long)dv.setUint32(8,undef?0xffffffff:body.length,true);else dv.setUint16(6,body.length,true);return cat([h,body]);}
+  function cat(a:Uint8Array[]){const o=new Uint8Array(a.reduce((s,x)=>s+x.length,0));let k=0;for(const x of a){o.set(x,k);k+=x.length;}return o;}
+  function str(s:string){if(s.length%2)s+=" ";return new TextEncoder().encode(s);}
+  function uid(s:string){const b=new TextEncoder().encode(s.length%2?s+"\0":s);return b;}
+  function us(n:number){const b=new Uint8Array(2);new DataView(b.buffer).setUint16(0,n,true);return b;}
+  function item(body:Uint8Array){const h=new Uint8Array(8);const dv=new DataView(h.buffer);dv.setUint16(0,0xfffe,true);dv.setUint16(2,0xe000,true);dv.setUint32(4,body.length,true);return cat([h,body]);}
+  function packbitsLiteral(bytes:Uint8Array){const out:number[]=[];for(let i=0;i<bytes.length;i+=128){const n=Math.min(128,bytes.length-i);out.push(n-1);for(let k=0;k<n;k++)out.push(bytes[i+k]);}if(out.length%2)out.push(0x80);return Uint8Array.from(out);}
+
+  const msb=Uint8Array.from(px,v=>v>>8), lsb=Uint8Array.from(px,v=>v&255);
+  const s1=packbitsLiteral(msb), s2=packbitsLiteral(lsb);
+  const hdr=new Uint8Array(64);const hv=new DataView(hdr.buffer);hv.setUint32(0,2,true);hv.setUint32(4,64,true);hv.setUint32(8,64+s1.length,true);
+  const frag=cat([hdr,s1,s2]);
+  const seqEnd=new Uint8Array([0xfe,0xff,0xdd,0xe0,0,0,0,0]);
+  const TS="1.2.840.10008.1.2.5";
+  const meta=cat([el(2,0x10,"UI",uid(TS))]);
+  const metaLen=el(2,0,"UL",(()=>{const b=new Uint8Array(4);new DataView(b.buffer).setUint32(0,meta.length,true);return b;})());
+  const body=cat([el(8,0x60,"CS",str("CT")),el(0x28,2,"US",us(1)),el(0x28,4,"CS",str("MONOCHROME2")),el(0x28,0x10,"US",us(rows)),el(0x28,0x11,"US",us(cols)),el(0x28,0x100,"US",us(16)),el(0x28,0x101,"US",us(16)),el(0x28,0x102,"US",us(15)),el(0x28,0x103,"US",us(0)),
+   el(0x7fe0,0x10,"OB",cat([item(new Uint8Array(0)),item(frag),seqEnd]),true)]);
+  return cat([new Uint8Array(128),new TextEncoder().encode("DICM"),metaLen,meta,body]);
+}
+
+test("DICOM suelto comprimido (RLE): se descomprime con el códec, no se queda en «comprimido»", async () => {
+  const rows = 16, cols = 16;
+  const px = new Uint16Array(rows * cols);
+  for (let i = 0; i < px.length; i++) px[i] = i * 10;
+  const file = rleDicom(px, rows, cols);
+  const ab = file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer;
+  assert.equal(decodeSlice(ab, 0), null, "la ruta sin códec no lo lee");
+  const r = await decodeSliceAsync(ab, 0);
+  assert.ok(r && r.length === 1);
+  assert.equal(r![0].rows, rows);
+  assert.deepEqual(Array.from(r![0].pixels.slice(0, 8)), Array.from(px.slice(0, 8)));
+});
+
+// ---------------------------------------------------------------------------
+// 7. Radiografías para «Analizar con IA» (src/lib/xray-vision-image.ts)
+// ---------------------------------------------------------------------------
+
+/** TIFF base de 16 bits, gris, sin comprimir, una tira — como lo exporta un sensor. */
+function tiff16(raw16: Buffer, w: number, h: number): Buffer {
+  const tags: Array<[number, number, number]> = [
+    [256, 4, w], [257, 4, h], [258, 3, 16], [259, 3, 1], [262, 3, 1],
+    [273, 4, 0 /* se rellena */], [277, 3, 1], [278, 4, h], [279, 4, raw16.length],
+  ];
+  const ifdSize = 2 + tags.length * 12 + 4;
+  const dataOff = 8 + ifdSize;
+  const out = Buffer.alloc(dataOff + raw16.length);
+  out.write("II", 0);
+  out.writeUInt16LE(42, 2);
+  out.writeUInt32LE(8, 4);
+  out.writeUInt16LE(tags.length, 8);
+  tags.forEach(([tag, type, val], i) => {
+    const o = 10 + i * 12;
+    out.writeUInt16LE(tag, o);
+    out.writeUInt16LE(type, o + 2);
+    out.writeUInt32LE(1, o + 4);
+    if (type === 3) out.writeUInt16LE(val, o + 8);
+    else out.writeUInt32LE(tag === 273 ? dataOff : val, o + 8);
+  });
+  raw16.copy(out, dataOff);
+  return out;
+}
+
+test("IA de radiografías: TIFF 16 bits y PNG >5 MB salen como JPEG; JPEG chico pasa igual; BMP → null", async () => {
+  const sharp = (await import("sharp")).default;
+  const { imagenParaVision, VISION_MAX_LADO } = await import("../../../lib/xray-vision-image");
+  // TIFF de sensor: 16 bits con datos de 12 (0..4095) → casi negro sin estirar.
+  const w = 1200, h = 900;
+  const raw16 = Buffer.alloc(w * h * 2);
+  for (let i = 0; i < w * h; i++) raw16.writeUInt16LE((i % w) * 3 % 4096, i * 2);
+  const tiff = tiff16(raw16, w, h);
+  assert.equal((await sharp(tiff).metadata()).depth, "ushort", "TIFF de 16 bits de verdad");
+  const t = await imagenParaVision(tiff, "image/tiff");
+  assert.ok(t);
+  assert.equal(t!.mediaType, "image/jpeg");
+  const tm = await sharp(t!.data).stats();
+  assert.ok(tm.channels[0].max > 200, `contraste estirado (max ${tm.channels[0].max})`);
+
+  const big = await sharp(Buffer.from(Array.from({ length: 2400 * 2400 }, (_, i) => (i * 2654435761) >>> 24)), { raw: { width: 2400, height: 2400, channels: 1 } }).png({ compressionLevel: 0 }).toBuffer();
+  assert.ok(big.length > 5_000_000);
+  const b = await imagenParaVision(big, "image/png");
+  assert.equal(b!.mediaType, "image/jpeg");
+  const bm = await sharp(b!.data).metadata();
+  assert.ok(Math.max(bm.width!, bm.height!) <= VISION_MAX_LADO);
+
+  const small = await sharp({ create: { width: 64, height: 64, channels: 3, background: "#888" } }).jpeg().toBuffer();
+  const s = await imagenParaVision(small, "image/jpeg");
+  assert.equal(s!.data, small, "sin recomprimir");
+
+  // BMP 2×2 de 24 bits hecho a mano: sharp no lo lee → null (la ruta da mensaje claro).
+  const bmp = Buffer.alloc(70);
+  bmp.write("BM", 0); bmp.writeUInt32LE(70, 2); bmp.writeUInt32LE(54, 10); bmp.writeUInt32LE(40, 14);
+  bmp.writeInt32LE(2, 18); bmp.writeInt32LE(2, 22); bmp.writeUInt16LE(1, 26); bmp.writeUInt16LE(24, 28); bmp.writeUInt32LE(16, 34);
+  assert.equal(await imagenParaVision(bmp, "image/bmp"), null);
+});
