@@ -159,6 +159,11 @@ import { nombreDeProfesional } from "@/lib/nombre-profesional";
 import { OfertaIndicacionesFicha } from "@/components/indicaciones/oferta-indicaciones-ficha";
 import { etiquetasDeProfesionales } from "@/lib/agenda/etiqueta-profesional";
 import { nombreDoctorDeCita } from "@/lib/agenda/sin-doctor";
+// ws1-t4 ronda 2: radiografías >4 MB por subida directa, tipo por nombre si falta el MIME,
+// copia de vista de los TIFF y URLs firmadas que se renuevan.
+import { fetchSubidaRadiografia } from "@/lib/uploads/xray-upload-client";
+import { necesitaVistaPrevia, tipoVisual } from "@/lib/uploads/tipo-archivo-visual";
+import { puedeRefrescarPorError, urlsPorCaducar, URL_REFRESCO_MS } from "@/app/dashboard/xrays/urls-firmadas";
 
 // Fallback de carga de los módulos lazy (pestañas de especialidad). Componente
 // cliente para poder traducir el texto con useT — el `loading` de dynamicImport
@@ -1226,11 +1231,58 @@ export function PatientDetailClient({
       const res = await fetch(`/api/xrays?patientId=${patient.id}`);
       if (res.ok) {
         const data = await res.json();
+        archivosFirmadosEnRef.current = Date.now();
         setFiles(data);
       }
     } catch { /* ignore */ }
     setFilesLoaded(true);
   }
+
+  // Las URLs firmadas viven 5 min (urls-firmadas.ts): se vuelve a pedir la
+  // lista antes de que caduquen, al volver a la pestaña y si un <img> falla.
+  const archivosFirmadosEnRef = useRef<number>(0);
+  const ultimoRefrescoPorErrorRef = useRef<number>(0);
+  const refrescarArchivos = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/xrays?patientId=${patient.id}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      archivosFirmadosEnRef.current = Date.now();
+      setFiles(data);
+    } catch { /* silent */ }
+  }, [patient.id]);
+  useEffect(() => {
+    if (!filesLoaded) return;
+    const revisar = () => {
+      if (document.visibilityState !== "visible") return;
+      if (urlsPorCaducar(archivosFirmadosEnRef.current, Date.now())) void refrescarArchivos();
+    };
+    const id = window.setInterval(revisar, Math.min(30_000, URL_REFRESCO_MS));
+    document.addEventListener("visibilitychange", revisar);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", revisar);
+    };
+  }, [filesLoaded, refrescarArchivos]);
+  // TIFF sin copia de vista (importación masiva): se pide una vez por archivo.
+  const vistasPedidasRef = useRef<Set<string>>(new Set());
+  const alFallarMiniatura = useCallback(async (f: { id: string; name?: string | null; mimeType?: string | null; url?: string | null; previewUrl?: string | null }) => {
+    if (!f.previewUrl && necesitaVistaPrevia(f)) {
+      if (vistasPedidasRef.current.has(f.id)) return;
+      vistasPedidasRef.current.add(f.id);
+      try {
+        const res = await fetch(`/api/xrays/${f.id}/vista-previa`, { method: "POST" });
+        if (!res.ok) return;
+        const { previewUrl } = (await res.json()) as { previewUrl?: string };
+        if (previewUrl) setFiles((prev) => prev.map((x) => (x.id === f.id ? { ...x, previewUrl } : x)));
+      } catch { /* silent */ }
+      return;
+    }
+    const ahora = Date.now();
+    if (!puedeRefrescarPorError(ultimoRefrescoPorErrorRef.current, ahora)) return;
+    ultimoRefrescoPorErrorRef.current = ahora;
+    void refrescarArchivos();
+  }, [refrescarArchivos]);
 
   function elegirArchivo(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -1249,7 +1301,7 @@ export function PatientDetailClient({
       formData.append("file", file);
       formData.append("patientId", patient.id);
       formData.append("category", tipoArchivo);
-      const res = await fetch("/api/xrays", { method: "POST", body: formData });
+      const res = await fetchSubidaRadiografia(formData);
       if (!res.ok) throw new Error((await res.json()).error);
       const newFile = await res.json();
       setFiles(prev => [newFile, ...prev]);
@@ -1821,7 +1873,7 @@ export function PatientDetailClient({
         formData.append("file", file);
         formData.append("patientId", patient.id);
         formData.append("category", file.type.startsWith("image/") ? "PHOTO_INTRAORAL" : "OTHER");
-        const upRes = await fetch("/api/xrays", { method: "POST", body: formData });
+        const upRes = await fetchSubidaRadiografia(formData);
         if (!upRes.ok) {
           const body = await upRes.json().catch(() => ({}));
           throw new Error(body.error ?? "upload_failed");
@@ -3613,7 +3665,7 @@ export function PatientDetailClient({
 
                 {/* File cards */}
                 {filtrarArchivosPorGrupo(files, filtroArchivos).map((f: any) => {
-                  const isImage = f.mimeType?.startsWith("image/");
+                  const isImage = tipoVisual(f) === "imagen";
                   const result  = analyses[f.id];
                   const isExp   = expandedFile === f.id;
                   const openInViewer = () =>
@@ -3630,7 +3682,7 @@ export function PatientDetailClient({
                             className="w-32 h-24 bg-black rounded-lg overflow-hidden flex-shrink-0 relative cursor-pointer hover:opacity-90 transition-opacity group focus-visible:outline-none focus-visible:shadow-[var(--ring)]"
                             aria-label={t("patients.xrays.openViewerAria", { name: f.name })}
                           >
-                            <img src={f.previewUrl || f.url} alt={f.name} className="w-full h-full object-cover opacity-90" />
+                            <img src={f.previewUrl || f.url} alt={f.name} className="w-full h-full object-cover opacity-90" onError={() => void alFallarMiniatura(f)} />
                             <div className="absolute inset-0 flex items-center justify-center bg-black/0 group-hover:bg-black/40 transition-colors">
                               <span className="text-white text-[10px] font-bold opacity-0 group-hover:opacity-100 transition-opacity">
                                 {t("patients.xrays.openViewer")}
