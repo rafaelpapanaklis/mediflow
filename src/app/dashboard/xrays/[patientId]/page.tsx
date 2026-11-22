@@ -8,7 +8,9 @@ import { requirePermissionOrRedirect } from "@/lib/auth/require-permission";
 import { hasPermission } from "@/lib/auth/permissions";
 import { patientVisibilityAnd } from "@/lib/patient-visibility";
 import { prisma } from "@/lib/prisma";
-import { toPublicFileUrl } from "@/lib/storage";
+import { createClient as createAdmin } from "@supabase/supabase-js";
+import { signMaybeUrls, soloDeSuClinica } from "@/lib/storage";
+import { firmarVistasPrevias } from "@/lib/uploads/vista-previa.server";
 import { menuDosNivelesEncendido } from "@/lib/menu-dos-niveles/interruptor";
 import { XraysClient } from "../xrays-client";
 
@@ -51,7 +53,24 @@ export default async function XraysPatientPage(props: Props) {
   // Promise.all que ya existía; su respuesta vive 60 s en memoria por clínica.
   const [files, clinic, rediseno] = await Promise.all([
     prisma.patientFile.findMany({
-      where: { clinicId, patientId: params.patientId, deletedAt: null },
+      where: {
+        clinicId,
+        patientId: params.patientId,
+        deletedAt: null,
+        // El MISMO cajón que GET /api/xrays: los modelos 3D y DICOM viven en
+        // «Modelos 3D». Sin esto el primer pintado listaba mallas y .dcm como
+        // «archivo no visualizable» y desaparecían al refrescar la lista.
+        NOT: {
+          OR: [
+            { category: "SCAN_STL" as any },
+            { name: { endsWith: ".stl", mode: "insensitive" } },
+            { name: { endsWith: ".ply", mode: "insensitive" } },
+            { name: { endsWith: ".obj", mode: "insensitive" } },
+            { name: { endsWith: ".dcm", mode: "insensitive" } },
+            { name: { endsWith: ".dicom", mode: "insensitive" } },
+          ],
+        },
+      },
       orderBy: { createdAt: "desc" },
       include: {
         patient: { select: { id: true, firstName: true, lastName: true, patientNumber: true } },
@@ -75,7 +94,20 @@ export default async function XraysPatientPage(props: Props) {
   // Cupo POR DUEÑO: suman las otras sedes del dueño (el saldo IA no).
   const aiUsed = (clinic?.aiTokensUsed ?? 0) + (await tokensDeLasOtrasSedes(clinicId)).tokens;
   const aiLimit = clinic?.aiTokensLimit ?? 0;
-  const normalized = files.map((f) => ({ ...f, url: toPublicFileUrl(f.url) }));
+  // URLs FIRMADAS desde el primer pintado (antes `toPublicFileUrl` devolvía el
+  // path pelado: <img src="clinic/pat/x.jpg"> daba 404 hasta que llegaba la
+  // lista del cliente, o para siempre si esa petición fallaba). Mismo veto que
+  // GET /api/xrays: solo se firma lo que vive en la carpeta de su clínica.
+  const paths = files.map((f) => soloDeSuClinica(f.url, f.clinicId));
+  const urls = await signMaybeUrls(paths);
+  const previews = await firmarVistasPrevias(
+    () =>
+      createAdmin(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
+        auth: { persistSession: false },
+      }),
+    files.map((f, i) => ({ path: paths[i], mimeType: f.mimeType, name: f.name })),
+  );
+  const normalized = files.map((f, i) => ({ ...f, url: urls[i], previewUrl: previews[i] }));
 
   // EQ-07: qué acciones se pintan. Se resuelven aquí, del modal (rol +
   // override), y cada endpoint las revalida con 403.

@@ -37,6 +37,10 @@ import { mensajeDeError } from "@/lib/errores/mensaje-de-error";
 import { CLAVE_ETIQUETA_CATEGORIA, SIN_FILTRO, archivoActivoTrasFiltrar, filtrarArchivosPorGrupo, puedeCambiarTipo, type FiltroArchivos } from "@/lib/uploads/categorias-archivo";
 import { ChipsFiltroArchivos } from "@/components/xrays/chips-filtro-archivos";
 import { CambiarTipoDialog, type ArchivoCambiable } from "@/components/xrays/cambiar-tipo-dialog";
+import { fetchSubidaRadiografia } from "@/lib/uploads/xray-upload-client";
+import { MENSAJE_DICOM, XRAY_ACCEPT, esDicomPorNombre } from "@/lib/uploads/xray-direct-upload";
+import { necesitaVistaPrevia, tipoVisual, urlParaVer } from "@/lib/uploads/tipo-archivo-visual";
+import { fusionarArchivosFrescos, puedeRefrescarPorError, urlsPorCaducar, URL_REFRESCO_MS } from "./urls-firmadas";
 
 interface Patient {
   id: string;
@@ -59,8 +63,11 @@ interface PatientFile {
   id: string;
   name: string;
   url: string;
+  /** Copia de vista JPEG (TIFF); "" si no aplica. El original sigue en `url`. */
+  previewUrl?: string | null;
   category: string;
-  mimeType: string;
+  /** Puede venir nulo en filas migradas: decide tipoVisual() (nombre/URL). */
+  mimeType: string | null;
   size: number;
   notes: string | null;
   toothNumber: number | null;
@@ -281,8 +288,9 @@ function getInitials(p?: { firstName: string; lastName: string } | null) {
   return `${p.firstName[0] ?? ""}${p.lastName[0] ?? ""}`.toUpperCase();
 }
 
-function isImage(mime: string) {
-  return mime.startsWith("image/");
+/** Imagen pintable. Antes `mime.startsWith` tumbaba el visor con un mimeType nulo. */
+function isImage(f: { mimeType?: string | null; name?: string | null; url?: string | null }) {
+  return tipoVisual(f) === "imagen";
 }
 
 export function XraysClient({
@@ -479,29 +487,72 @@ export function XraysClient({
     };
   }, [annotations, activeFileId]);
 
+  // Lista del paciente con URLs firmadas frescas (viven 5 min: urls-firmadas.ts).
+  const firmadasEnRef = useRef<number>(Date.now());
+  const ultimoRefrescoPorErrorRef = useRef<number>(0);
+  const refrescarArchivos = useCallback(async (patientId: string | null, isCancelled?: () => boolean) => {
+    if (!patientId) return;
+    try {
+      const res = await fetch(`/api/xrays?patientId=${patientId}`);
+      if (!res.ok) return;
+      const data: PatientFile[] = await res.json();
+      if (isCancelled?.()) return;
+      firmadasEnRef.current = Date.now();
+      // Mergea sin perder los de otros pacientes, ni el `patient` ni el análisis IA.
+      setFiles((prev) => fusionarArchivosFrescos(prev, data, patientId));
+    } catch {/* silent */}
+  }, []);
+
   // Refresca files al cambiar paciente
   useEffect(() => {
     if (!selectedPatientId) return;
     let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch(`/api/xrays?patientId=${selectedPatientId}`);
-        if (!res.ok) return;
-        const data: PatientFile[] = await res.json();
-        if (cancelled) return;
-        // Mergea sin perder los recientes de otros pacientes
-        setFiles((prev) => {
-          const others = prev.filter((f) => f.patient.id !== selectedPatientId);
-          const enriched = data.map((f) => ({
-            ...f,
-            patient: f.patient ?? prev.find((x) => x.id === f.id)?.patient,
-          }));
-          return [...enriched, ...others];
-        });
-      } catch {/* silent */}
-    })();
+    void refrescarArchivos(selectedPatientId, () => cancelled);
     return () => { cancelled = true; };
-  }, [selectedPatientId]);
+  }, [selectedPatientId, refrescarArchivos]);
+
+  // Renueva antes de que caduquen (con la pestaña visible) y al volver a ella.
+  useEffect(() => {
+    if (!selectedPatientId) return;
+    const revisar = () => {
+      if (document.visibilityState !== "visible") return;
+      if (urlsPorCaducar(firmadasEnRef.current, Date.now())) void refrescarArchivos(selectedPatientId);
+    };
+    const id = window.setInterval(revisar, Math.min(30_000, URL_REFRESCO_MS));
+    document.addEventListener("visibilitychange", revisar);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", revisar);
+    };
+  }, [selectedPatientId, refrescarArchivos]);
+
+  // Copia de vista bajo demanda para los TIFF que no la traen (importación
+  // masiva o subidos antes). Una vez por archivo y sesión.
+  const vistasPedidasRef = useRef<Set<string>>(new Set());
+  const pedirVistaPrevia = useCallback(async (fileId: string) => {
+    if (vistasPedidasRef.current.has(fileId)) return;
+    vistasPedidasRef.current.add(fileId);
+    try {
+      const res = await fetch(`/api/xrays/${fileId}/vista-previa`, { method: "POST" });
+      if (!res.ok) return;
+      const { previewUrl } = (await res.json()) as { previewUrl?: string };
+      if (previewUrl) setFiles((prev) => prev.map((f) => (f.id === fileId ? { ...f, previewUrl } : f)));
+    } catch {/* silent: queda «Descargar» */}
+  }, []);
+  useEffect(() => {
+    for (const f of files) {
+      if (!f.previewUrl && necesitaVistaPrevia(f)) void pedirVistaPrevia(f.id);
+    }
+  }, [files, pedirVistaPrevia]);
+
+  // Un <img> que no carga: URL caducada → se vuelve a pedir la lista (con tope).
+  const alFallarImagen = useCallback((f: PatientFile) => {
+    if (!f.previewUrl && necesitaVistaPrevia(f)) return void pedirVistaPrevia(f.id);
+    const ahora = Date.now();
+    if (!puedeRefrescarPorError(ultimoRefrescoPorErrorRef.current, ahora)) return;
+    ultimoRefrescoPorErrorRef.current = ahora;
+    void refrescarArchivos(f.patient?.id ?? selectedPatientId);
+  }, [pedirVistaPrevia, refrescarArchivos, selectedPatientId]);
 
   const aiAnalysis: XrayAnalysis | null = activeFile?.xrayAnalysis ?? null;
   // Tal cual llegan del análisis, sin inventar posición: el modelo
@@ -550,13 +601,22 @@ export function XraysClient({
   const handleFileChange = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !selectedPatient) return;
+    // DICOM no se lista ni se abre aquí: se dice dónde va (antes el accept lo
+    // ofrecía y el servidor lo rechazaba con «tipo no permitido»).
+    if (esDicomPorNombre(file.name)) {
+      toast.error(MENSAJE_DICOM, { duration: 8000 });
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      return;
+    }
     setUploading(true);
     try {
       const form = new FormData();
       form.append("file", file);
       form.append("patientId", selectedPatient.id);
       form.append("category", "XRAY_PANORAMIC");
-      const res = await fetch("/api/xrays", { method: "POST", body: form });
+      // >4 MB va directo al bucket (sign → PUT → confirm); antes moría en el
+      // tope de ~4.5 MB del cuerpo en Vercel aunque el perfil admite 50 MB.
+      const res = await fetchSubidaRadiografia(form);
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         throw new Error(err.error ?? t("pages.xrays.uploadError"));
@@ -963,7 +1023,7 @@ export function XraysClient({
         <input
           ref={fileInputRef}
           type="file"
-          accept="image/*,.dcm"
+          accept={XRAY_ACCEPT}
           className={c.uploadInput}
           onChange={handleFileChange}
         />
@@ -1036,8 +1096,8 @@ export function XraysClient({
                   title={f.name}
                 >
                   <div className={c.xrayCardThumb}>
-                    {isImage(f.mimeType) ? (
-                      <img src={f.url} alt="" loading="lazy" />
+                    {isImage(f) ? (
+                      <img src={urlParaVer(f)} alt="" loading="lazy" onError={() => alFallarImagen(f)} />
                     ) : (
                       <Sparkles size={20} aria-hidden />
                     )}
@@ -1232,10 +1292,11 @@ export function XraysClient({
                 <span className={c.compareSlotLabel}>
                   A · {formatDate(activeFile.takenAt ?? activeFile.createdAt)}
                 </span>
-                {isImage(activeFile.mimeType) ? (
+                {isImage(activeFile) ? (
                   <img
-                    src={activeFile.url}
+                    src={urlParaVer(activeFile)}
                     alt=""
+                    onError={() => alFallarImagen(activeFile)}
                     className={inverted ? c.viewerImgInverted : c.viewerImg}
                   />
                 ) : (
@@ -1246,10 +1307,11 @@ export function XraysClient({
                 <span className={c.compareSlotLabel}>
                   B · {formatDate(compareFile.takenAt ?? compareFile.createdAt)}
                 </span>
-                {isImage(compareFile.mimeType) ? (
+                {isImage(compareFile) ? (
                   <img
-                    src={compareFile.url}
+                    src={urlParaVer(compareFile)}
                     alt=""
+                    onError={() => alFallarImagen(compareFile)}
                     className={inverted ? c.viewerImgInverted : c.viewerImg}
                   />
                 ) : (
@@ -1259,7 +1321,7 @@ export function XraysClient({
             </>
           ) : (
             <>
-              {isImage(activeFile.mimeType) ? (
+              {isImage(activeFile) ? (
                 <div
                   className={c.viewerImgWrap}
                   style={{
@@ -1270,9 +1332,10 @@ export function XraysClient({
                 >
                   <img
                     ref={imgRef}
-                    src={activeFile.url}
+                    src={urlParaVer(activeFile)}
                     alt={activeFile.name}
                     onLoad={handleImageLoad}
+                    onError={() => alFallarImagen(activeFile)}
                     draggable={false}
                     className={inverted ? c.viewerImgInverted : c.viewerImg}
                   />

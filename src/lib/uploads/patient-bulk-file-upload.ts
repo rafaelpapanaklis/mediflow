@@ -28,7 +28,10 @@ export const MAX_BULK_FILE_BYTES = 50 * 1024 * 1024; // 50 MB, igual que /api/xr
 export const MAX_BULK_FILE_LABEL = "50 MB";
 
 /** Mismo criterio que ALLOWED_TYPES de /api/xrays/route.ts (radiografías, fotos, PDFs). */
-export const BULK_FILE_EXT = ["jpg", "jpeg", "png", "gif", "webp", "bmp", "tiff", "pdf"] as const;
+// «tif» (tres letras) es la extensión por defecto de muchos sensores dentales:
+// sin ella el asistente de importación los descartaba sin avisar. El visor pinta
+// los TIFF con su copia de vista JPEG (src/lib/uploads/tipo-archivo-visual.ts).
+export const BULK_FILE_EXT = ["jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff", "pdf"] as const;
 export type BulkFileExt = (typeof BULK_FILE_EXT)[number];
 
 /** `accept` del `<input type="file">` — derivado de la lista de arriba. */
@@ -57,6 +60,7 @@ export function mimeForBulkFileExt(ext: string): string {
       return "image/webp";
     case "bmp":
       return "image/bmp";
+    case "tif":
     case "tiff":
       return "image/tiff";
     case "pdf":

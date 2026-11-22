@@ -17,6 +17,8 @@ import {
 import { extractAuditMeta } from "@/lib/audit";
 import { registrarMovimientoDelPaciente } from "@/lib/movimientos-paciente/registrar";
 import { textoArchivo } from "@/lib/movimientos-paciente/textos";
+import { firmarVistasPrevias, subirVistaPrevia } from "@/lib/uploads/vista-previa.server";
+import { isFileCategory } from "@/lib/uploads/patient-bulk-file-upload";
 
 export const runtime = "nodejs";
 
@@ -91,8 +93,16 @@ export async function GET(req: NextRequest) {
   // Auditoría cloudflare (H1): solo se firma lo que vive bajo la carpeta de la clínica DUEÑA de la fila
   // (con sedes vinculadas no es siempre la de la sesión). Un `url` plantado con `db-backups/…`, otra
   // clínica o `signatures/<otra>/…` queda "" en vez de salir firmado. URLs externas: passthrough.
-  const urls = await signMaybeUrls(files.map((f) => soloDeSuClinica(f.url, f.clinicId)));
-  const signed = files.map((f, i) => ({ ...f, url: urls[i] }));
+  const paths = files.map((f) => soloDeSuClinica(f.url, f.clinicId));
+  const urls = await signMaybeUrls(paths);
+  // previewUrl: copia de vista JPEG de los TIFF (src/lib/uploads/vista-previa.server.ts).
+  // "" si no aplica o aún no existe → el visor la pide con POST /api/xrays/[id]/vista-previa.
+  const previews = await firmarVistasPrevias(getAdminSupabase, files.map((f, i) => ({
+    path: paths[i],
+    mimeType: f.mimeType,
+    name: f.name,
+  })));
+  const signed = files.map((f, i) => ({ ...f, url: urls[i], previewUrl: previews[i] }));
 
   return NextResponse.json(signed);
 }
@@ -111,7 +121,9 @@ export async function POST(req: NextRequest) {
   const formData   = await req.formData();
   const file       = formData.get("file") as File | null;
   const patientId  = formData.get("patientId") as string;
-  const category   = (formData.get("category") as string) || "OTHER";
+  // Lista blanca del enum FileCategory: un valor inventado antes era un 500 de Prisma.
+  const categoryRaw = formData.get("category");
+  const category   = isFileCategory(categoryRaw) ? categoryRaw : "OTHER";
   const notes      = (formData.get("notes") as string) || null;
   const toothStr   = formData.get("toothNumber") as string | null;
   const toothNumber = toothStr ? parseInt(toothStr) : null;
@@ -205,8 +217,18 @@ export async function POST(req: NextRequest) {
     req,
   });
 
+  // TIFF de sensor → copia de vista JPEG hermana (best-effort; el original no se toca).
+  const vistaPath = await subirVistaPrevia({
+    supabase,
+    clinicId: ctx.clinicId,
+    path,
+    bytes: Buffer.from(bytes),
+    mimeType: validado.mimeReal,
+  });
+
   // Devolvemos al cliente la URL ya firmada para que pueda mostrar el
   // archivo de inmediato sin un GET extra.
   const signedUrl = await signMaybeUrl(path).catch(() => "");
-  return NextResponse.json({ ...record, url: signedUrl }, { status: 201 });
+  const previewUrl = vistaPath ? await signMaybeUrl(vistaPath).catch(() => "") : "";
+  return NextResponse.json({ ...record, url: signedUrl, previewUrl }, { status: 201 });
 }

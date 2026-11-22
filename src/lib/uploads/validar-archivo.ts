@@ -56,11 +56,17 @@ const IMAGENES_COMUNES = [
   "image/webp",
 ] as const;
 
-// HEIC/HEIF: fotos de iPhone. file-type sí las detecta (ftyp box), sharp NO
-// siempre las puede decodificar según cómo se compiló libvips — por eso HEIC
-// se acepta en el whitelist de tipo pero el perfil que las usa no debe exigir
-// `imagen: true` salvo que se confirme soporte de sharp en el server real.
+// HEIC/HEIF: fotos de iPhone. file-type sí las detecta (ftyp box), pero la
+// sharp de este repo NO las decodifica (el libheif empaquetado no trae HEVC y,
+// además, sharp-bloqueos.ts apaga su cargador). Ningún perfil de aquí las acepta:
+// guardarlas dejaba la foto en blanco y sin miniatura fuera de Safari. Se
+// rechazan con un mensaje que dice qué hacer (MENSAJE_HEIC, abajo); el
+// navegador que sí sabe abrirlas (Safari) las convierte a JPEG antes de subir.
 const IMAGENES_MOVIL = ["image/heic", "image/heif"] as const;
+
+/** Mensaje al rechazar un HEIC/HEIF: el mismo que da la pestaña Fotos en el navegador. */
+export const MENSAJE_HEIC =
+  "Las fotos HEIC de iPhone no se pueden guardar así. Súbela desde Safari (la convierte sola) o, en el iPhone, activa Ajustes → Cámara → Formatos → «Más compatible».";
 
 /**
  * Perfiles de subida del panel. Cada ruta declara el suyo; si hace falta uno
@@ -69,7 +75,8 @@ const IMAGENES_MOVIL = ["image/heic", "image/heif"] as const;
 export const PERFILES = {
   FOTO_CLINICA: {
     id: "FOTO_CLINICA",
-    mimesPermitidos: [...IMAGENES_COMUNES, ...IMAGENES_MOVIL],
+    // Sin HEIC/HEIF (ver IMAGENES_MOVIL): se rechazan con MENSAJE_HEIC.
+    mimesPermitidos: [...IMAGENES_COMUNES],
     maxBytes: 25 * MB,
     imagen: true,
     descripcion: "foto clínica",
@@ -331,14 +338,24 @@ function pdfPeligroso(buf: Buffer): string | null {
  */
 export function sanitizarNombreArchivo(nombre: string): string {
   const base = (nombre || "archivo").split(/[\\/]/).pop() || "archivo";
+  // Conserva lo que la clínica escribió: acentos, ñ, «#», espacios, paréntesis
+  // («Radiografía #3 Velázquez.jpg» se ve igual). Antes TODO lo que no fuera
+  // ASCII se volvía «_» («Radiograf_a _3 Vel_zquez.jpg»). Lo único que se quita
+  // es lo que engaña o rompe: caracteres de control, marcas invisibles y de
+  // dirección (U+202E hace que «gpj.exe» se lea «exe.jpg»), los reservados de
+  // Windows/HTML (<>:"|?*) y los puntos dobles. El path de storage NUNCA usa
+  // este nombre (generarLlaveAlmacenamiento).
   const limpio = base
-    .normalize("NFKC")
-    .replace(/[^a-zA-Z0-9._ ()-]/g, "_")
+    .normalize("NFC")
+    .replace(/[\u0000-\u001f\u007f-\u009f]/g, "")
+    .replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, "")
+    .replace(/[<>:"|?*\\`]/g, "_")
     .replace(/\.{2,}/g, "_")
     .replace(/_{2,}/g, "_")
-    .slice(0, 120)
-    .trim();
-  return limpio || "archivo";
+    .replace(/\s+/g, " ");
+  // Recorte por puntos de código (no partir un emoji o una letra compuesta).
+  const recortado = Array.from(limpio).slice(0, 120).join("").trim();
+  return recortado || "archivo";
 }
 
 /**
@@ -431,6 +448,9 @@ export async function validarArchivo(args: ValidarArchivoArgs): Promise<Resultad
     return { ok: false, motivo: "No se pudo determinar el tipo real del archivo", codigo: "tipo_no_reconocido" };
   }
   if (!args.perfil.mimesPermitidos.includes(detectado.mime)) {
+    if (detectado.mime === "image/heic" || detectado.mime === "image/heif") {
+      return { ok: false, motivo: MENSAJE_HEIC, codigo: "tipo_no_permitido" };
+    }
     return {
       ok: false,
       motivo: `El tipo real del archivo (${detectado.mime}) no está permitido para ${args.perfil.descripcion}`,

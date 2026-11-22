@@ -22,21 +22,34 @@ export const VISION_MAX_LADO = 1568;
 /** Mismo tope de megapíxeles que la subida (validar-archivo), contra bombas. */
 const MAX_PIXELES = 100_000_000;
 
+/**
+ * JPEG visible de una imagen que el navegador o la API no saben pintar (TIFF de
+ * sensor, 16 bits…). Lado máximo `maxLado`, orientación EXIF aplicada, y a las
+ * de 16 bits se les estira el contraste (suelen traer 12 bits útiles y salir
+ * casi negras). null si sharp no la puede leer (BMP, HEIC…).
+ */
+export async function jpegVisible(
+  buf: Buffer,
+  { maxLado, calidad = 88 }: { maxLado: number; calidad?: number },
+): Promise<Buffer | null> {
+  try {
+    const meta = await sharp(buf, { limitInputPixels: MAX_PIXELES }).metadata();
+    let img = sharp(buf, { limitInputPixels: MAX_PIXELES })
+      .rotate()
+      .resize(maxLado, maxLado, { fit: "inside", withoutEnlargement: true });
+    if (meta.depth === "ushort" || meta.depth === "short") img = img.normalise();
+    return await img.jpeg({ quality: calidad }).toBuffer();
+  } catch {
+    return null;
+  }
+}
+
 export async function imagenParaVision(
   buf: Buffer,
   mime: string | null | undefined,
 ): Promise<{ data: Buffer; mediaType: string } | null> {
   const m = (mime ?? "").toLowerCase();
   if (NATIVOS.has(m) && buf.length <= VISION_MAX_BYTES) return { data: buf, mediaType: m };
-  try {
-    const meta = await sharp(buf, { limitInputPixels: MAX_PIXELES }).metadata();
-    let img = sharp(buf, { limitInputPixels: MAX_PIXELES })
-      .rotate()
-      .resize(VISION_MAX_LADO, VISION_MAX_LADO, { fit: "inside", withoutEnlargement: true });
-    if (meta.depth === "ushort" || meta.depth === "short") img = img.normalise();
-    const data = await img.jpeg({ quality: 88 }).toBuffer();
-    return { data, mediaType: "image/jpeg" };
-  } catch {
-    return null;
-  }
+  const data = await jpegVisible(buf, { maxLado: VISION_MAX_LADO, calidad: 88 });
+  return data ? { data, mediaType: "image/jpeg" } : null;
 }
