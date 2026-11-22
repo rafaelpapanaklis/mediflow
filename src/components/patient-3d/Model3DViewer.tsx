@@ -6,9 +6,10 @@
 // expediente cuando nadie abre un modelo.
 //
 // El modelo es ESTÁTICO por defecto: solo se mueve cuando el usuario arrastra
-// (OrbitControls manual). Hay un toggle "Auto-rotar" APAGADO por defecto que
-// gira el modelo con CUALQUIER herramienta activa y respeta
-// prefers-reduced-motion (con movimiento reducido nunca rota).
+// (giro LIBRE en todas direcciones alrededor del centro del modelo:
+// TrackballControls vía ./giro-libre, sin el tope polar de OrbitControls).
+// Hay un toggle "Auto-rotar" APAGADO por defecto que gira el modelo con
+// CUALQUIER herramienta activa y respeta prefers-reduced-motion (con movimiento reducido nunca rota).
 //
 // Herramientas (selector de modo Rotar | Medir | Marcar):
 //  - Medir: dos clics en la superficie (raycasting) O un arrastre (presiona en
@@ -26,7 +27,7 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
-import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { crearGiroLibre, poseDeVista, ponerCamara } from "./giro-libre";
 import { CSS2DRenderer, CSS2DObject } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from "three-mesh-bvh";
 import {
@@ -293,7 +294,7 @@ export default function Model3DViewer({
     ldom.style.position = "absolute";
     ldom.style.top = "0";
     ldom.style.left = "0";
-    ldom.style.pointerEvents = "none"; // los punteros pasan a OrbitControls.
+    ldom.style.pointerEvents = "none"; // los punteros pasan a los controles de cámara.
     container.appendChild(ldom);
 
     // Iluminación: ambiental + dos direccionales para dar volumen al escaneo.
@@ -310,54 +311,31 @@ export default function Model3DViewer({
     const markGroup = new THREE.Group();
     scene.add(markGroup);
 
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.08;
-    controls.autoRotateSpeed = 1.2;
-    controls.autoRotate = false; // ESTÁTICO por defecto; solo rota al arrastrar.
-    // En modo medir el arrastre dibuja la cota (no rota). enableRotate se
-    // re-sincroniza con la herramienta vía applyMode; aquí fija el estado inicial
-    // por si el visor se (re)monta ya en modo medir.
-    controls.enableRotate = modeRef.current !== "measure";
-
     let object: THREE.Object3D | null = null;
     let disposed = false;
     let markerRadius = 1;
 
-    // ---- Render ON-DEMAND ----
+    // ---- Cámara de giro libre + render ON-DEMAND (./giro-libre) ----
     // El modelo es estático: en vez de renderizar a 60fps perpetuos (GPU/CPU,
     // batería y ventilador al 100% con la imagen quieta), solo dibujamos cuando
-    // algo cambia. requestRender() pide un frame y arranca el loop; el loop se
-    // mantiene vivo únicamente mientras la cámara se mueve (damping de
-    // OrbitControls en curso o autoRotate) y se detiene al asentarse.
-    let raf = 0;
-    let needsRender = false;
-    const loop = () => {
-      if (disposed) {
-        raf = 0;
-        return;
-      }
-      // controls.update() devuelve true mientras la cámara cambia (damping o
-      // autoRotate); así sabemos si hay que seguir pidiendo frames.
-      const moving = controls.update();
-      if (needsRender || moving) {
-        needsRender = false;
+    // algo cambia. requestRender() pide un frame y arranca el bucle; el bucle
+    // sigue vivo mientras hay un arrastre en curso, mientras dura la inercia o
+    // con auto-rotar, y se detiene al asentarse.
+    const giro = crearGiroLibre(camera, renderer.domElement, {
+      dibujar: () => {
         renderer.render(scene, camera);
         // labelRenderer SIEMPRE acoplado a renderer: las etiquetas CSS2D se
         // reproyectan a pantalla en cada render, junto con la escena.
         labelRenderer.render(scene, camera);
-      }
-      raf = moving || controls.autoRotate ? requestAnimationFrame(loop) : 0;
-    };
-    // Pide un frame; si el loop estaba detenido, lo reactiva.
-    const requestRender = () => {
-      if (disposed) return;
-      needsRender = true;
-      if (raf === 0) raf = requestAnimationFrame(loop);
-    };
-    // OrbitControls emite 'change' en cada arrastre/zoom/pan → reactiva el loop
-    // ante cualquier interacción de cámara aunque estuviera en reposo.
-    controls.addEventListener("change", requestRender);
+      },
+      autoRotar: () => autoRotateRef.current && !reduceMotion,
+    });
+    const controls = giro.controls;
+    // En modo medir el arrastre dibuja la cota (no gira). noRotate se
+    // re-sincroniza con la herramienta vía applyMode; aquí fija el estado inicial
+    // por si el visor se (re)monta ya en modo medir.
+    controls.noRotate = modeRef.current === "measure";
+    const requestRender = giro.pedirFrame;
 
     // Pérdida/recuperación de contexto WebGL (GPU reset, tab en segundo plano,
     // driver): preventDefault deja que el navegador restaure el contexto en vez
@@ -405,13 +383,14 @@ export default function Model3DViewer({
       obj.position.sub(center);
       const size = box.getSize(new THREE.Vector3()).length() || 1;
       markerRadius = Math.max(size * 0.012, 0.001);
-      camera.up.set(0, 1, 0);
-      camera.position.set(0, 0, size * 1.3);
       camera.near = Math.max(size / 100, 0.01);
       camera.far = size * 100;
       camera.updateProjectionMatrix();
-      controls.target.set(0, 0, 0);
-      controls.update();
+      // Sin acercarse hasta atravesar el centro (la cámara perdería la dirección).
+      controls.minDistance = size * 0.05;
+      controls.maxDistance = size * 20;
+      // Centro de giro = centro de la caja (el objeto ya quedó en el origen).
+      ponerCamara(controls, camera, poseDeVista("front", size * 1.3));
       requestRender();
     };
 
@@ -420,28 +399,17 @@ export default function Model3DViewer({
       if (!object) return;
       const box = new THREE.Box3().setFromObject(object);
       const size = box.getSize(new THREE.Vector3()).length() || 1;
-      const d = size * 1.3;
-      if (kind === "front") {
-        camera.up.set(0, 1, 0);
-        camera.position.set(0, 0, d);
-      } else if (kind === "occlusal") {
-        camera.up.set(0, 0, -1); // mirada cenital (desde arriba).
-        camera.position.set(0, d, 0);
-      } else {
-        camera.up.set(0, 1, 0);
-        camera.position.set(d, 0, 0); // lateral.
-      }
-      controls.target.set(0, 0, 0);
-      camera.lookAt(0, 0, 0);
-      controls.update();
+      // Pose absoluta (posición Y «arriba»): deja el modelo derecho aunque antes
+      // se haya volteado, y vuelve a girar alrededor del centro de la caja.
+      ponerCamara(controls, camera, poseDeVista(kind, size * 1.3));
       requestRender();
     };
 
     const syncAutoRotate = () => {
       // Auto-rotar funciona con CUALQUIER herramienta activa (sin candado de
       // modo); solo respeta prefers-reduced-motion.
-      controls.autoRotate = autoRotateRef.current && !reduceMotion;
-      requestRender(); // arranca el loop si se activó autoRotate.
+      // (el bucle de giro-libre lee autoRotateRef en cada frame).
+      requestRender(); // arranca el bucle si se activó auto-rotar.
     };
 
     const onLoadError = (err: unknown) => {
@@ -721,9 +689,9 @@ export default function Model3DViewer({
     // pointerdown fija el inicio sobre la superficie; pointermove dibuja la cota
     // en vivo (línea + extremos + etiqueta); pointerup la fija. Coexiste con el
     // flujo de 2 clics: un clic sin arrastre cae a placePoint(). En modo medir la
-    // rotación de OrbitControls está apagada (applyMode), así el arrastre
+    // rotación de la cámara está apagada (applyMode → noRotate), así el arrastre
     // izquierdo mide en vez de girar; rueda (zoom) y botón derecho (paneo) siguen.
-    // OrbitControls captura el puntero en su propio pointerdown → el pointermove/up
+    // TrackballControls captura el puntero en su propio pointerdown → el pointermove/up
     // siguen llegando aunque el arrastre salga del lienzo.
     interface PreviewRec {
       startMarker: THREE.Mesh;
@@ -886,7 +854,7 @@ export default function Model3DViewer({
       applyMode: (m) => {
         // En medir, el arrastre dibuja la cota → apaga la rotación de cámara;
         // en otras herramientas, el arrastre vuelve a rotar.
-        controls.enableRotate = m !== "measure";
+        controls.noRotate = m === "measure";
         if (m !== "measure") cancelDragMeasure(); // cambiar de herramienta cancela una cota a medias.
       },
       applyWireframe: setObjectWireframe,
@@ -915,13 +883,13 @@ export default function Model3DViewer({
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
       labelRenderer.setSize(w, h);
+      giro.medir();
       requestRender();
     };
     window.addEventListener("resize", onResize);
 
     return () => {
       disposed = true;
-      cancelAnimationFrame(raf);
       window.removeEventListener("resize", onResize);
       renderer.domElement.removeEventListener("pointerdown", onPointerDown);
       renderer.domElement.removeEventListener("pointermove", onPointerMove);
@@ -932,8 +900,7 @@ export default function Model3DViewer({
       clearMeasurements();
       clearPinObjects();
       lineMat.dispose();
-      controls.removeEventListener("change", requestRender);
-      controls.dispose();
+      giro.dispose();
       if (object) disposeObject(object);
       renderer.dispose();
       apiRef.current = null;

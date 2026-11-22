@@ -4,7 +4,8 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
-import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+// Giro LIBRE en todas direcciones (sin el tope polar de OrbitControls), igual que el visor de Modelos 3D.
+import { crearGiroLibre, poseDeVista, ponerCamara } from "@/components/patient-3d/giro-libre";
 
 export interface STLViewer3DProps {
   url: string;
@@ -38,9 +39,13 @@ export default function STLViewer3D({ url, onClose }: STLViewer3DProps) {
     scene.add(ambient);
     scene.add(directional);
 
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.08;
+    // Render on-demand: un frame solo cuando la cámara cambia (arrastre,
+    // inercia, zoom), en un resize o al cargar el STL (./giro-libre).
+    const giro = crearGiroLibre(camera, renderer.domElement, {
+      dibujar: () => renderer.render(scene, camera),
+    });
+    const controls = giro.controls;
+    const requestRender = giro.pedirFrame;
 
     let mesh: THREE.Mesh | null = null;
     const loader = new STLLoader();
@@ -58,9 +63,10 @@ export default function STLViewer3D({ url, onClose }: STLViewer3DProps) {
 
         // Auto-fit camera al bounding box.
         const box = new THREE.Box3().setFromObject(mesh);
-        const size = box.getSize(new THREE.Vector3()).length();
-        camera.position.set(0, 0, size * 1.4);
-        controls.update();
+        const size = box.getSize(new THREE.Vector3()).length() || 1;
+        controls.minDistance = size * 0.05;
+        controls.maxDistance = size * 20;
+        ponerCamara(controls, camera, poseDeVista("front", size * 1.4));
         requestRender();
       },
       undefined,
@@ -69,22 +75,6 @@ export default function STLViewer3D({ url, onClose }: STLViewer3DProps) {
       },
     );
 
-    // Render on-demand: un frame solo ante "change" de OrbitControls, resize
-    // o carga del STL. Con damping, controls.update() re-dispara "change"
-    // hasta que la inercia se asienta y el rAF se detiene solo.
-    let raf = 0;
-    let renderQueued = false;
-    const renderFrame = () => {
-      renderQueued = false;
-      controls.update();
-      renderer.render(scene, camera);
-    };
-    const requestRender = () => {
-      if (renderQueued) return;
-      renderQueued = true;
-      raf = requestAnimationFrame(renderFrame);
-    };
-    controls.addEventListener("change", requestRender);
     requestRender();
 
     const onResize = () => {
@@ -92,15 +82,14 @@ export default function STLViewer3D({ url, onClose }: STLViewer3DProps) {
       camera.aspect = w / height;
       camera.updateProjectionMatrix();
       renderer.setSize(w, height);
+      giro.medir();
       requestRender();
     };
     window.addEventListener("resize", onResize);
 
     return () => {
-      cancelAnimationFrame(raf);
       window.removeEventListener("resize", onResize);
-      controls.removeEventListener("change", requestRender);
-      controls.dispose();
+      giro.dispose();
       if (mesh) {
         mesh.geometry.dispose();
         if (Array.isArray(mesh.material)) {

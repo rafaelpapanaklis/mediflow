@@ -608,3 +608,126 @@ test("IA de radiografías: TIFF 16 bits y PNG >5 MB salen como JPEG; JPEG chico 
   bmp.writeInt32LE(2, 18); bmp.writeInt32LE(2, 22); bmp.writeUInt16LE(1, 26); bmp.writeUInt16LE(24, 28); bmp.writeUInt32LE(16, 34);
   assert.equal(await imagenParaVision(bmp, "image/bmp"), null);
 });
+
+// ---- Giro libre (ronda 5): «no puedo mover los superiores para atrás o arriba» ----
+// Con three real (TrackballControls sin lienzo): el arrastre se simula con el
+// mismo estado que llenan los eventos de puntero.
+interface EstadoArrastre { _movePrev: THREE.Vector2; _moveCurr: THREE.Vector2 }
+function arrastrar(controls: unknown, dx: number, dy: number) {
+  const c = controls as EstadoArrastre;
+  c._movePrev.set(0, 0);
+  c._moveCurr.set(dx, dy);
+}
+async function camaraYControles(d = 100) {
+  const { TrackballControls } = await import("three/examples/jsm/controls/TrackballControls.js");
+  const { configurarTrackball } = await import("../giro-libre");
+  const camera = new THREE.PerspectiveCamera(45, 1.5, 0.1, 5000);
+  camera.position.set(0, 0, d);
+  const controls = new TrackballControls(camera);
+  configurarTrackball(controls);
+  return { camera, controls };
+}
+
+test("giro libre: la arcada se voltea por encima hasta verse desde atrás (sin tope polar)", async () => {
+  const { camera, controls } = await camaraYControles(100);
+  controls.staticMoving = true; // pasos exactos: 0.05 × rotateSpeed por update.
+  let maxAltura = 0;
+  for (let i = 0; i < 21; i++) {
+    arrastrar(controls, 0, 0.05);
+    controls.update();
+    maxAltura = Math.max(maxAltura, Math.abs(camera.position.y));
+  }
+  // Pasa por el polo (pasos de 0.15 rad: el más cercano queda a 0.07 rad) y sigue
+  // al otro lado con «arriba» volteado: OrbitControls se queda topado en el polo.
+  assert.ok(maxAltura > 99, `pasó por el polo (|y| máx ${maxAltura.toFixed(2)})`);
+  assert.ok(camera.position.z < -99, `quedó detrás del modelo (z ${camera.position.z.toFixed(2)})`);
+  assert.ok(camera.up.y < -0.99, `con la arcada volteada (up.y ${camera.up.y.toFixed(3)})`);
+  assert.ok(Math.abs(camera.position.length() - 100) < 1e-6, "gira en el mismo punto: distancia al centro intacta");
+  assert.deepEqual(controls.target.toArray(), [0, 0, 0]);
+  // Y también hacia los lados y en diagonal, sin topes.
+  for (let i = 0; i < 30; i++) {
+    arrastrar(controls, 0.04, -0.03);
+    controls.update();
+  }
+  assert.ok(Math.abs(camera.position.length() - 100) < 1e-6);
+});
+
+test("giro libre: las vistas rápidas dejan la cámara derecha aunque se haya volteado, y cortan la inercia", async () => {
+  const { poseDeVista, ponerCamara, detenerInercia } = await import("../giro-libre");
+  const { camera, controls } = await camaraYControles(100);
+  // Voltear con inercia (staticMoving = false, como en el visor).
+  for (let i = 0; i < 12; i++) {
+    arrastrar(controls, 0.02, 0.06);
+    controls.update();
+  }
+  const dir = new THREE.Vector3();
+  const casos = [
+    ["front", [0, 0, 80], [0, 1, 0], [0, 0, -1]],
+    ["occlusal", [0, 80, 0], [0, 0, -1], [0, -1, 0]],
+    ["lateral", [80, 0, 0], [0, 1, 0], [-1, 0, 0]],
+  ] as const;
+  for (const [vista, pos, up, mira] of casos) {
+    ponerCamara(controls, camera, poseDeVista(vista, 80));
+    for (let i = 0; i < 10; i++) controls.update(); // sin inercia residual: no se mueve.
+    assert.deepEqual(camera.position.toArray().map((v) => Math.round(v * 1e6) / 1e6 + 0), [...pos], `${vista}: posición`);
+    assert.deepEqual(camera.up.toArray().map((v) => Math.round(v * 1e6) / 1e6 + 0), [...up], `${vista}: arriba`);
+    camera.getWorldDirection(dir);
+    assert.deepEqual(dir.toArray().map((v) => Math.round(v * 1e6) / 1e6 + 0), [...mira], `${vista}: mira al centro`);
+    assert.deepEqual(controls.target.toArray(), [0, 0, 0], `${vista}: centro de giro = centro de la caja`);
+    // Que la vista se pulse con el modelo aún girando.
+    arrastrar(controls, 0.05, 0.05);
+    controls.update();
+  }
+  // Los campos internos que corta detenerInercia existen en esta versión de three:
+  // sin cortarlos, la cámara sigue derivando tras colocarla.
+  arrastrar(controls, 0.05, 0.05);
+  controls.update();
+  camera.position.set(0, 0, 80);
+  camera.up.set(0, 1, 0);
+  controls.update();
+  const deriva = camera.position.clone();
+  controls.update();
+  assert.ok(camera.position.distanceTo(deriva) > 1e-3, "con inercia, la cámara deriva");
+  detenerInercia(controls);
+  const quieta = camera.position.clone();
+  controls.update();
+  assert.ok(camera.position.distanceTo(quieta) < 1e-9, "detenerInercia la para");
+});
+
+test("giro libre: Medir apaga el giro; auto-rotar gira en el sitio a la velocidad de antes", async () => {
+  const { girarAlrededor, AUTO_ROTAR_RAD_S } = await import("../giro-libre");
+  const { camera, controls } = await camaraYControles(100);
+  controls.noRotate = true; // applyMode("measure")
+  arrastrar(controls, 0.1, 0.1);
+  controls.update();
+  assert.deepEqual(camera.position.toArray(), [0, 0, 100], "en Medir el arrastre no gira");
+  controls.noRotate = false;
+
+  assert.ok(Math.abs(AUTO_ROTAR_RAD_S - 0.12566) < 1e-4, "≈ 50 s por vuelta, como OrbitControls.autoRotateSpeed 1.2");
+  camera.up.set(0, 0, 1); // aunque el modelo esté volteado de lado
+  camera.position.set(0, -100, 0);
+  girarAlrededor(camera, new THREE.Vector3(), Math.PI / 2);
+  assert.ok(Math.abs(camera.position.length() - 100) < 1e-9);
+  assert.ok(Math.abs(camera.position.z) < 1e-9, "gira sobre el eje vertical de la pantalla");
+  assert.deepEqual(camera.up.toArray(), [0, 0, 1]);
+});
+
+test("giro libre: el pan acompaña al cursor 1:1 en los dos ejes, también con inercia", async () => {
+  const { camera, controls } = await camaraYControles(100);
+  const ancho = 820, alto = 520;
+  camera.aspect = ancho / alto;
+  camera.updateProjectionMatrix();
+  Object.assign(controls.screen, { left: 0, top: 0, width: ancho, height: alto });
+  const c = controls as unknown as { _getMouseOnScreen: (x: number, y: number) => THREE.Vector2; _panStart: THREE.Vector2; _panEnd: THREE.Vector2 };
+  // Arrastre de 60 px a la derecha y 40 px abajo, como lo dejan los eventos de puntero.
+  c._panStart.copy(c._getMouseOnScreen(400, 260));
+  c._panEnd.copy(c._getMouseOnScreen(460, 300));
+  for (let i = 0; i < 200; i++) controls.update(); // hasta agotar la inercia.
+  // El centro del modelo (origen) se proyecta donde quedó, en píxeles del lienzo.
+  const p = new THREE.Vector3(0, 0, 0).project(camera);
+  const px = (p.x + 1) / 2 * ancho - ancho / 2;
+  const py = (1 - p.y) / 2 * alto - alto / 2;
+  assert.ok(Math.abs(px - 60) < 1.5, `x sigue al cursor (${px.toFixed(1)} px de 60)`);
+  assert.ok(Math.abs(py - 40) < 1.5, `y sigue al cursor (${py.toFixed(1)} px de 40)`);
+  assert.ok(Math.abs(camera.position.distanceTo(controls.target) - 100) < 1e-6, "el pan no acerca ni aleja");
+});
