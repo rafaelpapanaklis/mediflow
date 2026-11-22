@@ -2563,7 +2563,7 @@
       "emptyHint": "Sube un escaneo intraoral (STL, PLY u OBJ), una tomografía DICOM (.dcm) o un set CBCT en .zip para verlo aquí.",
       "view": "Ver en 3D",
       "viewerTitle": "Modelo 3D: {name}",
-      "viewerHint": "Arrastra para rotar · scroll para zoom",
+      "viewerHint": "Arrastra para girar · rueda o pellizco para zoom · doble clic para volver al inicio",
       "diagnosticDisclaimer": "Solo apoyo visual — no para diagnóstico primario; no sustituye una estación diagnóstica certificada",
       "deleteConfirm": "¿Eliminar el modelo \"{name}\"?",
       "deleteSuccess": "Modelo eliminado",
@@ -2616,7 +2616,23 @@
       "formatNotAllowed": "Formato no permitido. Solo STL, PLY, OBJ o DICOM (.dcm).",
       "dicomTitle": "Tomografía DICOM",
       "dicomSoon": "La vista volumétrica 3D llega pronto. Por ahora puedes descargar el archivo y abrirlo en tu visor DICOM.",
-      "download": "Descargar archivo"
+      "download": "Descargar archivo",
+      "mando": {
+        "titulo": "Mando del visor",
+        "mostrar": "Mostrar mando",
+        "ocultar": "Ocultar mando",
+        "arriba": "Girar hacia arriba",
+        "abajo": "Girar hacia abajo",
+        "izquierda": "Girar a la izquierda",
+        "derecha": "Girar a la derecha",
+        "ladearIzq": "Ladear a la izquierda",
+        "ladearDer": "Ladear a la derecha",
+        "acercar": "Acercar",
+        "alejar": "Alejar",
+        "enderezar": "Enderezar",
+        "enderezarAyuda": "Pone el modelo derecho sin cambiar desde dónde se mira",
+        "inicio": "Volver a la vista inicial"
+      }
     },
     "severity": {
       "alta": "Prioridad alta",

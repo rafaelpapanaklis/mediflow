@@ -2563,7 +2563,7 @@
       "emptyHint": "Upload an intraoral scan (STL, PLY or OBJ), a DICOM (.dcm) tomography or a CBCT set as .zip to view it here.",
       "view": "View in 3D",
       "viewerTitle": "3D model: {name}",
-      "viewerHint": "Drag to rotate · scroll to zoom",
+      "viewerHint": "Drag to rotate · wheel or pinch to zoom · double-click to reset",
       "diagnosticDisclaimer": "Visual aid only — not for primary diagnosis; not a substitute for a certified diagnostic workstation",
       "deleteConfirm": "Delete model \"{name}\"?",
       "deleteSuccess": "Model deleted",
@@ -2616,7 +2616,23 @@
       "formatNotAllowed": "Format not allowed. Only STL, PLY, OBJ or DICOM (.dcm).",
       "dicomTitle": "DICOM tomography",
       "dicomSoon": "Volumetric 3D view is coming soon. For now you can download the file and open it in your DICOM viewer.",
-      "download": "Download file"
+      "download": "Download file",
+      "mando": {
+        "titulo": "Viewer controls",
+        "mostrar": "Show controls",
+        "ocultar": "Hide controls",
+        "arriba": "Rotate up",
+        "abajo": "Rotate down",
+        "izquierda": "Rotate left",
+        "derecha": "Rotate right",
+        "ladearIzq": "Tilt left",
+        "ladearDer": "Tilt right",
+        "acercar": "Zoom in",
+        "alejar": "Zoom out",
+        "enderezar": "Straighten",
+        "enderezarAyuda": "Turns the model upright without changing the viewing direction",
+        "inicio": "Back to the starting view"
+      }
     },
     "severity": {
       "alta": "High priority",

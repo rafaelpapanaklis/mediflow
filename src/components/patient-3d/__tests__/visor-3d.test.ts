@@ -609,125 +609,201 @@ test("IA de radiografías: TIFF 16 bits y PNG >5 MB salen como JPEG; JPEG chico 
   assert.equal(await imagenParaVision(bmp, "image/bmp"), null);
 });
 
-// ---- Giro libre (ronda 5): «no puedo mover los superiores para atrás o arriba» ----
-// Con three real (TrackballControls sin lienzo): el arrastre se simula con el
-// mismo estado que llenan los eventos de puntero.
-interface EstadoArrastre { _movePrev: THREE.Vector2; _moveCurr: THREE.Vector2 }
-function arrastrar(controls: unknown, dx: number, dy: number) {
-  const c = controls as EstadoArrastre;
-  c._movePrev.set(0, 0);
-  c._moveCurr.set(dx, dy);
+// ---- Giro tocadiscos sin topes (rondas 5 y 6) ----
+// Rafael: «no puedo mover los superiores para atrás o arriba» (OrbitControls
+// topaba en el polo) y luego «está un poco difícil de mover y enderezar»
+// (TrackballControls ladeaba al arrastrar en círculos). Con three real.
+async function tocadiscos(d = 100) {
+  const g = await import("../giro-libre");
+  const camera = new THREE.PerspectiveCamera(45, 820 / 520, 0.1, 5000);
+  const c = new g.ControlesTocadiscos(camera);
+  c.medir(820, 520);
+  c.ponerPose(g.poseDeVista("front", d));
+  c.guardarInicio();
+  return { g, camera, c };
 }
-async function camaraYControles(d = 100) {
-  const { TrackballControls } = await import("three/examples/jsm/controls/TrackballControls.js");
-  const { configurarTrackball } = await import("../giro-libre");
-  const camera = new THREE.PerspectiveCamera(45, 1.5, 0.1, 5000);
-  camera.position.set(0, 0, d);
-  const controls = new TrackballControls(camera);
-  configurarTrackball(controls);
-  return { camera, controls };
-}
+const cerca = (a: number, b: number, tol = 1e-9) => Math.abs(a - b) < tol;
+const anguloEntre = (a: THREE.Vector3, b: THREE.Vector3) => a.angleTo(b);
 
-test("giro libre: la arcada se voltea por encima hasta verse desde atrás (sin tope polar)", async () => {
-  const { camera, controls } = await camaraYControles(100);
-  controls.staticMoving = true; // pasos exactos: 0.05 × rotateSpeed por update.
-  let maxAltura = 0;
-  for (let i = 0; i < 21; i++) {
-    arrastrar(controls, 0, 0.05);
-    controls.update();
-    maxAltura = Math.max(maxAltura, Math.abs(camera.position.y));
+test("tocadiscos: ningún arrastre ladea el modelo (roll), ni en círculos ni volteado", async () => {
+  const { g, camera, c } = await tocadiscos();
+  // Arrastre en círculos, el gesto que con Trackball dejaba el modelo ladeado.
+  for (let i = 0; i < 360; i += 6) {
+    const a = (i * Math.PI) / 180;
+    c.arrastrarPx(Math.cos(a) * 25, Math.sin(a) * 25);
+    assert.ok(cerca(g.ladeoDe(camera), 0, 1e-9), `sin ladeo en el paso ${i}`);
   }
-  // Pasa por el polo (pasos de 0.15 rad: el más cercano queda a 0.07 rad) y sigue
-  // al otro lado con «arriba» volteado: OrbitControls se queda topado en el polo.
-  assert.ok(maxAltura > 99, `pasó por el polo (|y| máx ${maxAltura.toFixed(2)})`);
-  assert.ok(camera.position.z < -99, `quedó detrás del modelo (z ${camera.position.z.toFixed(2)})`);
-  assert.ok(camera.up.y < -0.99, `con la arcada volteada (up.y ${camera.up.y.toFixed(3)})`);
-  assert.ok(Math.abs(camera.position.length() - 100) < 1e-6, "gira en el mismo punto: distancia al centro intacta");
-  assert.deepEqual(controls.target.toArray(), [0, 0, 0]);
-  // Y también hacia los lados y en diagonal, sin topes.
-  for (let i = 0; i < 30; i++) {
-    arrastrar(controls, 0.04, -0.03);
-    controls.update();
-  }
-  assert.ok(Math.abs(camera.position.length() - 100) < 1e-6);
+  // Volteado (por encima) y arrastrando en todas direcciones: tampoco.
+  c.arrastrarPx(0, 400);
+  for (let i = 0; i < 40; i++) c.arrastrarPx(17 * Math.sin(i), 23 * Math.cos(i * 1.3));
+  assert.ok(cerca(g.ladeoDe(camera), 0, 1e-9));
+  // Un ladeo hecho con el botón se conserva tal cual al arrastrar.
+  c.ladear(g.PASO_BOTON_RAD);
+  const ladeo = g.ladeoDe(camera);
+  assert.ok(Math.abs(ladeo) > 0.05, "el botón sí ladea"); // con la cámara inclinada vale asin(sin15°·cos elevación)
+  for (let i = 0; i < 40; i++) c.arrastrarPx(11 * Math.cos(i), 9 * Math.sin(i * 0.7));
+  assert.ok(cerca(g.ladeoDe(camera), ladeo, 1e-9), "el arrastre no toca el ladeo");
+  assert.ok(cerca(camera.position.length(), 100, 1e-9), "siempre alrededor del centro de la caja");
 });
 
-test("giro libre: las vistas rápidas dejan la cámara derecha aunque se haya volteado, y cortan la inercia", async () => {
-  const { poseDeVista, ponerCamara, detenerInercia } = await import("../giro-libre");
-  const { camera, controls } = await camaraYControles(100);
-  // Voltear con inercia (staticMoving = false, como en el visor).
-  for (let i = 0; i < 12; i++) {
-    arrastrar(controls, 0.02, 0.06);
-    controls.update();
+test("tocadiscos: pasa por encima sin tope y voltea la arcada", async () => {
+  const { g, camera, c } = await tocadiscos();
+  let maxY = 0;
+  for (let i = 0; i < 40; i++) {
+    c.arrastrarPx(0, 10); // hacia abajo: la cámara sube por encima del modelo
+    maxY = Math.max(maxY, camera.position.y);
   }
+  assert.ok(cerca(maxY, 100, 1e-6), `pasó justo por el polo (y máx ${maxY})`);
+  assert.ok(cerca(camera.position.z, -100, 1e-6), "media vuelta: quedó detrás");
+  assert.ok(cerca(camera.up.y, -1, 1e-9), "con la arcada volteada");
+  assert.ok(cerca(g.ladeoDe(camera), 0, 1e-9));
+  // Volteada, arrastrar a la derecha sigue girando el modelo a la derecha en pantalla.
+  const frente = new THREE.Vector3(0, 0, -50); // la cara del modelo que ahora mira a la cámara
+  const antes = frente.clone().project(camera).x;
+  c.arrastrarPx(20, 0);
+  const despues = frente.clone().project(camera).x;
+  assert.ok(despues > antes + 0.01, `se mueve a la derecha como el cursor (${antes.toFixed(3)} → ${despues.toFixed(3)})`);
+  assert.ok(cerca(camera.position.length(), 100, 1e-9));
+});
+
+test("tocadiscos: el mismo arrastre da el mismo ángulo (de golpe o en pasos, a cualquier zoom, sin inercia)", async () => {
+  const { g, camera, c } = await tocadiscos();
+  const ojo0 = camera.position.clone();
+  c.arrastrarPx(200, 0);
+  const deGolpe = camera.position.clone();
+  assert.ok(cerca(anguloEntre(ojo0, deGolpe), 200 * g.ROT_RAD_POR_PX, 1e-9), "200 px = 200·ROT_RAD_POR_PX");
+  c.irAInicio();
+  for (let i = 0; i < 20; i++) c.arrastrarPx(10, 0);
+  assert.ok(camera.position.distanceTo(deGolpe) < 1e-9, "20 × 10 px = 200 px");
+  c.irAInicio();
+  for (let i = 0; i < 8; i++) c.arrastrarPx(0, -25);
+  assert.ok(cerca(anguloEntre(ojo0, camera.position), 200 * g.ROT_RAD_POR_PX, 1e-9), "vertical igual");
+  // Más cerca o más lejos, el mismo ángulo.
+  c.irAInicio();
+  c.zoom(0.4);
+  const cercano = camera.position.clone();
+  c.arrastrarPx(120, 0);
+  assert.ok(cerca(anguloEntre(cercano, camera.position), 120 * g.ROT_RAD_POR_PX, 1e-9));
+  // Sin inercia: después de soltar no se mueve nada más (no hay update que siga girando).
+  assert.equal(typeof (c as unknown as { update?: unknown }).update, "undefined");
+});
+
+test("tocadiscos: los botones giran y ladean 15° exactos, y + / − hacen zoom hacia el centro", async () => {
+  const { g, camera, c } = await tocadiscos();
+  const quince = (15 * Math.PI) / 180;
+  const p0 = camera.position.clone();
+  c.paso("h", 1);
+  assert.ok(cerca(anguloEntre(p0, camera.position), quince, 1e-12), "→ 15°");
+  assert.ok(camera.position.x < 0, "→: el modelo gira a la derecha (la cámara va a la izquierda)");
+  c.paso("h", -1);
+  assert.ok(camera.position.distanceTo(p0) < 1e-9, "← lo deshace");
+  c.paso("v", 1);
+  assert.ok(cerca(anguloEntre(p0, camera.position), quince, 1e-12), "↑ 15°");
+  assert.ok(camera.position.y < 0, "↑: el frente sube (la cámara baja)");
+  c.paso("v", -1);
+  const up0 = camera.up.clone();
+  const pos = camera.position.clone();
+  c.paso("roll", 1);
+  assert.ok(cerca(anguloEntre(up0, camera.up), quince, 1e-12), "⟳ 15°");
+  assert.ok(camera.position.distanceTo(pos) < 1e-9, "ladear no cambia desde dónde se mira");
+  assert.ok(camera.up.x < 0, "⟳: horario en pantalla (el «arriba» de la cámara gira antihorario)");
+  c.paso("roll", -1);
+  const d0 = camera.position.length();
+  c.paso("zoom", 1);
+  assert.ok(cerca(camera.position.length(), d0 / g.PASO_ZOOM, 1e-9), "+ acerca");
+  c.paso("zoom", -1);
+  assert.ok(cerca(camera.position.length(), d0, 1e-9), "− aleja lo mismo");
+  c.minDistance = 50; c.maxDistance = 150;
+  for (let i = 0; i < 10; i++) c.paso("zoom", 1);
+  assert.ok(cerca(camera.position.length(), 50, 1e-9), "tope de acercamiento");
+  for (let i = 0; i < 10; i++) c.paso("zoom", -1);
+  assert.ok(cerca(camera.position.length(), 150, 1e-9), "tope de alejamiento");
+  // Continuo (mantener pulsado): 90°/s.
+  c.irAInicio();
+  c.continuo("h", 1, 0.5);
+  assert.ok(cerca(anguloEntre(p0, camera.position), g.VEL_CONTINUA_RAD_S * 0.5, 1e-9));
+});
+
+test("tocadiscos: Enderezar deja el «arriba» del modelo arriba sin cambiar hacia dónde se mira", async () => {
+  const { g, camera, c } = await tocadiscos();
+  c.arrastrarPx(130, 0);
+  c.arrastrarPx(0, 250); // volteada por encima
+  c.ladear(0.7);
+  const mira = camera.position.clone();
+  c.enderezar();
+  assert.ok(camera.position.distanceTo(mira) < 1e-9, "misma posición");
+  assert.ok(cerca(g.ladeoDe(camera), 0, 1e-9), "sin ladeo");
+  assert.ok(camera.up.dot(g.EJE_MODELO) > 0, "el «arriba» del modelo hacia arriba en pantalla");
+  assert.ok(cerca(camera.up.dot(camera.position.clone().normalize()), 0, 1e-9), "«arriba» perpendicular a la mirada");
+  // Mirando justo por el eje (Oclusal) y ladeado: queda la orientación de la vista Oclusal.
+  c.ponerPose(g.poseDeVista("occlusal", 100));
+  c.ladear(1.1);
+  c.enderezar();
+  assert.deepEqual(camera.up.toArray().map((v) => Math.round(v * 1e9) / 1e9 + 0), [0, 0, -1]);
+});
+
+test("tocadiscos: Inicio vuelve exactamente a la vista y el zoom con que abrió; vistas y pan 1:1", async () => {
+  const { g, camera, c } = await tocadiscos();
+  const inicio = { p: camera.position.toArray(), u: camera.up.toArray(), m: camera.projectionMatrix.toArray() };
+  c.arrastrarPx(123, -77);
+  c.ladear(0.4);
+  c.zoom(0.6);
+  c.moverPx(40, -25);
+  c.irAInicio();
+  assert.deepEqual(camera.position.toArray(), inicio.p);
+  assert.deepEqual(camera.up.toArray(), inicio.u);
+  assert.deepEqual(camera.projectionMatrix.toArray(), inicio.m, "sin pan ni zoom residual");
+  assert.deepEqual(c.centro.toArray(), [0, 0, 0]);
+
+  // Pan: la imagen se mueve 1:1 con el cursor y el centro de giro no se mueve.
+  c.moverPx(60, 40);
+  const p = new THREE.Vector3(0, 0, 0).project(camera);
+  assert.ok(cerca((p.x + 1) / 2 * 820 - 410, 60, 1e-6), "x 1:1");
+  assert.ok(cerca((1 - p.y) / 2 * 520 - 260, 40, 1e-6), "y 1:1");
+  c.arrastrarPx(80, 30);
+  assert.deepEqual(c.centro.toArray(), [0, 0, 0], "gira en el mismo punto aunque se haya movido la imagen");
+  assert.ok(cerca(camera.position.length(), 100, 1e-9));
+
+  // Vistas rápidas tras voltear: pose exacta, sin pan.
   const dir = new THREE.Vector3();
-  const casos = [
+  for (const [vista, pos, up, mira] of [
     ["front", [0, 0, 80], [0, 1, 0], [0, 0, -1]],
     ["occlusal", [0, 80, 0], [0, 0, -1], [0, -1, 0]],
     ["lateral", [80, 0, 0], [0, 1, 0], [-1, 0, 0]],
-  ] as const;
-  for (const [vista, pos, up, mira] of casos) {
-    ponerCamara(controls, camera, poseDeVista(vista, 80));
-    for (let i = 0; i < 10; i++) controls.update(); // sin inercia residual: no se mueve.
-    assert.deepEqual(camera.position.toArray().map((v) => Math.round(v * 1e6) / 1e6 + 0), [...pos], `${vista}: posición`);
-    assert.deepEqual(camera.up.toArray().map((v) => Math.round(v * 1e6) / 1e6 + 0), [...up], `${vista}: arriba`);
+  ] as const) {
+    c.arrastrarPx(0, 333);
+    c.ladear(0.3);
+    c.ponerPose(g.poseDeVista(vista, 80));
+    const r = (v: THREE.Vector3) => v.toArray().map((x) => Math.round(x * 1e9) / 1e9 + 0);
+    assert.deepEqual(r(camera.position), [...pos], `${vista}: posición`);
+    assert.deepEqual(r(camera.up), [...up], `${vista}: arriba`);
     camera.getWorldDirection(dir);
-    assert.deepEqual(dir.toArray().map((v) => Math.round(v * 1e6) / 1e6 + 0), [...mira], `${vista}: mira al centro`);
-    assert.deepEqual(controls.target.toArray(), [0, 0, 0], `${vista}: centro de giro = centro de la caja`);
-    // Que la vista se pulse con el modelo aún girando.
-    arrastrar(controls, 0.05, 0.05);
-    controls.update();
+    assert.deepEqual(r(dir), [...mira], `${vista}: mira al centro`);
+    assert.deepEqual(c.pan.toArray(), [0, 0], `${vista}: sin pan`);
   }
-  // Los campos internos que corta detenerInercia existen en esta versión de three:
-  // sin cortarlos, la cámara sigue derivando tras colocarla.
-  arrastrar(controls, 0.05, 0.05);
-  controls.update();
-  camera.position.set(0, 0, 80);
-  camera.up.set(0, 1, 0);
-  controls.update();
-  const deriva = camera.position.clone();
-  controls.update();
-  assert.ok(camera.position.distanceTo(deriva) > 1e-3, "con inercia, la cámara deriva");
-  detenerInercia(controls);
-  const quieta = camera.position.clone();
-  controls.update();
-  assert.ok(camera.position.distanceTo(quieta) < 1e-9, "detenerInercia la para");
 });
 
-test("giro libre: Medir apaga el giro; auto-rotar gira en el sitio a la velocidad de antes", async () => {
-  const { girarAlrededor, AUTO_ROTAR_RAD_S } = await import("../giro-libre");
-  const { camera, controls } = await camaraYControles(100);
-  controls.noRotate = true; // applyMode("measure")
-  arrastrar(controls, 0.1, 0.1);
-  controls.update();
-  assert.deepEqual(camera.position.toArray(), [0, 0, 100], "en Medir el arrastre no gira");
-  controls.noRotate = false;
-
-  assert.ok(Math.abs(AUTO_ROTAR_RAD_S - 0.12566) < 1e-4, "≈ 50 s por vuelta, como OrbitControls.autoRotateSpeed 1.2");
-  camera.up.set(0, 0, 1); // aunque el modelo esté volteado de lado
-  camera.position.set(0, -100, 0);
-  girarAlrededor(camera, new THREE.Vector3(), Math.PI / 2);
-  assert.ok(Math.abs(camera.position.length() - 100) < 1e-9);
-  assert.ok(Math.abs(camera.position.z) < 1e-9, "gira sobre el eje vertical de la pantalla");
-  assert.deepEqual(camera.up.toArray(), [0, 0, 1]);
+test("tocadiscos: Medir no gira con el arrastre; auto-rotar gira sobre el eje del modelo sin ladear", async () => {
+  const { g, camera, c } = await tocadiscos();
+  c.noRotate = true;
+  c.arrastrarPx(100, 100);
+  assert.deepEqual(camera.position.toArray(), [0, 0, 100], "Medir: el arrastre no gira");
+  c.noRotate = false;
+  assert.ok(Math.abs(g.AUTO_ROTAR_RAD_S - 0.12566) < 1e-4, "≈ 50 s por vuelta, como antes");
+  c.arrastrarPx(0, 60);
+  const y = camera.position.y;
+  c.girarHorizontal(g.AUTO_ROTAR_RAD_S * 3);
+  assert.ok(cerca(camera.position.y, y, 1e-9), "auto-rotar: misma altura (eje del modelo)");
+  assert.ok(cerca(g.ladeoDe(camera), 0, 1e-9));
 });
 
-test("giro libre: el pan acompaña al cursor 1:1 en los dos ejes, también con inercia", async () => {
-  const { camera, controls } = await camaraYControles(100);
-  const ancho = 820, alto = 520;
-  camera.aspect = ancho / alto;
-  camera.updateProjectionMatrix();
-  Object.assign(controls.screen, { left: 0, top: 0, width: ancho, height: alto });
-  const c = controls as unknown as { _getMouseOnScreen: (x: number, y: number) => THREE.Vector2; _panStart: THREE.Vector2; _panEnd: THREE.Vector2 };
-  // Arrastre de 60 px a la derecha y 40 px abajo, como lo dejan los eventos de puntero.
-  c._panStart.copy(c._getMouseOnScreen(400, 260));
-  c._panEnd.copy(c._getMouseOnScreen(460, 300));
-  for (let i = 0; i < 200; i++) controls.update(); // hasta agotar la inercia.
-  // El centro del modelo (origen) se proyecta donde quedó, en píxeles del lienzo.
-  const p = new THREE.Vector3(0, 0, 0).project(camera);
-  const px = (p.x + 1) / 2 * ancho - ancho / 2;
-  const py = (1 - p.y) / 2 * alto - alto / 2;
-  assert.ok(Math.abs(px - 60) < 1.5, `x sigue al cursor (${px.toFixed(1)} px de 60)`);
-  assert.ok(Math.abs(py - 40) < 1.5, `y sigue al cursor (${py.toFixed(1)} px de 40)`);
-  assert.ok(Math.abs(camera.position.distanceTo(controls.target) - 100) < 1e-6, "el pan no acerca ni aleja");
+test("encuadre: igual que siempre en pantallas anchas y sin cortar la arcada en celular", async () => {
+  const { distanciaDeEncuadre } = await import("../giro-libre");
+  assert.equal(distanciaDeEncuadre(10, 1440 / 520), 13);
+  assert.equal(distanciaDeEncuadre(10, 1), 13);
+  // Lienzo de celular (343×520): la diagonal cabe a lo ancho.
+  const camera = new THREE.PerspectiveCamera(45, 343 / 520, 0.1, 5000);
+  const d = distanciaDeEncuadre(10, camera.aspect);
+  const anchoVisible = 2 * Math.tan(THREE.MathUtils.degToRad(45) / 2) * d * camera.aspect;
+  assert.ok(anchoVisible >= 10, `cabe a lo ancho (${anchoVisible.toFixed(2)} ≥ 10)`);
 });
