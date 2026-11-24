@@ -175,7 +175,9 @@
   },
   "support": {
     "goToSupport": "Ir a Soporte",
-    "whatsapp": "WhatsApp {number}"
+    "whatsapp": "WhatsApp {number}",
+    "whatsappMessage": "Hola, soy de la barbería {shop} y necesito ayuda con mi suscripción de DaleControl Barber.",
+    "whatsappMessageNoShop": "Hola, necesito ayuda con mi suscripción de DaleControl Barber."
   },
   "errors": {
     "generic": "Algo falló. Intenta de nuevo en un momento; si sigue igual, escríbenos y lo vemos contigo.",

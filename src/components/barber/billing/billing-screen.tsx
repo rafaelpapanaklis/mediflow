@@ -23,7 +23,7 @@ import {
 } from "./shared";
 
 type NoticeTone = "ok" | "warn" | "danger" | "info";
-interface NoticeAction {
+export interface NoticeAction {
   label: string;
   href: string;
   external?: boolean;
@@ -366,6 +366,14 @@ export function BillingScreen({
     reactivacion !== null && barberPlanRank(planId) < barberPlanRank(reactivacion.planId);
 
   // ── Avisos de estado ─────────────────────────────────────────────────
+  // ¿El aviso de estado de abajo ya trae «Ir a Soporte» + WhatsApp? (suspendida
+  // por reactivar, pago vencido, cobro sin conectar). Mismas ramas que stateAlert.
+  const estadoTraeSoporte =
+    !confirming &&
+    (reactivacion !== null ||
+      statusKey === "pastDue" ||
+      ((statusKey === "pending" || statusKey === "unknown") && canManage && !summary.configured));
+
   const stateAlert = (() => {
     if (confirming) return null;
     if (reactivacion) {
@@ -525,7 +533,10 @@ export function BillingScreen({
           <NoticeIcon size={18} className="dcbb-alert__icon" aria-hidden />
           <div style={{ minWidth: 0, flex: 1 }}>
             <p className="dcbb-alert__body" style={{ color: "var(--text-1)" }}>{notice.text}</p>
-            {notice.actions && <NoticeActions actions={notice.actions} />}
+            {notice.actions && (
+              // Un solo juego de salidas: si el aviso de estado ya las trae, este no las repite.
+              <NoticeActions actions={accionesDelAviso(notice.actions, supportActions, estadoTraeSoporte)} />
+            )}
           </div>
         </div>
       )}
@@ -683,6 +694,21 @@ export function BillingScreen({
       </BillingModal>
     </div>
   );
+}
+
+/**
+ * Botones de un aviso pasajero (un cobro que falló, etc.). Si el aviso de
+ * estado de la pantalla ya pinta «Ir a Soporte» + WhatsApp, se quitan de aquí
+ * para que no salgan dos juegos iguales; las demás acciones se quedan.
+ */
+export function accionesDelAviso(
+  actions: NoticeAction[],
+  supportActions: NoticeAction[],
+  estadoTraeSoporte: boolean,
+): NoticeAction[] {
+  if (!estadoTraeSoporte) return actions;
+  const soporte = new Set(supportActions.map((a) => a.href));
+  return actions.filter((a) => !soporte.has(a.href));
 }
 
 /** Botones de un aviso. El primero es el principal. */

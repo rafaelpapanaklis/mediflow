@@ -14,6 +14,9 @@
    Ronda 2: el secundario de la portada es WhatsApp (como el dental), la
    barra fija de celular (Empezar + WhatsApp) no deja dos WhatsApp a la
    vista, y los primarios de /barberias tienen texto blanco (≥ 4.5:1).
+   Revisión (m9, m12): /barberias/comparar deja abajo el hueco del flotante;
+   en Suscripción no salen dos juegos de «Ir a Soporte» + WhatsApp, y el
+   mensaje de Suscripción sale del diccionario en el idioma de la barbería.
    ═══════════════════════════════════════════════════════════════════════ */
 
 import "../../../components/barber/templates/__tests__/_sin-css"; // ← PRIMERO: el flotante importa su .css
@@ -66,6 +69,8 @@ const ARCHIVOS = [
   "src/i18n/dictionaries/barber/landing.en.json",
   "src/i18n/dictionaries/barber/admin.es.json",
   "src/i18n/dictionaries/barber/admin.en.json",
+  "src/i18n/dictionaries/barber/suscripcion.es.json",
+  "src/i18n/dictionaries/barber/suscripcion.en.json",
 ];
 
 function landingT(locale: "es" | "en") {
@@ -234,4 +239,67 @@ test("contraste: el reinicio de enlaces de /barberias ya no le gana a los botone
   };
   const ratio = (1 + 0.05) / (lum(c600!) + 0.05);
   assert.ok(ratio >= 4.5, `blanco sobre ${c600} = ${ratio.toFixed(2)}:1`);
+});
+
+// ── Revisión independiente (m9, m12) ───────────────────────────────────
+test("m9: /barberias/comparar deja abajo el mismo hueco que la landing (el flotante llega a 78 px)", () => {
+  const css = leer("src/components/public/barberias/comparar/comparar.css");
+  const pie = css.match(/^\.dcb-cmp__footer \{([^}]*)\}/m)?.[1] ?? "";
+  const abajo = pie.match(/padding:\s*\S+\s+\S+\s+calc\((\d+)px \+ env\(safe-area-inset-bottom/)?.[1];
+  assert.ok(abajo && Number(abajo) >= 84, `padding-bottom del pie: ${abajo ?? "sin hueco"}`);
+  // El flotante sigue montado en las comparativas (es lo que pide el hueco).
+  assert.match(leer("src/app/barberias/comparar/layout.tsx"), /<BarberWhatsappFloat /);
+});
+
+test("m12: el WhatsApp de Suscripción sale del diccionario en el idioma de la barbería", () => {
+  const texto = (u: string) => new URL(u).searchParams.get("text");
+  for (const locale of ["es", "en"] as const) {
+    const t = getBarberT(locale);
+    assert.equal(
+      texto(barberSupportWhatsappUrl("Filo", locale)),
+      t("barber.suscripcion.support.whatsappMessage", { shop: "Filo" }),
+    );
+    assert.equal(texto(barberSupportWhatsappUrl("  ", locale)), t("barber.suscripcion.support.whatsappMessageNoShop"));
+    assert.ok(barberSupportWhatsappUrl("Filo", locale).startsWith(`${LIGA}?text=`));
+  }
+  assert.match(texto(barberSupportWhatsappUrl("Filo", "en"))!, /^Hi, I'm from the barbershop Filo .*DaleControl Barber/);
+  assert.doesNotMatch(texto(barberSupportWhatsappUrl("Filo", "en"))!, /Hola|barbería|suscripción/);
+  // Sin locale (el 500 genérico del cobro, junto a su texto en español): español.
+  assert.match(texto(barberSupportWhatsappUrl())!, /^Hola, necesito ayuda con mi suscripción de DaleControl Barber\.$/);
+  // La pantalla le pasa el idioma de la barbería, como Soporte.
+  assert.match(leer("src/app/barber/(panel)/suscripcion/page.tsx"), /barberSupportWhatsappUrl\(ctx\.barbershop\.name, locale\)/);
+  assert.doesNotMatch(leer("src/lib/barber/marketing.ts"), /necesito ayuda con mi suscripción/, "el texto ya no vive en código");
+});
+
+test("m12: con pago vencido o por reactivar, un error de otra acción no repite «Ir a Soporte» + WhatsApp", async () => {
+  // billing-screen usa useRouter: un doble de next/navigation para poder cargarla en node.
+  const Mod = (await import("node:module")).default as unknown as {
+    _load: (r: string, p: unknown, m: boolean) => unknown;
+  };
+  const original = Mod._load;
+  Mod._load = function (request: string, parent: unknown, isMain: boolean) {
+    if (request === "next/navigation") return { useRouter: () => ({ replace() {}, refresh() {}, push() {} }) };
+    return original.call(this, request, parent, isMain);
+  };
+  const { accionesDelAviso } = await import("@/components/barber/billing/billing-screen");
+  Mod._load = original;
+
+  const soporte = [
+    { label: "Ir a Soporte", href: "/barber/soporte" },
+    { label: "WhatsApp", href: barberSupportWhatsappUrl("Filo"), external: true, whatsapp: true },
+  ];
+  const otra = { label: "Pagar factura", href: "https://invoice.stripe.com/x", external: true };
+  // Sin aviso de estado con salidas: el aviso del error las conserva.
+  assert.deepEqual(accionesDelAviso(soporte, soporte, false), soporte);
+  // Con él (pastDue / reactivar): se quitan del error, lo demás se queda.
+  assert.deepEqual(accionesDelAviso(soporte, soporte, true), []);
+  assert.deepEqual(accionesDelAviso([otra, ...soporte], soporte, true), [otra]);
+
+  const pantalla = leer("src/components/barber/billing/billing-screen.tsx");
+  assert.match(pantalla, /accionesDelAviso\(notice\.actions, supportActions, estadoTraeSoporte\)/);
+  const ramas = pantalla.match(/const estadoTraeSoporte =([\s\S]*?);\n/)?.[1] ?? "";
+  assert.match(ramas, /reactivacion !== null/);
+  assert.match(ramas, /statusKey === "pastDue"/);
+  // Esas dos ramas sí pintan su juego de salidas (el que se quedaría doble).
+  assert.equal((pantalla.match(/<NoticeActions actions=\{supportActions\} sinPrincipal \/>/g) ?? []).length, 2);
 });

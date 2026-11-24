@@ -38,6 +38,7 @@ import {
 } from "@/lib/barber/plan-shared";
 import { BARBER_WA_PRICE_USD } from "@/lib/barber/whatsapp-core";
 import { BARBER_BOT_USD_MXN_FALLBACK } from "@/lib/barber/bot-core";
+import { getBarberT } from "@/i18n/dictionaries/barber";
 import { BARBER_LOYALTY_GOAL } from "@/lib/barber/portal-core";
 import { BARBER_WEB_OFRECIDAS } from "@/lib/barber/landing";
 
@@ -99,14 +100,18 @@ export function dalecontrolWhatsappUrl(texto?: string | null): string {
 }
 
 /**
- * Liga de WhatsApp a DaleControl con el mensaje ya escrito. El nombre de la
- * barbería va en el texto para que soporte sepa quién escribe sin preguntar.
+ * Liga de WhatsApp a DaleControl con el mensaje ya escrito, en el idioma de la
+ * barbería (diccionario suscripcion.{es,en}: `support.whatsappMessage*`), como
+ * el de Soporte. El nombre de la barbería va en el texto para que soporte
+ * sepa quién escribe sin preguntar. Sin locale: español.
  */
-export function barberSupportWhatsappUrl(shopName?: string | null): string {
+export function barberSupportWhatsappUrl(shopName?: string | null, locale?: string | null): string {
+  const t = getBarberT(locale);
+  const shop = shopName?.trim();
   // Sin nombre (el 500 genérico del cobro no lo tiene) salía «Hola, soy y necesito…».
-  const texto = shopName?.trim()
-    ? `Hola, soy de la barbería ${shopName.trim()} y necesito ayuda con mi suscripción de DaleControl Barber.`
-    : "Hola, necesito ayuda con mi suscripción de DaleControl Barber.";
+  const texto = shop
+    ? t("barber.suscripcion.support.whatsappMessage", { shop })
+    : t("barber.suscripcion.support.whatsappMessageNoShop");
   return dalecontrolWhatsappUrl(texto);
 }
 

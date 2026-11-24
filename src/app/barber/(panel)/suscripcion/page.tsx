@@ -132,7 +132,7 @@ export default async function BarberSuscripcionPage(props: PageProps) {
       // A quién escribirle cuando el cobro falla: ticket + WhatsApp oficial.
       support={{
         path: BARBER_SUPPORT_PATH,
-        whatsappUrl: barberSupportWhatsappUrl(ctx.barbershop.name),
+        whatsappUrl: barberSupportWhatsappUrl(ctx.barbershop.name, locale),
         whatsappNumber: dalecontrolWhatsappDisplay(),
       }}
     />

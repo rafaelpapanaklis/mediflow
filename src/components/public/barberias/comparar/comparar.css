@@ -660,7 +660,10 @@
 
 .dcb-cmp__footer {
   border-top: 1px solid var(--border-soft);
-  padding: 26px 16px 40px;
+  /* Abajo, el mismo hueco que la landing: el botón flotante de WhatsApp
+     (whatsapp-widget.css) ocupa hasta 66 px desde abajo en celular y 78 px en
+     escritorio; con 40 px tapaba el final del aviso. */
+  padding: 26px 16px calc(84px + env(safe-area-inset-bottom, 0px));
 }
 
 .dcb-cmp__footerIn {
