@@ -257,6 +257,8 @@
     "recommended": "Most chosen",
     "perMonth": "a month + VAT",
     "withTax": "{total} a month with VAT included",
+    "yearlySave": "save {pct}%",
+    "yearlyWithTax": "Yearly: {total} with VAT included",
     "yearly": "or {price} + VAT a year ({perMonth} a month + VAT)",
     "firstMonth": "Your first month for {price} + VAT",
     "cta": "Start with {plan}",

@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getBarberPlan, getBarberPlans } from "@/lib/barber/plans";
 import { isBarberPlanId } from "@/lib/barber/plan-shared";
-import { changeBarberPlan, prismaBillingDb } from "@/lib/barber/billing";
+import { changeBarberPlan, isBarberBillingInterval, type BarberBillingInterval, prismaBillingDb } from "@/lib/barber/billing";
 import {
   assertReactivacionPermitida,
   billingErrorResponse,
@@ -15,9 +15,13 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
- * POST /api/barber/billing/change-plan  { plan }
+ * POST /api/barber/billing/change-plan  { plan, interval?: "month" | "year" }
  *
- * Cambia el plan de la suscripción VIVA conservando su ciclo (mensual/anual):
+ * Cambia el plan de la suscripción VIVA conservando su ciclo (mensual/anual),
+ * o también el ciclo si llega `interval` distinto (ws6-t2): mensual ↔ anual se
+ * factura AL MOMENTO (periodo nuevo completo − crédito de lo no usado, con IVA;
+ * la renovación pasa a ser hoy + 1 periodo; si la tarjeta rechaza, nada cambia).
+ * Mismo ciclo:
  *  · UPGRADE   → always_invoice + error_if_incomplete: se cobra AHORA solo el
  *    diferencial de los días que quedan; si la tarjeta rechaza, nada cambia
  *    (402 UPGRADE_PAYMENT_FAILED). La fecha de renovación NO se mueve.
@@ -41,7 +45,16 @@ export async function POST(req: NextRequest) {
   if (!isBarberPlanId(body.plan)) {
     return NextResponse.json({ error: "Plan inválido.", code: "INVALID_PLAN" }, { status: 400 });
   }
-  if (body.plan === auth.shop.plan) {
+  // `interval` (opcional): cambiar también el ciclo, mensual ↔ anual (ws6-t2).
+  // Sin él se conserva el de la suscripción, como siempre.
+  const rawInterval = body.interval === undefined || body.interval === null ? null : body.interval;
+  if (rawInterval !== null && !isBarberBillingInterval(rawInterval)) {
+    return NextResponse.json({ error: "Ciclo inválido.", code: "INVALID_INTERVAL" }, { status: 400 });
+  }
+  const targetInterval = rawInterval as BarberBillingInterval | null;
+  // Mismo plan sin pedir otro ciclo: nada que hacer. Con ciclo, lo decide la
+  // librería (mismo plan Y mismo ciclo → SAME_PLAN).
+  if (body.plan === auth.shop.plan && targetInterval === null) {
     return NextResponse.json({ error: "Ya estás en este plan.", code: "SAME_PLAN" }, { status: 400 });
   }
 
@@ -59,6 +72,7 @@ export async function POST(req: NextRequest) {
       currentPlan,
       targetPlan,
       plans,
+      targetInterval,
     });
     return NextResponse.json({ ok: true, ...result });
   } catch (err) {

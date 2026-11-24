@@ -71,14 +71,19 @@
     "yourPlan": "Tu plan",
     "contract": "Contratar",
     "change": "Cambiar a este plan",
-    "lockedIntervalMonth": "Tu suscripción es mensual: el cambio de plan conserva ese ciclo.",
-    "lockedIntervalYear": "Tu suscripción es anual: el cambio de plan conserva ese ciclo.",
+    "lockedIntervalMonth": "Tu suscripción es mensual. Si te pasas a anual, hoy se cobra el año completo menos lo que no has usado de tu mes.",
+    "lockedIntervalYear": "Tu suscripción es anual. Si te pasas a mensual, lo que no has usado de tu año queda a tu favor.",
     "includes": "Incluye",
     "messages": "{count} mensajes de WhatsApp al mes",
     "messagesUnlimited": "Mensajes de WhatsApp ilimitados",
     "noYearly": "Sin precio anual",
     "working": "Un momento…",
-    "totalWithTax": "Total con IVA: {total} (IVA {pct} %: {iva})"
+    "totalWithTax": "Total con IVA: {total} (IVA {pct} %: {iva})",
+    "saveBadge": "Ahorra {pct} %",
+    "saveBadgeUpTo": "Ahorra hasta {pct} %",
+    "yearlySavings": "Ahorras {amount} ({pct} %) contra 12 meses",
+    "switchToYearly": "Cambiar a anual",
+    "switchToMonthly": "Cambiar a mensual"
   },
   "limits": {
     "barbers": {
@@ -137,7 +142,14 @@
     "confirm": "Confirmar cambio",
     "confirmCharge": "Confirmar y pagar {amount}",
     "back": "Volver",
-    "taxLine": "IVA {pct} %"
+    "taxLine": "IVA {pct} %",
+    "titleToYearly": "Pasar tu plan {plan} a pago anual",
+    "titleToMonthly": "Pasar tu plan {plan} a pago mensual",
+    "toYearlyExplain": "Pasas a pago anual desde hoy: se cobra el año completo del plan {plan} menos lo que no has usado de tu periodo actual, con IVA. Desde hoy tu plan se renueva cada año.",
+    "toMonthlyExplain": "Pasas a pago mensual desde hoy: lo que no has usado de tu año se descuenta de lo que se cobra hoy (con IVA) y, si sobra, queda a tu favor para tus siguientes mensualidades. Desde hoy tu plan se renueva cada mes.",
+    "newPeriodYear": "Plan {plan} · año completo",
+    "newPeriodMonth": "Plan {plan} · mes completo",
+    "creditLeft": "Saldo a tu favor para tus próximas facturas: {amount}"
   },
   "cancelModal": {
     "title": "¿Cancelar tu suscripción?",
@@ -203,6 +215,7 @@
     "renewMonth": "Después se renueva cada mes por {amount} + IVA = {total}.",
     "renewYear": "Después se renueva cada año por {amount} + IVA = {total}.",
     "confirm": "Ir a pagar {total}",
-    "back": "Volver"
+    "back": "Volver",
+    "yearlyEquivalent": "Equivale a {amount} al mes + IVA. Ahorras {saving} ({pct} %) contra 12 meses."
   }
 }

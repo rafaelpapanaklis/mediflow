@@ -76,7 +76,11 @@ export function BarberPricing({ t, cards }: { t: TFunction; cards: BarberPlanCar
                   {c.yearlyLabel && c.yearlyPerMonthLabel ? (
                     <p className="dcbl-plan__yearly">
                       {t("pricing.yearly", { price: c.yearlyLabel, perMonth: c.yearlyPerMonthLabel })}
+                      {c.yearlySavingsPct ? ` · ${t("pricing.yearlySave", { pct: c.yearlySavingsPct })}` : ""}
                     </p>
+                  ) : null}
+                  {c.yearlyWithTaxLabel ? (
+                    <p className="dcbl-plan__yearly">{t("pricing.yearlyWithTax", { total: c.yearlyWithTaxLabel })}</p>
                   ) : null}
                 </div>
                 {/* El plan elegido viaja en ?plan= hasta Suscripción: quien

@@ -467,6 +467,10 @@ export interface BarberPlanCardVM {
   monthlyLabel: string;
   /** Mensualidad con el IVA 16 % ya sumado (los precios de la tabla son SIN IVA). */
   monthlyWithTaxLabel: string;
+  /** Anual con IVA ya sumado; null sin precio anual. */
+  yearlyWithTaxLabel: string | null;
+  /** % de ahorro del anual contra 12 mensualidades (de la tabla); null sin anual o sin ahorro. */
+  yearlySavingsPct: number | null;
   /** Solo si la tabla trae priceYearly > 0. */
   yearly: number | null;
   yearlyLabel: string | null;
@@ -482,6 +486,14 @@ export interface BarberPlanCardVM {
   /** Las que este plan agrega respecto al anterior (el primero: todas). */
   addedFeatureKeys: string[];
   previousPlanName: string | null;
+}
+
+/** % que se ahorra pagando el año contra 12 mensualidades (centavos enteros); null si no hay ahorro. */
+export function ahorroAnualPct(priceMonthly: number, priceYearly: number): number | null {
+  const doce = Math.round(priceMonthly * 100) * 12;
+  const ahorro = doce - Math.round(priceYearly * 100);
+  if (doce <= 0 || ahorro <= 0) return null;
+  return Math.round((ahorro * 100) / doce);
 }
 
 /** Planes activos, ordenados como la tabla (sortOrder) y, a empate, por rango. */
@@ -519,7 +531,10 @@ export function buildBarberPlanCards(plans: BarberResolvedPlan[]): BarberPlanCar
       monthlyWithTaxLabel: formatBarberPrice(desgloseConIva(Math.round(p.priceMonthly * 100)).totalCents / 100),
       yearly,
       yearlyLabel: yearly === null ? null : formatBarberPrice(yearly),
-      yearlyPerMonthLabel: yearly === null ? null : formatBarberPrice(Math.round(yearly / 12)),
+      yearlyPerMonthLabel: yearly === null ? null : formatBarberPrice(Math.round((yearly * 100) / 12) / 100),
+      yearlyWithTaxLabel:
+        yearly === null ? null : formatBarberPrice(desgloseConIva(Math.round(yearly * 100)).totalCents / 100),
+      yearlySavingsPct: yearly === null ? null : ahorroAnualPct(p.priceMonthly, yearly),
       firstMonth,
       firstMonthLabel: firstMonth === null ? null : formatBarberPrice(firstMonth),
       maxBarbers: p.maxBarbers,

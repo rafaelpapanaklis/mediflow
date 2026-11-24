@@ -257,6 +257,8 @@
     "recommended": "El más elegido",
     "perMonth": "al mes + IVA",
     "withTax": "{total} al mes con IVA incluido",
+    "yearlySave": "ahorras {pct} %",
+    "yearlyWithTax": "Anual: {total} con IVA incluido",
     "yearly": "o {price} + IVA al año ({perMonth} al mes + IVA)",
     "firstMonth": "Tu primer mes por {price} + IVA",
     "cta": "Empezar con {plan}",

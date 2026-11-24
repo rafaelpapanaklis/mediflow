@@ -1295,11 +1295,19 @@ export function resolveBarberChangeDirection(args: {
 }
 
 /**
- * Parámetros del subscriptions.update. INVARIANTE: sin billing_cycle_anchor —
- * la fecha de renovación NO se mueve y en ella se cobra el periodo completo
- * del plan nuevo. UPGRADE: always_invoice (cobra el diferencial AHORA) +
- * error_if_incomplete (si la tarjeta rechaza, el plan NO cambia). DOWNGRADE:
- * create_prorations (crédito a la próxima factura).
+ * Parámetros del subscriptions.update. INVARIANTE (mismo ciclo): sin
+ * billing_cycle_anchor — la fecha de renovación NO se mueve y en ella se cobra
+ * el periodo completo del plan nuevo. UPGRADE: always_invoice (cobra el
+ * diferencial AHORA) + error_if_incomplete (si la tarjeta rechaza, el plan NO
+ * cambia). DOWNGRADE: create_prorations (crédito a la próxima factura).
+ *
+ * CAMBIO DE CICLO (mensual ↔ anual, ws6-t2): Stripe reinicia el periodo en
+ * cuanto cambia el intervalo, así que se pide explícito (`billing_cycle_anchor:
+ * "now"`, también en la simulación) y se factura AL MOMENTO: el periodo nuevo
+ * completo menos el crédito de lo no usado, con IVA. Siempre always_invoice +
+ * error_if_incomplete: si hay algo que cobrar y la tarjeta rechaza, nada cambia;
+ * si el crédito es mayor (anual → mensual), Stripe deja el sobrante como saldo a
+ * favor que se gasta en las mensualidades siguientes.
  */
 export function buildBarberSubscriptionUpdateParams(args: {
   itemId: string;
@@ -1312,21 +1320,48 @@ export function buildBarberSubscriptionUpdateParams(args: {
    * sale como siempre (solo lo omiten las pruebas viejas del contrato).
    */
   iva?: BarberIva | null;
+  /** ¿Cambia el ciclo (mensual ↔ anual)? Ver arriba. */
+  cicloCambia?: boolean;
 }): {
   items: Array<{ id: string; price: string; tax_rates?: string[] }>;
   proration_behavior: "always_invoice" | "create_prorations";
   metadata: Record<string, string>;
   payment_behavior?: "error_if_incomplete";
   automatic_tax?: { enabled: true };
+  billing_cycle_anchor?: "now";
 } {
-  const isUpgrade = args.direction === "upgrade";
+  const cobraHoy = args.direction === "upgrade" || args.cicloCambia === true;
   return {
     items: [{ id: args.itemId, price: args.priceId, ...(args.iva ? barberIvaLinea(args.iva) : {}) }],
-    proration_behavior: isUpgrade ? "always_invoice" : "create_prorations",
+    proration_behavior: cobraHoy ? "always_invoice" : "create_prorations",
     metadata: args.metadata,
-    ...(isUpgrade ? { payment_behavior: "error_if_incomplete" as const } : {}),
+    ...(cobraHoy ? { payment_behavior: "error_if_incomplete" as const } : {}),
+    ...(args.cicloCambia ? { billing_cycle_anchor: "now" as const } : {}),
     ...(args.iva ? barberIvaAutomatico(args.iva) : {}),
   };
+}
+
+/**
+ * Dirección cuando cambia el ciclo: manda el TIER (subir/bajar de plan); con el
+ * mismo plan, mensual → anual cuenta como «upgrade» y anual → mensual como
+ * «downgrade». Solo es para textos y avisos: el cobro de un cambio de ciclo
+ * siempre se calcula y factura al momento (ver arriba).
+ */
+export function barberCycleChangeDirection(args: {
+  currentPlanId: string | null | undefined;
+  targetPlanId: BarberPlanId;
+  toInterval: BarberBillingInterval;
+}): BarberChangeDirection {
+  if (isBarberPlanId(args.currentPlanId) && args.currentPlanId !== args.targetPlanId) {
+    return barberPlanRank(args.targetPlanId) > barberPlanRank(args.currentPlanId) ? "upgrade" : "downgrade";
+  }
+  return args.toInterval === "year" ? "upgrade" : "downgrade";
+}
+
+/** Fin del periodo NUEVO según la simulación (la línea no-prorrateo del plan nuevo). */
+export function previewNewPeriodEndSeconds(lines: PreviewLineRaw[]): number | null {
+  const linea = lines.find((l) => !l.proration && typeof l.period?.end === "number");
+  return linea?.period?.end ?? null;
 }
 
 export interface PreviewLineRaw {
@@ -1454,10 +1489,19 @@ async function loadLiveSubscription(stripe: Stripe, shop: BarberBillingShop): Pr
 
 export interface BarberPlanChangePreview {
   direction: BarberChangeDirection;
+  /** Ciclo DESTINO (el de la suscripción si no cambia). */
   interval: BarberBillingInterval;
+  /** Ciclo de HOY de la suscripción. */
+  fromInterval: BarberBillingInterval;
+  /** true = mensual ↔ anual: se factura al momento y la fecha de renovación pasa a ser hoy + 1 periodo. */
+  intervalChange: boolean;
+  /** true = hay un cobro (o crédito) que se calcula HOY: upgrade o cambio de ciclo. */
+  chargesNow: boolean;
   currency: string;
-  /** Centavos a cobrar HOY (0 en downgrade). */
+  /** Centavos a cobrar HOY (0 en downgrade, o si el crédito lo cubre). */
   amountDueNowCents: number;
+  /** Crédito que sobra y queda a favor para las siguientes facturas (anual → mensual). */
+  creditLeftCents: number;
   /** Centavos del periodo completo del plan destino en la renovación (SIN IVA: precio de la tabla). */
   nextAmountCents: number;
   /** IVA 16 % de la renovación y total con IVA (ws6-t2): el plan nuevo ya lleva la tasa. */
@@ -1473,56 +1517,112 @@ export interface BarberPlanChangePreview {
   unavailable: boolean;
 }
 
-/** Simula el cambio de plan sin ningún efecto (no toca la suscripción ni la BD). */
+interface PlanDelCambio {
+  item: LiveSubscription["items"]["data"][number];
+  fromInterval: BarberBillingInterval;
+  toInterval: BarberBillingInterval;
+  cicloCambia: boolean;
+  targetCents: number;
+  direction: BarberChangeDirection;
+}
+
+/**
+ * Lo que tienen en común la simulación y el cambio real: el concepto, el ciclo
+ * de hoy y el de destino (por defecto el mismo), el importe del plan destino y
+ * la dirección. Mismo plan y mismo ciclo → 400 SAME_PLAN.
+ */
+function planearCambio(
+  sub: LiveSubscription,
+  shop: BarberBillingShop,
+  currentPlan: BarberResolvedPlan,
+  targetPlan: BarberResolvedPlan,
+  targetInterval: BarberBillingInterval | null | undefined,
+): PlanDelCambio {
+  const item = sub.items.data[0];
+  if (!item) throw new BarberBillingError("NO_ITEMS", 409, "Suscripción sin conceptos en Stripe.");
+  const fromInterval = subscriptionInterval(sub);
+  const toInterval = targetInterval ?? fromInterval;
+  const cicloCambia = toInterval !== fromInterval;
+  if (!cicloCambia && targetPlan.id === shop.plan) {
+    throw new BarberBillingError("SAME_PLAN", 400, "Ya estás en este plan.");
+  }
+  const targetCents = planAmountCents(targetPlan, toInterval);
+  if (targetCents === null) {
+    throw new BarberBillingError(
+      "INTERVAL_UNAVAILABLE",
+      400,
+      `El plan ${targetPlan.name} no tiene precio ${toInterval === "year" ? "anual" : "mensual"} configurado.`,
+    );
+  }
+  const direction = cicloCambia
+    ? barberCycleChangeDirection({ currentPlanId: shop.plan, targetPlanId: targetPlan.id, toInterval })
+    : resolveBarberChangeDirection({
+        currentCents: item.price.unit_amount ?? planAmountCents(currentPlan, fromInterval) ?? 0,
+        targetCents,
+        currentPlanId: shop.plan,
+        targetPlanId: targetPlan.id,
+      });
+  return { item, fromInterval, toInterval, cicloCambia, targetCents, direction };
+}
+
+/** Fin aproximado de un periodo que empieza hoy (solo si Stripe no lo dice). */
+function finDePeriodoDesdeHoy(interval: BarberBillingInterval, now: Date = new Date()): string {
+  const d = new Date(now);
+  if (interval === "year") d.setUTCFullYear(d.getUTCFullYear() + 1);
+  else d.setUTCMonth(d.getUTCMonth() + 1);
+  return d.toISOString();
+}
+
+/** Simula el cambio de plan (o de ciclo) sin ningún efecto (no toca la suscripción ni la BD). */
 export async function previewBarberPlanChange(args: {
   stripe: Stripe;
   shop: BarberBillingShop;
   currentPlan: BarberResolvedPlan;
   targetPlan: BarberResolvedPlan;
+  /** Ciclo destino; sin él se conserva el de la suscripción. */
+  targetInterval?: BarberBillingInterval | null;
 }): Promise<BarberPlanChangePreview> {
   const { stripe, shop, currentPlan, targetPlan } = args;
   // Mismo candado de IVA que el cambio real: el modal no promete un cobro que no se puede hacer.
   const iva = barberIvaParaCobro();
   const sub = await loadLiveSubscription(stripe, shop);
-  const item = sub.items.data[0];
-  if (!item) throw new BarberBillingError("NO_ITEMS", 409, "Suscripción sin conceptos en Stripe.");
-
-  const interval = subscriptionInterval(sub);
-  const targetCents = planAmountCents(targetPlan, interval);
-  if (targetCents === null) {
-    throw new BarberBillingError(
-      "INTERVAL_UNAVAILABLE",
-      400,
-      `El plan ${targetPlan.name} no tiene precio ${interval === "year" ? "anual" : "mensual"} configurado.`,
-    );
-  }
-  const currentCents = item.price.unit_amount ?? planAmountCents(currentPlan, interval) ?? 0;
-  const direction = resolveBarberChangeDirection({
-    currentCents,
-    targetCents,
-    currentPlanId: shop.plan,
-    targetPlanId: targetPlan.id,
-  });
+  const { item, fromInterval, toInterval, cicloCambia, targetCents, direction } = planearCambio(
+    sub as LiveSubscription,
+    shop,
+    currentPlan,
+    targetPlan,
+    args.targetInterval,
+  );
+  const chargesNow = direction === "upgrade" || cicloCambia;
   const periodEnd = subscriptionPeriodEndSeconds(sub);
   const next = barberDesgloseIva(targetCents);
   const baseline: BarberPlanChangePreview = {
     direction,
-    interval,
+    interval: toInterval,
+    fromInterval,
+    intervalChange: cicloCambia,
+    chargesNow,
     currency: (item.price.currency ?? BARBER_CURRENCY).toUpperCase(),
     amountDueNowCents: 0,
+    creditLeftCents: 0,
     nextAmountCents: targetCents,
     nextTaxCents: next.ivaCents,
     nextTotalCents: next.totalCents,
-    taxNowCents: direction === "upgrade" ? null : 0,
+    taxNowCents: chargesNow ? null : 0,
     ivaPct: BARBER_IVA_PCT,
-    nextBillingDate: periodEnd ? new Date(periodEnd * 1000).toISOString() : null,
+    nextBillingDate: cicloCambia
+      ? finDePeriodoDesdeHoy(toInterval)
+      : periodEnd
+        ? new Date(periodEnd * 1000).toISOString()
+        : null,
     lines: [],
     unavailable: false,
   };
-  if (direction !== "upgrade") return baseline;
+  if (!chargesNow) return baseline;
 
-  const priceId = await ensureBarberStripePrice(stripe, targetPlan, interval);
-  // La simulación lleva la MISMA tasa que el update real: lo que se enseña es lo que se cobra.
+  const priceId = await ensureBarberStripePrice(stripe, targetPlan, toInterval);
+  // La simulación lleva la MISMA tasa (y, si cambia el ciclo, el mismo reinicio
+  // del periodo) que el update real: lo que se enseña es lo que se cobra.
   let invoice: any = null;
   try {
     invoice = await (stripe.invoices as any).createPreview({
@@ -1531,6 +1631,7 @@ export async function previewBarberPlanChange(args: {
       subscription_details: {
         items: [{ id: item.id, price: priceId, quantity: item.quantity ?? 1, ...barberIvaLinea(iva) }],
         proration_behavior: "always_invoice",
+        ...(cicloCambia ? { billing_cycle_anchor: "now" } : {}),
       },
       ...barberIvaAutomatico(iva),
     });
@@ -1540,6 +1641,7 @@ export async function previewBarberPlanChange(args: {
         subscription: sub.id,
         subscription_items: [{ id: item.id, price: priceId, quantity: item.quantity ?? 1, ...barberIvaLinea(iva) }],
         subscription_proration_behavior: "always_invoice",
+        ...(cicloCambia ? { subscription_billing_cycle_anchor: "now" } : {}),
         ...barberIvaAutomatico(iva),
       } as any);
     } catch (err2: any) {
@@ -1550,28 +1652,33 @@ export async function previewBarberPlanChange(args: {
   const lines: PreviewLineRaw[] = invoice.lines?.data ?? [];
   const amountDueNowCents = previewAmountDueCents(invoice, periodEnd);
   if (amountDueNowCents === null) return { ...baseline, unavailable: true };
+  const nuevoFin = cicloCambia ? previewNewPeriodEndSeconds(lines) : null;
+  const total = typeof invoice.total === "number" ? invoice.total : null;
   return {
     ...baseline,
     currency: (invoice.currency ?? item.price.currency ?? BARBER_CURRENCY).toUpperCase(),
     amountDueNowCents,
+    creditLeftCents: total !== null && total < 0 ? -total : 0,
     taxNowCents: invoiceTaxCents(invoice),
     lines: mapPreviewLines(lines),
+    ...(nuevoFin ? { nextBillingDate: new Date(nuevoFin * 1000).toISOString() } : {}),
   };
 }
 
 export interface BarberPlanChangeResult {
   plan: BarberPlanId;
+  interval: BarberBillingInterval;
   status: string;
   direction: BarberChangeDirection;
   chargedNow: boolean;
 }
 
 /**
- * Ejecuta el cambio de plan sobre la suscripción viva y aplica el resultado
- * a la barbería (matriz + sucursales). Sin idempotencyKey a propósito: una
- * clave estable haría que Stripe repitiera el error cacheado cuando el usuario
- * corrige su tarjeta; el doble clic es inocuo (con el precio ya puesto un
- * segundo update no prorratea nada).
+ * Ejecuta el cambio de plan (o de ciclo mensual ↔ anual) sobre la suscripción
+ * viva y aplica el resultado a la barbería (matriz + sucursales). Sin
+ * idempotencyKey a propósito: una clave estable haría que Stripe repitiera el
+ * error cacheado cuando el usuario corrige su tarjeta; el doble clic es inocuo
+ * (con el precio ya puesto un segundo update no prorratea nada).
  */
 export async function changeBarberPlan(args: {
   stripe: Stripe;
@@ -1580,35 +1687,25 @@ export async function changeBarberPlan(args: {
   currentPlan: BarberResolvedPlan;
   targetPlan: BarberResolvedPlan;
   plans: BarberResolvedPlan[];
+  /** Ciclo destino; sin él se conserva el de la suscripción. */
+  targetInterval?: BarberBillingInterval | null;
 }): Promise<BarberPlanChangeResult> {
   const { stripe, db, shop, currentPlan, targetPlan } = args;
   if (!targetPlan.isActive) {
     throw new BarberBillingError("PLAN_INACTIVE", 400, `El plan ${targetPlan.name} ya no está disponible.`);
   }
-  // Cambiar de plan = condiciones NUEVAS → con IVA (prorrateo y renovaciones).
-  // Sin IVA configurado se corta antes de tocar la suscripción.
+  // Cambiar de plan o de ciclo = condiciones NUEVAS → con IVA (prorrateo y
+  // renovaciones). Sin IVA configurado se corta antes de tocar la suscripción.
   const iva = barberIvaParaCobro();
   const sub = await loadLiveSubscription(stripe, shop);
-  const item = sub.items.data[0];
-  if (!item) throw new BarberBillingError("NO_ITEMS", 409, "Suscripción sin conceptos en Stripe.");
-
-  const interval = subscriptionInterval(sub);
-  const targetCents = planAmountCents(targetPlan, interval);
-  if (targetCents === null) {
-    throw new BarberBillingError(
-      "INTERVAL_UNAVAILABLE",
-      400,
-      `El plan ${targetPlan.name} no tiene precio ${interval === "year" ? "anual" : "mensual"} configurado.`,
-    );
-  }
-  const currentCents = item.price.unit_amount ?? planAmountCents(currentPlan, interval) ?? 0;
-  const direction = resolveBarberChangeDirection({
-    currentCents,
-    targetCents,
-    currentPlanId: shop.plan,
-    targetPlanId: targetPlan.id,
-  });
-  const priceId = await ensureBarberStripePrice(stripe, targetPlan, interval);
+  const { item, toInterval, cicloCambia, direction } = planearCambio(
+    sub,
+    shop,
+    currentPlan,
+    targetPlan,
+    args.targetInterval,
+  );
+  const priceId = await ensureBarberStripePrice(stripe, targetPlan, toInterval);
 
   let updated: Stripe.Subscription;
   try {
@@ -1619,13 +1716,14 @@ export async function changeBarberPlan(args: {
           itemId: item.id,
           priceId,
           direction,
+          cicloCambia,
           metadata: {
             ...(sub.metadata ?? {}),
             dc_vertical: BARBER_STRIPE_VERTICAL,
             dc_kind: BARBER_STRIPE_KIND,
             barbershopId: shop.id,
             dc_plan: targetPlan.id,
-            dc_interval: interval,
+            dc_interval: toInterval,
             dc_iva: iva.modo,
           },
           iva,
@@ -1648,7 +1746,13 @@ export async function changeBarberPlan(args: {
   // La suscripción actualizada ya trae el precio nuevo (con dc_plan) → la
   // misma aplicación que usa el webhook, para no divergir.
   await applyBarberSubscription(db, updated as unknown as SubscriptionLike, { plans: args.plans });
-  return { plan: targetPlan.id, status: updated.status, direction, chargedNow: direction === "upgrade" };
+  return {
+    plan: targetPlan.id,
+    interval: toInterval,
+    status: updated.status,
+    direction,
+    chargedNow: direction === "upgrade" || cicloCambia,
+  };
 }
 
 // ── Cancelar / reanudar ──────────────────────────────────────────────────

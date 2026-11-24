@@ -6,7 +6,9 @@ import type { TFunction } from "@/i18n/t";
 import { barberPlanRank, isBarberUnlimited } from "@/lib/barber/plan-shared";
 import {
   BARBER_IVA_PCT_UI,
+  barberAhorroAnual,
   barberDesgloseConIva,
+  barberInsigniaAnual,
   formatBarberCents,
   yearlyToMonthlyCents,
   type BarberBillingIntervalUI,
@@ -18,8 +20,12 @@ import {
  * features) viene de barber_plan_configs vía el DTO — aquí no hay números.
  *
  *  · Sin suscripción viva → "Contratar" (mensual o anual, si el plan lo tiene).
- *  · Con suscripción viva → "Cambiar a este plan" en el ciclo de la suscripción
- *    (el cambio conserva el ciclo; el selector se bloquea en ese ciclo).
+ *  · Con suscripción viva → "Cambiar a este plan". El interruptor Mensual/Anual
+ *    arranca en el ciclo de la suscripción y se puede mover (ws6-t2): en el otro
+ *    ciclo, su propio plan dice «Cambiar a anual / a mensual».
+ *  · Anual solo si algún plan de la tabla trae priceYearly: sin él no hay
+ *    interruptor. La insignia «Ahorra N %» y el ahorro de cada tarjeta salen de
+ *    la tabla (12 × mensual contra anual).
  *  · Precios de la tabla SIN IVA: se pintan «+ IVA» y debajo el total con el
  *    IVA 16 % desglosado (ws6-t2); el primer mes solo si de verdad aplica
  *    (`firstContract`: la primera contratación mensual, como el servidor).
@@ -58,16 +64,19 @@ export function PlanCards({
    * realce de "tu plan"; el botón lo sigue decidiendo `hasLiveSubscription`.
    */
   subscribed: boolean;
+  /** Ciclo de la suscripción VIVA (null sin suscripción viva). */
   lockedInterval: BarberBillingIntervalUI | null;
   busyPlan: string | null;
   /** Plan mínimo para reactivar una barbería suspendida; null = sin mínimo. */
   minPlan?: { id: BarberPlanCardDTO["id"]; name: string } | null;
   onContract: (planId: BarberPlanCardDTO["id"], interval: BarberBillingIntervalUI) => void;
-  onChange: (plan: BarberPlanCardDTO) => void;
+  onChange: (plan: BarberPlanCardDTO, interval: BarberBillingIntervalUI) => void;
 }) {
   const anyYearly = plans.some((p) => p.priceYearlyCents !== null);
+  const insignia = barberInsigniaAnual(plans);
   const [cycle, setCycle] = useState<BarberBillingIntervalUI>(lockedInterval ?? "month");
-  const interval: BarberBillingIntervalUI = lockedInterval ?? cycle;
+  // Sin ningún anual en la tabla, todo es mensual (aunque alguien deje el estado en "year").
+  const interval: BarberBillingIntervalUI = anyYearly ? cycle : "month";
 
   function featureLabel(key: string): string {
     const label = t(`barber.suscripcion.features.${key}`);
@@ -90,7 +99,7 @@ export function PlanCards({
         <h2 id="dcbb-plans-title" className="dcbb-section-title" style={{ margin: 0 }}>
           {t("barber.suscripcion.plans.title")}
         </h2>
-        {anyYearly && !lockedInterval && (
+        {anyYearly && (
           <div className="dcbb-toggle" role="group" aria-label={t("barber.suscripcion.plans.title")}>
             <button
               type="button"
@@ -107,10 +116,17 @@ export function PlanCards({
               onClick={() => setCycle("year")}
             >
               {t("barber.suscripcion.plans.yearly")}
+              {insignia && (
+                <span className="dcbb-plan__promo" style={{ marginLeft: 6, padding: "1px 6px", fontSize: 11 }}>
+                  {t(insignia.igual ? "barber.suscripcion.plans.saveBadge" : "barber.suscripcion.plans.saveBadgeUpTo", {
+                    pct: insignia.pct,
+                  })}
+                </span>
+              )}
             </button>
           </div>
         )}
-        {lockedInterval && (
+        {lockedInterval && anyYearly && (
           <span className="dcbb-fact__hint">
             {t(
               lockedInterval === "year"
@@ -125,7 +141,11 @@ export function PlanCards({
         {plans.map((plan) => {
           // Sin plan contratado NINGUNA tarjeta es "la tuya": el @default(BASICO)
           // de la columna no es algo que se esté pagando.
-          const isCurrent = subscribed && plan.id === currentPlanId;
+          // Con suscripción viva, «tu plan» es plan Y ciclo: el mismo plan en el otro
+          // ciclo es un cambio (mensual ↔ anual).
+          const isCurrent =
+            subscribed && plan.id === currentPlanId && (!hasLiveSubscription || !lockedInterval || lockedInterval === interval);
+          const switchCycle = hasLiveSubscription && plan.id === currentPlanId && !isCurrent;
           const yearly = interval === "year";
           const cents = yearly ? plan.priceYearlyCents : plan.priceMonthlyCents;
           const hasPrice = cents !== null;
@@ -144,9 +164,12 @@ export function PlanCards({
             !canManage || !configured || !plan.isActive || !hasPrice || busy || belowMin || isCurrent;
           // Con un plan activo (también uno puesto a mano, sin Stripe): su tarjeta dice «Tu plan» y las
           // demás «Cambiar a este plan». «Contratar» solo para quien todavía no tiene plan. El cobro no cambia.
+          const ahorro = yearly && hasPrice ? barberAhorroAnual(plan.priceMonthlyCents, cents as number) : null;
           const cta = isCurrent
             ? t("barber.suscripcion.plans.yourPlan")
-            : subscribed || hasLiveSubscription
+            : switchCycle
+              ? t(yearly ? "barber.suscripcion.plans.switchToYearly" : "barber.suscripcion.plans.switchToMonthly")
+              : subscribed || hasLiveSubscription
               ? t("barber.suscripcion.plans.change")
               : t("barber.suscripcion.plans.contract");
 
@@ -180,6 +203,14 @@ export function PlanCards({
                 <div className="dcbb-plan__sub">
                   {t("barber.suscripcion.plans.yearlyEquivalent", {
                     amount: formatBarberCents(yearlyToMonthlyCents(cents as number), "MXN", locale),
+                  })}
+                </div>
+              )}
+              {ahorro && ahorro.ahorroCents > 0 && (
+                <div className="dcbb-plan__sub">
+                  {t("barber.suscripcion.plans.yearlySavings", {
+                    amount: formatBarberCents(ahorro.ahorroCents, "MXN", locale),
+                    pct: ahorro.pct,
                   })}
                 </div>
               )}
@@ -218,7 +249,7 @@ export function PlanCards({
                   type="button"
                   className={`dcbb-btn dcbb-btn--block ${isCurrent ? "" : "barber-btn-primary"}`}
                   disabled={disabled}
-                  onClick={() => (hasLiveSubscription ? onChange(plan) : onContract(plan.id, interval))}
+                  onClick={() => (hasLiveSubscription ? onChange(plan, interval) : onContract(plan.id, interval))}
                 >
                   {busy ? <Loader2 size={15} className="dcbb-spin" aria-hidden /> : null}
                   {busy ? t("barber.suscripcion.plans.working") : cta}

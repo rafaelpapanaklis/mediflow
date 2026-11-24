@@ -189,6 +189,41 @@ export function barberDesgloseConIva(subtotalCents: number): DesgloseIva {
   return desgloseConIva(subtotalCents);
 }
 
+// ── Plan anual (ws6-t2) ──────────────────────────────────────────────────
+
+export interface BarberAhorroAnual {
+  /** 12 mensualidades al precio de lista (sin IVA). */
+  doceMesesCents: number;
+  /** Lo que se ahorra pagando el año (sin IVA). */
+  ahorroCents: number;
+  /** Porcentaje redondeado (20 con los precios de hoy). */
+  pct: number;
+}
+
+/** Ahorro del anual contra 12 mensualidades. Lo calcula la tabla, no un número escrito aquí. */
+export function barberAhorroAnual(monthlyCents: number, yearlyCents: number): BarberAhorroAnual {
+  const doceMesesCents = Math.round(monthlyCents) * 12;
+  const ahorroCents = Math.max(0, doceMesesCents - Math.round(yearlyCents));
+  return { doceMesesCents, ahorroCents, pct: doceMesesCents > 0 ? Math.round((ahorroCents * 100) / doceMesesCents) : 0 };
+}
+
+/**
+ * La insignia del interruptor: el % de ahorro de los planes que tienen anual.
+ * `pct` es el mayor; `igual` dice si todos ahorran lo mismo («Ahorra 20 %») o no
+ * («Ahorra hasta N %»). null si ningún plan tiene anual o ninguno ahorra.
+ */
+export function barberInsigniaAnual(
+  plans: Array<Pick<BarberPlanCardDTO, "priceMonthlyCents" | "priceYearlyCents" | "isActive">>,
+): { pct: number; igual: boolean } | null {
+  const pcts = plans
+    .filter((p) => p.isActive && p.priceYearlyCents !== null)
+    .map((p) => barberAhorroAnual(p.priceMonthlyCents, p.priceYearlyCents as number).pct)
+    .filter((n) => n > 0);
+  if (pcts.length === 0) return null;
+  const pct = Math.max(...pcts);
+  return { pct, igual: pcts.every((n) => n === pct) };
+}
+
 /** Precio anual → equivalente mensual en centavos (división entera, redondeo al centavo). */
 export function yearlyToMonthlyCents(yearlyCents: number): number {
   return Math.round(yearlyCents / 12);
