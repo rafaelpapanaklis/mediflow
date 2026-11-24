@@ -7,6 +7,7 @@ import {
   normalizarNumeroWhatsapp,
   type ModoNumero,
 } from "@/lib/landing/whatsapp-widget";
+import { EVENTO_ABRIR_WHATSAPP } from "@/components/public/landing/sales/v2/whatsapp-widget-eventos";
 import "./whatsapp-widget.css";
 
 /**
@@ -22,6 +23,11 @@ import "./whatsapp-widget.css";
  * 🔴 Aquí NO hay número: `startHref` lo arma el servidor con
  * dalecontrolWhatsappUrl() de src/lib/barber/marketing.ts (una prueba lo fija).
  * La validación del nombre y del número es la del dental, importada tal cual.
+ *
+ * Con la barra fija de celular a la vista (barra-movil.tsx pone
+ * `data-dcbw-barra` en <body>) el botón se esconde y la tarjeta se asienta
+ * encima de la barra; su «WhatsApp» la abre con el evento del dental
+ * (EVENTO_ABRIR_WHATSAPP). Un solo WhatsApp a la vista, como en el dental.
  *
  * Va FUERA de `.dcbl`: ese contenedor lleva container-type y atraparía el
  * position: fixed. Sin medición de embudo a propósito: registrarPaso es el
@@ -79,8 +85,14 @@ export function BarberWhatsappWidget({
   const campoNumero = useRef<HTMLInputElement>(null);
   /** En táctil NO se enfoca Nombre al abrir: el teclado taparía «Iniciar conversación». */
   const enfocarNombre = useRef(true);
+  /** Quien tenía el foco al abrir (el botón verde, o «WhatsApp» de la barra): ahí vuelve al cerrar. */
+  const focoPrevio = useRef<HTMLElement | null>(null);
 
   function abrir(conTeclado: boolean) {
+    // Safari no enfoca un enlace al tocarlo: activeElement es <body>, que no sirve para volver.
+    const activo = document.activeElement;
+    focoPrevio.current =
+      activo instanceof HTMLElement && activo !== document.body && activo !== document.documentElement ? activo : null;
     const tactil = window.matchMedia?.("(pointer: coarse)").matches ?? false;
     enfocarNombre.current = !tactil || conTeclado;
     setAbierto(true);
@@ -88,8 +100,22 @@ export function BarberWhatsappWidget({
 
   function cerrar() {
     setAbierto(false);
-    lanzador.current?.focus();
+    // Con la barra a la vista el botón verde está escondido: el foco vuelve a quien abrió.
+    const previo = focoPrevio.current;
+    const visible = (el: HTMLElement | null) => !!el && el.isConnected && el.getClientRects().length > 0;
+    (visible(previo) ? previo : visible(lanzador.current) ? lanzador.current : null)?.focus();
   }
+
+  // «WhatsApp» de la barra fija de celular abre esta tarjeta (el widget hace preventDefault).
+  useEffect(() => {
+    const alAbrir = (e: Event) => {
+      e.preventDefault();
+      abrir(!!(e as CustomEvent<{ conTeclado?: boolean }>).detail?.conTeclado);
+    };
+    window.addEventListener(EVENTO_ABRIR_WHATSAPP, alAbrir);
+    return () => window.removeEventListener(EVENTO_ABRIR_WHATSAPP, alAbrir);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (!abierto) return;

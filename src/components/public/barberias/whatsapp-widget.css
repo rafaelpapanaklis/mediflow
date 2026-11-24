@@ -290,6 +290,15 @@
   .dcbw__card {
     max-height: calc(100dvh - 170px);
   }
+  /* Con la barra fija a la vista (barra-movil.tsx pone data-dcbw-barra en
+     <body>) el botón se esconde —su «WhatsApp» abre esta tarjeta— y la
+     tarjeta se asienta encima de la barra: un solo WhatsApp a la vista. */
+  body[data-dcbw-barra] .dcbw {
+    bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+  }
+  body[data-dcbw-barra] .dcbw__fab {
+    display: none;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .dcbw__fab {

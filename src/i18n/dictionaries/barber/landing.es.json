@@ -25,7 +25,6 @@
     "titleAccent": "Sin comisiones por cliente.",
     "sub": "Los recordatorios salen de tu propio número. El cliente reserva sin descargar nada. La caja te dice cuánto le toca a cada barbero. Desde {from} al mes, en pesos.",
     "cta": "Registra tu barbería",
-    "ctaSecondary": "Ver precios",
     "trust": {
       "fees": "Sin comisión por cita",
       "cancel": "Cancelas cuando quieras",
@@ -350,12 +349,17 @@
     "body": "Cuéntanos de tu barbería y te ayudamos a ver si DaleControl Barber es para ti. Sin compromiso.",
     "button": "Chatear por WhatsApp",
     "priceLink": "¿Dudas? Pregúntanos por WhatsApp",
+    "heroButton": "Escríbenos por WhatsApp",
+    "barStart": "Empezar",
+    "barWhatsapp": "WhatsApp",
+    "barLabel": "Acciones rápidas",
     "footerTitle": "Contacto",
     "footerWhatsapp": "WhatsApp {number}",
     "messages": {
       "start": "Hola, me interesa DaleControl Barber",
       "band": "Hola, me interesa DaleControl Barber para mi barbería. ¿Me pueden dar más información?",
-      "price": "Hola, estoy viendo los planes de DaleControl Barber y tengo una duda sobre el plan {plan}."
+      "price": "Hola, estoy viendo los planes de DaleControl Barber y tengo una duda sobre el plan {plan}.",
+      "bar": "Hola, me interesa DaleControl Barber para mi barbería. ¿Me pueden orientar?"
     },
     "widget": {
       "open": "Escríbenos por WhatsApp",

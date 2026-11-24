@@ -26,7 +26,11 @@ import { BarberProblem } from "@/components/public/barberias/problem";
 import { BarberFeatures } from "@/components/public/barberias/features";
 import { BarberWhatsappBand } from "@/components/public/barberias/whatsapp-band";
 import { BarberPricing } from "@/components/public/barberias/pricing";
-import { BarberContactBand, BarberWhatsappFloat } from "@/components/public/barberias/contact-whatsapp";
+import {
+  BarberBarraMovilContacto,
+  BarberContactBand,
+  BarberWhatsappFloat,
+} from "@/components/public/barberias/contact-whatsapp";
 import { BarberFaq, type BarberFaqItem } from "@/components/public/barberias/faq";
 import { BarberFinalCta } from "@/components/public/barberias/final-cta";
 import { BarberFooter } from "@/components/public/barberias/footer";
@@ -215,6 +219,8 @@ export default async function BarberiasLandingPage() {
       </div>
       {/* Fuera de .dcbl: su container-type atraparía el position: fixed. */}
       <BarberWhatsappFloat t={t} className={inter.variable} />
+      {/* Barra fija de celular (como el dental): al salir de la portada. */}
+      <BarberBarraMovilContacto t={t} className={inter.variable} />
     </>
   );
 }

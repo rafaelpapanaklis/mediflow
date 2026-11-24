@@ -121,7 +121,12 @@
   list-style: none;
   padding: 0;
 }
-.dcbl a {
+/* :where() deja el reinicio en especificidad (0,0,1): cualquier clase de
+   botón o enlace le gana. Con `.dcbl a` (0,1,1) el reinicio le ganaba a
+   `.dcbl-btn--primary { color: #fff }` y el texto heredaba: «Empezar con
+   Avanzado» salía en tinta sobre caramelo (3.8:1). Blanco sobre caramel-600
+   = 4.9:1 (ws6-t1, ronda 2). */
+:where(.dcbl) a {
   color: inherit;
   text-decoration: none;
 }
@@ -1596,6 +1601,11 @@
   outline: 2px solid var(--c600);
   outline-offset: 2px;
 }
+/* Secundario de la portada: vidrio con el glifo en el verde de marca (sobre
+   el negro cálido sí contrasta); el texto sigue en crema. */
+.dcbl .dcbl-hero__wa svg {
+  color: var(--wa);
+}
 .dcbl .dcbl-plan__wa {
   display: inline-flex;
   align-items: center;
@@ -1679,10 +1689,14 @@
 .dcbl-contact__btn {
   padding: 0 16px;
 }
-/* En celular el botón flotante (52 px + 14 px de margen) se asienta sobre
-   la última línea del pie: se le deja ese hueco abajo. */
-.dcbl-footer {
-  padding-bottom: 84px;
+/* Fuera del celular no hay barra fija y el botón flotante (58 px a 20 px del
+   borde) se queda a la vista al pie. Entre 761 y 1339 px el renglón final del
+   pie llega hasta debajo de él: se le deja ese hueco a la derecha. (En celular
+   la barra fija esconde el flotante y su espaciador cuida el pie.) */
+@container dcbl (min-width: 761px) and (max-width: 1339px) {
+  .dcbl-footer__bottom {
+    padding-right: 72px;
+  }
 }
 .dcbl .dcbl-footer__wa {
   display: inline-flex;
@@ -1813,9 +1827,6 @@
   }
   .dcbl-footer__grid {
     grid-template-columns: 1.4fr 1fr 1fr 1.2fr;
-  }
-  .dcbl-footer {
-    padding-bottom: 28px;
   }
   .dcbl-contact__card {
     flex-direction: row;

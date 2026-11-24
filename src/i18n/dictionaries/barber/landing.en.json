@@ -25,7 +25,6 @@
     "titleAccent": "No per-client fees.",
     "sub": "Reminders go out from your own number. Clients book without downloading anything. The register tells you what each barber is owed. From {from} a month, in pesos.",
     "cta": "Register your barbershop",
-    "ctaSecondary": "See pricing",
     "trust": {
       "fees": "No per-booking fee",
       "cancel": "Cancel whenever you want",
@@ -350,12 +349,17 @@
     "body": "Tell us about your barbershop and we will help you see if DaleControl Barber is right for you. No strings attached.",
     "button": "Chat on WhatsApp",
     "priceLink": "Questions? Ask us on WhatsApp",
+    "heroButton": "Message us on WhatsApp",
+    "barStart": "Start",
+    "barWhatsapp": "WhatsApp",
+    "barLabel": "Quick actions",
     "footerTitle": "Contact",
     "footerWhatsapp": "WhatsApp {number}",
     "messages": {
       "start": "Hi, I'm interested in DaleControl Barber",
       "band": "Hi, I'm interested in DaleControl Barber for my barbershop. Could you tell me more?",
-      "price": "Hi, I'm looking at the DaleControl Barber plans and I have a question about the {plan} plan."
+      "price": "Hi, I'm looking at the DaleControl Barber plans and I have a question about the {plan} plan.",
+      "bar": "Hi, I'm interested in DaleControl Barber for my barbershop. Could you point me in the right direction?"
     },
     "widget": {
       "open": "Message us on WhatsApp",

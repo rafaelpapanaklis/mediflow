@@ -2,7 +2,8 @@ import Link from "next/link";
 import type { CSSProperties } from "react";
 import { Check } from "lucide-react";
 import type { TFunction } from "@/i18n/t";
-import { BARBER_LANDING_ANCHORS, BARBER_REGISTER_PATH } from "@/lib/barber/marketing";
+import { BARBER_REGISTER_PATH } from "@/lib/barber/marketing";
+import { BarberHeroWhatsapp } from "./contact-whatsapp";
 import { BarberHeroStage } from "./mockups";
 import { OficioRail, OficioTijeras } from "./oficio";
 
@@ -42,9 +43,9 @@ export function BarberHero({ t, from }: { t: TFunction; from: string }) {
                 <Link href={BARBER_REGISTER_PATH} className="dcbl-btn dcbl-btn--primary">
                   {t("hero.cta")}
                 </Link>
-                <a href={`#${BARBER_LANDING_ANCHORS.pricing}`} className="dcbl-btn dcbl-btn--ghost">
-                  {t("hero.ctaSecondary")}
-                </a>
+                {/* Como el dental (11-oct, ws1-t4): el secundario era «Ver precios» y pasa a
+                    WhatsApp a DaleControl. «Precios» sigue en el menú de arriba. */}
+                <BarberHeroWhatsapp t={t} />
               </div>
               <ul className="dcbl-trust dcbl-enter" style={enter(220)}>
                 <li>

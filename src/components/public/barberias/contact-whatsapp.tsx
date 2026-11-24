@@ -1,6 +1,7 @@
 import type { TFunction } from "@/i18n/t";
 import { WhatsAppGlyph } from "@/components/ui/whatsapp-glyph";
-import { dalecontrolWhatsappDisplay, dalecontrolWhatsappUrl } from "@/lib/barber/marketing";
+import { BARBER_REGISTER_PATH, dalecontrolWhatsappDisplay, dalecontrolWhatsappUrl } from "@/lib/barber/marketing";
+import { BarberBarraMovil } from "./barra-movil";
 import { BarberWhatsappWidget, type BarberWhatsappWidgetCopy } from "./whatsapp-widget";
 
 /* ═══════════════════════════════════════════════════════════════════════
@@ -56,6 +57,44 @@ export function barberStartWhatsappHref(t: TFunction): string {
 export function BarberWhatsappFloat({ t, className }: { t: TFunction; className?: string }) {
   return (
     <BarberWhatsappWidget copy={barberWhatsappWidgetCopy(t)} startHref={barberStartWhatsappHref(t)} className={className} />
+  );
+}
+
+/**
+ * Secundario de la portada (sustituye a «Ver precios», igual que el dental):
+ * vidrio sobre el negro cálido con el glifo en el verde de marca —sobre fondo
+ * oscuro el ícono sí contrasta; el texto sigue claro—. Mensaje de la banda.
+ */
+export function BarberHeroWhatsapp({ t }: { t: TFunction }) {
+  return (
+    <a
+      className="dcbl-btn dcbl-btn--ghost dcbl-hero__wa"
+      href={dalecontrolWhatsappUrl(t("contact.messages.band"))}
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      <WhatsAppGlyph size={20} />
+      {t("contact.heroButton")}
+    </a>
+  );
+}
+
+/**
+ * Barra fija de celular (la del dental): «Empezar» → Registro (el destino del
+ * principal de la portada) y «WhatsApp», que abre la tarjeta del flotante; si
+ * el flotante no estuviera, su enlace va a wa.me con el mensaje de la barra.
+ * Se monta FUERA de `.dcbl` y DESPUÉS de ella (su espaciador cierra la página).
+ */
+export function BarberBarraMovilContacto({ t, className }: { t: TFunction; className?: string }) {
+  return (
+    <BarberBarraMovil
+      empezarHref={BARBER_REGISTER_PATH}
+      whatsappHref={dalecontrolWhatsappUrl(t("contact.messages.bar"))}
+      empezar={t("contact.barStart")}
+      whatsapp={t("contact.barWhatsapp")}
+      label={t("contact.barLabel")}
+      className={className}
+    />
   );
 }
 

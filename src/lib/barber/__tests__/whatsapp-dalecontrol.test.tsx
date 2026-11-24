@@ -11,6 +11,9 @@
       una liga wa.me armada a mano. Todo pasa por dalecontrolWhatsappUrl().
    3. Lo que se pinta (flotante, banda, precios, pie, Soporte) apunta a esa
       liga con un mensaje que dice que es de BARBER, en es y en en.
+   Ronda 2: el secundario de la portada es WhatsApp (como el dental), la
+   barra fija de celular (Empezar + WhatsApp) no deja dos WhatsApp a la
+   vista, y los primarios de /barberias tienen texto blanco (≥ 4.5:1).
    ═══════════════════════════════════════════════════════════════════════ */
 
 import "../../../components/barber/templates/__tests__/_sin-css"; // ← PRIMERO: el flotante importa su .css
@@ -30,6 +33,7 @@ import { WHATSAPP_CTA } from "@/components/public/landing/sales/v2/landing-data"
 import { getBarberDict, getBarberT } from "@/i18n/dictionaries/barber";
 import { makeBarberT } from "@/lib/barber/i18n";
 import {
+  BarberBarraMovilContacto,
   BarberContactBand,
   BarberFooterWhatsapp,
   BarberPriceWhatsapp,
@@ -37,6 +41,8 @@ import {
   barberStartWhatsappHref,
 } from "@/components/public/barberias/contact-whatsapp";
 import { DaleControlWhatsappLink } from "@/components/barber/contacto/dalecontrol-whatsapp";
+import { BarberHero } from "@/components/public/barberias/hero";
+import { BARBER_REGISTER_PATH } from "@/lib/barber/marketing";
 
 const RAIZ = join(__dirname, "..", "..", "..", "..");
 const LIGA = `https://wa.me/${DALECONTROL_WHATSAPP_E164}`;
@@ -46,6 +52,8 @@ const ARCHIVOS = [
   "src/components/public/barberias/contact-whatsapp.tsx",
   "src/components/public/barberias/whatsapp-widget.tsx",
   "src/components/public/barberias/pricing.tsx",
+  "src/components/public/barberias/hero.tsx",
+  "src/components/public/barberias/barra-movil.tsx",
   "src/components/public/barberias/footer.tsx",
   "src/app/barberias/page.tsx",
   "src/app/barberias/comparar/layout.tsx",
@@ -158,4 +166,72 @@ test("Soporte del panel: el mensaje lleva el nombre de la barbería y el botón 
   assert.match(html, /target="_blank"/);
   assert.match(html, /rel="noopener noreferrer"/);
   assert.match(html, /<svg/, "lleva el glifo de WhatsApp");
+});
+
+// ── 4. Ronda 2: portada, barra fija y contraste ────────────────────────
+function leer(rel: string): string {
+  return readFileSync(join(RAIZ, rel), "utf8");
+}
+
+for (const locale of ["es", "en"] as const) {
+  test(`portada (${locale}): el secundario es WhatsApp a DaleControl con el mensaje de la banda (ya no «Ver precios»)`, () => {
+    const t = landingT(locale);
+    const html = renderToStaticMarkup(<BarberHero t={t} from="$1" />);
+    const cta = html.slice(html.indexOf("dcbl-hero__cta"), html.indexOf("dcbl-trust"));
+    assert.ok(cta.length > 0, "existe el bloque de botones de la portada");
+    const enlaces = Array.from(cta.matchAll(/href="([^"]*)"/g)).map((m) => m[1]);
+    assert.equal(enlaces.length, 2, "dos botones: Registro y WhatsApp");
+    assert.equal(enlaces[0], BARBER_REGISTER_PATH);
+    assert.ok(!cta.includes('href="#'), "sin el ancla de precios en la portada");
+    const [l] = ligas(cta);
+    assert.equal(l.base, LIGA);
+    assert.equal(l.texto, t("contact.messages.band"));
+    assert.ok(cta.includes(t("contact.heroButton")) && /<svg/.test(cta), "texto e icono de WhatsApp");
+  });
+
+  test(`barra fija (${locale}): «Empezar» → Registro y «WhatsApp» → DaleControl con mensaje de Barber`, () => {
+    const t = landingT(locale);
+    const html = renderToStaticMarkup(<BarberBarraMovilContacto t={t} />);
+    assert.match(html, /class="dcbw-barra"/);
+    assert.ok(!/data-visible/.test(html), "nace escondida: sale cuando la portada deja la pantalla");
+    assert.match(html, new RegExp(`href="${BARBER_REGISTER_PATH}"`));
+    const [l] = ligas(html);
+    assert.equal(l.base, LIGA);
+    assert.ok(l.texto?.includes("DaleControl Barber"), l.texto ?? "");
+    assert.ok(html.includes(t("contact.barStart")) && html.includes(t("contact.barWhatsapp")));
+    assert.match(html, /dcbw-barra__hueco/, "con espaciador para que el pie no quede debajo");
+  });
+}
+
+test("un solo WhatsApp a la vista: con la barra, el flotante se esconde y su tarjeta se asienta encima", () => {
+  const widget = leer("src/components/public/barberias/whatsapp-widget.css");
+  assert.match(widget, /body\[data-dcbw-barra\] \.dcbw__fab\s*\{\s*display:\s*none;/);
+  assert.match(widget, /body\[data-dcbw-barra\] \.dcbw\s*\{\s*bottom:\s*calc\(82px/);
+  const barra = leer("src/components/public/barberias/barra-movil.tsx");
+  assert.match(barra, /setAttribute\("data-dcbw-barra"/, "la barra pone la marca en <body>");
+  assert.match(barra, /abrirTarjetaWhatsapp\(/, "su WhatsApp abre la tarjeta del flotante (evento del dental)");
+  assert.match(leer("src/components/public/barberias/whatsapp-widget.tsx"), /addEventListener\(EVENTO_ABRIR_WHATSAPP/);
+  // Solo en celular, como el dental: fuera de 760 px ni la barra ni su hueco existen.
+  const css = leer("src/components/public/barberias/barra-movil.css");
+  assert.match(css, /\.dcbw-barra,\s*\.dcbw-barra__hueco\s*\{\s*display:\s*none;/);
+  assert.match(css, /@media \(max-width: 760px\)/);
+});
+
+test("contraste: el reinicio de enlaces de /barberias ya no le gana a los botones; blanco sobre caramelo ≥ 4.5:1", () => {
+  const css = leer("src/components/public/barberias/barberias.css");
+  assert.ok(!/^\.dcbl a \{/m.test(css), "`.dcbl a` (0,1,1) le ganaba a `.dcbl-btn--primary`");
+  assert.match(css, /^:where\(\.dcbl\) a \{/m);
+  const primario = css.match(/^\.dcbl-btn--primary \{([^}]*)\}/m)?.[1] ?? "";
+  assert.match(primario, /color:\s*#fff;/);
+  assert.match(primario, /background:\s*var\(--c600\);/);
+  const c600 = css.match(/--c600:\s*(#[0-9a-f]{6});/i)?.[1];
+  assert.ok(c600, "--c600 declarado");
+  const lum = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((x) =>
+      x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4,
+    );
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const ratio = (1 + 0.05) / (lum(c600!) + 0.05);
+  assert.ok(ratio >= 4.5, `blanco sobre ${c600} = ${ratio.toFixed(2)}:1`);
 });
