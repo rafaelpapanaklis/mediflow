@@ -303,6 +303,13 @@ export function barberComparativaLd(opts: BarberComparativaLdOptions): object {
       highPrice: Math.max(...validos).toFixed(2),
       offerCount: validos.length,
       availability: "https://schema.org/InStock",
+      // Los precios de la tabla son SIN IVA (ws6-t2), igual que en el JSON-LD de
+      // la landing: se cobra + 16 % (revisión ws6-t3, m7).
+      priceSpecification: {
+        "@type": "PriceSpecification",
+        priceCurrency: "MXN",
+        valueAddedTaxIncluded: false,
+      },
     };
   }
 

@@ -360,24 +360,22 @@ const AGENDAPRO: Competidor = {
   fortalezasCalculadas: (planes) => {
     const top = planTope(planes);
     if (!top) return [];
-    // Su escalón de hasta 20 profesionales, YA con IVA, contra nuestro plan
-    // más caro. Si les sale más barato, se dice. El número nuestro sale de
-    // la tabla, nunca escrito a mano.
-    const suyoConIva = 550 * 1.16;
-    if (suyoConIva < top.priceMonthly) {
+    // Su escalón de hasta 20 profesionales contra nuestro plan más caro.
+    // Desde ws6-t2 (23-nov-2026) los dos precios van + IVA, así que se
+    // comparan tal cual. Si les sale más barato, se dice. El número nuestro
+    // sale de la tabla, nunca escrito a mano.
+    const suyo = 550;
+    if (suyo < top.priceMonthly) {
       return [
-        `Con un equipo grande su precio por persona es difícil de igualar: su escalón de hasta 20 profesionales cuesta $550 MXN + IVA, que son unos ${formatBarberPrice(
-          Math.round(suyoConIva),
-        )} ya con IVA — por debajo de nuestro plan ${top.name}, de ${formatBarberPrice(
+        `Con un equipo grande su precio por persona es difícil de igualar: su escalón de hasta 20 profesionales cuesta $550 MXN + IVA — por debajo de nuestro plan ${top.name}, de ${formatBarberPrice(
           top.priceMonthly,
-        )}. Si tienes cerca de 20 barberos y no te importa pagar el WhatsApp aparte, AgendaPro te sale más barato de suscripción.`,
+        )} + IVA. Si tienes cerca de 20 barberos y no te importa pagar el WhatsApp aparte, AgendaPro te sale más barato de suscripción.`,
       ];
     }
     return [];
   },
   ventajas: [
     "El WhatsApp va incluido en el plan. Con ellos, 50 mensajes cuestan $100 MXN aparte cada vez que se te acaban.",
-    "Nuestros precios se publican tal cual se cobran; los suyos van + IVA, así que el cargo real es un 16% mayor que el número de su página.",
     "Estamos hechos para barbería y nada más: fila virtual, comisiones de barbero, propinas y corte de caja vienen de fábrica, sin configurar nada.",
   ],
   reportanUsuarios: [],
@@ -388,7 +386,7 @@ const AGENDAPRO: Competidor = {
     return { monto: 1500, nota: "+ IVA" };
   },
   supuesto:
-    "Usamos sus escalones publicados: $299 para 1 profesional, $550 hasta 20 y $1,500 por encima de eso. Los tres van + IVA, así que el cargo real es mayor.",
+    "Usamos sus escalones publicados: $299 para 1 profesional, $550 hasta 20 y $1,500 por encima de eso. Los tres van + IVA, igual que los nuestros.",
   masIva: true,
 };
 
@@ -478,8 +476,9 @@ export function rangoPrecios(planes: BarberResolvedPlan[]): string {
   const min = planEntrada(planes);
   const max = planTope(planes);
   if (!min || !max) return "";
-  if (min.priceMonthly === max.priceMonthly) return `${formatBarberPrice(min.priceMonthly)} al mes`;
-  return `${formatBarberPrice(min.priceMonthly)} a ${formatBarberPrice(max.priceMonthly)} al mes`;
+  // Los precios de la tabla son SIN IVA (ws6-t2): se dice.
+  if (min.priceMonthly === max.priceMonthly) return `${formatBarberPrice(min.priceMonthly)} al mes + IVA`;
+  return `${formatBarberPrice(min.priceMonthly)} a ${formatBarberPrice(max.priceMonthly)} al mes + IVA`;
 }
 
 /** Cómo cobramos, dicho con los límites vivos de la tabla. */
@@ -568,7 +567,7 @@ export function escenarios(
       barberos: n,
       ellos: suyo.monto === null ? "No lo publican" : formatBarberPrice(suyo.monto),
       ellosNota: suyo.nota,
-      nosotros: nuestro ? formatBarberPrice(nuestro.priceMonthly) : "Escríbenos",
+      nosotros: nuestro ? `${formatBarberPrice(nuestro.priceMonthly)} + IVA` : "Escríbenos",
       nosotrosPlan: nuestro ? nuestro.name : "A la medida",
     };
   });

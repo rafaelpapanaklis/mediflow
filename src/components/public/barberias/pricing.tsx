@@ -13,7 +13,8 @@ import { OficioNavaja, OficioTijeras } from "./oficio";
 import { rd } from "./problem";
 
 /**
- * El tablero de precios: los tres planes, tal cual la tabla — precio,
+ * El tablero de precios: los tres planes, tal cual la tabla — precio
+ * (SIN IVA: se pinta «+ IVA» y debajo la mensualidad con IVA, ws6-t2),
  * primer mes y anual (solo si la fila los trae), límites y features. El
  * texto de cada feature vive en el diccionario (pricing.features.<key>);
  * si una llave nueva del catálogo todavía no tiene texto, se pinta la
@@ -69,13 +70,18 @@ export function BarberPricing({ t, cards }: { t: TFunction; cards: BarberPlanCar
                     <span className="dcbl-plan__amount">{c.monthlyLabel}</span>
                     <span className="dcbl-plan__per">{t("pricing.perMonth")}</span>
                   </div>
+                  <p className="dcbl-plan__yearly">{t("pricing.withTax", { total: c.monthlyWithTaxLabel })}</p>
                   {c.firstMonthLabel ? (
                     <p className="dcbl-plan__promo">{t("pricing.firstMonth", { price: c.firstMonthLabel })}</p>
                   ) : null}
                   {c.yearlyLabel && c.yearlyPerMonthLabel ? (
                     <p className="dcbl-plan__yearly">
                       {t("pricing.yearly", { price: c.yearlyLabel, perMonth: c.yearlyPerMonthLabel })}
+                      {c.yearlySavingsPct ? ` · ${t("pricing.yearlySave", { pct: c.yearlySavingsPct })}` : ""}
                     </p>
+                  ) : null}
+                  {c.yearlyWithTaxLabel ? (
+                    <p className="dcbl-plan__yearly">{t("pricing.yearlyWithTax", { total: c.yearlyWithTaxLabel })}</p>
                   ) : null}
                 </div>
                 {/* El plan elegido viaja en ?plan= hasta Suscripción: quien

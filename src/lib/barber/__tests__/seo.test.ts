@@ -223,6 +223,9 @@ test("la oferta trae el rango real de precios en MXN", () => {
   assert.equal(offers.lowPrice, "199.00");
   assert.equal(offers.highPrice, "749.00");
   assert.equal(offers.offerCount, 3);
+  // Precios de la tabla SIN IVA (revisión ws6-t3, m7): igual que el JSON-LD de la landing.
+  assert.equal(offers.priceSpecification.valueAddedTaxIncluded, false);
+  assert.equal(offers.priceSpecification.priceCurrency, "MXN");
 });
 
 test("sin precios NO se inventa una oferta (un 0 se leería como gratis)", () => {

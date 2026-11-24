@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "DaleControl Barber · Software para barberías con WhatsApp",
-    "description": "Agenda por barbero, recordatorios por WhatsApp desde tu propio número, fila virtual con QR, reservas sin app y caja con comisiones. Sin comisiones por cliente. Desde {from} al mes, en pesos.",
+    "description": "Agenda por barbero, recordatorios por WhatsApp desde tu propio número, fila virtual con QR, reservas sin app y caja con comisiones. Sin comisiones por cliente. Desde {from} + IVA al mes, en pesos.",
     "ogTitle": "Agenda, WhatsApp y caja para tu barbería.",
     "ogSub": "Sin comisiones por cliente · En pesos · Hecho en México",
     "ogAlt": "DaleControl Barber: agenda, WhatsApp y caja para tu barbería, sin comisiones por cliente",
@@ -23,7 +23,7 @@
     "eyebrow": "Software para barberías · Hecho en México",
     "title": "Agenda, WhatsApp y caja para tu barbería.",
     "titleAccent": "Sin comisiones por cliente.",
-    "sub": "Los recordatorios salen de tu propio número. El cliente reserva sin descargar nada. La caja te dice cuánto le toca a cada barbero. Desde {from} al mes, en pesos.",
+    "sub": "Los recordatorios salen de tu propio número. El cliente reserva sin descargar nada. La caja te dice cuánto le toca a cada barbero. Desde {from} + IVA al mes, en pesos.",
     "cta": "Registra tu barbería",
     "trust": {
       "fees": "Sin comisión por cita",
@@ -252,11 +252,14 @@
   "pricing": {
     "eyebrow": "Precios",
     "title": "Tres planes. En pesos. Sin letra chica.",
-    "sub": "Lo que ves es lo que pagas. Ni comisión por cita, ni por cliente nuevo, ni porcentaje sobre lo que cobras.",
+    "sub": "Precios en pesos, más IVA. Ni comisión por cita, ni por cliente nuevo, ni porcentaje sobre lo que cobras.",
     "recommended": "El más elegido",
-    "perMonth": "al mes",
-    "yearly": "o {price} al año ({perMonth} al mes)",
-    "firstMonth": "Tu primer mes por {price}",
+    "perMonth": "al mes + IVA",
+    "withTax": "{total} al mes con IVA incluido",
+    "yearlySave": "ahorras {pct} %",
+    "yearlyWithTax": "Anual: {total} con IVA incluido",
+    "yearly": "o {price} + IVA al año ({perMonth} al mes + IVA)",
+    "firstMonth": "Tu primer mes por {price} + IVA",
     "cta": "Empezar con {plan}",
     "includes": "Incluye",
     "plus": "Todo lo de {plan}, y además:",
@@ -305,7 +308,7 @@
       "cobro": "Cero porcentaje sobre lo que cobras: anticipos, membresías y tickets son tuyos.",
       "cancel": "Cancelas desde el panel cuando quieras. El plan sigue activo hasta el último día que ya pagaste."
     },
-    "footnote": "Precios en pesos mexicanos (MXN). Pago con tarjeta, mes a mes, sin permanencia."
+    "footnote": "Precios en pesos mexicanos (MXN), más IVA (16 %). Pago con tarjeta, mensual o anual, sin permanencia."
   },
   "faq": {
     "eyebrow": "Preguntas frecuentes",
@@ -313,7 +316,7 @@
     "items": {
       "commission": {
         "q": "¿Me cobran comisión por cliente o por cita?",
-        "a": "No. Pagas tu plan mensual y ya. Ni por cita agendada, ni por cliente nuevo, ni por reserva desde tu página. Tampoco hay un marketplace que te «mande» clientes a cambio de un porcentaje: los clientes llegan por tu liga, tu QR y tu WhatsApp."
+        "a": "No. Pagas tu plan mensual (más IVA) y ya. Ni por cita agendada, ni por cliente nuevo, ni por reserva desde tu página. Tampoco hay un marketplace que te «mande» clientes a cambio de un porcentaje: los clientes llegan por tu liga, tu QR y tu WhatsApp."
       },
       "whatsapp": {
         "q": "¿El WhatsApp cuesta aparte?",
@@ -327,7 +330,7 @@
       },
       "solo": {
         "q": "¿Sirve si soy uno solo?",
-        "a": "Sí. El plan {basicPlan} incluye {basicLimit}: agenda, reservas por tu liga, recordatorios, caja con propinas y tarjeta de lealtad. El día que contrates a alguien, subes de plan desde el panel y solo pagas la diferencia de los días que faltan."
+        "a": "Sí. El plan {basicPlan} incluye {basicLimit}: agenda, reservas por tu liga, recordatorios, caja con propinas y tarjeta de lealtad. El día que contrates a alguien, subes de plan desde el panel y solo pagas lo proporcional a los días que faltan, más IVA."
       },
       "owner": {
         "q": "¿Mis clientes son míos?",

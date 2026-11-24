@@ -129,6 +129,10 @@ export default async function BarberSuscripcionPage(props: PageProps) {
       // lo que no lo sea se ignora y la pantalla sale como siempre.
       chosenPlanId={isBarberPlanId(searchParams?.plan) ? searchParams.plan : null}
       reactivacion={reactivacion}
+      // El primer mes con precio especial solo aplica a la PRIMERA contratación
+      // (misma regla que el checkout): el resumen con IVA tiene que cuadrar.
+      // (= isFirstBarberContract: nunca tuvo suscripción; el id no se limpia al cancelar).
+      firstContract={!shop.stripeSubscriptionId}
       // A quién escribirle cuando el cobro falla: ticket + WhatsApp oficial.
       support={{
         path: BARBER_SUPPORT_PATH,
