@@ -1,0 +1,95 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   Barra fija de celular de /barberias (barra-movil.tsx). Calca la del dental
+   (.dcv4-barra en src/components/public/landing/sales/v2/landing-v2.css):
+   solo bajo 760 px, entra deslizando desde abajo cuando la portada sale de
+   pantalla (`data-visible`; translateY y no display para que la transición
+   exista y la barra oculta no reciba toques), con el safe-area del iPhone.
+
+   Piel de barber: crema con filo caramelo arriba; «Empezar» en caramelo
+   (texto blanco sobre caramel-600 = 4.9:1) y «WhatsApp» en el verde oscuro
+   de WhatsApp (#128C7E). Fuera de .dcbl (su container-type atrapa el fixed).
+   ═══════════════════════════════════════════════════════════════════════ */
+
+.dcbw-barra,
+.dcbw-barra__hueco {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .dcbw-barra {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 60;
+    display: flex;
+    gap: 10px;
+    padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
+    background: rgba(250, 245, 238, 0.95);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    border-top: 2px solid #a2612f;
+    box-shadow: 0 -12px 32px -18px rgba(20, 17, 16, 0.45);
+    font-family: var(--font-inter, system-ui), "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    transform: translateY(110%);
+    transition: transform 0.26s ease;
+    pointer-events: none;
+  }
+  .dcbw-barra[data-visible] {
+    transform: translateY(0);
+    pointer-events: auto;
+  }
+  .dcbw-barra__btn {
+    flex: 1 1 0;
+    min-width: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 48px;
+    padding: 0 12px;
+    border-radius: 12px;
+    border: 1px solid transparent;
+    font-size: 15.5px;
+    font-weight: 700;
+    line-height: 1.15;
+    white-space: nowrap;
+    text-decoration: none;
+    color: #fff;
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .dcbw-barra__btn svg {
+    flex-shrink: 0;
+  }
+  .dcbw-barra__btn--start {
+    background: #a2612f;
+    border-color: #814a28;
+  }
+  .dcbw-barra__btn--start:active {
+    background: #814a28;
+  }
+  .dcbw-barra__btn--wa {
+    background: #128c7e;
+    border-color: #0e7566;
+  }
+  .dcbw-barra__btn--wa:active {
+    background: #0e7566;
+  }
+  .dcbw-barra__btn:focus-visible {
+    outline: 2px solid #141110;
+    outline-offset: 2px;
+  }
+  /* Espaciador en flujo, del color del pie: el pie no queda debajo de la barra. */
+  .dcbw-barra__hueco {
+    display: block;
+    height: calc(68px + env(safe-area-inset-bottom, 0px));
+    background: #0d0b0b;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dcbw-barra {
+    transition: none;
+  }
+}

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { AlertTriangle, CheckCircle2, Info, Loader2, XCircle } from "lucide-react";
 import { makeBarberT } from "@/lib/barber/i18n";
 import { barberPlanRank } from "@/lib/barber/plan-shared";
+import { DaleControlWhatsappLink } from "../contacto/dalecontrol-whatsapp";
 import { BillingModal } from "./modal";
 import { PlanCards } from "./plan-cards";
 import { SubscriptionPanel } from "./subscription-panel";
@@ -22,10 +23,12 @@ import {
 } from "./shared";
 
 type NoticeTone = "ok" | "warn" | "danger" | "info";
-interface NoticeAction {
+export interface NoticeAction {
   label: string;
   href: string;
   external?: boolean;
+  /** WhatsApp a DaleControl: se pinta con el glifo y el verde (DaleControlWhatsappLink). */
+  whatsapp?: boolean;
 }
 interface Notice {
   tone: NoticeTone;
@@ -40,7 +43,7 @@ export interface BarberBillingSupport {
   path: string;
   /** wa.me del WhatsApp oficial de DaleControl, con el mensaje ya escrito. */
   whatsappUrl: string;
-  /** El número como se lee: "+52 999 438 7769". */
+  /** El número como se lee (dalecontrolWhatsappDisplay(); aquí no se repite). */
   whatsappNumber: string;
 }
 
@@ -129,6 +132,7 @@ export function BillingScreen({
         label: t("barber.suscripcion.support.whatsapp", { number: support.whatsappNumber }),
         href: support.whatsappUrl,
         external: true,
+        whatsapp: true,
       },
     ],
     [support, t],
@@ -362,6 +366,14 @@ export function BillingScreen({
     reactivacion !== null && barberPlanRank(planId) < barberPlanRank(reactivacion.planId);
 
   // ── Avisos de estado ─────────────────────────────────────────────────
+  // ¿El aviso de estado de abajo ya trae «Ir a Soporte» + WhatsApp? (suspendida
+  // por reactivar, pago vencido, cobro sin conectar). Mismas ramas que stateAlert.
+  const estadoTraeSoporte =
+    !confirming &&
+    (reactivacion !== null ||
+      statusKey === "pastDue" ||
+      ((statusKey === "pending" || statusKey === "unknown") && canManage && !summary.configured));
+
   const stateAlert = (() => {
     if (confirming) return null;
     if (reactivacion) {
@@ -400,6 +412,8 @@ export function BillingScreen({
               )}
             </div>
           )}
+          {/* Como «Cuenta suspendida» del dental: además de pagar, ticket y WhatsApp a DaleControl. */}
+          <NoticeActions actions={supportActions} sinPrincipal />
         </Alert>
       );
     }
@@ -418,6 +432,7 @@ export function BillingScreen({
               </button>
             </div>
           )}
+          <NoticeActions actions={supportActions} sinPrincipal />
         </Alert>
       );
     }
@@ -518,7 +533,10 @@ export function BillingScreen({
           <NoticeIcon size={18} className="dcbb-alert__icon" aria-hidden />
           <div style={{ minWidth: 0, flex: 1 }}>
             <p className="dcbb-alert__body" style={{ color: "var(--text-1)" }}>{notice.text}</p>
-            {notice.actions && <NoticeActions actions={notice.actions} />}
+            {notice.actions && (
+              // Un solo juego de salidas: si el aviso de estado ya las trae, este no las repite.
+              <NoticeActions actions={accionesDelAviso(notice.actions, supportActions, estadoTraeSoporte)} />
+            )}
           </div>
         </div>
       )}
@@ -678,21 +696,43 @@ export function BillingScreen({
   );
 }
 
+/**
+ * Botones de un aviso pasajero (un cobro que falló, etc.). Si el aviso de
+ * estado de la pantalla ya pinta «Ir a Soporte» + WhatsApp, se quitan de aquí
+ * para que no salgan dos juegos iguales; las demás acciones se quedan.
+ */
+export function accionesDelAviso(
+  actions: NoticeAction[],
+  supportActions: NoticeAction[],
+  estadoTraeSoporte: boolean,
+): NoticeAction[] {
+  if (!estadoTraeSoporte) return actions;
+  const soporte = new Set(supportActions.map((a) => a.href));
+  return actions.filter((a) => !soporte.has(a.href));
+}
+
 /** Botones de un aviso. El primero es el principal. */
-function NoticeActions({ actions }: { actions: NoticeAction[] }) {
+/** `sinPrincipal`: junto a un botón de pagar, ninguna de estas va en caramelo. */
+function NoticeActions({ actions, sinPrincipal = false }: { actions: NoticeAction[]; sinPrincipal?: boolean }) {
   if (actions.length === 0) return null;
   return (
     <div className="dcbb-alert__actions">
-      {actions.map((a, i) => (
-        <a
-          key={a.href}
-          className={`dcbb-btn ${i === 0 ? "barber-btn-primary" : ""}`.trim()}
-          href={a.href}
-          {...(a.external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
-        >
-          {a.label}
-        </a>
-      ))}
+      {actions.map((a, i) =>
+        a.whatsapp ? (
+          <DaleControlWhatsappLink key={a.href} href={a.href}>
+            {a.label}
+          </DaleControlWhatsappLink>
+        ) : (
+          <a
+            key={a.href}
+            className={`dcbb-btn ${i === 0 && !sinPrincipal ? "barber-btn-primary" : ""}`.trim()}
+            href={a.href}
+            {...(a.external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+          >
+            {a.label}
+          </a>
+        ),
+      )}
     </div>
   );
 }

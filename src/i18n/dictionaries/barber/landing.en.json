@@ -25,7 +25,6 @@
     "titleAccent": "No per-client fees.",
     "sub": "Reminders go out from your own number. Clients book without downloading anything. The register tells you what each barber is owed. From {from} a month, in pesos.",
     "cta": "Register your barbershop",
-    "ctaSecondary": "See pricing",
     "trust": {
       "fees": "No per-booking fee",
       "cancel": "Cancel whenever you want",
@@ -342,6 +341,48 @@
         "q": "What happens if I run out of messages for the month?",
         "a": "Nothing is lost. Reminders left in the queue go out as soon as the next period starts, or you upgrade on the spot if you need them now."
       }
+    }
+  },
+  "contact": {
+    "eyebrow": "Talk to us",
+    "title": "Questions? Message us on WhatsApp",
+    "body": "Tell us about your barbershop and we will help you see if DaleControl Barber is right for you. No strings attached.",
+    "button": "Chat on WhatsApp",
+    "priceLink": "Questions? Ask us on WhatsApp",
+    "heroButton": "Message us on WhatsApp",
+    "barStart": "Start",
+    "barWhatsapp": "WhatsApp",
+    "barLabel": "Quick actions",
+    "footerTitle": "Contact",
+    "footerWhatsapp": "WhatsApp {number}",
+    "messages": {
+      "start": "Hi, I'm interested in DaleControl Barber",
+      "band": "Hi, I'm interested in DaleControl Barber for my barbershop. Could you tell me more?",
+      "price": "Hi, I'm looking at the DaleControl Barber plans and I have a question about the {plan} plan.",
+      "bar": "Hi, I'm interested in DaleControl Barber for my barbershop. Could you point me in the right direction?"
+    },
+    "widget": {
+      "open": "Message us on WhatsApp",
+      "close": "Close WhatsApp",
+      "closeShort": "Close",
+      "title": "DaleControl Barber on WhatsApp",
+      "sub": "We reply as soon as we can.",
+      "start": "Start a chat",
+      "or": "or",
+      "legend": "We'll message you",
+      "name": "Name",
+      "numberMx": "WhatsApp number in Mexico (+52, 10 digits)",
+      "numberIntl": "WhatsApp number with country code",
+      "otherCountry": "Another country?",
+      "useMx": "Use a Mexican number",
+      "send": "Send",
+      "sending": "Sending…",
+      "done": "Done, we'll message you on WhatsApp shortly.",
+      "fine": "We only use your name and number to message you.",
+      "privacy": "Privacy notice",
+      "honeypot": "Website",
+      "errorGeneric": "We couldn't send your request. Tap «Start a chat» to message us directly.",
+      "errorNetwork": "No connection. Check your internet or tap «Start a chat»."
     }
   },
   "final": {

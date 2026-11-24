@@ -64,7 +64,9 @@ export function CompararShell({
               {t("barber.comparar.nav.comparar")}
             </Link>
             <Link href={RUTA_REGISTRO} className="dcb-cmp__btn dcb-cmp__btn--primary dcb-cmp__btn--sm">
-              {t("barber.comparar.nav.cta")}
+              {/* Como la barra de /barberias: en celular el texto corto, o a 320 px no cabe. */}
+              <span className="dcb-cmp__ctaLargo">{t("barber.comparar.nav.cta")}</span>
+              <span className="dcb-cmp__ctaCorto">{t("barber.comparar.nav.ctaCorto")}</span>
             </Link>
           </div>
         </header>
