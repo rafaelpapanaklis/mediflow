@@ -88,6 +88,7 @@
     "switchToMonthly": "Switch to monthly",
     "changeBlockedCancel": "Your cancellation is scheduled: resume your plan to change your plan or billing cycle.",
     "changeBlockedPayment": "You have a pending payment: pay the open invoice and then you can change your plan or billing cycle.",
+    "changeBlockedInactive": "Your subscription is not active: for now you can't change your plan or billing cycle. Message support and we will sort it out with you.",
     "resume": "Resume my plan"
   },
   "limits": {

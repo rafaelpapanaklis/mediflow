@@ -32,7 +32,8 @@ export const dynamic = "force-dynamic";
  * Candados de la revisión ws6-t3 (los aplica la librería, también en la simulación):
  *  · cancelación programada → 409 CANCEL_SCHEDULED (primero se reanuda);
  *  · past_due/unpaid → 409 PAYMENT_PENDING con la liga de la factura abierta;
- *  · `prorationDate` = el de la vista previa: se prorratea con el mismo instante
+ *  · `prorationDate` = el de la vista previa: en el MISMO ciclo se prorratea con el
+ *    mismo instante (en el cambio de ciclo se ignora: ancla «ahora», ver billing.ts)
  *    (fuera de los 15 min de vigencia → 409 PREVIEW_EXPIRED, la pantalla re-simula).
  * Suspendida (pago vencido) → solo su plan o uno MAYOR: bajar de plan para
  * reactivar responde 409 REACTIVATE_SAME_PLAN. Al corriente, baja como hoy.

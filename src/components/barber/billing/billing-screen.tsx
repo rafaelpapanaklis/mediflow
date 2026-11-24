@@ -313,6 +313,7 @@ export function BillingScreen({
         if (ok) setPreview(data as BarberChangePreviewDTO);
         else if (data?.code === "CANCEL_SCHEDULED") setPreviewError(t("barber.suscripcion.errors.cancelScheduled"));
         else if (data?.code === "PAYMENT_PENDING") setPreviewError(t("barber.suscripcion.errors.paymentPending"));
+        else if (data?.code === "SUBSCRIPTION_NOT_ACTIVE") setPreviewError(t("barber.suscripcion.plans.changeBlockedInactive"));
         else setPreviewError(typeof data?.error === "string" ? data.error : t("barber.suscripcion.errors.generic"));
       } catch {
         setPreviewError(t("barber.suscripcion.errors.generic"));

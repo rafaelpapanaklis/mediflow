@@ -157,6 +157,9 @@ export function PlanCards({
         {bloqueado === "payment" && (
           <span className="dcbb-fact__hint">{t("barber.suscripcion.plans.changeBlockedPayment")}</span>
         )}
+        {bloqueado === "inactive" && (
+          <span className="dcbb-fact__hint">{t("barber.suscripcion.plans.changeBlockedInactive")}</span>
+        )}
         {!bloqueado && lockedInterval && anyYearly && (
           <span className="dcbb-fact__hint">
             {t(

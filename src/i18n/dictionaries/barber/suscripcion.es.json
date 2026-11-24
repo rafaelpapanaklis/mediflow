@@ -88,6 +88,7 @@
     "switchToMonthly": "Cambiar a mensual",
     "changeBlockedCancel": "Tienes la cancelación programada: reanuda tu plan para poder cambiar de plan o de ciclo.",
     "changeBlockedPayment": "Tienes un pago pendiente: paga la factura abierta y después podrás cambiar de plan o de ciclo.",
+    "changeBlockedInactive": "Tu suscripción no está al corriente: por ahora no se puede cambiar de plan ni de ciclo. Escríbenos a soporte y lo vemos contigo.",
     "resume": "Reanudar mi plan"
   },
   "limits": {

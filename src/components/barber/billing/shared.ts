@@ -250,17 +250,20 @@ export function formatCardExpiry(expMonth: number, expYear: number): string {
 /**
  * ¿Se puede cambiar de plan o de ciclo desde la pantalla? Mismo criterio que el
  * servidor (assertSuscripcionCambiable en lib/barber/billing.ts):
- *  · "payment" — past_due/unpaid: primero se paga la factura abierta (m3);
- *  · "cancel"  — cancelación programada: primero se reanuda (M2);
- *  · null      — se puede (o no hay suscripción viva: eso es contratar).
+ *  · "payment"  — past_due/unpaid: primero se paga la factura abierta (m3);
+ *  · "inactive" — cualquier otro estado que no sea `active` (p. ej. trialing):
+ *                 el servidor responde SUBSCRIPTION_NOT_ACTIVE (revisión r2, idea 2);
+ *  · "cancel"   — cancelación programada: primero se reanuda (M2);
+ *  · null       — se puede (o no hay suscripción viva: eso es contratar).
  */
-export type BarberCambioBloqueado = "payment" | "cancel" | null;
+export type BarberCambioBloqueado = "payment" | "inactive" | "cancel" | null;
 
 export function barberCambioBloqueado(
   sub: Pick<BarberSubscriptionSummary, "live" | "status" | "cancelAtPeriodEnd" | "cancelAt"> | null | undefined,
 ): BarberCambioBloqueado {
   if (!sub?.live) return null;
   if (sub.status === "past_due" || sub.status === "unpaid") return "payment";
+  if (sub.status !== "active") return "inactive";
   if (sub.cancelAtPeriodEnd || sub.cancelAt) return "cancel";
   return null;
 }
