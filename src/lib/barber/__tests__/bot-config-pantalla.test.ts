@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { BARBER_BOT_ABILITY_KEYS } from "../bot-core";
+import { botNumero } from "../../../components/barber/bot/bot-numero";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const leer = (r: string) => readFileSync(join(ROOT, r), "utf8");
@@ -51,6 +52,34 @@ test("la API de ajustes conserva sus permisos y pasa por la normalización", () 
   assert.match(api, /permission: "settings\.edit"/);
   assert.match(api, /saveBarberBotSettings\(shopId, body\)/);
   assert.match(leer("src/lib/barber/bot.ts"), /normalizeBotSettings\(raw\)/);
+});
+
+test("M1: el contador separa los miles con coma en español y en inglés", () => {
+  assert.equal(botNumero(12000, "es"), "12,000");
+  assert.equal(botNumero(12000, "en"), "12,000");
+  assert.equal(botNumero(100, "es"), "100");
+  const src = leer("src/components/barber/bot/bot-screen.tsx");
+  assert.match(src, /max: botNumero\(BARBER_BOT_INSTRUCTIONS_MAX, locale\)/);
+  assert.doesNotMatch(src, /\.toLocaleString\(locale\)/);
+});
+
+test("M2: «Cuándo contesta» deja encoger sus segmentos, solo dentro de la pantalla del bot", () => {
+  const src = leer("src/components/barber/bot/bot-screen.tsx");
+  assert.match(src, /<div className=\{s\.segmentos\}>\s*<Segmented\s+value=\{hoursChoice\}/);
+  const css = leer("src/components/barber/bot/bot.module.css");
+  const regla = css.match(/\.segmentos button \{([^}]*)\}/)?.[1] ?? "";
+  assert.match(regla, /min-width: 0/);
+  assert.match(regla, /white-space: normal/);
+});
+
+test("M3: el interruptor recibe el toque en 44 px o más sin cambiar su dibujo", () => {
+  const css = leer("src/components/barber/bot/bot.module.css");
+  const regla = css.match(/\.page \[role="switch"\]::before \{([^}]*)\}/)?.[1] ?? "";
+  const lado = (p: string) => Number(regla.match(new RegExp(`${p}: (\\d+)px`))?.[1] ?? 0);
+  assert.ok(lado("width") >= 44, "ancho del área tocable");
+  assert.ok(lado("height") >= 44, "alto del área tocable");
+  // La pieza de team/admin-ui sigue midiendo lo mismo: lo usan otras pantallas.
+  assert.match(leer("src/components/barber/team/admin.module.css"), /\.switch \{[^}]*width: 40px;\s*height: 23px;/);
 });
 
 test("enlace a «Saldo IA» con el saldo: solo para quien puede abrir esa pantalla (Dueño + billing.manage)", () => {

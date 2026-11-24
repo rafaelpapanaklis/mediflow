@@ -416,7 +416,7 @@ function AutoRecarga({
         disabled={saving || !a.tarjeta || estado.status === "SUSPENDED"}
         onChange={(next) => guardar({ autoRecarga: next })}
       />
-      <div className={s.row2}>
+      <div className={s.campos}>
         <Field label={t("auto.amountLabel")} hint={pesos(Math.round(Number(monto) * 100))}>
           {(id) => (
             <TextInput
@@ -433,7 +433,7 @@ function AutoRecarga({
             />
           )}
         </Field>
-        <Field label={t("auto.thresholdLabel")}>
+        <Field label={t("auto.thresholdLabel")} hint={pesos(Math.round(Number(umbral) * 100))}>
           {(id) => (
             <TextInput
               id={id}
