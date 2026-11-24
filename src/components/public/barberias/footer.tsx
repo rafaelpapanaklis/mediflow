@@ -6,6 +6,7 @@ import {
   BARBER_REGISTER_PATH,
 } from "@/lib/barber/marketing";
 import { BrandName } from "./nav";
+import { BarberFooterWhatsapp } from "./contact-whatsapp";
 
 export function BarberFooter({ t, year }: { t: TFunction; year: number }) {
   const a = BARBER_LANDING_ANCHORS;
@@ -53,6 +54,14 @@ export function BarberFooter({ t, year }: { t: TFunction; year: number }) {
               </li>
               <li>
                 <Link href="/privacidad">{t("footer.privacy")}</Link>
+              </li>
+            </ul>
+          </div>
+          <div className="dcbl-footer__col">
+            <h3>{t("contact.footerTitle")}</h3>
+            <ul>
+              <li>
+                <BarberFooterWhatsapp t={t} />
               </li>
             </ul>
           </div>

@@ -8,6 +8,7 @@ import {
   barberPathWithPlan,
   type BarberPlanCardVM,
 } from "@/lib/barber/marketing";
+import { BarberPriceWhatsapp } from "./contact-whatsapp";
 import { OficioNavaja, OficioTijeras } from "./oficio";
 import { rd } from "./problem";
 
@@ -85,6 +86,8 @@ export function BarberPricing({ t, cards }: { t: TFunction; cards: BarberPlanCar
                 >
                   {t("pricing.cta", { plan: c.name })}
                 </Link>
+                {/* ¿Dudas con este plan? WhatsApp a DaleControl con el plan en el mensaje. */}
+                <BarberPriceWhatsapp t={t} plan={c.name} />
 
                 <ul className="dcbl-plan__limits" aria-label={t("pricing.includes")}>
                   <LimitRow

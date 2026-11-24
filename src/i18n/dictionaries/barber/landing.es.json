@@ -25,7 +25,6 @@
     "titleAccent": "Sin comisiones por cliente.",
     "sub": "Los recordatorios salen de tu propio número. El cliente reserva sin descargar nada. La caja te dice cuánto le toca a cada barbero. Desde {from} al mes, en pesos.",
     "cta": "Registra tu barbería",
-    "ctaSecondary": "Ver precios",
     "trust": {
       "fees": "Sin comisión por cita",
       "cancel": "Cancelas cuando quieras",
@@ -342,6 +341,48 @@
         "q": "¿Qué pasa si se me acaban los mensajes del mes?",
         "a": "Nada se pierde. Los recordatorios que queden en cola salen en cuanto empiece el siguiente periodo, o subes de plan al momento si los necesitas ya."
       }
+    }
+  },
+  "contact": {
+    "eyebrow": "Habla con nosotros",
+    "title": "¿Tienes dudas? Escríbenos por WhatsApp",
+    "body": "Cuéntanos de tu barbería y te ayudamos a ver si DaleControl Barber es para ti. Sin compromiso.",
+    "button": "Chatear por WhatsApp",
+    "priceLink": "¿Dudas? Pregúntanos por WhatsApp",
+    "heroButton": "Escríbenos por WhatsApp",
+    "barStart": "Empezar",
+    "barWhatsapp": "WhatsApp",
+    "barLabel": "Acciones rápidas",
+    "footerTitle": "Contacto",
+    "footerWhatsapp": "WhatsApp {number}",
+    "messages": {
+      "start": "Hola, me interesa DaleControl Barber",
+      "band": "Hola, me interesa DaleControl Barber para mi barbería. ¿Me pueden dar más información?",
+      "price": "Hola, estoy viendo los planes de DaleControl Barber y tengo una duda sobre el plan {plan}.",
+      "bar": "Hola, me interesa DaleControl Barber para mi barbería. ¿Me pueden orientar?"
+    },
+    "widget": {
+      "open": "Escríbenos por WhatsApp",
+      "close": "Cerrar WhatsApp",
+      "closeShort": "Cerrar",
+      "title": "DaleControl Barber por WhatsApp",
+      "sub": "Te respondemos en cuanto podemos.",
+      "start": "Iniciar conversación",
+      "or": "o",
+      "legend": "Te escribimos nosotros",
+      "name": "Nombre",
+      "numberMx": "Número de WhatsApp en México (+52, 10 dígitos)",
+      "numberIntl": "Número de WhatsApp con lada de país",
+      "otherCountry": "¿Otro país?",
+      "useMx": "Usar un número de México",
+      "send": "Enviar",
+      "sending": "Enviando…",
+      "done": "Listo, te escribimos por WhatsApp en breve.",
+      "fine": "Usamos tu nombre y número solo para escribirte.",
+      "privacy": "Aviso de privacidad",
+      "honeypot": "Sitio web",
+      "errorGeneric": "No pudimos enviar tu solicitud. Toca «Iniciar conversación» para escribirnos directo.",
+      "errorNetwork": "No hay conexión. Revisa tu internet o toca «Iniciar conversación»."
     }
   },
   "final": {

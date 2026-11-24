@@ -342,6 +342,8 @@
     "title": "Soporte",
     "subtitle": "Escríbele al equipo de DaleControl. Te contestamos aquí mismo.",
     "new": "Nuevo ticket",
+    "whatsapp": "Escríbenos por WhatsApp",
+    "whatsappMessage": "Hola, soy de la barbería {shop} y necesito ayuda con DaleControl Barber.",
     "empty": "No has abierto ningún ticket.",
     "emptyBody": "Si algo falla o tienes una duda, cuéntanos: es la vía más rápida.",
     "emptyThread": "Elige un ticket de la lista.",
