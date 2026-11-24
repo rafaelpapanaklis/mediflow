@@ -54,9 +54,12 @@
   },
   "chosen": {
     "title": "Elegiste el plan {plan}",
+    "titleYearly": "Elegiste el plan {plan} con pago anual",
     "bodyContract": "{amount} + IVA al mes ({total} con IVA). Págalo con tarjeta y tu panel se abre en cuanto se confirma el pago.",
+    "bodyContractYearly": "{amount} + IVA al año ({total} con IVA), {pct} % menos que pagar mes a mes. Págalo con tarjeta y tu panel se abre en cuanto se confirma el pago.",
     "bodyChange": "Hoy tienes el plan {current}. Antes de confirmar te mostramos cuánto cambia tu cobro.",
     "contract": "Contratar {plan}",
+    "contractYearly": "Contratar {plan} anual",
     "change": "Cambiar a {plan}"
   },
   "plans": {

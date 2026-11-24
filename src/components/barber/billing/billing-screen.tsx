@@ -98,6 +98,7 @@ export function BillingScreen({
   summary,
   checkout,
   chosenPlanId = null,
+  chosenInterval = "month",
   support,
   reactivacion = null,
   firstContract = true,
@@ -111,6 +112,8 @@ export function BillingScreen({
   checkout: CheckoutReturn;
   /** Plan elegido en la portada (viaja en ?plan= por registro y entrada). */
   chosenPlanId?: BarberPlanCardDTO["id"] | null;
+  /** Ciclo elegido en la portada (?ciclo=anual → "year"; lo demás, mensual). */
+  chosenInterval?: BarberBillingIntervalUI;
   support: BarberBillingSupport;
   /** Suspendida después de pagar (decisión #10). null = elige cualquier plan. */
   reactivacion?: BarberReactivacionUI | null;
@@ -534,18 +537,31 @@ export function BillingScreen({
   const chosen = chosenPlanId
     ? plans.find((p) => p.id === chosenPlanId && p.isActive && !bajoReactivacion(p.id)) ?? null
     : null;
+  // Anual en la portada (ws6-t2): el primer «Contratar» va en anual, si el plan
+  // tiene anual en la tabla; si no, mensual como siempre. Con suscripción viva
+  // no cambia nada: el cambio sigue en su ciclo y el anual se elige en la tarjeta.
+  const chosenYearlyCents = !hasLive && chosen && chosenInterval === "year" ? chosen.priceYearlyCents : null;
+  const chosenCycle: BarberBillingIntervalUI = chosenYearlyCents !== null ? "year" : "month";
   const chosenAlert =
     chosen && !(subscribed && chosen.id === gate.planId) && !confirming && checkout.result !== "success" ? (
       <Alert
         tone="info"
-        title={t("barber.suscripcion.chosen.title", { plan: chosen.name })}
+        title={t(chosenYearlyCents !== null ? "barber.suscripcion.chosen.titleYearly" : "barber.suscripcion.chosen.title", {
+          plan: chosen.name,
+        })}
         body={
           hasLive
             ? t("barber.suscripcion.chosen.bodyChange", { current: gate.planName })
-            : t("barber.suscripcion.chosen.bodyContract", {
-                amount: formatBarberCents(chosen.priceMonthlyCents, "MXN", locale),
-                total: formatBarberCents(barberDesgloseConIva(chosen.priceMonthlyCents).totalCents, "MXN", locale),
-              })
+            : chosenYearlyCents !== null
+              ? t("barber.suscripcion.chosen.bodyContractYearly", {
+                  amount: formatBarberCents(chosenYearlyCents, "MXN", locale),
+                  total: formatBarberCents(barberDesgloseConIva(chosenYearlyCents).totalCents, "MXN", locale),
+                  pct: barberAhorroAnual(chosen.priceMonthlyCents, chosenYearlyCents).pct,
+                })
+              : t("barber.suscripcion.chosen.bodyContract", {
+                  amount: formatBarberCents(chosen.priceMonthlyCents, "MXN", locale),
+                  total: formatBarberCents(barberDesgloseConIva(chosen.priceMonthlyCents).totalCents, "MXN", locale),
+                })
         }
       >
         {!canManage && <p className="dcbb-alert__body" style={{ marginTop: 6 }}>{t("barber.suscripcion.hero.onlyOwner")}</p>}
@@ -563,12 +579,17 @@ export function BillingScreen({
               type="button"
               className="dcbb-btn barber-btn-primary"
               disabled={busy !== null}
-              onClick={() => (hasLive ? openChange(chosen, lockedInterval) : contract(chosen.id, "month"))}
+              onClick={() => (hasLive ? openChange(chosen, lockedInterval) : contract(chosen.id, chosenCycle))}
             >
               {busy === `plan:${chosen.id}` ? <Loader2 size={15} className="dcbb-spin" aria-hidden /> : null}
-              {t(hasLive ? "barber.suscripcion.chosen.change" : "barber.suscripcion.chosen.contract", {
-                plan: chosen.name,
-              })}
+              {t(
+                hasLive
+                  ? "barber.suscripcion.chosen.change"
+                  : chosenCycle === "year"
+                    ? "barber.suscripcion.chosen.contractYearly"
+                    : "barber.suscripcion.chosen.contract",
+                { plan: chosen.name },
+              )}
             </button>
           </div>
         )}
@@ -678,6 +699,7 @@ export function BillingScreen({
         firstContract={firstContract}
         subscribed={subscribed}
         lockedInterval={lockedInterval}
+        initialInterval={chosenInterval === "year" ? "year" : null}
         busyPlan={busy?.startsWith("plan:") ? busy.slice(5) : null}
         minPlan={reactivacion ? { id: reactivacion.planId, name: reactivacion.planName } : null}
         cambioBloqueado={cambioBloqueado}

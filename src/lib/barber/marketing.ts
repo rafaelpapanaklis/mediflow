@@ -120,12 +120,33 @@ export function barberSupportWhatsappUrl(shopName?: string | null, locale?: stri
 export const BARBER_PLAN_PARAM = "plan" as const;
 
 /**
+ * Ciclo de pago elegido en el interruptor Mensual | Anual de la portada. Viaja
+ * junto al plan (`?plan=AVANZADO&ciclo=anual`) por registro y entrada hasta
+ * Suscripción, donde el primer «Contratar» abre Stripe en ese ciclo. Mensual
+ * es lo de siempre y no se escribe en la URL.
+ */
+export const BARBER_CICLO_PARAM = "ciclo" as const;
+export const BARBER_CICLO_ANUAL = "anual" as const;
+export type BarberCicloPago = "month" | "year";
+
+/**
+ * Lo que venga en `?ciclo=` → ciclo de cobro. Solo «anual» exacto es anual;
+ * cualquier otra cosa (ausente, repetido, mayúsculas, basura) cae en mensual.
+ */
+export function barberCicloDeParam(value: unknown): BarberCicloPago {
+  return value === BARBER_CICLO_ANUAL ? "year" : "month";
+}
+
+/**
  * Le cuelga `?plan=<ID>` a una ruta SOLO si el plan es uno de los tres de la
  * casa. Lo que llega de una URL nunca se pega tal cual: si no es un id
- * conocido, la ruta sale limpia.
+ * conocido, la ruta sale limpia (y sin ciclo: el ciclo no viaja solo).
+ * Con `ciclo` "year" añade `&ciclo=anual`; mensual no añade nada.
  */
-export function barberPathWithPlan(path: string, plan: unknown): string {
-  return isBarberPlanId(plan) ? `${path}?${BARBER_PLAN_PARAM}=${plan}` : path;
+export function barberPathWithPlan(path: string, plan: unknown, ciclo?: BarberCicloPago | null): string {
+  if (!isBarberPlanId(plan)) return path;
+  const base = `${path}?${BARBER_PLAN_PARAM}=${plan}`;
+  return ciclo === "year" ? `${base}&${BARBER_CICLO_PARAM}=${BARBER_CICLO_ANUAL}` : base;
 }
 export const BARBER_PRODUCT_NAME = "DaleControl Barber" as const;
 
@@ -496,6 +517,10 @@ export interface BarberPlanCardVM {
   yearly: number | null;
   yearlyLabel: string | null;
   yearlyPerMonthLabel: string | null;
+  /** Mensualidad de lista en centavos enteros (sin IVA). */
+  monthlyCents: number;
+  /** Anual de lista en centavos enteros (sin IVA); null sin anual. */
+  yearlyCents: number | null;
   /** Solo si la tabla trae firstMonthPrice y es menor al mensual. */
   firstMonth: number | null;
   firstMonthLabel: string | null;
@@ -509,10 +534,22 @@ export interface BarberPlanCardVM {
   previousPlanName: string | null;
 }
 
+/**
+ * Pesos de la tabla → centavos enteros. Los precios de barber_plan_configs son
+ * Decimal(10,2): `toFixed(2)` devuelve sus dos decimales tal cual y se leen
+ * como entero, sin multiplicar floats (1910.4 → "1910.40" → 191040).
+ */
+export function barberCentavos(amount: number): number {
+  if (!Number.isFinite(amount)) return 0;
+  const [ent, dec = "00"] = Math.abs(amount).toFixed(2).split(".");
+  const c = Number(ent) * 100 + Number(dec);
+  return amount < 0 ? -c : c;
+}
+
 /** % que se ahorra pagando el año contra 12 mensualidades (centavos enteros); null si no hay ahorro. */
 export function ahorroAnualPct(priceMonthly: number, priceYearly: number): number | null {
-  const doce = Math.round(priceMonthly * 100) * 12;
-  const ahorro = doce - Math.round(priceYearly * 100);
+  const doce = barberCentavos(priceMonthly) * 12;
+  const ahorro = doce - barberCentavos(priceYearly);
   if (doce <= 0 || ahorro <= 0) return null;
   return Math.round((ahorro * 100) / doce);
 }
@@ -543,19 +580,26 @@ export function buildBarberPlanCards(plans: BarberResolvedPlan[]): BarberPlanCar
         ? p.firstMonthPrice
         : null;
 
+    // Todo en centavos enteros; a pesos solo para formatear.
+    const monthlyCents = barberCentavos(p.priceMonthly);
+    const yearlyCents = yearly === null ? null : barberCentavos(yearly);
+    const pesos = (cents: number) => formatBarberPrice(cents / 100);
+
     const card: BarberPlanCardVM = {
       id: p.id,
       name: p.name,
       recommended: p.id === recommendedId,
       monthly: p.priceMonthly,
       monthlyLabel: formatBarberPrice(p.priceMonthly),
-      monthlyWithTaxLabel: formatBarberPrice(desgloseConIva(Math.round(p.priceMonthly * 100)).totalCents / 100),
+      monthlyWithTaxLabel: pesos(desgloseConIva(monthlyCents).totalCents),
       yearly,
       yearlyLabel: yearly === null ? null : formatBarberPrice(yearly),
-      yearlyPerMonthLabel: yearly === null ? null : formatBarberPrice(Math.round((yearly * 100) / 12) / 100),
-      yearlyWithTaxLabel:
-        yearly === null ? null : formatBarberPrice(desgloseConIva(Math.round(yearly * 100)).totalCents / 100),
+      // Equivalente mensual: división entera de centavos, redondeo al centavo (yearlyToMonthlyCents del panel).
+      yearlyPerMonthLabel: yearlyCents === null ? null : pesos(Math.round(yearlyCents / 12)),
+      yearlyWithTaxLabel: yearlyCents === null ? null : pesos(desgloseConIva(yearlyCents).totalCents),
       yearlySavingsPct: yearly === null ? null : ahorroAnualPct(p.priceMonthly, yearly),
+      monthlyCents,
+      yearlyCents,
       firstMonth,
       firstMonthLabel: firstMonth === null ? null : formatBarberPrice(firstMonth),
       maxBarbers: p.maxBarbers,

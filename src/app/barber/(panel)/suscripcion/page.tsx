@@ -17,6 +17,7 @@ import {
 import { fechaMexico } from "@/lib/barber/cobros-core";
 import {
   BARBER_SUPPORT_PATH,
+  barberCicloDeParam,
   barberSupportWhatsappUrl,
   dalecontrolWhatsappDisplay,
 } from "@/lib/barber/marketing";
@@ -32,7 +33,7 @@ import {
 import "@/components/barber/billing/billing.css";
 
 interface PageProps {
-  searchParams?: Promise<{ checkout?: string; session_id?: string; plan?: string | string[] }>;
+  searchParams?: Promise<{ checkout?: string; session_id?: string; plan?: string | string[]; ciclo?: string | string[] }>;
 }
 
 /**
@@ -128,6 +129,8 @@ export default async function BarberSuscripcionPage(props: PageProps) {
       // El plan que se eligió en la portada (?plan=). Solo ids de la casa:
       // lo que no lo sea se ignora y la pantalla sale como siempre.
       chosenPlanId={isBarberPlanId(searchParams?.plan) ? searchParams.plan : null}
+      // Y su ciclo (?ciclo=anual del interruptor de la portada; lo demás = mensual).
+      chosenInterval={barberCicloDeParam(searchParams?.ciclo)}
       reactivacion={reactivacion}
       // El primer mes con precio especial solo aplica a la PRIMERA contratación
       // (misma regla que el checkout): el resumen con IVA tiene que cuadrar.

@@ -1340,6 +1340,82 @@
   font-size: 13px;
   color: var(--text-3);
 }
+.dcbl-plan__yearly--total {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+/* ── Precios: interruptor Mensual | Anual (ws6-t2) ───────────────────
+   pricing-ciclo.tsx solo cambia `data-ciclo`; las tarjetas traen los dos
+   modos ya pintados y marcados con `data-ciclo-solo`. Aquí se esconde el
+   que no toca (display: none también lo saca del árbol de accesibilidad). */
+.dcbl-ciclo[data-ciclo="month"] [data-ciclo-solo="year"],
+.dcbl-ciclo[data-ciclo="year"] [data-ciclo-solo="month"] {
+  display: none !important;
+}
+.dcbl-ciclo__bar {
+  display: flex;
+  justify-content: center;
+  margin: -6px 0 26px;
+}
+.dcbl-ciclo__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 4px;
+  background: var(--white);
+  border: 1px solid var(--c200);
+  border-radius: 999px;
+  box-shadow: 0 14px 30px -22px rgba(94, 55, 32, 0.55);
+}
+.dcbl-ciclo__btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--text-2);
+  min-height: 44px;
+  padding: 0 20px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+.dcbl-ciclo__btn:hover {
+  color: var(--ink);
+}
+.dcbl-ciclo__btn[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--cream);
+}
+.dcbl-ciclo__btn:focus-visible {
+  outline: 2px solid var(--c600);
+  outline-offset: 2px;
+}
+.dcbl-ciclo__pill {
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: var(--c100);
+  color: var(--c700);
+  border: 1px solid var(--c200);
+  font-variant-numeric: tabular-nums;
+}
+.dcbl-ciclo__btn[aria-pressed="true"] .dcbl-ciclo__pill {
+  background: var(--c300);
+  border-color: var(--c300);
+  color: var(--ink);
+}
 .dcbl-plan__limits {
   display: flex;
   flex-direction: column;

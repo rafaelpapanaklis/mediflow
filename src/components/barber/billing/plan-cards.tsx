@@ -50,6 +50,7 @@ export function PlanCards({
   firstContract = true,
   subscribed,
   lockedInterval,
+  initialInterval = null,
   busyPlan,
   minPlan = null,
   cambioBloqueado = null,
@@ -76,6 +77,8 @@ export function PlanCards({
   subscribed: boolean;
   /** Ciclo de la suscripción VIVA (null sin suscripción viva). */
   lockedInterval: BarberBillingIntervalUI | null;
+  /** Ciclo con el que arranca el interruptor sin suscripción viva (el que se eligió en la portada). */
+  initialInterval?: BarberBillingIntervalUI | null;
   busyPlan: string | null;
   /** Plan mínimo para reactivar una barbería suspendida; null = sin mínimo. */
   minPlan?: { id: BarberPlanCardDTO["id"]; name: string } | null;
@@ -90,7 +93,7 @@ export function PlanCards({
 }) {
   const anyYearly = plans.some((p) => p.priceYearlyCents !== null);
   const insignia = barberInsigniaAnual(plans);
-  const [cycle, setCycle] = useState<BarberBillingIntervalUI>(lockedInterval ?? "month");
+  const [cycle, setCycle] = useState<BarberBillingIntervalUI>(lockedInterval ?? initialInterval ?? "month");
   // Sin ningún anual en la tabla, todo es mensual (aunque alguien deje el estado en "year").
   const interval: BarberBillingIntervalUI = anyYearly ? cycle : "month";
   const bloqueado: BarberCambioBloqueado = hasLiveSubscription ? cambioBloqueado : null;

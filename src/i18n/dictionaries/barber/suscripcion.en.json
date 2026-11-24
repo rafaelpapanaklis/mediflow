@@ -54,9 +54,12 @@
   },
   "chosen": {
     "title": "You picked the {plan} plan",
+    "titleYearly": "You picked the {plan} plan, paid yearly",
     "bodyContract": "{amount} + VAT per month ({total} with VAT). Pay by card and your panel opens as soon as the payment is confirmed.",
+    "bodyContractYearly": "{amount} + VAT per year ({total} with VAT), {pct}% less than paying monthly. Pay by card and your panel opens as soon as the payment is confirmed.",
     "bodyChange": "You are on the {current} plan today. We show you how your charge changes before you confirm.",
     "contract": "Get {plan}",
+    "contractYearly": "Get {plan} yearly",
     "change": "Switch to {plan}"
   },
   "plans": {
