@@ -175,6 +175,14 @@ export default async function BarberiasLandingPage() {
           name: p.name,
           price: String(p.priceMonthly),
           priceCurrency: "MXN",
+          // Los precios de la tabla son SIN IVA (ws6-t2): se cobra + 16 %.
+          priceSpecification: {
+            "@type": "UnitPriceSpecification",
+            price: String(p.priceMonthly),
+            priceCurrency: "MXN",
+            unitText: "MONTH",
+            valueAddedTaxIncluded: false,
+          },
           category: t("meta.offerCategory"),
           availability: "https://schema.org/InStock",
           url: `${SITE_URL}${BARBER_REGISTER_PATH}`,

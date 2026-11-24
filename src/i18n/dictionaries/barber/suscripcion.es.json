@@ -54,7 +54,7 @@
   },
   "chosen": {
     "title": "Elegiste el plan {plan}",
-    "bodyContract": "{amount} al mes. Págalo con tarjeta y tu panel se abre en cuanto se confirma el pago.",
+    "bodyContract": "{amount} + IVA al mes ({total} con IVA). Págalo con tarjeta y tu panel se abre en cuanto se confirma el pago.",
     "bodyChange": "Hoy tienes el plan {current}. Antes de confirmar te mostramos cuánto cambia tu cobro.",
     "contract": "Contratar {plan}",
     "change": "Cambiar a {plan}"
@@ -63,10 +63,10 @@
     "title": "Planes",
     "monthly": "Mensual",
     "yearly": "Anual",
-    "perMonth": "/ mes",
-    "perYear": "/ año",
-    "yearlyEquivalent": "≈ {amount} al mes",
-    "firstMonth": "Primer mes {amount}",
+    "perMonth": "/ mes + IVA",
+    "perYear": "/ año + IVA",
+    "yearlyEquivalent": "≈ {amount} al mes + IVA",
+    "firstMonth": "Primer mes {amount} + IVA",
     "current": "Plan actual",
     "yourPlan": "Tu plan",
     "contract": "Contratar",
@@ -77,7 +77,8 @@
     "messages": "{count} mensajes de WhatsApp al mes",
     "messagesUnlimited": "Mensajes de WhatsApp ilimitados",
     "noYearly": "Sin precio anual",
-    "working": "Un momento…"
+    "working": "Un momento…",
+    "totalWithTax": "Total con IVA: {total} (IVA {pct} %: {iva})"
   },
   "limits": {
     "barbers": {
@@ -115,19 +116,19 @@
   "gate": {
     "inactive": "Tu suscripción no está activa. Activa o paga tu plan en Suscripción para continuar.",
     "featureLocked": "{feature} no está incluido en tu plan {plan}.",
-    "featureLockedUpgrade": "{feature} no está incluido en tu plan {plan}. Cambia al plan {required} ({price}/mes) para usarlo.",
+    "featureLockedUpgrade": "{feature} no está incluido en tu plan {plan}. Cambia al plan {required} ({price}/mes + IVA) para usarlo.",
     "limitReached": "Tu plan {plan} permite {limit}.",
-    "upgradeTo": "Para agregar más {noun} cambia al plan {plan} ({limit}, {price}/mes).",
+    "upgradeTo": "Para agregar más {noun} cambia al plan {plan} ({limit}, {price}/mes + IVA).",
     "noPlanAllows": "Ningún plan permite más {noun}; escríbenos a soporte."
   },
   "change": {
     "title": "Cambiar al plan {plan}",
     "loading": "Calculando el cobro…",
     "upgradeNow": "Se cobra hoy a tu tarjeta",
-    "upgradeExplain": "Solo la diferencia por los días que quedan de tu periodo. Tu fecha de renovación no cambia; en ella se cobra el periodo completo del plan nuevo.",
+    "upgradeExplain": "Solo la diferencia por los días que quedan de tu periodo. Tu fecha de renovación no cambia; en ella se cobra el periodo completo del plan nuevo. El plan nuevo lleva IVA (16 %): en lo que se cobra hoy y en cada renovación.",
     "downgradeExplain": "Hoy no se cobra nada. El crédito por el tiempo no usado se aplica a tu próxima factura y desde tu renovación pagas el precio del plan nuevo.",
-    "nextCharge": "En tu renovación ({date}): {amount}",
-    "nextChargeNoDate": "En tu próxima renovación: {amount}",
+    "nextCharge": "En tu renovación ({date}): {amount} + IVA = {total}",
+    "nextChargeNoDate": "En tu próxima renovación: {amount} + IVA = {total}",
     "unavailable": "No pudimos calcular el importe exacto. Stripe cobrará solo la diferencia proporcional del periodo en curso.",
     "creditLine": "Crédito por el tiempo no usado de tu plan actual",
     "chargeLine": "Plan {plan} por los días restantes",
@@ -135,7 +136,8 @@
     "limitDetail": "{used} de {max} {noun}",
     "confirm": "Confirmar cambio",
     "confirmCharge": "Confirmar y pagar {amount}",
-    "back": "Volver"
+    "back": "Volver",
+    "taxLine": "IVA {pct} %"
   },
   "cancelModal": {
     "title": "¿Cancelar tu suscripción?",
@@ -189,5 +191,18 @@
     "pay": "Pagar mi plan {plan}",
     "lowerBlocked": "Para reactivar tu barbería elige {plan} o uno mayor.",
     "blocked": "Tu barbería está suspendida: para reactivarla paga tu plan {plan} o uno mayor. No se puede bajar de plan para reactivar."
+  },
+  "contractModal": {
+    "title": "Contratar el plan {plan}",
+    "body": "Esto es lo que vas a pagar. Te llevamos a Stripe para pagar con tarjeta.",
+    "lineMonth": "Plan {plan} · mensual",
+    "lineYear": "Plan {plan} · anual",
+    "lineFirstMonth": "Plan {plan} · primer mes",
+    "tax": "IVA {pct} %",
+    "total": "Total a pagar hoy",
+    "renewMonth": "Después se renueva cada mes por {amount} + IVA = {total}.",
+    "renewYear": "Después se renueva cada año por {amount} + IVA = {total}.",
+    "confirm": "Ir a pagar {total}",
+    "back": "Volver"
   }
 }

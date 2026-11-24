@@ -35,7 +35,7 @@
     "titulo": "Side by side",
     "colEje": "What we compare",
     "colNosotros": "DaleControl Barber",
-    "notaComparabilidad": "Every price is shown exactly as each company publishes it. Only AgendaPro states that theirs are listed before tax; for the others we did not verify the tax treatment, so we do not claim it."
+    "notaComparabilidad": "Every price is shown exactly as each company publishes it. Ours are listed before VAT (16%), like AgendaPro's, which states it; for the others we did not verify the tax treatment, so we do not claim it."
   },
   "escenarios": {
     "titulo": "The math, out in the open",

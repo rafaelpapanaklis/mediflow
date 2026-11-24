@@ -8,6 +8,7 @@
  * con floats.
  */
 import type { Dictionary } from "@/i18n/t";
+import { IVA_TASA_PCT, desgloseConIva, type DesgloseIva } from "@/lib/billing/iva-cobro";
 import type { BarberPlanId } from "@/lib/barber/types";
 import type { BarberLimitKey } from "@/lib/barber/gating";
 import type {
@@ -173,6 +174,19 @@ export function formatBarberCents(cents: number, currency: string = "MXN", local
   }
   const text = frac > 0 ? `${wholeText}.${String(frac).padStart(2, "0")}` : wholeText;
   return negative ? `-${text}` : text;
+}
+
+// ── IVA 16 % (ws6-t2) ────────────────────────────────────────────────────
+
+/**
+ * Los precios de la tabla son SIN IVA; todo cobro nuevo de un plan suma el 16 %
+ * (tasa exclusiva de Stripe, ver lib/barber/billing.ts). Mismo cálculo entero
+ * y mismo redondeo que el dental (lib/billing/iva-cobro.ts, módulo puro).
+ */
+export const BARBER_IVA_PCT_UI = IVA_TASA_PCT;
+
+export function barberDesgloseConIva(subtotalCents: number): DesgloseIva {
+  return desgloseConIva(subtotalCents);
 }
 
 /** Precio anual → equivalente mensual en centavos (división entera, redondeo al centavo). */
