@@ -303,3 +303,23 @@ test("m12: con pago vencido o por reactivar, un error de otra acción no repite 
   // Esas dos ramas sí pintan su juego de salidas (el que se quedaría doble).
   assert.equal((pantalla.match(/<NoticeActions actions=\{supportActions\} sinPrincipal \/>/g) ?? []).length, 2);
 });
+
+test("/barberias/comparar a 320 px: la barra de arriba usa el texto corto en celular, como la landing", async () => {
+  const { CompararShell } = await import("@/components/public/barberias/comparar/comparar-ui");
+  for (const locale of ["es", "en"] as const) {
+    const t = getBarberT(locale);
+    const corto = t("barber.comparar.nav.ctaCorto");
+    assert.equal(corto, t("barber.landing.nav.ctaShort"), `${locale}: el mismo «Empezar» de la barra de /barberias`);
+    const html = renderToStaticMarkup(<CompararShell t={t}>{null}</CompararShell>);
+    assert.ok(html.includes(`<span class="dcb-cmp__ctaLargo">${t("barber.comparar.nav.cta")}</span>`));
+    assert.ok(html.includes(`<span class="dcb-cmp__ctaCorto">${corto}</span>`));
+  }
+  const css = leer("src/components/public/barberias/comparar/comparar.css");
+  // El contenedor es la barra (fuera de .dcb-cmp__main) y solo actúa bajo 560 px: escritorio igual.
+  assert.match(css.match(/^\.dcb-cmp__nav \{([^}]*)\}/m)?.[1] ?? "", /container:\s*cmpnav \/ inline-size;/);
+  const celular = css.match(/@container cmpnav \(max-width: 559\.98px\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
+  assert.match(celular, /\.dcb-cmp__ctaLargo \{ display: none; \}/);
+  assert.match(celular, /\.dcb-cmp__ctaCorto \{ display: inline; \}/);
+  assert.match(celular, /white-space: nowrap/);
+  assert.match(css, /^\.dcb-cmp__ctaCorto \{ display: none; \}/m, "fuera del celular, el texto largo de siempre");
+});

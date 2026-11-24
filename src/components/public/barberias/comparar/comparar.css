@@ -64,6 +64,10 @@
   position: sticky;
   top: 0;
   z-index: 20;
+  /* Contenedor propio de la barra (el de .dcb-cmp__main no la alcanza, ver
+     arriba). La contención no le quita el sticky a la propia barra: lo que lo
+     rompe es contener a un ANCESTRO. Mide lo mismo que la pantalla. */
+  container: cmpnav / inline-size;
   background: color-mix(in srgb, var(--bg) 88%, transparent);
   backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--border-soft);
@@ -159,6 +163,25 @@
 .dcb-cmp__btn--ghost:hover { background: var(--bg-hover); }
 
 .dcb-cmp__btn--sm { height: 36px; padding: 0 14px; font-size: 14px; }
+
+/* Barra de arriba en celular (como la de /barberias): «Empezar» en vez de
+   «Crear mi cuenta», huecos más cortos y, bajo 380 px, sin «Comparativas»
+   (la landing también esconde sus anclas; en cada comparativa queda «Todas
+   las comparativas» justo debajo). A 320 px el botón se salía 28 px.
+   Solo bajo 560 px: en escritorio nada cambia. */
+.dcb-cmp__ctaCorto { display: none; }
+
+@container cmpnav (max-width: 559.98px) {
+  .dcb-cmp__navIn { gap: 10px; }
+  .dcb-cmp__navLink { padding: 6px 4px; }
+  .dcb-cmp__btn--sm { white-space: nowrap; flex: none; }
+  .dcb-cmp__ctaLargo { display: none; }
+  .dcb-cmp__ctaCorto { display: inline; }
+}
+
+@container cmpnav (max-width: 379.98px) {
+  .dcb-cmp__navLink { display: none; }
+}
 
 .dcb-cmp__btn:focus-visible { outline: none; box-shadow: var(--ring); }
 .dcb-cmp__navLink:focus-visible,
