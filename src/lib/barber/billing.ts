@@ -656,6 +656,15 @@ export const BARBER_MENSAJE_IVA_TASA_INVALIDA =
 const TASA_IVA_VERIFICADA_TTL_MS = 60 * 60 * 1000;
 const _tasasIvaVerificadas = new Map<string, number>();
 
+export const BARBER_MENSAJE_STRIPE_REINTENTA =
+  "No pudimos comunicarnos con el sistema de cobro. Intenta de nuevo en un momento; no se te cobró nada.";
+
+/** ¿Stripe dijo que el recurso no existe? (resource_missing / 404). */
+function stripeRecursoNoExiste(err: unknown): boolean {
+  const e = err as { code?: string; statusCode?: number; raw?: { code?: string } } | null;
+  return e?.code === "resource_missing" || e?.raw?.code === "resource_missing" || e?.statusCode === 404;
+}
+
 /** Solo para pruebas: olvida las tasas revisadas. */
 export function olvidarTasasIvaVerificadas(): void {
   _tasasIvaVerificadas.clear();
@@ -681,8 +690,15 @@ export async function barberIvaVerificada(
   try {
     rate = (await stripe.taxRates.retrieve(iva.taxRateId)) as unknown as typeof rate;
   } catch (err) {
-    console.error("[barber billing] no se pudo leer la tasa de IVA", iva.taxRateId, (err as Error)?.message ?? err);
-    throw new BarberBillingError("IVA_TASA_INVALIDA", 503, BARBER_MENSAJE_IVA_TASA_INVALIDA);
+    // Revisión ws6-t3 r2 (n1): solo «la tasa no existe» es configuración. Una falla
+    // de red o un 5xx de Stripe no dice nada de la tasa: 502 «intenta de nuevo»
+    // (tampoco se cobra), para no mandar a soporte a revisar algo que está bien.
+    if (stripeRecursoNoExiste(err)) {
+      console.error("[barber billing] Stripe no encontró la tasa de IVA", iva.taxRateId);
+      throw new BarberBillingError("IVA_TASA_INVALIDA", 503, BARBER_MENSAJE_IVA_TASA_INVALIDA);
+    }
+    console.warn("[barber billing] Stripe no respondió al leer la tasa de IVA", iva.taxRateId, (err as Error)?.message ?? err);
+    throw new BarberBillingError("STRIPE_ERROR", 502, BARBER_MENSAJE_STRIPE_REINTENTA);
   }
   if (!tasaIvaCuadra(rate)) {
     console.error("[barber billing] la tasa de IVA no es 16 % exclusiva y activa:", iva.taxRateId, {
@@ -1686,9 +1702,10 @@ export interface BarberPlanChangePreview {
   unavailable: boolean;
   /**
    * Instante (epoch s) con el que se calculó el prorrateo (m4). La pantalla lo
-   * reenvía al confirmar y el cambio real prorratea con el mismo.
+   * reenvía al confirmar y el cambio real prorratea con el mismo. null en el
+   * cambio de CICLO (ver abajo): ahí no se fija.
    */
-  prorationDate: number;
+  prorationDate: number | null;
 }
 
 interface PlanDelCambio {
@@ -1795,13 +1812,18 @@ export async function previewBarberPlanChange(args: {
         : null,
     lines: [],
     unavailable: false,
-    prorationDate,
+    prorationDate: cicloCambia ? null : prorationDate,
   };
   if (!chargesNow) return baseline;
 
   const priceId = await ensureBarberStripePrice(stripe, targetPlan, toInterval);
   // La simulación lleva la MISMA tasa (y, si cambia el ciclo, el mismo reinicio
-  // del periodo) que el update real: lo que se enseña es lo que se cobra.
+  // del periodo) que el update real. En el mismo ciclo además fija el instante del
+  // prorrateo (m4), que el update reusa. En el cambio de CICLO no (revisión r2,
+  // idea 1): no está probado que Stripe acepte proration_date junto con
+  // billing_cycle_anchor "now", y si no lo aceptara TODO cambio de ciclo fallaría;
+  // con el ancla en «ahora» la diferencia entre simular y cobrar es de centavos.
+  const fijaInstante = !cicloCambia;
   let invoice: any = null;
   try {
     invoice = await (stripe.invoices as any).createPreview({
@@ -1810,7 +1832,7 @@ export async function previewBarberPlanChange(args: {
       subscription_details: {
         items: [{ id: item.id, price: priceId, quantity: item.quantity ?? 1, ...barberIvaLinea(iva) }],
         proration_behavior: "always_invoice",
-        proration_date: prorationDate,
+        ...(fijaInstante ? { proration_date: prorationDate } : {}),
         ...(cicloCambia ? { billing_cycle_anchor: "now" } : {}),
       },
       ...barberIvaAutomatico(iva),
@@ -1821,7 +1843,7 @@ export async function previewBarberPlanChange(args: {
         subscription: sub.id,
         subscription_items: [{ id: item.id, price: priceId, quantity: item.quantity ?? 1, ...barberIvaLinea(iva) }],
         subscription_proration_behavior: "always_invoice",
-        subscription_proration_date: prorationDate,
+        ...(fijaInstante ? { subscription_proration_date: prorationDate } : {}),
         ...(cicloCambia ? { subscription_billing_cycle_anchor: "now" } : {}),
         ...barberIvaAutomatico(iva),
       } as any);
@@ -1878,7 +1900,10 @@ export async function changeBarberPlan(args: {
   plans: BarberResolvedPlan[];
   /** Ciclo destino; sin él se conserva el de la suscripción. */
   targetInterval?: BarberBillingInterval | null;
-  /** `prorationDate` de la vista previa (m4); sin él, Stripe prorratea con «ahora». */
+  /**
+   * `prorationDate` de la vista previa (m4); sin él, Stripe prorratea con «ahora».
+   * Se ignora en el cambio de ciclo (revisión r2, idea 1).
+   */
   prorationDate?: number | null;
   /** Reloj (ms) para las pruebas. */
   now?: number;
@@ -1900,11 +1925,14 @@ export async function changeBarberPlan(args: {
     targetPlan,
     args.targetInterval,
   );
-  const prorationDate = fechaDeProrrateoVigente(
-    args.prorationDate,
-    subscriptionPeriodStartSeconds(sub),
-    Math.floor((args.now ?? Date.now()) / 1000),
-  );
+  // Cambio de CICLO: sin proration_date aunque el navegador lo mande (ver la simulación).
+  const prorationDate = cicloCambia
+    ? null
+    : fechaDeProrrateoVigente(
+        args.prorationDate,
+        subscriptionPeriodStartSeconds(sub),
+        Math.floor((args.now ?? Date.now()) / 1000),
+      );
   const priceId = await ensureBarberStripePrice(stripe, targetPlan, toInterval);
 
   // m2: la foto de la suscripción justo antes del update.
@@ -1986,10 +2014,17 @@ export async function setBarberSubscriptionCancel(
   plans: BarberResolvedPlan[],
 ): Promise<{ status: string; cancelAtPeriodEnd: boolean; currentPeriodEndAt: string | null }> {
   const sub = await loadLiveSubscription(stripe, shop);
+  // Reanudar (revisión ws6-t3 r2, n2): una cancelación «en una fecha» puesta desde
+  // el dashboard de Stripe deja `cancel_at` con cancel_at_period_end=false; el
+  // candado del cambio de plan mira los dos, así que reanudar tiene que quitar el
+  // que haya. Se manda UNO solo (nunca cancel_at y cancel_at_period_end juntos):
+  // con cancel_at_period_end=true basta apagarlo (Stripe borra su cancel_at); con
+  // un cancel_at suelto se borra mandándolo vacío.
+  const quitarFecha = !cancel && sub.cancel_at_period_end !== true && typeof sub.cancel_at === "number" && sub.cancel_at > 0;
   const updated = await stripe.subscriptions.update(sub.id, {
-    cancel_at_period_end: cancel,
+    ...(quitarFecha ? { cancel_at: "" } : { cancel_at_period_end: cancel }),
     expand: ["items.data.price"],
-  } as Stripe.SubscriptionUpdateParams);
+  } as unknown as Stripe.SubscriptionUpdateParams);
   await applyBarberSubscription(db, updated as unknown as SubscriptionLike, { plans });
   const periodEnd = subscriptionPeriodEndSeconds(updated as unknown as SubscriptionLike);
   return {

@@ -138,6 +138,8 @@ export function stripeDoble() {
         const nuevo = {
           ...s,
           ...(p.cancel_at_period_end !== undefined ? { cancel_at_period_end: p.cancel_at_period_end } : {}),
+          // Como Stripe: apagar cancel_at_period_end o mandar cancel_at vacío quita la fecha de cancelación.
+          ...(p.cancel_at_period_end === false || p.cancel_at === "" ? { cancel_at: null } : {}),
           metadata: p.metadata ?? s.metadata,
           items: pr ? { data: [{ ...s.items.data[0], price: pr, tax_rates: p.items[0].tax_rates ?? [] }] } : s.items,
         };

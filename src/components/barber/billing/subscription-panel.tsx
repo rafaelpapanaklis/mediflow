@@ -44,11 +44,17 @@ export function SubscriptionPanel({
   const tone = billingStatusTone(statusKey);
   const live = sub?.live === true;
   const card = sub?.paymentMethod ?? null;
+  // Cancelación programada: al fin del periodo (lo que pone barber) o «en una fecha»
+  // (cancel_at suelto, puesto desde el dashboard de Stripe). Las dos se reanudan aquí.
+  const programada = Boolean(sub?.cancelAtPeriodEnd || sub?.cancelAt);
 
   const dateLine = (() => {
     if (!sub?.currentPeriodEndAt) return null;
     const date = formatBarberDate(sub.currentPeriodEndAt, locale);
-    if (sub.cancelAtPeriodEnd) return t("barber.suscripcion.hero.cancelScheduled", { date });
+    if (programada) {
+      const fin = !sub.cancelAtPeriodEnd && sub.cancelAt ? sub.cancelAt : sub.currentPeriodEndAt;
+      return t("barber.suscripcion.hero.cancelScheduled", { date: formatBarberDate(fin, locale) });
+    }
     if (statusKey === "active" || statusKey === "trialing") return t("barber.suscripcion.hero.renewsOn", { date });
     return t("barber.suscripcion.hero.endsOn", { date });
   })();
@@ -76,7 +82,7 @@ export function SubscriptionPanel({
         <div className="dcbb-fact">
           <span className="dcbb-kicker">{t("barber.suscripcion.hero.dateLabel")}</span>
           <span className="dcbb-fact__value">{dateLine ?? "—"}</span>
-          {sub?.cancelAtPeriodEnd && (
+          {programada && (
             <span className="dcbb-fact__hint">{t("barber.suscripcion.status.canceled")}</span>
           )}
         </div>
@@ -115,12 +121,12 @@ export function SubscriptionPanel({
             {busy === "portal" ? <Loader2 size={15} className="dcbb-spin" aria-hidden /> : <CreditCard size={15} aria-hidden />}
             {t("barber.suscripcion.hero.manageCard")}
           </button>
-          {live && !sub?.cancelAtPeriodEnd && (
+          {live && !programada && (
             <button type="button" className="dcbb-btn dcbb-btn--danger" disabled={busy !== null} onClick={onCancel}>
               {t("barber.suscripcion.hero.cancel")}
             </button>
           )}
-          {live && sub?.cancelAtPeriodEnd && (
+          {live && programada && (
             <button type="button" className="dcbb-btn" disabled={busy !== null} onClick={onResume}>
               {busy === "resume" ? <Loader2 size={15} className="dcbb-spin" aria-hidden /> : null}
               {t("barber.suscripcion.hero.resume")}

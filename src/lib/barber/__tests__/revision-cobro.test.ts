@@ -12,8 +12,12 @@
  *   · m3  solo `active` cambia: past_due/unpaid → 409 PAYMENT_PENDING con la liga de la factura abierta.
  *   · m2  doble cambio de ciclo: si justo antes del update la suscripción ya tiene el precio destino →
  *         SAME_PLAN sin segundo update; si cambió a otra cosa → SUBSCRIPTION_CHANGED.
- *   · m4  la simulación fija `proration_date`, lo devuelve, y el cambio real prorratea con el mismo;
- *         una fecha vieja, del futuro o de otro periodo → 409 PREVIEW_EXPIRED (no acredita tiempo usado).
+ *   · m4  en un cambio de plan (mismo ciclo) la simulación fija `proration_date`, lo devuelve, y el cambio
+ *         real prorratea con el mismo; una fecha vieja, del futuro o de otro periodo → 409 PREVIEW_EXPIRED.
+ *         En el cambio de CICLO no va proration_date (ronda 2, idea 1: ancla «ahora»).
+ *   · n1  falla de red/5xx al leer la tasa → 502 STRIPE_ERROR «intenta de nuevo» (no «tasa mal configurada»).
+ *   · n2  «Reanudar» quita también un cancel_at suelto: la barbería no queda bloqueada sin salida.
+ *   · r2 idea 2  la pantalla bloquea también trialing / otros no activos, como el servidor.
  *   · m1  «Tu plan» sin «+ IVA» si la suscripción no lleva tax_rates; con ellos sí.
  *   · idea 1  la tasa se revisa al cobrar (16 %, exclusiva, activa), cacheada: si no cuadra → 503 sin
  *         crear nada; una sola lectura de Stripe para varios cobros.
@@ -34,6 +38,7 @@ import {
   createBarberCheckoutSession,
   olvidarTasasIvaVerificadas,
   previewBarberPlanChange,
+  setBarberSubscriptionCancel,
   subscriptionLlevaIva,
 } from "@/lib/barber/billing";
 import { barberCambioBloqueado, barberCicloParaReactivar } from "@/components/barber/billing/shared";
@@ -176,40 +181,83 @@ test("m2: un clic normal sigue pasando (las dos lecturas coinciden) y hace UN up
   assert.equal(llamadas.updates.length, 1);
 });
 
-/* ═══════════════ m4 · proration_date ═══════════════ */
+/* ═══════════════ m4 · proration_date (solo en el MISMO ciclo, revisión r2 idea 1) ═══════════════ */
 
-test("m4: la simulación fija proration_date y lo devuelve; el cambio real prorratea con el MISMO instante", async () => {
-  const { stripe, llamadas, destino } = escenarioCiclo();
+/** La misma mensual de Avanzado, que sube a Profesional mensual (cambio de plan SIN cambio de ciclo). */
+function escenarioPlan() {
+  const d = escenarioCiclo();
+  sembrarPrecio(d.precios, "price_pro_m", "PROFESIONAL", 74900);
+  return { ...d, destino: plan("PROFESIONAL", { stripePriceIdMonthly: "price_pro_m" }) };
+}
+
+test("m4: en un cambio de plan la simulación fija proration_date y lo devuelve; el cambio real prorratea con el MISMO instante", async () => {
+  const { stripe, llamadas, destino } = escenarioPlan();
   const ahora = Date.now();
   const pv = await previewBarberPlanChange({
-    stripe, shop: activa("AVANZADO"), currentPlan: planAnual("AVANZADO"), targetPlan: destino, targetInterval: "year", now: ahora,
+    stripe, shop: activa("AVANZADO"), currentPlan: planAnual("AVANZADO"), targetPlan: destino, now: ahora,
   });
   const esperado = Math.floor(ahora / 1000);
+  assert.equal(pv.intervalChange, false);
   assert.equal(pv.prorationDate, esperado);
   assert.equal(llamadas.previews[0].subscription_details.proration_date, esperado);
+  assert.equal("billing_cycle_anchor" in llamadas.previews[0].subscription_details, false);
 
   const { db } = fakeDb();
   // El modal estuvo abierto 5 minutos: el cobro se calcula con el instante de la simulación.
   await changeBarberPlan({
     stripe, db, shop: activa("AVANZADO"), currentPlan: planAnual("AVANZADO"), targetPlan: destino, plans: [],
-    targetInterval: "year", prorationDate: pv.prorationDate, now: ahora + 5 * 60_000,
+    prorationDate: pv.prorationDate, now: ahora + 5 * 60_000,
   });
   assert.equal(llamadas.updates[0].p.proration_date, esperado);
-  assert.equal(llamadas.updates[0].p.billing_cycle_anchor, "now");
+  assert.equal("billing_cycle_anchor" in llamadas.updates[0].p, false);
 });
 
-test("m4: el respaldo /v1/invoices/upcoming también lleva el mismo instante", async () => {
-  const { stripe, destino } = escenarioCiclo();
-  stripe.invoices.createPreview = async () => {
-    throw new Error("createPreview no existe en esta versión");
-  };
-  let pedido: any = null;
-  stripe.rawRequest = async (_m: string, _u: string, p: any) => {
-    pedido = p;
-    return { currency: "mxn", amount_due: 100, tax: 14, lines: { data: [{ proration: true, amount: 86 }] } };
-  };
-  const pv = await previewBarberPlanChange({ stripe, shop: activa("AVANZADO"), currentPlan: planAnual("AVANZADO"), targetPlan: destino, targetInterval: "year" });
-  assert.equal(pedido.subscription_proration_date, pv.prorationDate);
+test("r2 idea 1: en el cambio de CICLO no va proration_date ni en la simulación ni en el update (ancla «ahora»), aunque el navegador mande uno viejo", async () => {
+  const { stripe, llamadas, destino } = escenarioCiclo();
+  const ahora = Date.now();
+  const pv = await previewBarberPlanChange({
+    stripe, shop: activa("AVANZADO"), currentPlan: planAnual("AVANZADO"), targetPlan: destino, targetInterval: "year", now: ahora,
+  });
+  assert.equal(pv.intervalChange, true);
+  assert.equal(pv.prorationDate, null, "la pantalla no tiene instante que reenviar");
+  const sd = llamadas.previews[0].subscription_details;
+  assert.equal(sd.billing_cycle_anchor, "now");
+  assert.equal("proration_date" in sd, false);
+
+  const { db } = fakeDb();
+  // Un instante viejo (de un cliente con la pantalla anterior) ni se valida ni se manda: no da PREVIEW_EXPIRED.
+  await changeBarberPlan({
+    stripe, db, shop: activa("AVANZADO"), currentPlan: planAnual("AVANZADO"), targetPlan: destino, plans: [],
+    targetInterval: "year", prorationDate: Math.floor(ahora / 1000) - 3600, now: ahora,
+  });
+  const p = llamadas.updates[0].p;
+  assert.equal(p.billing_cycle_anchor, "now");
+  assert.equal("proration_date" in p, false);
+});
+
+test("m4: el respaldo /v1/invoices/upcoming lleva el mismo instante en el cambio de plan, y ninguno en el de ciclo", async () => {
+  for (const [nombre, esc, intervalo] of [
+    ["plan", escenarioPlan(), null],
+    ["ciclo", escenarioCiclo(), "year"],
+  ] as const) {
+    const { stripe, destino } = esc;
+    stripe.invoices.createPreview = async () => {
+      throw new Error("createPreview no existe en esta versión");
+    };
+    let pedido: any = null;
+    stripe.rawRequest = async (_m: string, _u: string, p: any) => {
+      pedido = p;
+      return { currency: "mxn", amount_due: 100, tax: 14, lines: { data: [{ proration: true, amount: 86 }] } };
+    };
+    const pv = await previewBarberPlanChange({
+      stripe, shop: activa("AVANZADO"), currentPlan: planAnual("AVANZADO"), targetPlan: destino, targetInterval: intervalo,
+    });
+    if (nombre === "plan") assert.equal(pedido.subscription_proration_date, pv.prorationDate);
+    else {
+      assert.equal("subscription_proration_date" in pedido, false);
+      assert.equal(pedido.subscription_billing_cycle_anchor, "now");
+    }
+  }
 });
 
 test("m4: una fecha vieja (> 15 min), del futuro o anterior al periodo → 409 PREVIEW_EXPIRED sin update; sin fecha, como antes", async () => {
@@ -221,12 +269,12 @@ test("m4: una fecha vieja (> 15 min), del futuro o anterior al periodo → 409 P
     ["no entera", s + 0.5],
     ["antes del periodo (acreditaría días ya usados)", s - 11 * 86400],
   ] as const) {
-    const { stripe, llamadas, destino } = escenarioCiclo();
+    const { stripe, llamadas, destino } = escenarioPlan();
     const { db } = fakeDb();
     const err = await rechazo(
       changeBarberPlan({
         stripe, db, shop: activa("AVANZADO"), currentPlan: planAnual("AVANZADO"), targetPlan: destino, plans: [],
-        targetInterval: "year", prorationDate: fecha, now: ahora,
+        prorationDate: fecha, now: ahora,
       }),
     );
     assert.deepEqual([err.code, err.status], ["PREVIEW_EXPIRED", 409], nombre);
@@ -234,21 +282,80 @@ test("m4: una fecha vieja (> 15 min), del futuro o anterior al periodo → 409 P
   }
   // Justo en el borde de la vigencia todavía vale.
   {
-    const { stripe, llamadas, destino } = escenarioCiclo();
+    const { stripe, llamadas, destino } = escenarioPlan();
     const { db } = fakeDb();
     await changeBarberPlan({
       stripe, db, shop: activa("AVANZADO"), currentPlan: planAnual("AVANZADO"), targetPlan: destino, plans: [],
-      targetInterval: "year", prorationDate: s - BARBER_PRORRATEO_VIGENCIA_S, now: ahora,
+      prorationDate: s - BARBER_PRORRATEO_VIGENCIA_S, now: ahora,
     });
     assert.equal(llamadas.updates[0].p.proration_date, s - BARBER_PRORRATEO_VIGENCIA_S);
   }
   // Sin fecha (cliente viejo): Stripe prorratea con «ahora», sin el campo.
   {
-    const { stripe, llamadas, destino } = escenarioCiclo();
+    const { stripe, llamadas, destino } = escenarioPlan();
     const { db } = fakeDb();
-    await changeBarberPlan({ stripe, db, shop: activa("AVANZADO"), currentPlan: planAnual("AVANZADO"), targetPlan: destino, plans: [], targetInterval: "year" });
+    await changeBarberPlan({ stripe, db, shop: activa("AVANZADO"), currentPlan: planAnual("AVANZADO"), targetPlan: destino, plans: [] });
     assert.equal("proration_date" in llamadas.updates[0].p, false);
   }
+});
+
+/* ═══════════════ Ronda 2 · n1 y n2 ═══════════════ */
+
+test("n1: falla de red o 5xx al leer la tasa → 502 STRIPE_ERROR «intenta de nuevo», sin cobrar; no es «tasa mal configurada»", async () => {
+  for (const [nombre, error] of [
+    ["sin conexión", Object.assign(new Error("An error occurred with our connection to Stripe."), { type: "StripeConnectionError" })],
+    ["5xx", Object.assign(new Error("Internal error"), { type: "StripeAPIError", statusCode: 500 })],
+  ] as const) {
+    olvidarTasasIvaVerificadas();
+    const { stripe, llamadas, precios } = stripeDoble();
+    sembrarPrecio(precios, "price_av", "AVANZADO", 32900);
+    stripe.taxRates.retrieve = async () => {
+      throw error;
+    };
+    const err = await rechazo(
+      createBarberCheckoutSession({ stripe, shop: shop(), plan: plan("AVANZADO", { stripePriceIdMonthly: "price_av" }), interval: "month", baseUrl: "https://x.test" }),
+    );
+    assert.deepEqual([err.code, err.status], ["STRIPE_ERROR", 502], nombre);
+    assert.match(err.message, /Intenta de nuevo/);
+    assert.doesNotMatch(err.message, /tasa de IVA/);
+    assert.equal(llamadas.sessions.length + llamadas.customersCreate.length, 0, nombre);
+  }
+  // La tasa que no existe sigue siendo configuración: 503 IVA_TASA_INVALIDA (por code o por 404).
+  for (const error of [
+    Object.assign(new Error("No such tax_rate"), { code: "resource_missing" }),
+    Object.assign(new Error("No such tax_rate"), { statusCode: 404 }),
+  ]) {
+    olvidarTasasIvaVerificadas();
+    const { stripe } = stripeDoble();
+    stripe.taxRates.retrieve = async () => {
+      throw error;
+    };
+    const err = await rechazo(barberIvaVerificada(stripe));
+    assert.deepEqual([err.code, err.status], ["IVA_TASA_INVALIDA", 503]);
+  }
+});
+
+test("n2: «Reanudar» quita también un cancel_at suelto (puesto desde Stripe) y después ya se puede cambiar de plan", async () => {
+  const { stripe, llamadas, sub, destino } = escenarioPlan();
+  sub.cancel_at_period_end = false;
+  (sub as any).cancel_at = Math.floor(Date.now() / 1000) + 5 * 86400;
+  const { db } = fakeDb();
+  const bloqueado = await rechazo(
+    changeBarberPlan({ stripe, db, shop: activa("AVANZADO"), currentPlan: planAnual("AVANZADO"), targetPlan: destino, plans: [] }),
+  );
+  assert.equal(bloqueado.code, "CANCEL_SCHEDULED");
+
+  await setBarberSubscriptionCancel(stripe, db, activa("AVANZADO"), false, []);
+  assert.deepEqual(llamadas.updates[0].p, { cancel_at: "", expand: ["items.data.price"] }, "solo cancel_at vacío, sin cancel_at_period_end junto");
+  await changeBarberPlan({ stripe, db, shop: activa("AVANZADO"), currentPlan: planAnual("AVANZADO"), targetPlan: destino, plans: [] });
+  assert.equal(llamadas.updates.length, 2, "ya no queda bloqueada sin salida");
+
+  // La cancelación de barber (al fin del periodo) se reanuda como siempre: solo cancel_at_period_end=false.
+  const otro = escenarioPlan();
+  otro.sub.cancel_at_period_end = true;
+  (otro.sub as any).cancel_at = Math.floor(Date.now() / 1000) + 20 * 86400;
+  await setBarberSubscriptionCancel(otro.stripe, fakeDb().db, activa("AVANZADO"), false, []);
+  assert.deepEqual(otro.llamadas.updates[0].p, { cancel_at_period_end: false, expand: ["items.data.price"] });
 });
 
 /* ═══════════════ Idea 1 · la tasa se revisa al cobrar ═══════════════ */
@@ -417,4 +524,20 @@ test("idea 4: reactivar ofrece el ciclo que tenía — anual si pagaba anual (y 
   assert.equal(barberCicloParaReactivar({ interval: "year" }, { priceYearlyCents: 315840 }), "year");
   assert.equal(barberCicloParaReactivar({ interval: "year" }, { priceYearlyCents: null }), "month", "sin anual en la tabla, mensual");
   assert.equal(barberCicloParaReactivar(null, { priceYearlyCents: 315840 }), "month");
+});
+
+test("r2 idea 2: trialing (u otro no activo) también se bloquea en pantalla, como el servidor (SUBSCRIPTION_NOT_ACTIVE)", () => {
+  assert.equal(barberCambioBloqueado(resumenSub({ status: "trialing" }) as any), "inactive");
+  const html = pinta({ sub: resumenSub({ status: "trialing" }), status: "trialing" });
+  assert.ok(tarjetas(html).every(([, off]) => off), JSON.stringify(tarjetas(html)));
+  assert.match(html, /Tu suscripción no está al corriente: por ahora no se puede cambiar de plan ni de ciclo/);
+  assert.match(pinta({ sub: resumenSub({ status: "trialing" }), status: "trialing", locale: "en" }), /Your subscription is not active/);
+});
+
+test("n2 en pantalla: con un cancel_at suelto el panel ofrece «Reanudar suscripción» (no «Cancelar») y dice la fecha de corte", () => {
+  const html = pinta({ sub: resumenSub({ cancelAtPeriodEnd: false, cancelAt: "2026-12-05T12:00:00.000Z" }) });
+  assert.match(html, /Reanudar suscripción/);
+  assert.doesNotMatch(html, /Cancelar suscripción/);
+  assert.match(html, /el plan sigue activo hasta el 5 de diciembre de 2026/);
+  assert.equal(barberCambioBloqueado(resumenSub({ cancelAt: "2026-12-05T12:00:00.000Z" }) as any), "cancel");
 });
