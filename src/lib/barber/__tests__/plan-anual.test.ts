@@ -62,6 +62,9 @@ beforeEach(() => envIva({ STRIPE_IVA_TAX_RATE_ID: TASA }));
 
 test("sql/barber_plan_anual.sql: 12 × mensual × 0.80 exacto, solo priceYearly, sin DROP y con verificación", () => {
   const sql = fs.readFileSync(path.resolve(__dirname, "../../../../sql/barber_plan_anual.sql"), "utf8");
+  // Revisión ws6-t3 (M1): pegado ANTES del deploy, el código viejo vende el anual SIN IVA. El aviso va
+  // en las primeras líneas, donde lo ve quien abre el archivo para copiarlo.
+  assert.match(sql.split("\n").slice(0, 4).join("\n"), /DEPLOY PRIMERO, SQL DESPUÉS/);
   const sinComentarios = sql.replace(/--.*$/gm, "");
   assert.doesNotMatch(sinComentarios, /\bDROP\b|\bDELETE\b|\bTRUNCATE\b|\bALTER\b|\bINSERT\b/i);
   const updates = [...sinComentarios.matchAll(/UPDATE\s+"barber_plan_configs"\s+SET\s+([\s\S]*?)\s+WHERE\s+([\s\S]*?);/g)];

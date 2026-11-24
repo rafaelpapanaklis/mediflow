@@ -20,6 +20,9 @@ export const dynamic = "force-dynamic";
  * Simula el cambio SIN efectos: cuánto se cobra HOY (upgrade: prorrateo con
  * always_invoice), qué se cobrará en la renovación y si el plan destino
  * dejaría a la barbería por encima de sus límites (no se borra nada; se avisa).
+ * Devuelve `prorationDate`: la pantalla lo reenvía al confirmar (m4). Con la
+ * cancelación programada (409 CANCEL_SCHEDULED) o un pago pendiente (409
+ * PAYMENT_PENDING) ni siquiera simula: el cambio no se puede hacer.
  */
 export async function POST(req: NextRequest) {
   const auth = await requireBarberBilling();

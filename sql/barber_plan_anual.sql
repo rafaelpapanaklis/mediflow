@@ -1,4 +1,12 @@
 -- ═══════════════════════════════════════════════════════════════════════
+-- ⛔⛔ DEPLOY PRIMERO, SQL DESPUÉS ⛔⛔
+-- NO pegues este archivo hasta que la rama fix/barber-iva-y-precios esté
+-- DESPLEGADA en producción. El código de antes ya ofrece el anual en cuanto la
+-- fila trae "priceYearly", pero lo cobra SIN IVA (y así lo renueva cada año).
+-- Orden: 1) deploy  2) confirmar STRIPE_IVA_TAX_RATE_ID en Vercel  3) este SQL
+-- 4) /admin/barberias → «Preparar precios en Stripe».
+-- ═══════════════════════════════════════════════════════════════════════
+--
 -- DaleControl BARBER — PLAN ANUAL con 20 % de descuento (ws6-t2, 23-nov-2026)
 --
 -- Encargo de Rafael: «la opción anual en barber falta, hay que ponerla y dar

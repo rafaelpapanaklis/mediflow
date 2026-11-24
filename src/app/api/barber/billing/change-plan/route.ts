@@ -15,7 +15,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
- * POST /api/barber/billing/change-plan  { plan, interval?: "month" | "year" }
+ * POST /api/barber/billing/change-plan  { plan, interval?: "month" | "year", prorationDate?: number }
  *
  * Cambia el plan de la suscripción VIVA conservando su ciclo (mensual/anual),
  * o también el ciclo si llega `interval` distinto (ws6-t2): mensual ↔ anual se
@@ -29,6 +29,11 @@ export const dynamic = "force-dynamic";
  *    Si la barbería queda por encima de los límites del plan nuevo NO se
  *    borra nada: el gate bloquea nuevas altas y la pantalla avisa.
  * Sin suscripción viva → 409 (hay que contratar, no cambiar).
+ * Candados de la revisión ws6-t3 (los aplica la librería, también en la simulación):
+ *  · cancelación programada → 409 CANCEL_SCHEDULED (primero se reanuda);
+ *  · past_due/unpaid → 409 PAYMENT_PENDING con la liga de la factura abierta;
+ *  · `prorationDate` = el de la vista previa: se prorratea con el mismo instante
+ *    (fuera de los 15 min de vigencia → 409 PREVIEW_EXPIRED, la pantalla re-simula).
  * Suspendida (pago vencido) → solo su plan o uno MAYOR: bajar de plan para
  * reactivar responde 409 REACTIVATE_SAME_PLAN. Al corriente, baja como hoy.
  */
@@ -52,6 +57,12 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Ciclo inválido.", code: "INVALID_INTERVAL" }, { status: 400 });
   }
   const targetInterval = rawInterval as BarberBillingInterval | null;
+  // `prorationDate` (opcional, m4): el instante con el que la vista previa calculó el prorrateo.
+  const rawProration = body.prorationDate === undefined || body.prorationDate === null ? null : body.prorationDate;
+  if (rawProration !== null && !(typeof rawProration === "number" && Number.isInteger(rawProration))) {
+    return NextResponse.json({ error: "Fecha de prorrateo inválida.", code: "INVALID_PRORATION_DATE" }, { status: 400 });
+  }
+  const prorationDate = rawProration as number | null;
   // Mismo plan sin pedir otro ciclo: nada que hacer. Con ciclo, lo decide la
   // librería (mismo plan Y mismo ciclo → SAME_PLAN).
   if (body.plan === auth.shop.plan && targetInterval === null) {
@@ -73,6 +84,7 @@ export async function POST(req: NextRequest) {
       targetPlan,
       plans,
       targetInterval,
+      prorationDate,
     });
     return NextResponse.json({ ok: true, ...result });
   } catch (err) {

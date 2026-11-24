@@ -65,6 +65,8 @@
     "yearly": "Anual",
     "perMonth": "/ mes + IVA",
     "perYear": "/ año + IVA",
+    "perMonthNoTax": "/ mes",
+    "perYearNoTax": "/ año",
     "yearlyEquivalent": "≈ {amount} al mes + IVA",
     "firstMonth": "Primer mes {amount} + IVA",
     "current": "Plan actual",
@@ -83,7 +85,10 @@
     "saveBadgeUpTo": "Ahorra hasta {pct} %",
     "yearlySavings": "Ahorras {amount} ({pct} %) contra 12 meses",
     "switchToYearly": "Cambiar a anual",
-    "switchToMonthly": "Cambiar a mensual"
+    "switchToMonthly": "Cambiar a mensual",
+    "changeBlockedCancel": "Tienes la cancelación programada: reanuda tu plan para poder cambiar de plan o de ciclo.",
+    "changeBlockedPayment": "Tienes un pago pendiente: paga la factura abierta y después podrás cambiar de plan o de ciclo.",
+    "resume": "Reanudar mi plan"
   },
   "limits": {
     "barbers": {
@@ -149,7 +154,12 @@
     "toMonthlyExplain": "Pasas a pago mensual desde hoy: lo que no has usado de tu año se descuenta de lo que se cobra hoy (con IVA) y, si sobra, queda a tu favor para tus siguientes mensualidades. Desde hoy tu plan se renueva cada mes.",
     "newPeriodYear": "Plan {plan} · año completo",
     "newPeriodMonth": "Plan {plan} · mes completo",
-    "creditLeft": "Saldo a tu favor para tus próximas facturas: {amount}"
+    "creditLeft": "Saldo a tu favor para tus próximas facturas: {amount}",
+    "titlePlanToYearly": "Cambiar al plan {plan} con pago anual",
+    "titlePlanToMonthly": "Cambiar al plan {plan} con pago mensual",
+    "planToYearlyExplain": "Cambias de {from} a {plan} y pasas a pago anual desde hoy: se cobra el año completo del plan {plan} menos lo que no has usado de tu periodo actual, con IVA. Desde hoy tu plan se renueva cada año.",
+    "planToMonthlyExplain": "Cambias de {from} a {plan} y pasas a pago mensual desde hoy: lo que no has usado de tu año se descuenta de lo que se cobra hoy (con IVA) y, si sobra, queda a tu favor para tus siguientes mensualidades. Desde hoy tu plan se renueva cada mes.",
+    "refreshed": "Actualizamos los importes con la hora de ahora: revísalos y confirma."
   },
   "cancelModal": {
     "title": "¿Cancelar tu suscripción?",
@@ -194,13 +204,17 @@
   "errors": {
     "generic": "Algo falló. Intenta de nuevo en un momento; si sigue igual, escríbenos y lo vemos contigo.",
     "alreadySubscribed": "Ya tienes una suscripción activa: cambia de plan desde aquí o paga la factura pendiente.",
-    "notConfigured": "El cobro en línea todavía no está conectado. Escríbenos y activamos tu plan."
+    "notConfigured": "El cobro en línea todavía no está conectado. Escríbenos y activamos tu plan.",
+    "cancelScheduled": "Tienes la cancelación programada: reanuda tu plan antes de cambiarlo.",
+    "paymentPending": "Tienes un pago pendiente: paga la factura abierta y después cambia de plan.",
+    "subscriptionChanged": "Tu suscripción acaba de cambiar. Recarga la página para ver tu plan antes de cambiarlo otra vez."
   },
   "reactivar": {
     "title": "Tu barbería está suspendida",
     "body": "Tu periodo pagado terminó el {date}. Para volver a abrirla paga tu plan {plan} o uno mayor. No se puede bajar de plan para reactivar.",
     "bodyNoDate": "Tu periodo pagado terminó. Para volver a abrirla paga tu plan {plan} o uno mayor. No se puede bajar de plan para reactivar.",
     "pay": "Pagar mi plan {plan}",
+    "payYearly": "Pagar mi plan {plan} anual",
     "lowerBlocked": "Para reactivar tu barbería elige {plan} o uno mayor.",
     "blocked": "Tu barbería está suspendida: para reactivarla paga tu plan {plan} o uno mayor. No se puede bajar de plan para reactivar."
   },

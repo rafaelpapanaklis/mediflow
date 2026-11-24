@@ -12,6 +12,7 @@ import {
   formatBarberCents,
   yearlyToMonthlyCents,
   type BarberBillingIntervalUI,
+  type BarberCambioBloqueado,
   type BarberPlanCardDTO,
 } from "./shared";
 
@@ -32,6 +33,11 @@ import {
  *  · Suspendida después de pagar (`minPlan`) → los planes MENORES al que
  *    tenía salen deshabilitados con el porqué: reactivar = pagar ese plan o
  *    uno mayor (decisión #10 de Rafael; el servidor también lo exige).
+ *  · Con suscripción viva y el cambio bloqueado (revisión ws6-t3): cancelación
+ *    programada → ningún cambio, se ofrece «Reanudar mi plan» (M2); pago
+ *    pendiente → ningún cambio hasta pagar la factura abierta (m3).
+ *  · «Tu plan» dice «+ IVA» solo si la suscripción de verdad lo cobra
+ *    (`currentTaxed`, de los tax_rates de Stripe); las de antes del IVA no (m1).
  */
 export function PlanCards({
   t,
@@ -46,6 +52,10 @@ export function PlanCards({
   lockedInterval,
   busyPlan,
   minPlan = null,
+  cambioBloqueado = null,
+  currentTaxed = null,
+  resumeBusy = false,
+  onResume,
   onContract,
   onChange,
 }: {
@@ -69,6 +79,12 @@ export function PlanCards({
   busyPlan: string | null;
   /** Plan mínimo para reactivar una barbería suspendida; null = sin mínimo. */
   minPlan?: { id: BarberPlanCardDTO["id"]; name: string } | null;
+  /** Con suscripción viva: por qué NO se puede cambiar de plan ni de ciclo (null = sí se puede). */
+  cambioBloqueado?: BarberCambioBloqueado;
+  /** ¿La suscripción viva cobra IVA? null = no se sabe (sin suscripción en Stripe). */
+  currentTaxed?: boolean | null;
+  resumeBusy?: boolean;
+  onResume?: () => void;
   onContract: (planId: BarberPlanCardDTO["id"], interval: BarberBillingIntervalUI) => void;
   onChange: (plan: BarberPlanCardDTO, interval: BarberBillingIntervalUI) => void;
 }) {
@@ -77,6 +93,7 @@ export function PlanCards({
   const [cycle, setCycle] = useState<BarberBillingIntervalUI>(lockedInterval ?? "month");
   // Sin ningún anual en la tabla, todo es mensual (aunque alguien deje el estado en "year").
   const interval: BarberBillingIntervalUI = anyYearly ? cycle : "month";
+  const bloqueado: BarberCambioBloqueado = hasLiveSubscription ? cambioBloqueado : null;
 
   function featureLabel(key: string): string {
     const label = t(`barber.suscripcion.features.${key}`);
@@ -126,7 +143,21 @@ export function PlanCards({
             </button>
           </div>
         )}
-        {lockedInterval && anyYearly && (
+        {bloqueado === "cancel" && (
+          <span className="dcbb-fact__hint">
+            {t("barber.suscripcion.plans.changeBlockedCancel")}{" "}
+            {onResume && canManage && (
+              <button type="button" className="dcbb-btn" disabled={resumeBusy} onClick={onResume} style={{ marginLeft: 6 }}>
+                {resumeBusy ? <Loader2 size={15} className="dcbb-spin" aria-hidden /> : null}
+                {t("barber.suscripcion.plans.resume")}
+              </button>
+            )}
+          </span>
+        )}
+        {bloqueado === "payment" && (
+          <span className="dcbb-fact__hint">{t("barber.suscripcion.plans.changeBlockedPayment")}</span>
+        )}
+        {!bloqueado && lockedInterval && anyYearly && (
           <span className="dcbb-fact__hint">
             {t(
               lockedInterval === "year"
@@ -155,13 +186,15 @@ export function PlanCards({
             firstContract &&
             plan.firstMonthCents !== null &&
             plan.firstMonthCents < plan.priceMonthlyCents;
-          // En «Tu plan» no: una suscripción de antes del IVA sigue renovando sin él
-          // (solo entra al cambiar de plan), y el total con IVA parecería un aumento.
-          const desglose = hasPrice && !isCurrent ? barberDesgloseConIva(cents as number) : null;
+          // «Tu plan» solo lleva «+ IVA» y el total con IVA si la suscripción de verdad
+          // lo cobra: una de antes del IVA sigue renovando sin él (solo entra al cambiar
+          // de plan) y el total con IVA parecería un aumento (m1).
+          const sinIva = isCurrent && currentTaxed !== true;
+          const desglose = hasPrice && !sinIva ? barberDesgloseConIva(cents as number) : null;
           const busy = busyPlan === plan.id;
           const belowMin = minPlan !== null && barberPlanRank(plan.id) < barberPlanRank(minPlan.id);
           const disabled =
-            !canManage || !configured || !plan.isActive || !hasPrice || busy || belowMin || isCurrent;
+            !canManage || !configured || !plan.isActive || !hasPrice || busy || belowMin || isCurrent || bloqueado !== null;
           // Con un plan activo (también uno puesto a mano, sin Stripe): su tarjeta dice «Tu plan» y las
           // demás «Cambiar a este plan». «Contratar» solo para quien todavía no tiene plan. El cobro no cambia.
           const ahorro = yearly && hasPrice ? barberAhorroAnual(plan.priceMonthlyCents, cents as number) : null;
@@ -186,7 +219,9 @@ export function PlanCards({
                 </span>
                 <span className="dcbb-plan__per">
                   {hasPrice
-                    ? t(yearly ? "barber.suscripcion.plans.perYear" : "barber.suscripcion.plans.perMonth")
+                    ? sinIva
+                      ? t(yearly ? "barber.suscripcion.plans.perYearNoTax" : "barber.suscripcion.plans.perMonthNoTax")
+                      : t(yearly ? "barber.suscripcion.plans.perYear" : "barber.suscripcion.plans.perMonth")
                     : t("barber.suscripcion.plans.noYearly")}
                 </span>
               </div>

@@ -244,3 +244,34 @@ export function formatCardExpiry(expMonth: number, expYear: number): string {
   if (!expMonth || !expYear) return "—";
   return `${String(expMonth).padStart(2, "0")}/${String(expYear).slice(-2)}`;
 }
+
+// ── Candados del cambio de plan / ciclo (revisión ws6-t3) ───────────────
+
+/**
+ * ¿Se puede cambiar de plan o de ciclo desde la pantalla? Mismo criterio que el
+ * servidor (assertSuscripcionCambiable en lib/barber/billing.ts):
+ *  · "payment" — past_due/unpaid: primero se paga la factura abierta (m3);
+ *  · "cancel"  — cancelación programada: primero se reanuda (M2);
+ *  · null      — se puede (o no hay suscripción viva: eso es contratar).
+ */
+export type BarberCambioBloqueado = "payment" | "cancel" | null;
+
+export function barberCambioBloqueado(
+  sub: Pick<BarberSubscriptionSummary, "live" | "status" | "cancelAtPeriodEnd" | "cancelAt"> | null | undefined,
+): BarberCambioBloqueado {
+  if (!sub?.live) return null;
+  if (sub.status === "past_due" || sub.status === "unpaid") return "payment";
+  if (sub.cancelAtPeriodEnd || sub.cancelAt) return "cancel";
+  return null;
+}
+
+/**
+ * Ciclo que ofrece «Pagar mi plan» al reactivar (idea 4): el que tenía la
+ * suscripción anterior si el plan lo sigue teniendo en la tabla; si no, mensual.
+ */
+export function barberCicloParaReactivar(
+  sub: Pick<BarberSubscriptionSummary, "interval"> | null | undefined,
+  plan: Pick<BarberPlanCardDTO, "priceYearlyCents">,
+): BarberBillingIntervalUI {
+  return sub?.interval === "year" && plan.priceYearlyCents !== null ? "year" : "month";
+}

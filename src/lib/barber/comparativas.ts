@@ -386,7 +386,7 @@ const AGENDAPRO: Competidor = {
     return { monto: 1500, nota: "+ IVA" };
   },
   supuesto:
-    "Usamos sus escalones publicados: $299 para 1 profesional, $550 hasta 20 y $1,500 por encima de eso. Los tres van + IVA, así que el cargo real es mayor.",
+    "Usamos sus escalones publicados: $299 para 1 profesional, $550 hasta 20 y $1,500 por encima de eso. Los tres van + IVA, igual que los nuestros.",
   masIva: true,
 };
 

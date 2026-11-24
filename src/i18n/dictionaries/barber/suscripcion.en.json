@@ -65,6 +65,8 @@
     "yearly": "Yearly",
     "perMonth": "/ month + VAT",
     "perYear": "/ year + VAT",
+    "perMonthNoTax": "/ month",
+    "perYearNoTax": "/ year",
     "yearlyEquivalent": "≈ {amount} per month + VAT",
     "firstMonth": "First month {amount} + VAT",
     "current": "Current plan",
@@ -83,7 +85,10 @@
     "saveBadgeUpTo": "Save up to {pct}%",
     "yearlySavings": "You save {amount} ({pct}%) vs. 12 months",
     "switchToYearly": "Switch to yearly",
-    "switchToMonthly": "Switch to monthly"
+    "switchToMonthly": "Switch to monthly",
+    "changeBlockedCancel": "Your cancellation is scheduled: resume your plan to change your plan or billing cycle.",
+    "changeBlockedPayment": "You have a pending payment: pay the open invoice and then you can change your plan or billing cycle.",
+    "resume": "Resume my plan"
   },
   "limits": {
     "barbers": {
@@ -149,7 +154,12 @@
     "toMonthlyExplain": "You move to monthly billing today: what you haven't used of your year is deducted from today's charge (plus VAT) and any remainder stays as credit for your next months. From today your plan renews every month.",
     "newPeriodYear": "{plan} plan · full year",
     "newPeriodMonth": "{plan} plan · full month",
-    "creditLeft": "Credit left for your next invoices: {amount}"
+    "creditLeft": "Credit left for your next invoices: {amount}",
+    "titlePlanToYearly": "Switch to the {plan} plan with yearly billing",
+    "titlePlanToMonthly": "Switch to the {plan} plan with monthly billing",
+    "planToYearlyExplain": "You move from {from} to {plan} and to yearly billing today: we charge the full year of the {plan} plan minus what you haven't used of your current period, plus VAT. From today your plan renews every year.",
+    "planToMonthlyExplain": "You move from {from} to {plan} and to monthly billing today: what you haven't used of your year is deducted from today's charge (plus VAT) and any remainder stays as credit for your next months. From today your plan renews every month.",
+    "refreshed": "We updated the amounts to the current time: review them and confirm."
   },
   "cancelModal": {
     "title": "Cancel your subscription?",
@@ -194,13 +204,17 @@
   "errors": {
     "generic": "Something failed. Try again in a moment; if it keeps happening, message us and we will sort it out with you.",
     "alreadySubscribed": "You already have an active subscription: switch plans here or pay the open invoice.",
-    "notConfigured": "Online billing is not connected yet. Message us and we will activate your plan."
+    "notConfigured": "Online billing is not connected yet. Message us and we will activate your plan.",
+    "cancelScheduled": "Your cancellation is scheduled: resume your plan before changing it.",
+    "paymentPending": "You have a pending payment: pay the open invoice and then change your plan.",
+    "subscriptionChanged": "Your subscription just changed. Reload the page to see your plan before changing it again."
   },
   "reactivar": {
     "title": "Your barbershop is suspended",
     "body": "Your paid period ended on {date}. To reopen it, pay for your {plan} plan or a higher one. You can't switch to a lower plan to reactivate.",
     "bodyNoDate": "Your paid period ended. To reopen it, pay for your {plan} plan or a higher one. You can't switch to a lower plan to reactivate.",
     "pay": "Pay for my {plan} plan",
+    "payYearly": "Pay for my {plan} plan, yearly",
     "lowerBlocked": "To reactivate your barbershop, choose {plan} or a higher plan.",
     "blocked": "Your barbershop is suspended: to reactivate it, pay for your {plan} plan or a higher one. You can't switch to a lower plan to reactivate."
   },
