@@ -1416,6 +1416,22 @@
   border-color: var(--c300);
   color: var(--ink);
 }
+/* Celular angosto (< 360): con «hasta −25 %» el botón Anual no cabía en la
+   cápsula a 320 px (revisión ws6-t3, m1). Menos relleno y menos hueco: cabe
+   en es y en sin partir la línea, y los botones siguen midiendo 44 px de alto. */
+@container dcbl (max-width: 359px) {
+  .dcbl-ciclo__toggle {
+    gap: 2px;
+    padding: 4px 3px;
+  }
+  .dcbl-ciclo__btn {
+    padding: 0 13px;
+    gap: 6px;
+  }
+  .dcbl-ciclo__pill {
+    padding: 5px 6px;
+  }
+}
 .dcbl-plan__limits {
   display: flex;
   flex-direction: column;

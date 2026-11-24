@@ -38,6 +38,7 @@ import {
 } from "@/lib/barber/plan-shared";
 import { BARBER_WA_PRICE_USD } from "@/lib/barber/whatsapp-core";
 import { desgloseConIva } from "@/lib/billing/iva-cobro";
+import { toCents } from "@/lib/barber/money";
 import { BARBER_BOT_USD_MXN_FALLBACK } from "@/lib/barber/bot-core";
 import { getBarberT } from "@/i18n/dictionaries/barber";
 import { BARBER_LOYALTY_GOAL } from "@/lib/barber/portal-core";
@@ -535,21 +536,20 @@ export interface BarberPlanCardVM {
 }
 
 /**
- * Pesos de la tabla → centavos enteros. Los precios de barber_plan_configs son
- * Decimal(10,2): `toFixed(2)` devuelve sus dos decimales tal cual y se leen
- * como entero, sin multiplicar floats (1910.4 → "1910.40" → 191040).
+ * El anual de la tabla en centavos, o null si no hay anual que vender. Una sola
+ * regla para la portada y el panel: solo cuenta un priceYearly > 0 (0, negativo,
+ * null o basura = sin anual; no se ofrece un anual de $0).
  */
-export function barberCentavos(amount: number): number {
-  if (!Number.isFinite(amount)) return 0;
-  const [ent, dec = "00"] = Math.abs(amount).toFixed(2).split(".");
-  const c = Number(ent) * 100 + Number(dec);
-  return amount < 0 ? -c : c;
+export function barberAnualCents(priceYearly: number | string | null | undefined): number | null {
+  if (priceYearly === null || priceYearly === undefined) return null;
+  const cents = toCents(priceYearly);
+  return cents > 0 ? cents : null;
 }
 
 /** % que se ahorra pagando el año contra 12 mensualidades (centavos enteros); null si no hay ahorro. */
 export function ahorroAnualPct(priceMonthly: number, priceYearly: number): number | null {
-  const doce = barberCentavos(priceMonthly) * 12;
-  const ahorro = doce - barberCentavos(priceYearly);
+  const doce = toCents(priceMonthly) * 12;
+  const ahorro = doce - toCents(priceYearly);
   if (doce <= 0 || ahorro <= 0) return null;
   return Math.round((ahorro * 100) / doce);
 }
@@ -574,15 +574,17 @@ export function buildBarberPlanCards(plans: BarberResolvedPlan[]): BarberPlanCar
       ? featureKeys.filter((k) => prev.features[k] !== true)
       : featureKeys;
 
-    const yearly = p.priceYearly !== null && p.priceYearly > 0 ? p.priceYearly : null;
+    // Misma regla que el panel (suscripcion/page.tsx): anual solo si es > 0.
+    const yearlyCents = barberAnualCents(p.priceYearly);
+    const yearly = yearlyCents === null ? null : p.priceYearly;
     const firstMonth =
       p.firstMonthPrice !== null && p.firstMonthPrice >= 0 && p.firstMonthPrice < p.priceMonthly
         ? p.firstMonthPrice
         : null;
 
-    // Todo en centavos enteros; a pesos solo para formatear.
-    const monthlyCents = barberCentavos(p.priceMonthly);
-    const yearlyCents = yearly === null ? null : barberCentavos(yearly);
+    // Todo en centavos enteros (toCents de money.ts → moneyToCents: la MISMA
+    // regla de redondeo que el resto de barber); a pesos solo para formatear.
+    const monthlyCents = toCents(p.priceMonthly);
     const pesos = (cents: number) => formatBarberPrice(cents / 100);
 
     const card: BarberPlanCardVM = {

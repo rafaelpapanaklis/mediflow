@@ -30,11 +30,13 @@ import {
   BARBER_BILLING_PATH,
   BARBER_LOGIN_PATH,
   BARBER_REGISTER_PATH,
-  barberCentavos,
+  barberAnualCents,
   barberCicloDeParam,
   barberPathWithPlan,
   buildBarberPlanCards,
 } from "@/lib/barber/marketing";
+import { toCents } from "@/lib/barber/money";
+import { moneyToCents } from "@/lib/barber/memberships-core";
 import { FALLBACK_BARBER_PLAN_CONFIG, type BarberPlanId, type BarberResolvedPlan } from "@/lib/barber/plan-shared";
 import { getBarberDict } from "@/i18n/dictionaries/barber";
 import { makeBarberT } from "@/lib/barber/i18n";
@@ -61,7 +63,7 @@ function plan(id: BarberPlanId, over: Partial<BarberResolvedPlan> = {}): BarberR
 
 /** El anual del SQL (sql/barber_plan_anual.sql): mensual × 12 − 20 %, en centavos enteros. */
 function anualDelSql(id: BarberPlanId): number {
-  return (barberCentavos(FALLBACK_BARBER_PLAN_CONFIG[id].priceMonthly) * 12 * 80) / 100 / 100;
+  return (toCents(FALLBACK_BARBER_PLAN_CONFIG[id].priceMonthly) * 12 * 80) / 100 / 100;
 }
 
 const conAnual = () => IDS.map((id) => plan(id, { priceYearly: anualDelSql(id) }));
@@ -129,9 +131,30 @@ test("sin priceYearly no sale el interruptor ni nada anual (antes del SQL no hay
 
 /* ── 2. Con anual: cifras exactas ─────────────────────────────────────── */
 
+test("idea 2: un priceYearly de 0 (o negativo) es «sin anual» en la portada Y en el panel, con la misma función", () => {
+  assert.deepEqual([0, -5, "0.00", null, undefined, 0.004, 1910.4, "3158.40"].map((v) => barberAnualCents(v)), [null, null, null, null, null, null, 191040, 315840]);
+  // Portada: con anual 0 no hay interruptor.
+  assert.doesNotMatch(pinta(IDS.map((id) => plan(id, { priceYearly: 0 }))), /dcbl-ciclo/);
+  assert.ok(buildBarberPlanCards(IDS.map((id) => plan(id, { priceYearly: 0 }))).every((c) => c.yearlyCents === null && c.yearly === null));
+  // Panel: el DTO de Suscripción pasa por la misma función (antes daba priceYearlyCents = 0 → «$0 al año»).
+  const pagina = readFileSync(join(RAIZ, "src/app/barber/(panel)/suscripcion/page.tsx"), "utf8");
+  assert.match(pagina, /priceYearlyCents: barberAnualCents\(p\.priceYearly\),/);
+  const mk = readFileSync(join(RAIZ, "src/lib/barber/marketing.ts"), "utf8");
+  assert.match(mk, /const yearlyCents = barberAnualCents\(p\.priceYearly\);/);
+});
+
 test("los anuales de la prueba son mensual × 12 − 20 % exacto", () => {
   assert.deepEqual(IDS.map(anualDelSql), [1910.4, 3158.4, 7190.4]);
-  assert.deepEqual([1910.4, 3158.4, 7190.4, 0.1, 199, 7190.395].map(barberCentavos), [191040, 315840, 719040, 10, 19900, 719040]);
+  assert.deepEqual([1910.4, 3158.4, 7190.4, 0.1, 199].map((v) => toCents(v)), [191040, 315840, 719040, 10, 19900]);
+});
+
+test("idea 5: una sola regla de centavos — la portada usa toCents de money.ts (moneyToCents), no una propia", () => {
+  const fuente = readFileSync(join(RAIZ, "src/lib/barber/marketing.ts"), "utf8");
+  assert.match(fuente, /import \{ toCents \} from "@\/lib\/barber\/money";/);
+  assert.doesNotMatch(fuente, /toFixed\(2\)/, "sin un redondeo propio con toFixed");
+  // La misma regla de medio hacia arriba que el resto de barber, también con texto (Decimal).
+  for (const v of ["1910.40", "7190.4", "1.005", "0.004"]) assert.equal(toCents(v), moneyToCents(v), v);
+  assert.equal(toCents("1.005"), 101);
 });
 
 test("con anual: interruptor Mensual | Anual con la píldora −20 % de los datos, arrancando en Mensual", () => {
@@ -147,7 +170,7 @@ test("con anual: interruptor Mensual | Anual con la píldora −20 % de los dato
   ]);
   // El % sale de la tabla: con 30 % en uno, «hasta −30 %».
   const otro = conAnual();
-  otro[2].priceYearly = (barberCentavos(otro[2].priceMonthly) * 12 * 70) / 100 / 100;
+  otro[2].priceYearly = (toCents(otro[2].priceMonthly) * 12 * 70) / 100 / 100;
   assert.match(pinta(otro), /dcbl-ciclo__pill">hasta −30 %</);
 });
 
@@ -236,6 +259,13 @@ test("ciclo de la URL: solo «anual» es anual; lo desconocido cae en mensual", 
 test("registro → entrada → Suscripción pasan el ciclo de la URL", () => {
   const sinComentarios = (f: string) => readFileSync(join(RAIZ, f), "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
   const registro = sinComentarios("src/app/barber/registro/page.tsx");
+  // Idea 1: el registro dice «…tu plan Avanzado anual…» solo con anual pedido Y anual en la tabla.
+  assert.match(registro, /const planAnual = ciclo === "year" && elegido !== null && barberAnualCents\(elegido\.priceYearly\) !== null;/);
+  assert.match(registro, /planAnual=\{planAnual\}/);
+  assert.match(
+    sinComentarios("src/components/barber/barber-registro-form.tsx"),
+    /`Crea tu cuenta en un minuto\. Después activas tu plan \$\{planName\}\$\{planAnual \? " anual" : ""\} con tarjeta\.`/,
+  );
   assert.match(registro, /const ciclo = barberCicloDeParam\(sp\.ciclo\);/);
   assert.match(registro, /barberPathWithPlan\(BARBER_BILLING_PATH, plan, ciclo\)/);
   assert.match(registro, /loginHref=\{barberPathWithPlan\(BARBER_LOGIN_PATH, plan, ciclo\)\}/);
@@ -257,6 +287,13 @@ const tarjetaDTO = (id: BarberPlanId, name: string, cents: number, yearly: numbe
   id, name, priceMonthlyCents: cents, priceYearlyCents: yearly, firstMonthCents: null,
   maxBarbers: 5, maxBranches: 1, messageQuota: 100, features: [], isActive: true,
 });
+
+/** [texto:aria-pressed] de los botones Mensual | Anual de las tarjetas del panel. */
+function interruptorPanel(html: string): string[] {
+  return [...html.matchAll(/<button[^>]*aria-pressed="(true|false)"[^>]*>([\s\S]*?)<\/button>/g)]
+    .map((m) => `${texto(m[2])}:${m[1]}`)
+    .filter((x) => /^(Mensual|Anual)/.test(x));
+}
 
 function suscripcion(chosenInterval: "month" | "year", yearlyAvanzado: number | null = 315840, locale: "es" | "en" = "es") {
   return renderToStaticMarkup(
@@ -291,6 +328,15 @@ test("Suscripción con ?ciclo=anual: el plan elegido se ofrece en anual con IVA 
   // Las tarjetas de abajo, ya en Anual.
   assert.match(suscripcion("year"), /aria-pressed="true"[^>]*>Anual/);
   assert.match(texto(suscripcion("year", 315840, "en")), /Get Avanzado yearly/);
+});
+
+test("idea 3: ?ciclo=anual con un plan elegido SIN anual — la alerta ofrece mensual y las tarjetas también arrancan en Mensual", () => {
+  // Avanzado sin anual; Básico y Profesional sí lo tienen (el interruptor existe).
+  const html = suscripcion("year", null);
+  assert.match(texto(html), /Contratar Avanzado(?! anual)/);
+  assert.deepEqual(interruptorPanel(html), ["Mensual:true", "Anual Ahorra 20 %:false"]);
+  // Con anual en el plan elegido, las dos cosas en Anual.
+  assert.deepEqual(interruptorPanel(suscripcion("year")), ["Mensual:false", "Anual Ahorra 20 %:true"]);
 });
 
 test("Suscripción sin ciclo, con ciclo desconocido o con un plan sin anual: mensual, como siempre", () => {

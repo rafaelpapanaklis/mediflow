@@ -11,6 +11,7 @@ import {
   BARBER_BILLING_PATH,
   BARBER_FORGOT_PASSWORD_PATH,
   BARBER_LOGIN_PATH,
+  barberAnualCents,
   barberCicloDeParam,
   barberPathWithPlan,
 } from "@/lib/barber/marketing";
@@ -46,7 +47,11 @@ export default async function BarberRegistroPage(props: {
   if (ctx) redirect(plan ? barberPathWithPlan(BARBER_BILLING_PATH, plan, ciclo) : "/barber");
 
   // El nombre sale de la tabla de planes; aquí no se escribe ninguno a mano.
-  const planName = plan ? (await getBarberPlan(plan)).name : null;
+  const elegido = plan ? await getBarberPlan(plan) : null;
+  const planName = elegido ? elegido.name : null;
+  // «…tu plan Avanzado anual…» solo si se pidió anual Y el plan tiene anual en
+  // la tabla (la misma regla con la que Suscripción decide el primer cobro).
+  const planAnual = ciclo === "year" && elegido !== null && barberAnualCents(elegido.priceYearly) !== null;
 
   return (
     <AuthShell
@@ -58,6 +63,7 @@ export default async function BarberRegistroPage(props: {
           loginHref={barberPathWithPlan(BARBER_LOGIN_PATH, plan, ciclo)}
           forgotHref={BARBER_FORGOT_PASSWORD_PATH}
           planName={planName}
+          planAnual={planAnual}
           captchaSiteKey={barberCaptchaSiteKey()}
         />
       }

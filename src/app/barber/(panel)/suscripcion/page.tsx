@@ -17,6 +17,7 @@ import {
 import { fechaMexico } from "@/lib/barber/cobros-core";
 import {
   BARBER_SUPPORT_PATH,
+  barberAnualCents,
   barberCicloDeParam,
   barberSupportWhatsappUrl,
   dalecontrolWhatsappDisplay,
@@ -102,7 +103,8 @@ export default async function BarberSuscripcionPage(props: PageProps) {
       id: p.id,
       name: p.name,
       priceMonthlyCents: toCents(p.priceMonthly),
-      priceYearlyCents: p.priceYearly === null || p.priceYearly === undefined ? null : toCents(p.priceYearly),
+      // Igual que la portada (buildBarberPlanCards): un anual de 0 o menos es «sin anual».
+      priceYearlyCents: barberAnualCents(p.priceYearly),
       firstMonthCents: p.firstMonthPrice === null || p.firstMonthPrice === undefined ? null : toCents(p.firstMonthPrice),
       maxBarbers: p.maxBarbers,
       maxBranches: p.maxBranches,

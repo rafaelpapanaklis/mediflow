@@ -699,7 +699,8 @@ export function BillingScreen({
         firstContract={firstContract}
         subscribed={subscribed}
         lockedInterval={lockedInterval}
-        initialInterval={chosenInterval === "year" ? "year" : null}
+        // El ciclo que de verdad se ofrece arriba: anual solo si el plan elegido lo tiene.
+        initialInterval={chosenCycle === "year" ? "year" : null}
         busyPlan={busy?.startsWith("plan:") ? busy.slice(5) : null}
         minPlan={reactivacion ? { id: reactivacion.planId, name: reactivacion.planName } : null}
         cambioBloqueado={cambioBloqueado}
