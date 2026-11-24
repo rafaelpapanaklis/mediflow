@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { AlertTriangle, CheckCircle2, Info, Loader2, XCircle } from "lucide-react";
 import { makeBarberT } from "@/lib/barber/i18n";
 import { barberPlanRank } from "@/lib/barber/plan-shared";
+import { DaleControlWhatsappLink } from "../contacto/dalecontrol-whatsapp";
 import { BillingModal } from "./modal";
 import { PlanCards } from "./plan-cards";
 import { SubscriptionPanel } from "./subscription-panel";
@@ -26,6 +27,8 @@ interface NoticeAction {
   label: string;
   href: string;
   external?: boolean;
+  /** WhatsApp a DaleControl: se pinta con el glifo y el verde (DaleControlWhatsappLink). */
+  whatsapp?: boolean;
 }
 interface Notice {
   tone: NoticeTone;
@@ -40,7 +43,7 @@ export interface BarberBillingSupport {
   path: string;
   /** wa.me del WhatsApp oficial de DaleControl, con el mensaje ya escrito. */
   whatsappUrl: string;
-  /** El número como se lee: "+52 999 438 7769". */
+  /** El número como se lee (dalecontrolWhatsappDisplay(); aquí no se repite). */
   whatsappNumber: string;
 }
 
@@ -129,6 +132,7 @@ export function BillingScreen({
         label: t("barber.suscripcion.support.whatsapp", { number: support.whatsappNumber }),
         href: support.whatsappUrl,
         external: true,
+        whatsapp: true,
       },
     ],
     [support, t],
@@ -400,6 +404,8 @@ export function BillingScreen({
               )}
             </div>
           )}
+          {/* Como «Cuenta suspendida» del dental: además de pagar, ticket y WhatsApp a DaleControl. */}
+          <NoticeActions actions={supportActions} sinPrincipal />
         </Alert>
       );
     }
@@ -418,6 +424,7 @@ export function BillingScreen({
               </button>
             </div>
           )}
+          <NoticeActions actions={supportActions} sinPrincipal />
         </Alert>
       );
     }
@@ -679,20 +686,27 @@ export function BillingScreen({
 }
 
 /** Botones de un aviso. El primero es el principal. */
-function NoticeActions({ actions }: { actions: NoticeAction[] }) {
+/** `sinPrincipal`: junto a un botón de pagar, ninguna de estas va en caramelo. */
+function NoticeActions({ actions, sinPrincipal = false }: { actions: NoticeAction[]; sinPrincipal?: boolean }) {
   if (actions.length === 0) return null;
   return (
     <div className="dcbb-alert__actions">
-      {actions.map((a, i) => (
-        <a
-          key={a.href}
-          className={`dcbb-btn ${i === 0 ? "barber-btn-primary" : ""}`.trim()}
-          href={a.href}
-          {...(a.external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
-        >
-          {a.label}
-        </a>
-      ))}
+      {actions.map((a, i) =>
+        a.whatsapp ? (
+          <DaleControlWhatsappLink key={a.href} href={a.href}>
+            {a.label}
+          </DaleControlWhatsappLink>
+        ) : (
+          <a
+            key={a.href}
+            className={`dcbb-btn ${i === 0 && !sinPrincipal ? "barber-btn-primary" : ""}`.trim()}
+            href={a.href}
+            {...(a.external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+          >
+            {a.label}
+          </a>
+        ),
+      )}
     </div>
   );
 }

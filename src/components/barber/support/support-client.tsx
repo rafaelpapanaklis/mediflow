@@ -6,6 +6,7 @@ import { prepararImagen } from "@/lib/image-client";
 import type { BarberSupportAttachment } from "@/lib/barber/types";
 import type { BarberTicketDetail, BarberTicketRow } from "@/lib/barber/support";
 import type { AdminBranchOption } from "../team/admin-nav";
+import { DaleControlWhatsappLink } from "../contacto/dalecontrol-whatsapp";
 // Rediseño D: clases propias de Soporte que se AÑADEN a las de admin.module.css.
 import d from "./support.module.css";
 import {
@@ -197,6 +198,7 @@ export function SupportClient({
   branches,
   activeBranchId,
   isConsolidated,
+  whatsappHref,
 }: {
   initialTickets: BarberTicketRow[];
   initialDetail: BarberTicketDetail | null;
@@ -208,6 +210,8 @@ export function SupportClient({
   branches: AdminBranchOption[];
   activeBranchId: string | null;
   isConsolidated: boolean;
+  /** wa.me de DaleControl con el mensaje de la barbería (lo arma la página con dalecontrolWhatsappUrl). */
+  whatsappHref: string;
 }) {
   const t = useT();
   const [tickets, setTickets] = useState(initialTickets);
@@ -312,8 +316,10 @@ export function SupportClient({
           <h1 className={s.title}>{t("support.title")}</h1>
           <p className={s.subtitle}>{t("support.subtitle")}</p>
         </div>
-        {canWrite ? (
-          <div className={s.headerActions}>
+        <div className={s.headerActions}>
+          {/* Para lo urgente, WhatsApp directo a DaleControl (lo ve también quien solo lee). */}
+          <DaleControlWhatsappLink href={whatsappHref}>{t("support.whatsapp")}</DaleControlWhatsappLink>
+          {canWrite ? (
             <Btn
               variant="primary"
               onClick={() =>
@@ -329,8 +335,8 @@ export function SupportClient({
               <Plus size={15} />
               {t("support.new")}
             </Btn>
-          </div>
-        ) : null}
+          ) : null}
+        </div>
       </header>
 
       <div className={s.supportShell}>

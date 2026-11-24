@@ -1574,6 +1574,123 @@
 .dcbl-footer__col a:hover {
   color: var(--cream);
 }
+/* ── WhatsApp a DaleControl (contact-whatsapp.tsx) ───────────────────
+   Los equivalentes de la portada dental: enlace bajo cada plan, banda de
+   contacto entre Precios y Preguntas, y la columna Contacto del pie. El
+   verde es el del dental (#128C7E): el #25D366 de marca con texto blanco no
+   llega a 2:1. El botón flotante vive aparte (whatsapp-widget.css) porque va
+   fuera de .dcbl. Van con `.dcbl` delante: `.dcbl a { color: inherit }`
+   le gana a una clase sola y el texto salía negro. */
+.dcbl .dcbl-btn--wa {
+  background: #128c7e;
+  color: #fff;
+  box-shadow: 0 14px 30px -14px rgba(18, 140, 126, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+.dcbl .dcbl-btn--wa:hover {
+  background: #0e7566;
+  color: #fff;
+}
+.dcbl .dcbl-btn--wa:focus-visible,
+.dcbl .dcbl-plan__wa:focus-visible,
+.dcbl .dcbl-footer__wa:focus-visible {
+  outline: 2px solid var(--c600);
+  outline-offset: 2px;
+}
+.dcbl .dcbl-plan__wa {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  align-self: center;
+  margin-top: -6px;
+  min-height: 40px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+  color: #0f766e;
+  text-decoration: none;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+.dcbl .dcbl-plan__wa:hover {
+  background: #ecfdf5;
+  color: #0e7566;
+}
+.dcbl-contact {
+  background: var(--cream);
+  padding-top: 0;
+}
+.dcbl-contact__card {
+  max-width: 780px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 22px;
+  padding: 24px 20px;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  box-shadow: 0 24px 48px -32px rgba(20, 17, 16, 0.35);
+}
+.dcbl-contact__lead {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  min-width: 0;
+}
+.dcbl-contact__icon {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 999px;
+  background: #dcfce7;
+  color: #128c7e;
+}
+.dcbl-contact__eyebrow {
+  display: block;
+  font-family: var(--sign);
+  font-size: 15px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  line-height: 1;
+  color: var(--c700);
+}
+.dcbl-contact__title {
+  margin-top: 8px;
+  font-size: clamp(21px, 2.6vw, 28px);
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+.dcbl-contact__body {
+  margin-top: 8px;
+  font-size: 15.5px;
+  line-height: 1.55;
+  color: var(--text-2);
+  text-wrap: pretty;
+}
+.dcbl-contact__btn {
+  padding: 0 16px;
+}
+/* En celular el botón flotante (52 px + 14 px de margen) se asienta sobre
+   la última línea del pie: se le deja ese hueco abajo. */
+.dcbl-footer {
+  padding-bottom: 84px;
+}
+.dcbl .dcbl-footer__wa {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+
 .dcbl-footer__bottom {
   margin-top: 28px;
   padding-top: 18px;
@@ -1695,7 +1812,20 @@
     letter-spacing: 0.16em;
   }
   .dcbl-footer__grid {
-    grid-template-columns: 1.4fr 1fr 1fr;
+    grid-template-columns: 1.4fr 1fr 1fr 1.2fr;
+  }
+  .dcbl-footer {
+    padding-bottom: 28px;
+  }
+  .dcbl-contact__card {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 30px 32px;
+  }
+  .dcbl-contact__btn {
+    flex: 0 0 auto;
+    padding: 0 26px;
   }
   .dcbl-card {
     padding: 16px;

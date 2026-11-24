@@ -13,7 +13,9 @@
 // dejar `return <>{children}</>`, conservando los dos imports de CSS. Los
 // componentes de las páginas no cambian.
 // ═══════════════════════════════════════════════════════════════════════
-import { getBarberT } from "@/i18n/dictionaries/barber";
+import { getBarberDict, getBarberT } from "@/i18n/dictionaries/barber";
+import { makeBarberT } from "@/lib/barber/i18n";
+import { BarberWhatsappFloat } from "@/components/public/barberias/contact-whatsapp";
 import { CompararShell } from "@/components/public/barberias/comparar/comparar-ui";
 import "@/app/barber/barber-theme.css";
 import "@/components/public/barberias/comparar/comparar.css";
@@ -23,5 +25,12 @@ export default function CompararLayout({ children }: { children: React.ReactNode
   // El diccionario tiene su gemelo en inglés (comparar.en.json) por si el
   // vertical algún día abre rutas por idioma; hoy no las hay.
   const t = getBarberT("es");
-  return <CompararShell t={t}>{children}</CompararShell>;
+  // El botón flotante de WhatsApp a DaleControl, como el blog del dental lleva
+  // el de la portada. Fuera del shell: su container-type atraparía el fixed.
+  return (
+    <>
+      <CompararShell t={t}>{children}</CompararShell>
+      <BarberWhatsappFloat t={makeBarberT(getBarberDict("es"), "barber.landing")} />
+    </>
+  );
 }

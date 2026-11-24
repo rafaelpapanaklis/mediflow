@@ -12,6 +12,8 @@ import {
 } from "@/lib/barber/support";
 import { AdminDenied, AdminFrame } from "@/components/barber/team/admin-frame";
 import { SupportClient } from "@/components/barber/support/support-client";
+import { getBarberT } from "@/i18n/dictionaries/barber";
+import { dalecontrolWhatsappUrl } from "@/lib/barber/marketing";
 
 /**
  * /barber/soporte — tickets a DaleControl.
@@ -44,6 +46,12 @@ export default async function Page() {
     initialDetail = await getTicketDetail(ctx, first.id);
   }
 
+  // WhatsApp a DaleControl (el número oficial, el mismo del dental) con el
+  // nombre de la barbería en el mensaje, para que soporte sepa quién escribe.
+  const whatsappHref = dalecontrolWhatsappUrl(
+    getBarberT(ctx.barbershop.locale)("barber.admin.support.whatsappMessage", { shop: ctx.barbershop.name }),
+  );
+
   return (
     <AdminFrame ctx={ctx} active="soporte">
       <SupportClient
@@ -62,6 +70,7 @@ export default async function Page() {
         branches={branches}
         activeBranchId={scope.activeId}
         isConsolidated={scope.isConsolidated}
+        whatsappHref={whatsappHref}
       />
     </AdminFrame>
   );

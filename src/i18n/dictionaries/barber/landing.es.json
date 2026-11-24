@@ -344,6 +344,43 @@
       }
     }
   },
+  "contact": {
+    "eyebrow": "Habla con nosotros",
+    "title": "¿Tienes dudas? Escríbenos por WhatsApp",
+    "body": "Cuéntanos de tu barbería y te ayudamos a ver si DaleControl Barber es para ti. Sin compromiso.",
+    "button": "Chatear por WhatsApp",
+    "priceLink": "¿Dudas? Pregúntanos por WhatsApp",
+    "footerTitle": "Contacto",
+    "footerWhatsapp": "WhatsApp {number}",
+    "messages": {
+      "start": "Hola, me interesa DaleControl Barber",
+      "band": "Hola, me interesa DaleControl Barber para mi barbería. ¿Me pueden dar más información?",
+      "price": "Hola, estoy viendo los planes de DaleControl Barber y tengo una duda sobre el plan {plan}."
+    },
+    "widget": {
+      "open": "Escríbenos por WhatsApp",
+      "close": "Cerrar WhatsApp",
+      "closeShort": "Cerrar",
+      "title": "DaleControl Barber por WhatsApp",
+      "sub": "Te respondemos en cuanto podemos.",
+      "start": "Iniciar conversación",
+      "or": "o",
+      "legend": "Te escribimos nosotros",
+      "name": "Nombre",
+      "numberMx": "Número de WhatsApp en México (+52, 10 dígitos)",
+      "numberIntl": "Número de WhatsApp con lada de país",
+      "otherCountry": "¿Otro país?",
+      "useMx": "Usar un número de México",
+      "send": "Enviar",
+      "sending": "Enviando…",
+      "done": "Listo, te escribimos por WhatsApp en breve.",
+      "fine": "Usamos tu nombre y número solo para escribirte.",
+      "privacy": "Aviso de privacidad",
+      "honeypot": "Sitio web",
+      "errorGeneric": "No pudimos enviar tu solicitud. Toca «Iniciar conversación» para escribirnos directo.",
+      "errorNetwork": "No hay conexión. Revisa tu internet o toca «Iniciar conversación»."
+    }
+  },
   "final": {
     "title": "Tu barbería, con control desde hoy.",
     "body": "Registra tu barbería, elige tu plan y en una tarde tienes agenda, WhatsApp y caja andando.",
