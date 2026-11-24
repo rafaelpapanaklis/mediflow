@@ -37,6 +37,7 @@ import {
   type BarberResolvedPlan,
 } from "@/lib/barber/plan-shared";
 import { BARBER_WA_PRICE_USD } from "@/lib/barber/whatsapp-core";
+import { desgloseConIva } from "@/lib/billing/iva-cobro";
 import { BARBER_BOT_USD_MXN_FALLBACK } from "@/lib/barber/bot-core";
 import { BARBER_LOYALTY_GOAL } from "@/lib/barber/portal-core";
 import { BARBER_WEB_OFRECIDAS } from "@/lib/barber/landing";
@@ -480,6 +481,8 @@ export interface BarberPlanCardVM {
   recommended: boolean;
   monthly: number;
   monthlyLabel: string;
+  /** Mensualidad con el IVA 16 % ya sumado (los precios de la tabla son SIN IVA). */
+  monthlyWithTaxLabel: string;
   /** Solo si la tabla trae priceYearly > 0. */
   yearly: number | null;
   yearlyLabel: string | null;
@@ -529,6 +532,7 @@ export function buildBarberPlanCards(plans: BarberResolvedPlan[]): BarberPlanCar
       recommended: p.id === recommendedId,
       monthly: p.priceMonthly,
       monthlyLabel: formatBarberPrice(p.priceMonthly),
+      monthlyWithTaxLabel: formatBarberPrice(desgloseConIva(Math.round(p.priceMonthly * 100)).totalCents / 100),
       yearly,
       yearlyLabel: yearly === null ? null : formatBarberPrice(yearly),
       yearlyPerMonthLabel: yearly === null ? null : formatBarberPrice(Math.round(yearly / 12)),

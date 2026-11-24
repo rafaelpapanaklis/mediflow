@@ -5,6 +5,8 @@ import { Loader2 } from "lucide-react";
 import type { TFunction } from "@/i18n/t";
 import { barberPlanRank, isBarberUnlimited } from "@/lib/barber/plan-shared";
 import {
+  BARBER_IVA_PCT_UI,
+  barberDesgloseConIva,
   formatBarberCents,
   yearlyToMonthlyCents,
   type BarberBillingIntervalUI,
@@ -18,6 +20,9 @@ import {
  *  · Sin suscripción viva → "Contratar" (mensual o anual, si el plan lo tiene).
  *  · Con suscripción viva → "Cambiar a este plan" en el ciclo de la suscripción
  *    (el cambio conserva el ciclo; el selector se bloquea en ese ciclo).
+ *  · Precios de la tabla SIN IVA: se pintan «+ IVA» y debajo el total con el
+ *    IVA 16 % desglosado (ws6-t2); el primer mes solo si de verdad aplica
+ *    (`firstContract`: la primera contratación mensual, como el servidor).
  *  · Suspendida después de pagar (`minPlan`) → los planes MENORES al que
  *    tenía salen deshabilitados con el porqué: reactivar = pagar ese plan o
  *    uno mayor (decisión #10 de Rafael; el servidor también lo exige).
@@ -30,6 +35,7 @@ export function PlanCards({
   canManage,
   configured,
   hasLiveSubscription,
+  firstContract = true,
   subscribed,
   lockedInterval,
   busyPlan,
@@ -44,6 +50,8 @@ export function PlanCards({
   canManage: boolean;
   configured: boolean;
   hasLiveSubscription: boolean;
+  /** ¿Primera contratación? (sin suscripción previa). Solo ahí aplica el precio del primer mes. */
+  firstContract?: boolean;
   /**
    * ¿La barbería tiene un plan contratado? (estado de la BD, no de Stripe —
    * ver la derivación en billing-screen.tsx). Gobierna SOLO la insignia y el
@@ -122,7 +130,14 @@ export function PlanCards({
           const cents = yearly ? plan.priceYearlyCents : plan.priceMonthlyCents;
           const hasPrice = cents !== null;
           const showPromo =
-            !yearly && !hasLiveSubscription && plan.firstMonthCents !== null && plan.firstMonthCents < plan.priceMonthlyCents;
+            !yearly &&
+            !hasLiveSubscription &&
+            firstContract &&
+            plan.firstMonthCents !== null &&
+            plan.firstMonthCents < plan.priceMonthlyCents;
+          // En «Tu plan» no: una suscripción de antes del IVA sigue renovando sin él
+          // (solo entra al cambiar de plan), y el total con IVA parecería un aumento.
+          const desglose = hasPrice && !isCurrent ? barberDesgloseConIva(cents as number) : null;
           const busy = busyPlan === plan.id;
           const belowMin = minPlan !== null && barberPlanRank(plan.id) < barberPlanRank(minPlan.id);
           const disabled =
@@ -152,6 +167,15 @@ export function PlanCards({
                     : t("barber.suscripcion.plans.noYearly")}
                 </span>
               </div>
+              {desglose && (
+                <div className="dcbb-plan__sub">
+                  {t("barber.suscripcion.plans.totalWithTax", {
+                    total: formatBarberCents(desglose.totalCents, "MXN", locale),
+                    iva: formatBarberCents(desglose.ivaCents, "MXN", locale),
+                    pct: BARBER_IVA_PCT_UI,
+                  })}
+                </div>
+              )}
               {yearly && hasPrice && (
                 <div className="dcbb-plan__sub">
                   {t("barber.suscripcion.plans.yearlyEquivalent", {

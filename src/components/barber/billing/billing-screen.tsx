@@ -11,6 +11,8 @@ import { PlanCards } from "./plan-cards";
 import { SubscriptionPanel } from "./subscription-panel";
 import { InvoicesTable } from "./invoices-table";
 import {
+  BARBER_IVA_PCT_UI,
+  barberDesgloseConIva,
   billingStatusKey,
   formatBarberCents,
   formatBarberDate,
@@ -94,6 +96,7 @@ export function BillingScreen({
   chosenPlanId = null,
   support,
   reactivacion = null,
+  firstContract = true,
 }: {
   locale: string;
   dict: Dictionary;
@@ -107,6 +110,8 @@ export function BillingScreen({
   support: BarberBillingSupport;
   /** Suspendida después de pagar (decisión #10). null = elige cualquier plan. */
   reactivacion?: BarberReactivacionUI | null;
+  /** ¿Primera contratación? Solo ahí el servidor aplica el precio del primer mes. */
+  firstContract?: boolean;
 }) {
   const t = useMemo(() => makeBarberT(dict), [dict]);
   const router = useRouter();
@@ -120,6 +125,8 @@ export function BillingScreen({
   const [preview, setPreview] = useState<BarberChangePreviewDTO | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [cancelOpen, setCancelOpen] = useState(false);
+  // Antes de ir a Stripe: el cobro con el IVA desglosado (ws6-t2).
+  const [contractTarget, setContractTarget] = useState<{ plan: BarberPlanCardDTO; interval: BarberBillingIntervalUI } | null>(null);
   const stoppedRef = useRef(false);
 
   // Las dos salidas de TODO error de cobro (G4): antes el mensaje decía
@@ -235,25 +242,37 @@ export function BillingScreen({
   }, [supportActions, t]);
 
   // ── Acciones ─────────────────────────────────────────────────────────
+  /** Contratar / reactivar: primero el resumen con IVA; el pago, desde el modal. */
   const contract = useCallback(
-    async (planId: BarberPlanCardDTO["id"], interval: BarberBillingIntervalUI) => {
-      setBusy(`plan:${planId}`);
+    (planId: BarberPlanCardDTO["id"], interval: BarberBillingIntervalUI) => {
+      const plan = plans.find((p) => p.id === planId);
+      if (!plan) return;
       setNotice(null);
-      try {
-        const { ok, data } = await postJson("/api/barber/billing/checkout", { plan: planId, interval });
-        if (ok && data?.url) {
-          window.location.href = data.url;
-          return;
-        }
-        failWith(data);
-      } catch {
-        failGeneric();
-      } finally {
-        setBusy(null);
-      }
+      setContractTarget({ plan, interval });
     },
-    [failGeneric, failWith],
+    [plans],
   );
+
+  const goToCheckout = useCallback(async () => {
+    if (!contractTarget) return;
+    const { plan, interval } = contractTarget;
+    setBusy(`plan:${plan.id}`);
+    setNotice(null);
+    try {
+      const { ok, data } = await postJson("/api/barber/billing/checkout", { plan: plan.id, interval });
+      if (ok && data?.url) {
+        window.location.href = data.url;
+        return;
+      }
+      setContractTarget(null);
+      failWith(data);
+    } catch {
+      setContractTarget(null);
+      failGeneric();
+    } finally {
+      setBusy(null);
+    }
+  }, [contractTarget, failGeneric, failWith]);
 
   const openChange = useCallback(
     async (plan: BarberPlanCardDTO) => {
@@ -464,6 +483,7 @@ export function BillingScreen({
             ? t("barber.suscripcion.chosen.bodyChange", { current: gate.planName })
             : t("barber.suscripcion.chosen.bodyContract", {
                 amount: formatBarberCents(chosen.priceMonthlyCents, "MXN", locale),
+                total: formatBarberCents(barberDesgloseConIva(chosen.priceMonthlyCents).totalCents, "MXN", locale),
               })
         }
       >
@@ -505,6 +525,24 @@ export function BillingScreen({
   const changeTitleId = "dcbb-change-title";
   const cancelTitleId = "dcbb-cancel-title";
   const previewChargeNow = preview && preview.direction === "upgrade";
+  const contractTitleId = "dcbb-contract-title";
+
+  // Resumen del cobro de la contratación: lo mismo que el servidor manda a Stripe
+  // (precio de la tabla; primer mes solo en la primera contratación mensual) + IVA 16 %.
+  const contractSummary = (() => {
+    if (!contractTarget) return null;
+    const { plan, interval } = contractTarget;
+    const regularCents = interval === "year" ? plan.priceYearlyCents : plan.priceMonthlyCents;
+    if (regularCents === null) return null;
+    const promo =
+      interval === "month" &&
+      firstContract &&
+      plan.firstMonthCents !== null &&
+      plan.firstMonthCents < plan.priceMonthlyCents;
+    const hoy = barberDesgloseConIva(promo ? (plan.firstMonthCents as number) : regularCents);
+    const renueva = barberDesgloseConIva(regularCents);
+    return { plan, interval, promo, hoy, renueva };
+  })();
 
   return (
     <div className="dcbb-root">
@@ -554,6 +592,7 @@ export function BillingScreen({
         canManage={canManage}
         configured={summary.configured}
         hasLiveSubscription={hasLive}
+        firstContract={firstContract}
         subscribed={subscribed}
         lockedInterval={lockedInterval}
         busyPlan={busy?.startsWith("plan:") ? busy.slice(5) : null}
@@ -604,6 +643,14 @@ export function BillingScreen({
                         </li>
                       ))}
                     </ul>
+                    {preview.taxNowCents !== null && preview.taxNowCents > 0 && (
+                      <ul className="dcbb-modal__lines">
+                        <li className="dcbb-modal__line">
+                          <span>{t("barber.suscripcion.change.taxLine", { pct: preview.ivaPct })}</span>
+                          <span>{formatBarberCents(preview.taxNowCents, preview.currency, locale)}</span>
+                        </li>
+                      </ul>
+                    )}
                     <div className="dcbb-modal__total">
                       <span>{t("barber.suscripcion.change.upgradeNow")}</span>
                       <span>{formatBarberCents(preview.amountDueNowCents, preview.currency, locale)}</span>
@@ -615,9 +662,11 @@ export function BillingScreen({
                     ? t("barber.suscripcion.change.nextCharge", {
                         date: formatBarberDate(preview.nextBillingDate, locale),
                         amount: formatBarberCents(preview.nextAmountCents, preview.currency, locale),
+                        total: formatBarberCents(preview.nextTotalCents, preview.currency, locale),
                       })
                     : t("barber.suscripcion.change.nextChargeNoDate", {
                         amount: formatBarberCents(preview.nextAmountCents, preview.currency, locale),
+                        total: formatBarberCents(preview.nextTotalCents, preview.currency, locale),
                       })}
                 </p>
                 {preview.limitWarnings.length > 0 && (
@@ -657,6 +706,77 @@ export function BillingScreen({
                       amount: formatBarberCents(preview.amountDueNowCents, preview.currency, locale),
                     })
                   : t("barber.suscripcion.change.confirm")}
+              </button>
+            </div>
+          </>
+        )}
+      </BillingModal>
+
+      {/* Contratar / reactivar: el cobro con IVA desglosado ANTES de ir a Stripe */}
+      <BillingModal
+        open={contractSummary !== null}
+        titleId={contractTitleId}
+        onClose={() => !busy?.startsWith("plan:") && setContractTarget(null)}
+      >
+        {contractSummary && (
+          <>
+            <h2 id={contractTitleId} className="dcbb-modal__title">
+              {t("barber.suscripcion.contractModal.title", { plan: contractSummary.plan.name })}
+            </h2>
+            <p className="dcbb-modal__body">{t("barber.suscripcion.contractModal.body")}</p>
+            <ul className="dcbb-modal__lines">
+              <li className="dcbb-modal__line">
+                <span>
+                  {t(
+                    contractSummary.promo
+                      ? "barber.suscripcion.contractModal.lineFirstMonth"
+                      : contractSummary.interval === "year"
+                        ? "barber.suscripcion.contractModal.lineYear"
+                        : "barber.suscripcion.contractModal.lineMonth",
+                    { plan: contractSummary.plan.name },
+                  )}
+                </span>
+                <span>{formatBarberCents(contractSummary.hoy.subtotalCents, "MXN", locale)}</span>
+              </li>
+              <li className="dcbb-modal__line">
+                <span>{t("barber.suscripcion.contractModal.tax", { pct: BARBER_IVA_PCT_UI })}</span>
+                <span>{formatBarberCents(contractSummary.hoy.ivaCents, "MXN", locale)}</span>
+              </li>
+            </ul>
+            <div className="dcbb-modal__total">
+              <span>{t("barber.suscripcion.contractModal.total")}</span>
+              <span>{formatBarberCents(contractSummary.hoy.totalCents, "MXN", locale)}</span>
+            </div>
+            <p className="dcbb-modal__body">
+              {t(
+                contractSummary.interval === "year"
+                  ? "barber.suscripcion.contractModal.renewYear"
+                  : "barber.suscripcion.contractModal.renewMonth",
+                {
+                  amount: formatBarberCents(contractSummary.renueva.subtotalCents, "MXN", locale),
+                  total: formatBarberCents(contractSummary.renueva.totalCents, "MXN", locale),
+                },
+              )}
+            </p>
+            <div className="dcbb-modal__actions">
+              <button
+                type="button"
+                className="dcbb-btn"
+                onClick={() => setContractTarget(null)}
+                disabled={busy?.startsWith("plan:") ?? false}
+              >
+                {t("barber.suscripcion.contractModal.back")}
+              </button>
+              <button
+                type="button"
+                className="dcbb-btn barber-btn-primary"
+                onClick={goToCheckout}
+                disabled={busy !== null}
+              >
+                {busy?.startsWith("plan:") ? <Loader2 size={15} className="dcbb-spin" aria-hidden /> : null}
+                {t("barber.suscripcion.contractModal.confirm", {
+                  total: formatBarberCents(contractSummary.hoy.totalCents, "MXN", locale),
+                })}
               </button>
             </div>
           </>

@@ -54,7 +54,7 @@
   },
   "chosen": {
     "title": "You picked the {plan} plan",
-    "bodyContract": "{amount} per month. Pay by card and your panel opens as soon as the payment is confirmed.",
+    "bodyContract": "{amount} + VAT per month ({total} with VAT). Pay by card and your panel opens as soon as the payment is confirmed.",
     "bodyChange": "You are on the {current} plan today. We show you how your charge changes before you confirm.",
     "contract": "Get {plan}",
     "change": "Switch to {plan}"
@@ -63,10 +63,10 @@
     "title": "Plans",
     "monthly": "Monthly",
     "yearly": "Yearly",
-    "perMonth": "/ month",
-    "perYear": "/ year",
-    "yearlyEquivalent": "≈ {amount} per month",
-    "firstMonth": "First month {amount}",
+    "perMonth": "/ month + VAT",
+    "perYear": "/ year + VAT",
+    "yearlyEquivalent": "≈ {amount} per month + VAT",
+    "firstMonth": "First month {amount} + VAT",
     "current": "Current plan",
     "yourPlan": "Your plan",
     "contract": "Subscribe",
@@ -77,7 +77,8 @@
     "messages": "{count} WhatsApp messages per month",
     "messagesUnlimited": "Unlimited WhatsApp messages",
     "noYearly": "No yearly price",
-    "working": "One moment…"
+    "working": "One moment…",
+    "totalWithTax": "Total with VAT: {total} ({pct}% VAT: {iva})"
   },
   "limits": {
     "barbers": {
@@ -115,19 +116,19 @@
   "gate": {
     "inactive": "Your subscription is not active. Activate or pay your plan under Subscription to continue.",
     "featureLocked": "{feature} is not included in your {plan} plan.",
-    "featureLockedUpgrade": "{feature} is not included in your {plan} plan. Switch to the {required} plan ({price}/month) to use it.",
+    "featureLockedUpgrade": "{feature} is not included in your {plan} plan. Switch to the {required} plan ({price}/month + VAT) to use it.",
     "limitReached": "Your {plan} plan allows {limit}.",
-    "upgradeTo": "To add more {noun}, switch to the {plan} plan ({limit}, {price}/month).",
+    "upgradeTo": "To add more {noun}, switch to the {plan} plan ({limit}, {price}/month + VAT).",
     "noPlanAllows": "No plan allows more {noun}; contact support."
   },
   "change": {
     "title": "Switch to the {plan} plan",
     "loading": "Calculating the charge…",
     "upgradeNow": "Charged to your card today",
-    "upgradeExplain": "Only the difference for the days left in your period. Your renewal date does not move; on that date the full period of the new plan is charged.",
+    "upgradeExplain": "Only the difference for the days left in your period. Your renewal date does not move; on that date the full period of the new plan is charged. The new plan includes VAT (16%): on today's charge and on every renewal.",
     "downgradeExplain": "Nothing is charged today. The credit for unused time is applied to your next invoice and from your renewal you pay the new plan's price.",
-    "nextCharge": "On your renewal ({date}): {amount}",
-    "nextChargeNoDate": "On your next renewal: {amount}",
+    "nextCharge": "On your renewal ({date}): {amount} + VAT = {total}",
+    "nextChargeNoDate": "On your next renewal: {amount} + VAT = {total}",
     "unavailable": "We could not calculate the exact amount. Stripe will charge only the proportional difference for the current period.",
     "creditLine": "Credit for unused time on your current plan",
     "chargeLine": "{plan} plan for the remaining days",
@@ -135,7 +136,8 @@
     "limitDetail": "{used} of {max} {noun}",
     "confirm": "Confirm change",
     "confirmCharge": "Confirm and pay {amount}",
-    "back": "Back"
+    "back": "Back",
+    "taxLine": "VAT {pct}%"
   },
   "cancelModal": {
     "title": "Cancel your subscription?",
@@ -189,5 +191,18 @@
     "pay": "Pay for my {plan} plan",
     "lowerBlocked": "To reactivate your barbershop, choose {plan} or a higher plan.",
     "blocked": "Your barbershop is suspended: to reactivate it, pay for your {plan} plan or a higher one. You can't switch to a lower plan to reactivate."
+  },
+  "contractModal": {
+    "title": "Subscribe to the {plan} plan",
+    "body": "This is what you will pay. We'll take you to Stripe to pay by card.",
+    "lineMonth": "{plan} plan · monthly",
+    "lineYear": "{plan} plan · yearly",
+    "lineFirstMonth": "{plan} plan · first month",
+    "tax": "VAT {pct}%",
+    "total": "Total due today",
+    "renewMonth": "Then it renews every month for {amount} + VAT = {total}.",
+    "renewYear": "Then it renews every year for {amount} + VAT = {total}.",
+    "confirm": "Go to payment ({total})",
+    "back": "Back"
   }
 }

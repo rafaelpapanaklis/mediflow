@@ -53,6 +53,7 @@ import {
   textoSedesTotales,
 } from "@/components/admin/barberias/shared";
 import { BotonVerComoBarberia } from "@/components/admin/barberias/boton-ver-como-barberia";
+import { PreciosStripeCard } from "@/components/admin/barberias/precios-stripe-card";
 import { MINUTOS_EN_LINEA, contarEnLinea } from "@/lib/barber/uso/en-linea-core";
 import "@/components/admin/barberias/barberias.css";
 
@@ -353,6 +354,9 @@ export function AdminBarberiasClient() {
           </CardNew>
         </div>
       )}
+
+      {/* Precios de los 3 planes en Stripe, sin esperar a la primera compra (ws6-t2). */}
+      <PreciosStripeCard />
 
       {/* ── Controles ────────────────────────────────────────────────── */}
       <div className="dcba-controls">
