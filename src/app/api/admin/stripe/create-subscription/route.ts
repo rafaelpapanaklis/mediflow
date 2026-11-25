@@ -5,6 +5,7 @@ import { getStripeSafe, getPriceIdForPlan, stripeUnavailableResponse } from "@/l
 import { logAdminClinicMutation } from "@/lib/admin-audit";
 import { ivaParaPagoDeClinica } from "@/lib/billing/iva-cobro";
 import { exencionIvaDeClinica } from "@/lib/billing/iva-clinica";
+import { metadataMedicionEnlaceAdmin } from "@/lib/analytics/meta-capi.server";
 
 
 export async function POST(req: NextRequest) {
@@ -61,7 +62,9 @@ export async function POST(req: NextRequest) {
     line_items: [{ price: priceId, quantity: 1, ...iva.linea }],
     success_url: `${process.env.NEXT_PUBLIC_APP_URL ?? "https://www.dalecontrol.com"}/dashboard/billing/success?session_id={CHECKOUT_SESSION_ID}`,
     cancel_url:  `${process.env.NEXT_PUBLIC_APP_URL ?? "https://www.dalecontrol.com"}/dashboard/billing/cancel`,
-    metadata: { clinicId: clinic.id, plan },
+    // MEDICIÓN, no cobro: kind + firstContract como el checkout propio (primera contratación calculada AHORA, antes
+    // de que el pago escriba el periodo), para que el webhook mande el Purchase a Meta.
+    metadata: { clinicId: clinic.id, plan, ...metadataMedicionEnlaceAdmin(clinic) },
   });
 
   await logAdminClinicMutation({

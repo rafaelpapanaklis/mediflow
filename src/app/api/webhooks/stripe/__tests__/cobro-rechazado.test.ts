@@ -61,6 +61,8 @@ let bitacoraAdmin: any[];
 let correosRenovacion: any[];
 let correosSuspendida: any[];
 let pagosDeSubscripcion: any[];
+/** Avisos a Meta que el código habría mandado (la API de Conversiones está sustituida: nada sale a la red). */
+const avisosMeta = { sesiones: [] as any[], preparadas: [] as string[], manuales: [] as Array<{ previa: any; pago: any }> };
 /** nº13: sesiones reclamadas en `stripe_activaciones_plataforma`; null = el SQL no está pegado. */
 let activacionesReclamadas: Set<string> | null;
 let updateDeClinicaFalla = false;
@@ -359,7 +361,18 @@ before(async () => {
     getCFDIProvider: () => ({ generateInvoice: async () => { throw new Error("no debería timbrar"); } }),
   });
   dobles.set(path.join(RAIZ, "src/lib/admin-audit.ts"), { logAdminClinicMutation: async (a: any) => { bitacoraAdmin.push(a); } });
-  dobles.set(path.join(RAIZ, "src/lib/analytics/meta-capi.server.ts"), { enviarCompraMetaDeSesion: async () => {} });
+  dobles.set(path.join(RAIZ, "src/lib/analytics/meta-capi.server.ts"), {
+    // Nada sale a Meta: cada aviso se anota en `avisosMeta` para comprobar CUÁNDO y CUÁNTAS veces se pediría.
+    enviarCompraMetaDeSesion: async (sesion: any) => { avisosMeta.sesiones.push(sesion); },
+    // /api/admin/billing (verify_payment) también las importa. La preparación lee la clínica en el MOMENTO de la
+    // llamada (como la real): si se llamara después de escribir el periodo, «primera contratación» saldría falsa.
+    prepararCompraMetaManual: async (clinicId: string) => {
+      const c = clinicas.get(clinicId);
+      avisosMeta.preparadas.push(clinicId);
+      return c ? { clinicId, primeraContratacion: !c.stripeSubscriptionId && !c.subscriptionId && !c.nextBillingDate } : null;
+    },
+    enviarCompraMetaManual: async (previa: any, pago: any) => { avisosMeta.manuales.push({ previa, pago }); return "enviado"; },
+  });
   dobles.set(path.join(RAIZ, "src/lib/analytics/tiktok-capi.server.ts"), { enviarCompraTiktokDeSesion: async () => {} });
   ({ NextRequest: NextRequestCtor } = await import("next/server"));
   fijarInicioDelMarcadoParaPruebas(new Date(0)); // las pruebas usan la hora real; el corte de producción se prueba aparte
@@ -401,6 +414,7 @@ function reiniciar(sobre: Record<string, unknown> = {}) {
   correos = [];
   correosSuspendida = [];
   pagosDeSubscripcion = [];
+  avisosMeta.sesiones = []; avisosMeta.preparadas = []; avisosMeta.manuales = [];
   bitacora = [];
   sedesSincronizadas = [];
   facturasRegistradas = [];
@@ -2979,4 +2993,71 @@ test("nº13 si la escritura de la clínica falla, el candado se deshace: el rein
   updateDeClinicaFalla = false;
   assert.equal(await entregar(ev), 200);
   assert.equal(clinica().subscriptionStatus, "active");
+});
+
+/* ── Medición de Meta: enlaces de /admin y pago manual confirmado (ws1-t4, 25-nov) ─────────────────────────────────────
+ * MEDIR no cambia el cobro: el aviso se AGREGA; el monto, el periodo y el estado de la clínica quedan como estaban.
+ */
+
+test("Meta · sesión de un ENLACE de /admin (adminLink): se avisa la compra, pero NO se activa la clínica desde checkout.session.completed", async () => {
+  reiniciar({ subscriptionStatus: "pending_payment", stripeSubscriptionId: null, subscriptionId: null, trialEndsAt: new Date(Date.now() - DIA), nextBillingDate: null });
+  const antes = { ...clinica() };
+  const ev = evento("checkout.session.completed", {
+    id: "cs_test_enlace_admin", mode: "subscription", payment_status: "paid", subscription: "sub_nueva",
+    metadata: { clinicId: CLINIC, plan: "PRO", kind: "platform-subscription", firstContract: "1", adminLink: "1" },
+  });
+  assert.equal(await entregar(ev), 200);
+  assert.equal(escrituras.length, 0, "ninguna escritura a la clínica desde esta sesión: la activación sigue siendo la de customer.subscription.*");
+  assert.equal(clinica().subscriptionStatus, antes.subscriptionStatus);
+  assert.equal(clinica().trialEndsAt.getTime(), antes.trialEndsAt.getTime());
+  assert.equal(clinica().nextBillingDate, null);
+  assert.equal(avisosMeta.sesiones.length, 1, "UN aviso a Meta");
+  assert.equal(avisosMeta.sesiones[0].id, "cs_test_enlace_admin");
+});
+
+test("Meta · el checkout PROPIO (sin adminLink) sigue activando como siempre Y avisa", async () => {
+  reiniciar({ subscriptionStatus: "pending_payment", stripeSubscriptionId: null, subscriptionId: null, trialEndsAt: new Date(Date.now() - DIA), nextBillingDate: null });
+  await entregar(evento("checkout.session.completed", {
+    id: "cs_test_propio", mode: "subscription", payment_status: "paid", subscription: "sub_nueva",
+    metadata: { clinicId: CLINIC, plan: "PRO", kind: "platform-subscription", firstContract: "1", billing: "monthly" },
+  }));
+  assert.equal(clinica().subscriptionStatus, "active");
+  assert.equal(avisosMeta.sesiones.length, 1);
+});
+
+test("Meta · «verificar pago» manual de la PRIMERA contratación: se lee ANTES de escribir el periodo y se avisa UNA vez (id de la fila, monto sin IVA)", async () => {
+  reiniciar({ subscriptionStatus: "pending_payment", stripeSubscriptionId: null, subscriptionId: null, trialEndsAt: new Date(Date.now() - DIA), nextBillingDate: null });
+  pagosDeSubscripcion = [{ id: "inv_primera", clinicId: CLINIC, status: "pending", method: "transfer", amount: 689, currency: "MXN", periodStart: new Date(), periodEnd: mesesDesde(Date.now(), 1) }];
+  const r = await llamarAdmin({ action: "verify_payment", invoiceId: "inv_primera" });
+  assert.equal(r.status, 200);
+  assert.ok(clinica().nextBillingDate, "la verificación sí escribió el periodo");
+  assert.deepEqual(avisosMeta.preparadas, [CLINIC]);
+  assert.equal(avisosMeta.manuales.length, 1, "uno y solo uno");
+  assert.equal(avisosMeta.manuales[0].previa.primeraContratacion, true, "se leyó antes del periodo: si fuera después saldría false");
+  assert.deepEqual(avisosMeta.manuales[0].pago, { id: "inv_primera", montoSinIva: 689 });
+  // Un segundo clic: 409 y NINGÚN otro aviso.
+  assert.equal((await llamarAdmin({ action: "verify_payment", invoiceId: "inv_primera" })).status, 409);
+  assert.equal(avisosMeta.manuales.length, 1);
+});
+
+test("Meta · «verificar pago» de una RENOVACIÓN: la clínica ya tenía periodo → previa.primeraContratacion = false (enviarCompraMetaManual no manda)", async () => {
+  reiniciar();
+  pagosDeSubscripcion = [{ id: "inv_renov", clinicId: CLINIC, status: "pending", method: "transfer", amount: 689, currency: "MXN", periodStart: new Date(), periodEnd: mesesDesde(Date.now(), 1) }];
+  assert.equal((await llamarAdmin({ action: "verify_payment", invoiceId: "inv_renov" })).status, 200);
+  assert.equal(avisosMeta.manuales.length, 1);
+  assert.equal(avisosMeta.manuales[0].previa.primeraContratacion, false);
+});
+
+test("Meta · lo que NO es una compra no se avisa: pago hecho en Stripe, excedente de CFDI y activación sin cobro (cortesía)", async () => {
+  reiniciar({ subscriptionStatus: "pending_payment", stripeSubscriptionId: null, subscriptionId: null, trialEndsAt: new Date(Date.now() - DIA), nextBillingDate: null });
+  pagosDeSubscripcion = [
+    { id: "inv_stripe", clinicId: CLINIC, status: "pending", method: "stripe", amount: 689, currency: "MXN", periodStart: new Date(), periodEnd: mesesDesde(Date.now(), 1) },
+    { id: "inv_cfdi2", clinicId: CLINIC, status: "pending", method: "cfdi_overage", amount: 45, currency: "MXN", periodStart: new Date(), periodEnd: new Date() },
+  ];
+  await llamarAdmin({ action: "verify_payment", invoiceId: "inv_stripe" });
+  await llamarAdmin({ action: "verify_payment", invoiceId: "inv_cfdi2" });
+  assert.deepEqual(avisosMeta.preparadas, [], "ni siquiera se consulta la clínica");
+  reiniciar({ subscriptionStatus: "pending_payment", stripeSubscriptionId: null, subscriptionId: null, trialEndsAt: new Date(Date.now() - DIA), nextBillingDate: null });
+  assert.equal((await llamarAdmin({ action: "activate_clinic", clinicId: CLINIC, plan: "PRO", months: 1 })).status, 200);
+  assert.equal(avisosMeta.preparadas.length + avisosMeta.manuales.length, 0, "«Activar» es cortesía: no es compra");
 });
