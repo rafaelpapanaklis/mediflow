@@ -6,6 +6,9 @@ import {
   dayPeriod,
   decodeId,
   detectIntent,
+  mencionaNoCita,
+  plain,
+  NO_CITA_PATRONES,
   flowContextBlock,
   parseFlowContext,
   encodeId,
@@ -88,40 +91,125 @@ describe("intención", () => {
   for (const [texto, esperado] of casos) {
     it(`«${texto}» → ${esperado}`, () => assert.equal(detectIntent(texto), esperado));
   }
-  // «lugar / espacio / cupo» (ws6-t1, revisión r2): lista NEGATIVA en toda la frase; ante la duda, es cita.
+  // «lugar / espacio / cupo» (ws6-t1, revisiones r2 y r3): lista NEGATIVA en toda la frase, rescatada por
+  // CUALQUIER señal de cita (día, hora, número, servicio). Ante la duda, es cita. Baterías del revisor
+  // (intent2.ts, intent3.ts) completas + las del autor.
   const LUGAR_ES_CITA = [
-  // encargo r2
-  "¿tienes lugar para que me atiendan?", "tienes espacio para atenderme?", "hay lugar para arreglarme el pelo?",
-  "¿tienes lugar para un niño?", "¿tienes espacio para atender a mi hijo?", "¿tienes lugar para él?",
-  "¿tienes espacio para pelarme?", "tendrás lugar para recibirme?", "¿tienes espacio para niños?",
-  // cita de la ronda anterior
-  "Hola buenas tardes tienes citas para hoy?", "¿Tienes lugar mañana?", "tendrás espacio el sábado?",
-  "¿tienes lugar hoy?", "tienes espacio mañana a las 5?", "¿tienes citas para hoy?", "¿tienes lugar para mañana?",
-  "¿tienen espacio para un corte?", "¿hay lugar para mí el sábado?", "¿tienes espacio para dos?",
-  // batería del revisor (cita)
-  "¿hay lugar para mi papá?", "tienes espacio para mi esposo", "hay cupo para la tarde?", "¿hay lugar para 2?",
-  "tienes lugar para un fade", "tienes lugar para un corte de niño", "hay espacio para un arreglo de barba",
-  "¿tienes espacio para hacerme un corte?", "¿hay lugar para mi hermano y para mí?", "hay lugar para un servicio completo?",
-  "¿tienes espacio para un corte y barba hoy?", "¿tienes lugar para más tarde?", "¿tienes lugar para en la tarde?",
-  "tienes espacio para un corte en la mañana", "¿hay lugar para la próxima semana?", "¿tienes lugar para mi?",
-  "tienes lugar para ahorita?", "Buenas tardes, ¿tienes espacio para mí?", "¿tienen lugar para que me atiendan?",
-  "¿tiene espacio para atenderme?", "hay lugar para un niño?", "¿tienes espacio para niños el sábado?",
+    "¿tienes lugar para que me atiendan?",
+    "tienes espacio para atenderme?",
+    "hay lugar para arreglarme el pelo?",
+    "¿tienes lugar para un niño?",
+    "¿tienes espacio para atender a mi hijo?",
+    "¿tienes lugar para él?",
+    "¿tienes espacio para pelarme?",
+    "tendrás lugar para recibirme?",
+    "Hola buenas tardes tienes citas para hoy?",
+    "¿Tienes lugar mañana?",
+    "tendrás espacio el sábado?",
+    "¿tienes lugar hoy?",
+    "tienes espacio mañana a las 5?",
+    "¿tienes citas para hoy?",
+    "¿tienes lugar para mañana?",
+    "¿tienen espacio para un corte?",
+    "¿hay lugar para mí el sábado?",
+    "¿tienes espacio para dos?",
+    "¿hay lugar para mi papá?",
+    "tienes espacio para mi esposo",
+    "hay cupo para la tarde?",
+    "¿hay lugar para 2?",
+    "tienes lugar para un fade",
+    "tienes lugar para un corte de niño",
+    "hay espacio para un arreglo de barba",
+    "¿tienes espacio para hacerme un corte?",
+    "¿hay lugar para mi hermano y para mí?",
+    "hay lugar para un servicio completo?",
+    "¿tienes espacio para un corte y barba hoy?",
+    "¿tienes lugar para más tarde?",
+    "¿tienes lugar para en la tarde?",
+    "tienes espacio para un corte en la mañana",
+    "¿hay lugar para la próxima semana?",
+    "¿tienes lugar para mi?",
+    "tienes lugar para ahorita?",
+    "Buenas tardes, ¿tienes espacio para mí?",
+    "¿tienen lugar para que me atiendan?",
+    "¿tiene espacio para atenderme?",
+    "hay lugar para un niño?",
+    "¿tienes lugar hoy saliendo del trabajo?",
+    "¿tienes espacio en la tarde al salir del trabajo?",
+    "hay lugar despues del trabajo?",
+    "¿hay lugar o tengo que esperar?",
+    "tienes espacio ahorita? no me importa esperar",
+    "¿hay lugar ahorita o hay que esperar mucho?",
+    "¿tienes lugar mañana? ¿aceptas tarjeta?",
+    "¿tienes espacio hoy a las 6? pago con tarjeta",
+    "tienes lugar a las 5? llego en moto",
+    "¿hay lugar hoy? voy en carro",
+    "¿tienes espacio para un corte saliendo del trabajo?",
+    "tienes lugar para dejarme listo para una boda?",
+    "¿hay lugar hoy? ¿tienen estacionamiento?",
+    "¿tienes espacio para hablar de mi corte? quiero agendar",
+    "hay turno para hoy? te espero",
+    "¿tienes lugar para mi hijo y para mí? te esperamos",
+    "tienes lugar para un corte y te dejo mi nombre",
+    "¿hay cupo para el sábado? llevo a mi perro, ¿se puede?",
+    "¿Tienes espacio el viernes? trabajo hasta las 6",
+    "¿Tendrás lugar mañana? salgo de trabajar a las 7",
   ];
   const LUGAR_NO_ES_CITA = [
-  // ronda anterior (sin las de «niños», que ahora son cita)
-  "tienes lugar donde estacionar?", "¿tienes lugar para cobrar con tarjeta?", "oye, tienes algún espacio para dejar mi bici?",
-  "¿Tienes un espacio para platicar de una colaboración?", "hay lugar para estacionarse?",
-  // m1-r2
-  "¿tienes lugar de estacionamiento?", "¿hay espacio en la barbería para dejar la bici?", "hay lugar cerca para estacionar?",
-  "¿hay lugar para estacionarse hoy?", "hay lugar para estacionar en la tarde?", "¿Tienen espacio para estacionar 2 autos?",
-  "tienes lugar donde cargar mi cel ahorita", "tienes espacio para mi bici?", "¿tienes lugar para mi perro?",
-  // batería del revisor (no cita)
-  "¿tienes lugar para dejar mi carro mientras me cortan?", "¿tienen espacio para una silla de ruedas?",
-  "¿hay lugar para esperar adentro?", "¿tienes espacio para platicar de una colaboración?",
-  "¿tienes lugar para trabajar? soy barbero", "¿tienes espacio para un barbero más? busco trabajo",
+    "tienes lugar donde estacionar?",
+    "¿tienes lugar para cobrar con tarjeta?",
+    "oye, tienes algún espacio para dejar mi bici?",
+    "¿Tienes un espacio para platicar de una colaboración?",
+    "hay lugar para estacionarse?",
+    "¿tienes lugar de estacionamiento?",
+    "¿hay espacio en la barbería para dejar la bici?",
+    "hay lugar cerca para estacionar?",
+    "tienes espacio para mi bici?",
+    "¿tienes lugar para mi perro?",
+    "¿tienes lugar para dejar mi carro mientras me cortan?",
+    "¿tienen espacio para una silla de ruedas?",
+    "¿hay lugar para esperar adentro?",
+    "¿tienes espacio para platicar de una colaboración?",
+    "¿tienes lugar para trabajar? soy barbero",
+    "¿tienes espacio para un barbero más? busco trabajo",
+    "¿hay espacio para meter la camioneta?",
+    "¿tienes lugar para parquearme?",
+    "¿tienes lugar para pagar con transferencia?",
+    "tienes espacio para mi patineta?",
+    "¿hay espacio para la carriola?",
+    "¿tienes lugar de trabajo para un barbero?",
+    "¿tienes espacio en tu local para rentar una silla?",
+    "¿hay cupo en el curso de barbería?",
+    "¿tienes lugar para vender mis productos?",
+    "¿hay espacio para dejar mi mochila?",
+  ];
+  // No son cita, pero el revisor acepta que caigan en el menú (error barato): «niños» casi siempre es «¿atienden
+  // niños?»; con día, hora o número la frase se rescata como cita; «en la calle» y «mi acompañante» no se
+  // distinguen por palabras de una cita.
+  const LUGAR_EN_EL_MENU = [
+    "¿hay espacio en la barbería para niños?",
+    "¿tienes espacio para niños el sábado?",
+    "¿tienes espacio para niños?",
+    "¿hay lugar para estacionarse hoy?",
+    "hay lugar para estacionar en la tarde?",
+    "¿Tienen espacio para estacionar 2 autos?",
+    "tienes lugar donde cargar mi cel ahorita",
+    "¿hay lugar para que se siente mi acompañante?",
+    "¿hay lugar en la calle?",
   ];
   for (const f of LUGAR_ES_CITA) it(`cita: «${f}» → book`, () => assert.equal(detectIntent(f), "book"));
   for (const f of LUGAR_NO_ES_CITA) it(`no es cita: «${f}» → IA (null)`, () => assert.equal(detectIntent(f), null));
+  for (const f of LUGAR_EN_EL_MENU) it(`aceptada en el menú: «${f}» → book`, () => assert.equal(detectIntent(f), "book"));
+  // Contrapeso (IDEA 1 de r3): CADA patrón de la lista negativa, solo, va a la IA; y metido en una frase de
+  // cita con día y hora, sigue siendo cita. Un patrón nuevo sin ejemplo no puede entrar (la lista los pide).
+  for (const { patron, ejemplo } of NO_CITA_PATRONES) {
+    it(`contrapeso «${patron}»: «${ejemplo}» → IA; con día y hora → cita`, () => {
+      assert.ok(mencionaNoCita(plain(ejemplo)), `el ejemplo dispara el patrón: ${ejemplo}`);
+      assert.equal(detectIntent(`¿${ejemplo}?`), null);
+      assert.equal(detectIntent(`¿hay lugar hoy a las 5? ${ejemplo}`), "book");
+      assert.equal(detectIntent(`¿${ejemplo}? quiero un corte el viernes`), "book");
+    });
+  }
   it("«hola quiero una cita» es cita, no solo saludo", () => {
     assert.equal(isPureGreeting("hola quiero una cita"), false);
     assert.equal(detectIntent("hola quiero una cita"), "book");

@@ -182,33 +182,84 @@ const RE_BOOK =
  * «¿tienes lugar de estacionamiento?», «hay espacio para dejar la bici?»,
  * «¿tienen lugar para cobrar con tarjeta?»: «lugar/espacio/cupo» que habla de
  * OTRA cosa no es pedir cita (va a la IA). Lista NEGATIVA, buscada en TODA la
- * frase, para «hay / tienes / tienen / tendrás» por igual (ws6-t1, revisión r2).
+ * frase, para «hay / tienes / tienen / tendrás» por igual (ws6-t1, revisión r2-r3).
  *
  * Ante la duda ES cita: mandar una pregunta de estacionamiento al menú de cita
  * cuesta poco; mandar una cita de verdad a la IA (o, con la IA apagada, a una
- * persona y con el bot en pausa) no. Por eso «¿tienes espacio para niños?» o
- * «¿tienes lugar para que me atiendan?» siguen siendo cita.
+ * persona y con el bot en pausa) no. Por eso:
+ *   · «¿tienes espacio para niños?» o «¿tienes lugar para que me atiendan?» son cita;
+ *   · CUALQUIER señal de cita (día, hora, número, servicio, «cita/agendar») la
+ *     rescata aunque mencione algo de la lista: «¿hay lugar hoy? voy en carro»;
+ *   · «esperar» y «trabajo» solo cuentan pegados a «lugar/espacio para|donde|de»
+ *     («lugar para esperar», «espacio de trabajo»), no en «¿o tengo que esperar?».
+ *
+ * Cada patrón lleva un ejemplo: la prueba de contrapeso (bot-motor-core.test)
+ * los recorre TODOS y exige que, con día y hora, la frase siga siendo cita.
  */
+export const NO_CITA_PATRONES: ReadonlyArray<{ patron: string; ejemplo: string }> = [
+  // estacionarse
+  { patron: "\\bestacion\\w*", ejemplo: "tienes lugar de estacionamiento" },
+  { patron: "\\baparcar\\w*", ejemplo: "hay lugar para aparcar" },
+  { patron: "\\bparque\\w*", ejemplo: "tienes lugar para parquearme" },
+  // dejar, guardar o cargar COSAS («dejarme listo para una boda» sí es cita)
+  { patron: "\\bdejar (mi|mis|el|la|los|las|un|una|tu|su)\\b", ejemplo: "hay espacio para dejar mi mochila" },
+  { patron: "\\bguardar\\w*", ejemplo: "tienes lugar para guardar mis cosas" },
+  { patron: "\\bcargar\\w*", ejemplo: "tienes lugar donde cargar mi cel" },
+  // cosas que no son una persona por atender
+  { patron: "\\bbicis?\\b", ejemplo: "tienes espacio para mi bici" },
+  { patron: "\\bbicicletas?\\b", ejemplo: "hay lugar para la bicicleta" },
+  { patron: "\\bcarros?\\b", ejemplo: "hay lugar para el carro" },
+  { patron: "\\bcoches?\\b", ejemplo: "hay espacio para el coche" },
+  { patron: "\\bautos?\\b", ejemplo: "tienen espacio para dos autos" },
+  { patron: "\\bmotos?\\b", ejemplo: "hay lugar para la moto" },
+  { patron: "\\bcamionetas?\\b", ejemplo: "hay espacio para meter la camioneta" },
+  { patron: "\\bperr(o|os|ito|itos)\\b", ejemplo: "tienes lugar para mi perro" },
+  { patron: "\\bmascotas?\\b", ejemplo: "hay espacio para mi mascota" },
+  { patron: "\\b(cel|celular)\\b", ejemplo: "hay lugar para cargar el celular" },
+  { patron: "\\bpatinetas?\\b", ejemplo: "tienes espacio para mi patineta" },
+  { patron: "\\bcarriolas?\\b", ejemplo: "hay espacio para la carriola" },
+  { patron: "\\bscooters?\\b", ejemplo: "hay lugar para el scooter" },
+  { patron: "\\bmochilas?\\b", ejemplo: "tienes lugar para la mochila" },
+  { patron: "\\bsillas? de ruedas\\b", ejemplo: "tienen espacio para una silla de ruedas" },
+  // pagos
+  { patron: "\\btarjetas?\\b", ejemplo: "tienes lugar para cobrar con tarjeta" },
+  { patron: "\\btransferencias?\\b", ejemplo: "hay lugar para pagar con transferencia" },
+  { patron: "\\befectivo\\b", ejemplo: "tienes espacio para efectivo" },
+  { patron: "\\bpagar\\w*", ejemplo: "tienes lugar para pagar" },
+  { patron: "\\bcobrar\\w*", ejemplo: "tienes espacio para cobrar" },
+  // otra conversación: platicar, colaborar, rentar, cursos, vender, trabajo
+  { patron: "\\bplaticar\\b", ejemplo: "tienes espacio para platicar de una colaboracion" },
+  { patron: "\\bhablar\\b", ejemplo: "tienes un espacio para hablar de negocios" },
+  { patron: "\\bcolabora(r|cion\\w*)\\b", ejemplo: "hay espacio para una colaboracion" },
+  { patron: "\\brentar\\w*|\\brentas?\\b", ejemplo: "tienes espacio en tu local para rentar una silla" },
+  { patron: "\\bcursos?\\b|\\bclases?\\b", ejemplo: "hay cupo en el curso de barberia" },
+  { patron: "\\bvender\\w*", ejemplo: "tienes lugar para vender mis productos" },
+  { patron: "\\b(empleo|vacantes?|busco trabajo|busco chamba)\\b", ejemplo: "tienes espacio para un barbero mas busco trabajo" },
+  // «esperar» y «trabajo» SOLO pegados a lugar/espacio («¿o tengo que esperar?» es cita)
+  { patron: "\\b(lugar|espacio|cupo)s? (para|donde|de) (esperar\\w*|trabajar|trabajo)\\b", ejemplo: "hay lugar para esperar adentro" },
+];
 const RE_LUGAR = /\b(lugar|espacio|cupo)s?\b/;
-const RE_NO_ES_CITA = new RegExp(
+const RE_NO_ES_CITA = new RegExp(NO_CITA_PATRONES.map((x) => `(?:${x.patron})`).join("|"));
+/** Cualquier señal de cita: la frase es cita aunque mencione algo de la lista negativa. */
+const RE_SENAL_DE_CITA = new RegExp(
   [
-    // estacionarse y dejar cosas
-    "\\b(estacion\\w*|aparcar\\w*|dejar\\w*|guardar\\w*|cargar\\w*|esperar\\w*)",
-    // cosas que no son una persona por atender
-    "\\b(bicis?|bicicletas?|carros?|coches?|autos?|motos?|camionetas?|perros?|perritos?|mascotas?|cel|celular)\\b",
-    "\\bsillas? de ruedas\\b",
-    // pagos
-    "\\btarjetas?\\b",
-    // otra conversación: platicar, colaborar, trabajo
-    "\\b(platicar|hablar|colaboracion\\w*|colaborar|trabajar|trabajo|empleo|vacantes?)\\b",
+    "\\b(agendar\\w*|agendame|reservar\\w*|citas?|apartar\\w*|turnos?)\\b",
+    // servicios genéricos (detectIntent no tiene el catálogo a mano)
+    "\\b(cortes?|cortarme|corten|barbas?|fade|degradado|afeitad\\w*|rasurad\\w*|delineado|cerquillo|tintes?|pelarme)\\b",
+    // día u hora
+    "\\b(hoy|manana|pasado|ahorita|al rato|temprano|tarde|noche|lunes|martes|miercoles|jueves|viernes|sabado|domingo|semana|finde|a las)\\b",
+    "\\b\\d",
   ].join("|"),
 );
-/** Palabras que hacen la frase una cita aunque mencione algo de la lista negativa. */
-const RE_CITA_EXPLICITA = /\b(agendar\w*|agendame|reservar|citas?|apartar)\b/;
 
-/** «lugar/espacio/cupo» que habla de otra cosa (estacionar, la bici, pagar con tarjeta…): va a la IA. */
+/** ¿La frase menciona algo de la lista negativa? (sin mirar el rescate; lo usa la prueba de contrapeso). */
+export function mencionaNoCita(n: string): boolean {
+  return RE_NO_ES_CITA.test(n);
+}
+
+/** «lugar/espacio/cupo» que habla de otra cosa (estacionar, la bici, pagar con tarjeta…) y sin señal de cita: va a la IA. */
 export function lugarQueNoEsCita(n: string): boolean {
-  return RE_LUGAR.test(n) && RE_NO_ES_CITA.test(n) && !RE_CITA_EXPLICITA.test(n);
+  return RE_LUGAR.test(n) && RE_NO_ES_CITA.test(n) && !RE_SENAL_DE_CITA.test(n);
 }
 
 const RE_HOURS = /(a que hora (abren|cierran|abre|cierra|atienden)|horario(s)?( de atencion)?\b|hasta que hora|abren (hoy|los|el|manana)|estan abiertos|cuando abren)/;
