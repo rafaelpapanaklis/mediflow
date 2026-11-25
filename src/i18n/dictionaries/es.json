@@ -611,6 +611,7 @@
     }
   },
   "shell": {
+    "ayudaPantalla": "Ayuda de esta pantalla",
     "topbar": {
       "routeHoy": "Hoy",
       "routeAgenda": "Agenda",

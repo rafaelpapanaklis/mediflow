@@ -31,6 +31,9 @@ const PIEZAS = [
   { archivo: "components/dashboard/notifications-popover.tsx",    componente: "NotificationsPopover" },
   { archivo: "components/dashboard/insights-popover.tsx",         componente: "InsightsPopover" },
   { archivo: "components/dashboard/waiting-room-alert.tsx",       componente: "WaitingRoomAlert" },
+  // «?» del Centro de Ayuda (ws1-t1, 25-nov-2026): una liga con la ropa del
+  // botón de icono; no abre capa flotante, así que no monta CLASES_MENU.
+  { archivo: "components/ayuda/boton-ayuda-pantalla.tsx",         componente: "BotonAyudaPantalla", sinCapa: true },
 ];
 const BARRA_NUEVA = "components/dashboard/menu-dos-niveles/topbar-dos-niveles.tsx";
 const BARRA_VIEJA = "components/dashboard/topbar.tsx";
@@ -66,8 +69,9 @@ test("piezas-topbar.module.css no declara ninguna variable CSS propia ni colores
   const hex = sinRespaldos.match(/#[0-9a-f]{3,8}\b/gi) ?? [];
   assert.deepEqual(hex, [], `colores escritos a mano: ${hex.join(", ")}`);
   // Cada capa flotante monta CLASES_MENU (los tokens del menú llegan al portal).
-  for (const { archivo, componente } of PIEZAS) {
+  for (const { archivo, componente, sinCapa } of PIEZAS) {
     if (componente === "WaitingRoomAlert") continue; // la pastilla vive dentro de la barra, que ya lleva los tokens
+    if (sinCapa) continue; // sin capa flotante: no hay portal al que lleguen los tokens
     assert.match(leer(archivo), /CLASES_MENU/, `${componente} monta CLASES_MENU en su capa flotante`);
   }
 });
