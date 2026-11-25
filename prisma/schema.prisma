@@ -19712,3 +19712,44 @@ model AgendaBlockGoogle {
   @@index([clinicId, recurringEventId], map: "agenda_block_google_serie_idx")
   @@map("agenda_block_google")
 }
+
+// ═══════════════════════════════════════════════════════════════════════
+// CENTRO DE AYUDA DALECONTROL — artículos de ayuda (ws1-t1, 25-nov-2026)
+//
+// Contenido GLOBAL de marca, igual que BlogPost: sin clinicId ni relación a
+// Clinic (no es multi-tenant). Lo leen /ayuda (público, indexable) y
+// /dashboard/ayuda (dentro del panel) con el MISMO contenido.
+//
+// La tabla la crea Rafael a mano con sql/help_articles.sql y los artículos
+// entran por SQL (scripts/ayuda-articulos-a-sql.ts): agregar o corregir uno
+// no necesita push. El código aguanta que la tabla todavía no exista
+// (src/lib/ayuda/consultas.ts pregunta con to_regclass antes de leerla).
+// ═══════════════════════════════════════════════════════════════════════
+model HelpArticle {
+  id              String   @id @default(cuid())
+  // ^[a-z0-9]+(-[a-z0-9]+)*$, máx 90 — validado en la app y con CHECK en BD.
+  slug            String   @unique
+  // «1.0», «1.2», «10.4»: capítulo y punto. Texto a propósito (no es decimal:
+  // 1.10 va después de 1.9).
+  numero          String
+  capitulo        Int
+  capituloTitulo  String
+  titulo          String
+  metaTitle       String
+  metaDescription String
+  keywords        String[] @default([])
+  resumen         String
+  // URL de YouTube (watch?v= o youtu.be) o null.
+  video           String?
+  // Markdown PURO (GFM). Sin HTML crudo: mismo invariante que el blog.
+  contentMd       String
+  // Orden dentro del capítulo (el punto del número: 1.2 → 2).
+  orden           Int      @default(0)
+  // published | draft. Solo `published` se sirve.
+  status          String   @default("draft")
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([status, capitulo, orden])
+  @@map("help_articles")
+}

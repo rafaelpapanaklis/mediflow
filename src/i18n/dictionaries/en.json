@@ -412,6 +412,7 @@
       "settings": "Settings",
       "auditoria": "Activity log",
       "facturacion": "Billing",
+      "ayuda": "Help Center",
       "soporte": "Technical support",
       "resenas": "Reviews"
     },
@@ -506,6 +507,7 @@
       "messages": "WhatsApp & reminders",
       "settings": "Settings",
       "auditoria": "Activity log",
+      "ayuda": "Help Center",
       "soporte": "Tech support",
       "pediatrics": "Pediatric dentistry",
       "endodontics": "Endodontics",

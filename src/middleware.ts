@@ -24,6 +24,9 @@ const RESERVED_PATHS = new Set([
   "depilacion-laser","peluquerias","medicina-alternativa",
   "unas","spas",
   "teleconsulta","pago",
+  // Centro de Ayuda público (ws1-t1): /ayuda no es el slug de una clínica.
+  // El matcher de abajo no incluye /ayuda, así que se sirve sin sesión.
+  "ayuda",
 ]);
 
 const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);

@@ -69,7 +69,7 @@ export const GRUPOS: readonly { id: GrupoId; ids: readonly string[] }[] = [
     ids: ["team", "resources", "inventory", "procedures", "treatments", "plantillas", "clinic-layout", "before-after", "formulas", "exercises", "orthotics"],
   },
   { id: "pacientes", ids: ["landing", "resenas", "tv-modes", "messages"] },
-  { id: "sistema", ids: ["settings", "auditoria", "soporte"] },
+  { id: "sistema", ids: ["settings", "auditoria", "ayuda", "soporte"] },
   // Sin Ortodoncia: subió al primer nivel (ver NIVEL1_IDS).
   { id: "especialidades", ids: ["pediatrics", "endodontics", "periodontics", "implants"] },
   { id: "catalogo", ids: ["packages", "suppliers", "compras", "laboratorios", "ordenes-laboratorio"] },
@@ -105,6 +105,9 @@ export const ICONO_DE: Readonly<Record<string, string>> = {
   messages: "chat",
   settings: "settings",
   auditoria: "history",
+  // Centro de Ayuda: «summarize» (hoja con renglones) porque la fuente del menú
+  // es un recorte y no trae «menu_book»/«help»; añadirlo pide rehacer el .woff2.
+  ayuda: "summarize",
   soporte: "support_agent",
   pediatrics: "child_care",
   endodontics: "bolt",

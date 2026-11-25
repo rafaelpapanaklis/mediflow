@@ -502,6 +502,9 @@ export const FOOTER = {
   // desincronicen. El handle de Instagram es el mismo que ya declara
   // landing/footer.tsx.
   contact: [
+    // Centro de Ayuda (ws1-t1): va en Contacto porque esa columna sale también
+    // en la portada (la de Producto allí solo lleva anclas, ajuste 6).
+    { label: 'Centro de Ayuda', href: '/ayuda' },
     { label: `WhatsApp ${WHATSAPP_CTA.numberDisplay}`, href: `https://wa.me/${WHATSAPP_CTA.numberE164}` },
     { label: 'hola@dalecontrol.com', href: 'mailto:hola@dalecontrol.com' },
     { label: 'soporte@dalecontrol.com', href: 'mailto:soporte@dalecontrol.com' },

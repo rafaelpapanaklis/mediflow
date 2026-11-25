@@ -412,6 +412,7 @@
       "settings": "Configuración",
       "auditoria": "Bitácora de actividad",
       "facturacion": "Facturación",
+      "ayuda": "Centro de Ayuda",
       "soporte": "Soporte Técnico",
       "resenas": "Reseñas"
     },
@@ -506,6 +507,7 @@
       "messages": "WhatsApp y recordatorios",
       "settings": "Configuración",
       "auditoria": "Bitácora de actividad",
+      "ayuda": "Centro de Ayuda",
       "soporte": "Soporte Técnico",
       "pediatrics": "Odontopediatría",
       "endodontics": "Endodoncia",
