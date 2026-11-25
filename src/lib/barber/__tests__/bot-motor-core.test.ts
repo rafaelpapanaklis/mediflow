@@ -154,6 +154,23 @@ describe("intención", () => {
     "¿hay cupo para el sábado? llevo a mi perro, ¿se puede?",
     "¿Tienes espacio el viernes? trabajo hasta las 6",
     "¿Tendrás lugar mañana? salgo de trabajar a las 7",
+    // r4 (intent4.ts)
+    "¿hay lugar? pago con tarjeta",
+    "¿tienes espacio? pago en efectivo",
+    "¿tienes lugar? ¿cuánto hay que pagar?",
+    "tienes espacio? este es mi cel",
+    "¿hay lugar para atenderme? te dejo mi cel",
+    "¿tienes lugar? ¿se puede pagar con transferencia?",
+    "¿tienes espacio para mi y mi hijo? llevo la carriola",
+    "¿hay lugar? llego en bici",
+    "¿tienes espacio? para no hablar al rato",
+    "¿hay espacio para que me arreglen? tengo una boda",
+    "tienes lugar? quiero el mismo corte de la otra vez",
+    "¿tienes lugar para dejar a mi hijo a que lo pelen?",
+    "¿hay espacio? quiero que me rapen",
+    "¿hay lugar para un afeitado clásico?",
+    "¿hay lugar para un arreglo? voy con mi perro",
+    "¿tienen lugar después de clases?",
   ];
   const LUGAR_NO_ES_CITA = [
     "tienes lugar donde estacionar?",
@@ -182,6 +199,11 @@ describe("intención", () => {
     "¿hay cupo en el curso de barbería?",
     "¿tienes lugar para vender mis productos?",
     "¿hay espacio para dejar mi mochila?",
+    // r4 (intent4.ts)
+    "¿hay estacionamiento? voy a las 5",
+    "¿aceptan tarjeta?",
+    "¿tienes espacio para guardar mi casco?",
+    "¿hay lugar para meter mi bici?",
   ];
   // No son cita, pero el revisor acepta que caigan en el menú (error barato): «niños» casi siempre es «¿atienden
   // niños?»; con día, hora o número la frase se rescata como cita; «en la calle» y «mi acompañante» no se
@@ -196,10 +218,21 @@ describe("intención", () => {
     "tienes lugar donde cargar mi cel ahorita",
     "¿hay lugar para que se siente mi acompañante?",
     "¿hay lugar en la calle?",
+    // r4 (intent4.ts)
+    "¿tienes lugar para dejar el carro hoy?",
+    "¿hay lugar de estacionamiento el sábado?",
+    "¿tienes espacio en tu agenda para una entrevista de trabajo?",
+    "¿hay lugar para fumar?",
+    "¿tienen espacio para que juegue mi hijo mientras?",
+    "¿hay lugar donde sentarse?",
+    "¿hay espacio para dar un curso el domingo?",
+    "¿tienes lugar para mi carro mañana?",
   ];
   for (const f of LUGAR_ES_CITA) it(`cita: «${f}» → book`, () => assert.equal(detectIntent(f), "book"));
   for (const f of LUGAR_NO_ES_CITA) it(`no es cita: «${f}» → IA (null)`, () => assert.equal(detectIntent(f), null));
   for (const f of LUGAR_EN_EL_MENU) it(`aceptada en el menú: «${f}» → book`, () => assert.equal(detectIntent(f), "book"));
+  // m1-r4: una palabra de la lista solo cuenta LIGADA a «lugar/espacio/cupo» en la misma oración
+  // («¿hay lugar? pago con tarjeta» es cita). «¿aceptan tarjeta?» ni siquiera habla de lugar: IA.
   // Contrapeso (IDEA 1 de r3): CADA patrón de la lista negativa, solo, va a la IA; y metido en una frase de
   // cita con día y hora, sigue siendo cita. Un patrón nuevo sin ejemplo no puede entrar (la lista los pide).
   for (const { patron, ejemplo } of NO_CITA_PATRONES) {

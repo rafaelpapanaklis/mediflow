@@ -408,7 +408,7 @@ test("revisión m4: «abre» no depende del tope de 30 nombres del bot (el únic
   assert.match(r.reply!, /¿Qué servicio quieres\?/);
 });
 
-test("revisión r2/r3 caso D: con la IA apagada, «¿tienen lugar para que me atiendan?» es cita (menú de servicios), no «te paso con alguien»", { skip }, async () => {
+test("revisión r2/r3/r4 caso D: con la IA apagada, «¿tienen lugar para que me atiendan?» es cita (menú de servicios), no «te paso con alguien»", { skip }, async () => {
   // Un lunes a las 10 (abre): «hoy» no cae en el domingo cerrado de esta barbería.
   const lunes10 = barberTzLocalToUtc(LUNES, 10, 0, TZ);
   for (const texto of [
@@ -419,6 +419,9 @@ test("revisión r2/r3 caso D: con la IA apagada, «¿tienen lugar para que me at
     // r3: una palabra de la lista negativa junto a una cita no la tumba.
     "¿tienes lugar hoy saliendo del trabajo?",
     "¿hay lugar o tengo que esperar?",
+    // r4: la palabra de la lista suelta o en otra oración no tumba la cita.
+    "¿tienen lugar después de clases?",
+    "¿hay lugar? pago con tarjeta",
   ]) {
     const r = await turno(nuevoTel(), texto, lunes10);
     assert.match(r.reply!, /¿Qué servicio quieres\?/, `${texto} → ${r.reply}`);
