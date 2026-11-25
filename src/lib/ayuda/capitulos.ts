@@ -146,9 +146,17 @@ export function cuantosArticulos(n: number): string {
 export function buscarEnCategorias(
   categorias: CategoriaAyuda[],
   consulta: string,
-): { articulo: AyudaTarjeta; categoria: CategoriaAyuda }[] {
+  /** slug → palabras del texto (busqueda.ts). Sin él, solo título/resumen/keywords. */
+  cuerpos?: Readonly<Record<string, string>> | null,
+): { articulo: AyudaTarjeta; categoria: CategoriaAyuda; soloEnTexto: boolean }[] {
   if (!consulta.trim()) return [];
-  return categorias.flatMap((c) =>
-    c.articulos.filter((a) => coincide(a, consulta)).map((a) => ({ articulo: a, categoria: c })),
-  );
+  const out: { articulo: AyudaTarjeta; categoria: CategoriaAyuda; soloEnTexto: boolean }[] = [];
+  for (const c of categorias) {
+    for (const a of c.articulos) {
+      if (coincide(a, consulta)) out.push({ articulo: a, categoria: c, soloEnTexto: false });
+      else if (cuerpos?.[a.slug] && coincide(a, consulta, cuerpos[a.slug])) out.push({ articulo: a, categoria: c, soloEnTexto: true });
+    }
+  }
+  // Primero los que coinciden por título/resumen/keywords; luego los del texto.
+  return out.filter((r) => !r.soloEnTexto).concat(out.filter((r) => r.soloEnTexto));
 }

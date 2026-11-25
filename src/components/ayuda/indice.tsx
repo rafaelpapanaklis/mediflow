@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { buscarEnCategorias, cuantosArticulos, rutaCategoria, type CategoriaAyuda } from "@/lib/ayuda/capitulos";
 import type { AyudaBase } from "@/lib/ayuda/tipos";
 import { IconoDeCapitulo } from "./icono-capitulo";
@@ -19,7 +19,21 @@ export function AyudaIndice({ categorias, base }: { categorias: CategoriaAyuda[]
   const idCampo = useId();
   const buscando = consulta.trim().length > 0;
 
-  const resultados = useMemo(() => buscarEnCategorias(categorias, consulta), [categorias, consulta]);
+  // Índice del TEXTO de los artículos (/ayuda/buscar): se pide la primera vez
+  // que alguien escribe, una sola vez. Mientras llega (o si falla), se busca
+  // en título, resumen y keywords, que ya están aquí.
+  const [cuerpos, setCuerpos] = useState<Record<string, string> | null>(null);
+  const pedido = useRef(false);
+  useEffect(() => {
+    if (!buscando || pedido.current) return;
+    pedido.current = true;
+    fetch("/ayuda/buscar")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => { if (j && typeof j === "object") setCuerpos(j as Record<string, string>); })
+      .catch(() => {});
+  }, [buscando]);
+
+  const resultados = useMemo(() => buscarEnCategorias(categorias, consulta, cuerpos), [categorias, consulta, cuerpos]);
 
   return (
     <>
@@ -57,13 +71,14 @@ export function AyudaIndice({ categorias, base }: { categorias: CategoriaAyuda[]
 
       {buscando ? (
         <ul className="cda-resultados" aria-label="Resultados de la búsqueda">
-          {resultados.map(({ articulo: a, categoria: c }) => (
+          {resultados.map(({ articulo: a, categoria: c, soloEnTexto }) => (
             <li key={a.slug}>
               <Link href={`${base}/${a.slug}`} className="cda-fila" prefetch={false}>
                 <span className="cda-fila__num">{a.numero}</span>
                 <span className="cda-fila__cuerpo">
                   <span className="cda-fila__titulo">{a.titulo}</span>
                   <span className="cda-fila__resumen">{a.resumen}</span>
+                  {soloEnTexto && <span className="cda-fila__nota">Se menciona dentro del artículo</span>}
                 </span>
                 <span className="cda-fila__categoria">{c.nombre}</span>
               </Link>

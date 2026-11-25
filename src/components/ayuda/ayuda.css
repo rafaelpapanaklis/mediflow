@@ -187,6 +187,7 @@ a.cda-categoria:focus-visible { outline: 2px solid var(--cda-accent); outline-of
 .cda-fila__cuerpo { flex: 1 1 240px; min-width: 0; }
 .cda-fila__titulo { display: block; font-size: var(--cda-text); line-height: 1.4; font-weight: 650; color: var(--cda-ink); overflow-wrap: anywhere; }
 .cda-fila__resumen { display: block; margin-top: 4px; font-size: var(--cda-small); line-height: 1.55; color: var(--cda-muted); }
+.cda-fila__nota { display: block; margin-top: 4px; font-size: 12.5px; color: var(--cda-muted); font-style: italic; }
 .cda-fila__categoria {
   flex: none; max-width: 100%; margin-left: auto;
   padding: 3px 10px; border-radius: 999px; border: 1px solid var(--cda-line);

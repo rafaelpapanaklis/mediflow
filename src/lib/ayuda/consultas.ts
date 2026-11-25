@@ -2,6 +2,7 @@ import { unstable_cache } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { aArticulo, aTarjeta, esSlugAyuda, type AyudaArticulo, type AyudaTarjeta } from "./tipos";
 import { categoriasParaSitemap } from "./capitulos";
+import { palabrasDelCuerpo, type IndiceDeBusqueda } from "./busqueda";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Lecturas del Centro de Ayuda. Las usan IGUAL /ayuda (público) y
@@ -99,6 +100,31 @@ const articuloEnCache = enCache("articulo", async (slug: string): Promise<AyudaA
   const fila = await prisma.helpArticle.findFirst({ where: { ...PUBLICADO, slug } });
   return fila ? aArticulo(fila) : null;
 });
+
+const indiceEnCache = enCache("indice-busqueda", async (): Promise<IndiceDeBusqueda> => {
+  if (!(await tablaAyudaExiste())) return {};
+  const filas = await prisma.helpArticle.findMany({
+    where: PUBLICADO,
+    select: { slug: true, contentMd: true },
+    take: AYUDA_MAX_ARTICULOS,
+  });
+  const out: IndiceDeBusqueda = {};
+  for (const f of filas) out[f.slug] = palabrasDelCuerpo(f.contentMd);
+  return out;
+});
+
+/**
+ * Índice ligero para buscar dentro del TEXTO (slug → palabras únicas). Lo
+ * sirve /ayuda/buscar; una lectura por 5 min, como las demás. Nunca lanza.
+ */
+export async function indiceDeBusquedaAyuda(): Promise<IndiceDeBusqueda> {
+  try {
+    return await indiceEnCache();
+  } catch (e) {
+    console.error("[ayuda/consultas] indiceDeBusquedaAyuda:", e);
+    return {};
+  }
+}
 
 export interface ListaAyuda {
   articulos: AyudaTarjeta[];

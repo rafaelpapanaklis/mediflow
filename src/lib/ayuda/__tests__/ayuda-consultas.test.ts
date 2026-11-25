@@ -67,7 +67,11 @@ mock.module("@/lib/prisma", {
           caida();
           lecturasTabla++;
           wheres.push(where);
-          assert.equal(select.contentMd, undefined, "el índice no trae el markdown");
+          // El índice de búsqueda pide SOLO slug + markdown; la lista, nunca el markdown.
+          if (select.contentMd) {
+            assert.deepEqual(Object.keys(select).sort(), ["contentMd", "slug"]);
+            return [{ slug: fila.slug, contentMd: "Abre **Configuración** y pulsa Guardar." }];
+          }
           return [fila];
         },
         findFirst: async ({ where }: any) => {
@@ -148,4 +152,22 @@ test("base caída: el índice no lanza; el artículo lanza y el error no queda e
   baseCaida = false;
   assert.equal((await obtenerArticuloAyuda("bienvenida-a-dalecontrol"))?.slug, "bienvenida-a-dalecontrol");
   assert.equal((await listarArticulosAyuda()).articulos.length, 1);
+});
+
+test("índice de búsqueda del texto: sin tabla → {} sin tocarla; con tabla → palabras por slug, en caché", async () => {
+  const { indiceDeBusquedaAyuda } = await q();
+  assert.deepEqual(await indiceDeBusquedaAyuda(), {});
+  assert.equal(lecturasTabla, 0);
+  tablaExiste = true;
+  (await q())._olvidarSondaAyuda();
+  cache.clear();
+  const i = await indiceDeBusquedaAyuda();
+  assert.deepEqual(Object.keys(i), ["bienvenida-a-dalecontrol"]);
+  assert.ok(i["bienvenida-a-dalecontrol"].split(" ").includes("configuracion"));
+  await indiceDeBusquedaAyuda();
+  assert.equal(lecturasTabla, 1, "una lectura por 5 min");
+  for (const w of wheres) assert.equal((w as { status: string }).status, "published");
+  baseCaida = true;
+  cache.clear();
+  assert.deepEqual(await indiceDeBusquedaAyuda(), {}, "la base caída no lanza");
 });

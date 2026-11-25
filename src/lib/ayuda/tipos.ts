@@ -186,13 +186,16 @@ export function normalizarBusqueda(s: string): string {
 
 /**
  * ¿La tarjeta coincide con lo que se busca? Cada palabra tiene que aparecer en
- * el número, el título, el resumen, las keywords o el título del capítulo.
+ * el número, el título, el resumen, las keywords o el título del capítulo y,
+ * si se pasa `cuerpo` (las palabras del texto, ver busqueda.ts), también ahí.
+ * Basta con que aparezca como inicio o parte de una palabra («factur» →
+ * «facturación»).
  */
-export function coincide(t: AyudaTarjeta, consulta: string): boolean {
+export function coincide(t: AyudaTarjeta, consulta: string, cuerpo = ""): boolean {
   const q = normalizarBusqueda(consulta);
   if (!q) return true;
-  const pajar = normalizarBusqueda(
+  const pajar = `${normalizarBusqueda(
     [t.numero, t.titulo, t.resumen, t.capituloTitulo, ...(t.keywords ?? [])].join(" "),
-  );
+  )} ${cuerpo}`;
   return q.split(" ").every((palabra) => pajar.includes(palabra));
 }
