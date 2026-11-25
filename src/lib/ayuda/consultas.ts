@@ -1,6 +1,7 @@
 import { unstable_cache } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { aArticulo, aTarjeta, esSlugAyuda, type AyudaArticulo, type AyudaTarjeta } from "./tipos";
+import { categoriasParaSitemap } from "./capitulos";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Lecturas del Centro de Ayuda. Las usan IGUAL /ayuda (público) y
@@ -136,8 +137,18 @@ export async function obtenerArticuloAyuda(slug: string): Promise<AyudaArticulo 
   }
 }
 
-/** Para el sitemap: slug + última modificación. Lanza si la base falla (el sitemap lo atrapa). */
-export async function listarAyudaParaSitemap(): Promise<{ slug: string; lastModified: Date }[]> {
+/**
+ * Para el sitemap: cada artículo publicado y cada CATEGORÍA con artículos
+ * (las «Próximamente» no van: su página es 404). Lanza si la base falla (el
+ * sitemap lo atrapa y deja solo /ayuda).
+ */
+export async function listarAyudaParaSitemap(): Promise<{
+  articulos: { slug: string; lastModified: Date }[];
+  categorias: { slug: string; lastModified: Date }[];
+}> {
   const articulos = await listaEnCache();
-  return articulos.map((a) => ({ slug: a.slug, lastModified: new Date(a.updatedAt) }));
+  return {
+    articulos: articulos.map((a) => ({ slug: a.slug, lastModified: new Date(a.updatedAt) })),
+    categorias: categoriasParaSitemap(articulos),
+  };
 }

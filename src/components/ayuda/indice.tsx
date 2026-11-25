@@ -2,25 +2,24 @@
 
 import Link from "next/link";
 import { useId, useMemo, useState } from "react";
-import { anclaCapitulo, coincide, type AyudaBase, type AyudaCapitulo } from "@/lib/ayuda/tipos";
+import { buscarEnCategorias, cuantosArticulos, rutaCategoria, type CategoriaAyuda } from "@/lib/ayuda/capitulos";
+import type { AyudaBase } from "@/lib/ayuda/tipos";
+import { IconoDeCapitulo } from "./icono-capitulo";
 
-// Índice por capítulos + buscador. Es componente de cliente por el buscador,
-// pero Next lo pinta COMPLETO en el servidor (con la consulta vacía), así que
-// el HTML que lee Google trae todos los títulos y resúmenes. Buscar solo
-// oculta tarjetas: no hay viaje al servidor ni a la base por cada tecla.
-export function AyudaIndice({ capitulos, base }: { capitulos: AyudaCapitulo[]; base: AyudaBase }) {
+// Portada del Centro de Ayuda (rediseño por categorías, Rafael 25-nov-2026):
+//  · caja vacía → rejilla de CATEGORÍAS (los capítulos), cada una con su
+//    número, nombre, una línea, ícono y «N artículos»; las que todavía no
+//    tienen artículos salen atenuadas con «Próximamente» y sin liga;
+//  · al escribir → LISTA de resultados de TODOS los artículos, con su
+//    categoría al lado.
+// Es componente de cliente por el buscador, pero Next lo pinta en el servidor
+// con la caja vacía: el HTML trae la rejilla con sus ligas a cada categoría.
+export function AyudaIndice({ categorias, base }: { categorias: CategoriaAyuda[]; base: AyudaBase }) {
   const [consulta, setConsulta] = useState("");
   const idCampo = useId();
-
-  const filtrados = useMemo(() => {
-    if (!consulta.trim()) return capitulos;
-    return capitulos
-      .map((c) => ({ ...c, articulos: c.articulos.filter((a) => coincide(a, consulta)) }))
-      .filter((c) => c.articulos.length > 0);
-  }, [capitulos, consulta]);
-
-  const total = filtrados.reduce((n, c) => n + c.articulos.length, 0);
   const buscando = consulta.trim().length > 0;
+
+  const resultados = useMemo(() => buscarEnCategorias(categorias, consulta), [categorias, consulta]);
 
   return (
     <>
@@ -50,43 +49,57 @@ export function AyudaIndice({ capitulos, base }: { capitulos: AyudaCapitulo[]; b
       </form>
       <p className="cda-buscador__estado" aria-live="polite">
         {buscando
-          ? total === 0
+          ? resultados.length === 0
             ? `No encontramos artículos con «${consulta.trim()}». Prueba con otra palabra.`
-            : `${total} ${total === 1 ? "artículo" : "artículos"} con «${consulta.trim()}»`
+            : `${cuantosArticulos(resultados.length)} con «${consulta.trim()}»`
           : ""}
       </p>
 
-      <div className="cda-capitulos">
-        {filtrados.map((c) => (
-          <section key={c.capitulo} id={anclaCapitulo(c.capitulo)} className="cda-capitulo" aria-labelledby={`${anclaCapitulo(c.capitulo)}-t`}>
-            <h2 id={`${anclaCapitulo(c.capitulo)}-t`} className="cda-capitulo__titulo">
-              <span className="cda-capitulo__num">{c.capitulo}.</span>
-              <span>{c.titulo}</span>
-            </h2>
-            <ul className="cda-lista">
-              {c.articulos.map((a) => (
-                <li key={a.slug}>
-                  <Link href={`${base}/${a.slug}`} className="cda-tarjeta" prefetch={false}>
-                    <span className="cda-tarjeta__num">{a.numero}</span>
-                    <span className="cda-tarjeta__cuerpo">
-                      <span className="cda-tarjeta__titulo">{a.titulo}</span>
-                      <span className="cda-tarjeta__resumen">{a.resumen}</span>
-                      {a.conVideo && (
-                        <span className="cda-tarjeta__video">
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                            <path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l10.6-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14Z" />
-                          </svg>
-                          Con video
-                        </span>
-                      )}
-                    </span>
+      {buscando ? (
+        <ul className="cda-resultados" aria-label="Resultados de la búsqueda">
+          {resultados.map(({ articulo: a, categoria: c }) => (
+            <li key={a.slug}>
+              <Link href={`${base}/${a.slug}`} className="cda-fila" prefetch={false}>
+                <span className="cda-fila__num">{a.numero}</span>
+                <span className="cda-fila__cuerpo">
+                  <span className="cda-fila__titulo">{a.titulo}</span>
+                  <span className="cda-fila__resumen">{a.resumen}</span>
+                </span>
+                <span className="cda-fila__categoria">{c.nombre}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <ul className="cda-categorias" aria-label="Categorías">
+          {categorias.map((c) => {
+            const cuerpo = (
+              <>
+                <span className="cda-categoria__icono">
+                  <IconoDeCapitulo icono={c.icono} />
+                </span>
+                <span className="cda-categoria__num">{c.numero}</span>
+                <span className="cda-categoria__nombre">{c.nombre}</span>
+                {c.descripcion && <span className="cda-categoria__desc">{c.descripcion}</span>}
+                <span className="cda-categoria__cuenta">{c.activa ? cuantosArticulos(c.articulos.length) : "Próximamente"}</span>
+              </>
+            );
+            return (
+              <li key={c.slug}>
+                {c.activa ? (
+                  <Link href={rutaCategoria(base, c.slug)} className="cda-categoria" prefetch={false}>
+                    {cuerpo}
                   </Link>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
-      </div>
+                ) : (
+                  <div className="cda-categoria cda-categoria--pronto" aria-disabled="true">
+                    {cuerpo}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </>
   );
 }

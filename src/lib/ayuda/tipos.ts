@@ -107,11 +107,6 @@ export function vecinos(
   return { anterior: ordenadas[i - 1] ?? null, siguiente: ordenadas[i + 1] ?? null };
 }
 
-/** Ancla del capítulo en el índice: /ayuda#capitulo-3. */
-export function anclaCapitulo(capitulo: number): string {
-  return `capitulo-${capitulo}`;
-}
-
 /**
  * Las ligas entre artículos se escriben como `/ayuda/<slug>` (contrato con
  * t8). Dentro del panel se reescriben a `/dashboard/ayuda/<slug>` para no

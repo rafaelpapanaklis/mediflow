@@ -122,6 +122,12 @@ test("con la tabla: lee solo publicados y la caché evita volver a la base", asy
   assert.equal(lecturasTabla, 2, "una lectura por llave");
   for (const w of wheres) assert.equal((w as { status: string }).status, "published");
   assert.equal(await obtenerArticuloAyuda("no-existe"), null);
+  // Sitemap: el artículo y SOLO la categoría que tiene artículos (sin otra consulta).
+  const { listarAyudaParaSitemap } = await q();
+  const sm = await listarAyudaParaSitemap();
+  assert.deepEqual(sm.articulos.map((x) => x.slug), ["bienvenida-a-dalecontrol"]);
+  assert.deepEqual(sm.categorias.map((x) => x.slug), ["bienvenida-y-primeros-pasos"]);
+  assert.equal(lecturasTabla, 3, "2 de arriba + la de «no-existe»; el sitemap sale de la lista ya en caché");
 });
 
 test("un slug sin forma de slug no llega a la base", async () => {

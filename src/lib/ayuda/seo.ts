@@ -9,9 +9,9 @@ import {
   AYUDA_BASE_PUBLICA,
   AYUDA_NOMBRE,
   AYUDA_NOMBRE_CORTO,
-  anclaCapitulo,
   type AyudaArticulo,
 } from "./tipos";
+import { nombreDeCategoria, rutaCategoria, slugDeCategoria, type CategoriaAyuda } from "./capitulos";
 import { extraerPasos, extraerPreguntas, primeraImagen } from "./contenido";
 
 /** Tope de Google para el <title> que se ve en resultados. */
@@ -38,7 +38,7 @@ export function tituloSeo(a: Pick<AyudaArticulo, "metaTitle" | "titulo">): strin
 
 export const AYUDA_INDICE_TITLE = "Centro de Ayuda DaleControl: guías del software";
 export const AYUDA_INDICE_DESCRIPTION =
-  "Guías paso a paso de DaleControl, el software para clínicas dentales: agenda, pacientes, cobros, WhatsApp y configuración. Con videos y respuestas rápidas.";
+  "Guías paso a paso de DaleControl, el software para clínicas dentales: agenda, pacientes, cobros, WhatsApp y configuración, ordenadas por categoría.";
 
 export function metadataIndice(): Metadata {
   const url = `${SITE_URL}${AYUDA_BASE_PUBLICA}`;
@@ -85,7 +85,7 @@ export function metadataArticulo(a: AyudaArticulo): Metadata {
       type: "article",
       publishedTime: a.createdAt,
       modifiedTime: a.updatedAt,
-      section: a.capituloTitulo,
+      section: nombreDeCategoria(a),
       tags: a.keywords,
       images: imagen ? [{ url: imagen, alt: a.titulo }] : [{ url: AYUDA_OG_DEFAULT, width: 1200, height: 630, alt: a.titulo }],
     },
@@ -126,8 +126,8 @@ export function breadcrumbArticuloLd(a: AyudaArticulo) {
       {
         "@type": "ListItem",
         position: 2,
-        name: a.capituloTitulo,
-        item: `${SITE_URL}${AYUDA_BASE_PUBLICA}#${anclaCapitulo(a.capitulo)}`,
+        name: nombreDeCategoria(a),
+        item: urlCategoria(slugDeCategoria(a)),
       },
       { "@type": "ListItem", position: 3, name: a.titulo, item: urlArticulo(a.slug) },
     ],
@@ -147,7 +147,7 @@ export function techArticleLd(a: AyudaArticulo) {
     datePublished: a.createdAt,
     dateModified: a.updatedAt,
     inLanguage: "es-MX",
-    articleSection: a.capituloTitulo,
+    articleSection: nombreDeCategoria(a),
     isPartOf: { "@type": "WebSite", name: AYUDA_NOMBRE, url: `${SITE_URL}${AYUDA_BASE_PUBLICA}` },
     image: [imagen ?? `${SITE_URL}${AYUDA_OG_DEFAULT}`],
     author: ORG,
@@ -194,5 +194,79 @@ export function faqLd(a: AyudaArticulo) {
       name: p.pregunta,
       acceptedAnswer: { "@type": "Answer", text: p.respuesta },
     })),
+  };
+}
+
+// ── Páginas de categoría (/ayuda/c/<slug>) ─────────────────────────────────
+
+export function urlCategoria(slug: string): string {
+  return `${SITE_URL}${rutaCategoria(AYUDA_BASE_PUBLICA, slug)}`;
+}
+
+/** «Agenda y citas · Ayuda DaleControl» (≤ 60, sin la plantilla del layout). */
+export function tituloCategoria(c: Pick<CategoriaAyuda, "nombre">): string {
+  const largo = `${c.nombre} · Centro de Ayuda DaleControl`;
+  return largo.length <= AYUDA_TITLE_MAX ? largo : recortar(`${c.nombre} · Ayuda DaleControl`, AYUDA_TITLE_MAX);
+}
+
+export function descripcionCategoria(c: Pick<CategoriaAyuda, "nombre" | "descripcion" | "articulos">): string {
+  const base = c.descripcion || `Guías de ${c.nombre} en DaleControl.`;
+  return recortar(`${base} ${c.articulos.length > 1 ? `${c.articulos.length} guías paso a paso` : "Guía paso a paso"} del Centro de Ayuda.`, 160);
+}
+
+export function metadataCategoria(c: CategoriaAyuda): Metadata {
+  const url = urlCategoria(c.slug);
+  const title = tituloCategoria(c);
+  const description = descripcionCategoria(c);
+  return {
+    title: { absolute: title },
+    description,
+    keywords: [c.nombre, `${c.nombre} DaleControl`, "centro de ayuda DaleControl", "software para clínicas dentales"],
+    alternates: { canonical: url },
+    robots: { index: true, follow: true },
+    openGraph: {
+      title,
+      description,
+      url,
+      siteName: SITE_NAME,
+      locale: "es_MX",
+      type: "website",
+      images: [{ url: AYUDA_OG_DEFAULT, width: 1200, height: 630, alt: c.nombre }],
+    },
+  };
+}
+
+export function breadcrumbCategoriaLd(c: Pick<CategoriaAyuda, "nombre" | "slug">) {
+  return {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      { "@type": "ListItem", position: 1, name: AYUDA_NOMBRE_CORTO, item: `${SITE_URL}${AYUDA_BASE_PUBLICA}` },
+      { "@type": "ListItem", position: 2, name: c.nombre, item: urlCategoria(c.slug) },
+    ],
+  };
+}
+
+/** CollectionPage con la ItemList de los artículos de la categoría, en orden. */
+export function collectionPageLd(c: CategoriaAyuda) {
+  const url = urlCategoria(c.slug);
+  return {
+    "@context": "https://schema.org",
+    "@type": "CollectionPage",
+    name: c.nombre,
+    description: descripcionCategoria(c),
+    url,
+    inLanguage: "es-MX",
+    isPartOf: { "@type": "WebSite", name: AYUDA_NOMBRE, url: `${SITE_URL}${AYUDA_BASE_PUBLICA}` },
+    mainEntity: {
+      "@type": "ItemList",
+      numberOfItems: c.articulos.length,
+      itemListElement: c.articulos.map((a, i) => ({
+        "@type": "ListItem",
+        position: i + 1,
+        url: urlArticulo(a.slug),
+        name: a.titulo,
+      })),
+    },
   };
 }

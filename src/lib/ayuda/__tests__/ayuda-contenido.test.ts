@@ -202,6 +202,8 @@ test("JSON-LD: TechArticle + BreadcrumbList siempre; HowTo y FAQPage solo si el 
   const migas = breadcrumbArticuloLd(a);
   assert.deepEqual(migas.itemListElement.map((x) => x.name), ["Centro de Ayuda", "Bienvenida y primeros pasos", "Agenda tu primera cita"]);
   assert.deepEqual(migas.itemListElement.map((x) => x.position), [1, 2, 3]);
+  // La miga del capítulo regresa a su CATEGORÍA (rediseño por categorías).
+  assert.equal(migas.itemListElement[1].item, "https://www.dalecontrol.com/ayuda/c/bienvenida-y-primeros-pasos");
 
   const how = howToLd(a)!;
   assert.equal(how["@type"], "HowTo");

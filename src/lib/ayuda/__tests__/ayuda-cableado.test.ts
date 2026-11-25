@@ -97,7 +97,10 @@ test("rutas: públicas ISR de 5 min, sin consulta por visita; panel con sesión 
   assert.match(articulo, /generateStaticParams\(\)[^\n]*\{\n\s*return \[\];/);
   assert.doesNotMatch(indice + articulo, /force-dynamic|cookies\(|headers\(/);
   assert.match(leer("src/app/ayuda/layout.tsx"), /lang="es-MX"/);
-  for (const rel of ["src/app/dashboard/ayuda/page.tsx", "src/app/dashboard/ayuda/[slug]/page.tsx"]) {
+  const categoria = leer("src/app/ayuda/c/[categoria]/page.tsx");
+  assert.match(categoria, /export const revalidate = 300;/);
+  assert.match(categoria, /generateStaticParams\(\)[^\n]*\{\n\s*return \[\];/);
+  for (const rel of ["src/app/dashboard/ayuda/page.tsx", "src/app/dashboard/ayuda/[slug]/page.tsx", "src/app/dashboard/ayuda/c/[categoria]/page.tsx"]) {
     const s = leer(rel);
     assert.match(s, /getCurrentUser\(\);\s*if \(!user\) redirect\("\/login"\);/, rel);
     assert.match(s, /metadataPanel\(/, rel);

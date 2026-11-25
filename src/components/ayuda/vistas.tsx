@@ -2,14 +2,22 @@ import Link from "next/link";
 import { AyudaIndice } from "./indice";
 import { AyudaMarkdown } from "./markdown";
 import { AyudaVideo } from "./video";
+import { IconoDeCapitulo } from "./icono-capitulo";
 import { idDeYoutube } from "@/lib/ayuda/contenido";
+import {
+  agruparEnCategorias,
+  cuantosArticulos,
+  nombreDeCategoria,
+  rutaCategoria,
+  slugDeCategoria,
+  type CategoriaAyuda,
+} from "@/lib/ayuda/capitulos";
 import {
   AYUDA_BASE_PANEL,
   AYUDA_NOMBRE,
   AYUDA_NOMBRE_CORTO,
   AYUDA_WHATSAPP_E164,
   agruparPorCapitulo,
-  anclaCapitulo,
   vecinos,
   type AyudaArticulo,
   type AyudaBase,
@@ -32,7 +40,7 @@ export function AyudaIndiceVista({
   base: AyudaBase;
   ok: boolean;
 }) {
-  const capitulos = agruparPorCapitulo(articulos);
+  const categorias = agruparEnCategorias(articulos);
   const panel = base === AYUDA_BASE_PANEL;
   return (
     <>
@@ -40,12 +48,12 @@ export function AyudaIndiceVista({
         <div className="cda-wrap">
           <h1 className="cda-titulo">{AYUDA_NOMBRE}</h1>
           <p className="cda-lede">
-            Guías cortas, paso a paso, para sacarle provecho a DaleControl en tu clínica. Busca un tema o recorre los capítulos.
+            Guías cortas, paso a paso, para sacarle provecho a DaleControl en tu clínica. Busca un tema o elige una categoría.
           </p>
-          {capitulos.length > 0 && <AyudaIndice capitulos={capitulos} base={base} />}
+          <AyudaIndice categorias={categorias} base={base} />
         </div>
       </header>
-      {capitulos.length === 0 && (
+      {articulos.length === 0 && (
         <div className="cda-wrap">
           <div className="cda-vacio" role="status">
             <p className="cda-vacio__titulo">{ok ? "Muy pronto, los primeros artículos" : "No pudimos cargar los artículos"}</p>
@@ -125,7 +133,8 @@ export function AyudaArticuloVista({
   const { anterior, siguiente } = vecinos(todos, articulo.slug);
   const hermanos = agruparPorCapitulo(todos).find((c) => c.capitulo === articulo.capitulo)?.articulos ?? [];
   const videoId = idDeYoutube(articulo.video);
-  const capituloHref = `${base}#${anclaCapitulo(articulo.capitulo)}`;
+  const capituloHref = rutaCategoria(base, slugDeCategoria(articulo));
+  const capituloNombre = nombreDeCategoria(articulo);
 
   return (
     <div className="cda-articulo">
@@ -139,7 +148,7 @@ export function AyudaArticuloVista({
                 </li>
                 <li className="cda-migas__sep" aria-hidden="true">›</li>
                 <li>
-                  <Link href={capituloHref}>{articulo.capituloTitulo}</Link>
+                  <Link href={capituloHref}>{capituloNombre}</Link>
                 </li>
                 <li className="cda-migas__sep" aria-hidden="true">›</li>
                 <li aria-current="page">{articulo.titulo}</li>
@@ -155,9 +164,9 @@ export function AyudaArticuloVista({
 
             {hermanos.length > 1 && (
               <details className="cda-plegable">
-                <summary>Más de «{articulo.capituloTitulo}»</summary>
+                <summary>Más de «{capituloNombre}»</summary>
                 <ListaCapitulo hermanos={hermanos} actual={articulo.slug} base={base} />
-                <Link href={base} className="cda-lateral__todo">Ver todos los capítulos</Link>
+                <Link href={capituloHref} className="cda-lateral__todo">Ver la categoría</Link>
               </details>
             )}
 
@@ -200,12 +209,14 @@ export function AyudaArticuloVista({
           </article>
 
           {hermanos.length > 0 && (
-            <aside className="cda-lateral" aria-label={`Artículos de «${articulo.capituloTitulo}»`}>
+            <aside className="cda-lateral" aria-label={`Artículos de «${capituloNombre}»`}>
               <p className="cda-lateral__titulo">
-                {articulo.capitulo}. {articulo.capituloTitulo}
+                <Link href={capituloHref}>
+                  {articulo.capitulo}. {capituloNombre}
+                </Link>
               </p>
               <ListaCapitulo hermanos={hermanos} actual={articulo.slug} base={base} />
-              <Link href={base} className="cda-lateral__todo">Todos los capítulos</Link>
+              <Link href={base} className="cda-lateral__todo">Todas las categorías</Link>
             </aside>
           )}
         </div>
@@ -214,3 +225,67 @@ export function AyudaArticuloVista({
   );
 }
 
+
+/** /ayuda/c/<slug>: migas, nombre, descripción y la lista de sus artículos en orden. */
+export function AyudaCategoriaVista({ categoria: c, base }: { categoria: CategoriaAyuda; base: AyudaBase }) {
+  const panel = base === AYUDA_BASE_PANEL;
+  return (
+    <div className="cda-articulo">
+      <div className="cda-wrap">
+        <div className="cda-principal cda-principal--ancha">
+          <nav aria-label="Migas de pan">
+            <ol className="cda-migas">
+              <li>
+                <Link href={base}>{AYUDA_NOMBRE_CORTO}</Link>
+              </li>
+              <li className="cda-migas__sep" aria-hidden="true">›</li>
+              <li aria-current="page">{c.nombre}</li>
+            </ol>
+          </nav>
+
+          <div className="cda-categoria-cab">
+            <span className="cda-categoria__icono cda-categoria__icono--grande">
+              <IconoDeCapitulo icono={c.icono} size={24} />
+            </span>
+            <span className="cda-articulo__numero">Categoría {c.numero}</span>
+          </div>
+          <h1 className="cda-titulo">{c.nombre}</h1>
+          {c.descripcion && <p className="cda-lede">{c.descripcion}</p>}
+          <p className="cda-articulo__meta">{cuantosArticulos(c.articulos.length)}</p>
+
+          <ol className="cda-resultados cda-resultados--categoria" aria-label={`Artículos de ${c.nombre}`}>
+            {c.articulos.map((a) => (
+              <li key={a.slug}>
+                <Link href={`${base}/${a.slug}`} className="cda-fila" prefetch={false}>
+                  <span className="cda-fila__num">{a.numero}</span>
+                  <span className="cda-fila__cuerpo">
+                    <span className="cda-fila__titulo">{a.titulo}</span>
+                    <span className="cda-fila__resumen">{a.resumen}</span>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ol>
+
+          <p style={{ marginTop: 20 }}>
+            <Link href={base} className="cda-lateral__todo">← Todas las categorías</Link>
+          </p>
+
+          <section className="cda-contacto" aria-labelledby="cda-contacto-t">
+            <div style={{ minWidth: 0 }}>
+              <h2 id="cda-contacto-t" className="cda-contacto__titulo">¿No encuentras lo que buscas?</h2>
+              <p className="cda-contacto__texto">
+                {panel
+                  ? "Abre un ticket en Soporte y cuéntanos qué necesitas."
+                  : "Mándanos un WhatsApp con tu duda y te ayudamos. Y si todavía no usas DaleControl, pruébalo con tu equipo."}
+              </p>
+            </div>
+            <div className="cda-contacto__botones">
+              <Contactos panel={panel} />
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}
