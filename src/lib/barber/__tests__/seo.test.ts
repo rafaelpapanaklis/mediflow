@@ -23,6 +23,7 @@ import {
   BARBER_RUTAS_NO_INDEXADAS,
   barberComparativaLd,
   barberStaticSitemapPaths,
+  barberBlogSitemapPaths,
   barberiasIndexables,
   rutaSitemapBarberia,
   type BarberShopSeoRow,
@@ -133,13 +134,15 @@ test("las rutas estáticas incluyen la landing y NADA que sea privado", () => {
   }
 });
 
-test("las rutas estáticas son la landing, el índice y una por comparativa", () => {
-  const rutas = barberStaticSitemapPaths().map((r) => r.path);
+test("las rutas estáticas son la landing, el índice, una por comparativa y el blog publicado", () => {
+  const ahora = new Date();
+  const rutas = barberStaticSitemapPaths(ahora).map((r) => r.path);
 
   assert.deepEqual(rutas, [
     BARBER_LANDING_PATH,
     BARBER_COMPARAR_PATH,
     ...COMPETIDOR_SLUGS.map((s) => `${BARBER_COMPARAR_PATH}/${s}`),
+    ...barberBlogSitemapPaths(ahora).map((r) => r.path),
   ]);
 });
 

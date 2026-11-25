@@ -17,7 +17,8 @@
     "faq": "Preguntas",
     "login": "Entrar",
     "cta": "Registra tu barbería",
-    "ctaShort": "Empezar"
+    "ctaShort": "Empezar",
+    "blog": "Blog"
   },
   "hero": {
     "eyebrow": "Software para barberías · Hecho en México",
@@ -414,6 +415,7 @@
     "login": "Entrar",
     "register": "Registra tu barbería",
     "dental": "DaleControl también hace software para dentistas",
+    "blog": "Blog",
     "rights": "© {year} DaleControl"
   }
 }

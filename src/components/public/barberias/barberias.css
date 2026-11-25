@@ -494,6 +494,25 @@
 .dcbl-nav .dcbl-tape {
   height: 3px;
 }
+/* «Blog» suelto junto a «Entrar»: solo donde las anclas no caben (400–899). */
+.dcbl-nav__blog {
+  display: none;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: rgba(250, 245, 238, 0.8);
+  transition: color 0.15s ease;
+}
+.dcbl-nav__blog:hover {
+  color: var(--c300);
+}
+@container dcbl (min-width: 400px) and (max-width: 899px) {
+  .dcbl-nav__blog {
+    display: inline-flex;
+  }
+}
 
 /* ── Portada ────────────────────────────────────────────────────────── */
 .dcbl-hero {
