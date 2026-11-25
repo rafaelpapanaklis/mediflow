@@ -152,7 +152,8 @@ export function armarCsv(filas: FilaConversion[]): ResultadoCsv {
  */
 export async function leerConversionesGoogle(db: DbConversiones, ahora: Date = new Date()): Promise<FilaConversion[]> {
   const desde = new Date(ahora.getTime() - DIAS_CONVERSIONES_GOOGLE * 86_400_000);
-  const sinActivacion = Prisma.raw(sqlSinActivacionManual("s"));
+  // Mismo nombre que en embudo-captacion.ts: el vigilante de pagos-reales.test.ts reconoce el filtro por él.
+  const SIN_ACTIVACION_MANUAL = Prisma.raw(sqlSinActivacionManual("s"));
   return db.$queryRaw<FilaConversion[]>`
     SELECT c.id AS "clinicId", k.gclid AS gclid, k."clickedAt" AS "clickedAt",
            c."createdAt" AS "clinicCreatedAt", p."paidAt" AS "paidAt", p.amount AS amount, p.currency AS currency
@@ -160,7 +161,7 @@ export async function leerConversionesGoogle(db: DbConversiones, ahora: Date = n
       SELECT DISTINCT ON (s."clinicId") s."clinicId", s.amount, s.currency, s."paidAt"
       FROM subscription_invoices s
       WHERE s.status = 'paid' AND s.amount > 0 AND s."paidAt" IS NOT NULL
-        AND s.method IS DISTINCT FROM 'cfdi_overage' AND ${sinActivacion}
+        AND s.method IS DISTINCT FROM 'cfdi_overage' AND ${SIN_ACTIVACION_MANUAL}
       ORDER BY s."clinicId", s."paidAt" ASC, s.id ASC
     ) p
     JOIN clinics c ON c.id = p."clinicId"
