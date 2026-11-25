@@ -68,6 +68,11 @@ describe("intención", () => {
     ["Quiero agendar un corte para mañana", "book"],
     ["¿tienen espacio el viernes?", "book"],
     ["hay disponibilidad hoy", "book"],
+    // El caso real del 22-nov (ws6-t1): «tienes» (tú) también es pedir lugar, no ver «mis citas».
+    ["Hola buenas tardes tienes citas para hoy?", "book"],
+    ["¿Tienes lugar mañana?", "book"],
+    ["tendrás espacio el sábado?", "book"],
+    ["¿tengo cita mañana?", "mine"],
     ["necesito cambiar mi cita", "reschedule"],
     ["quiero reagendar", "reschedule"],
     ["cancelar mi cita porfa", "cancel"],

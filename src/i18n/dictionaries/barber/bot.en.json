@@ -143,5 +143,27 @@
     "add": "Add question",
     "max": "Maximum {n} questions.",
     "saveHint": "Questions missing a question or an answer aren't saved. Changes apply when you tap Save."
+  },
+  "chat": {
+    "closedWeekly": {
+      "0": "We're closed on Sundays.",
+      "1": "We're closed on Mondays.",
+      "2": "We're closed on Tuesdays.",
+      "3": "We're closed on Wednesdays.",
+      "4": "We're closed on Thursdays.",
+      "5": "We're closed on Fridays.",
+      "6": "We're closed on Saturdays."
+    },
+    "closedDay": "We're closed on {day}.",
+    "noBarbers": "No barbers are available on {day}.",
+    "dayFull": "{day} is fully booked.",
+    "otherDays": "These days do have openings:",
+    "noOtherDays": "I don't see any openings in the next few days.",
+    "barberOff": "{name} doesn't work on {day}.",
+    "barberNoSchedule": "{name} has no hours for bookings here.",
+    "pickOtherBarber": "Who would you like to book with?",
+    "otherDayWith": "Another day with {name}",
+    "repeatLead1": "As I mentioned:",
+    "repeatLead2": "Here it is again:"
   }
 }

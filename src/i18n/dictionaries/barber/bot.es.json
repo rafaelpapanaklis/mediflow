@@ -143,5 +143,27 @@
     "add": "Agregar pregunta",
     "max": "Máximo {n} preguntas.",
     "saveHint": "Las preguntas sin pregunta o sin respuesta no se guardan. Se aplican al tocar Guardar."
+  },
+  "chat": {
+    "closedWeekly": {
+      "0": "Los domingos no abrimos.",
+      "1": "Los lunes no abrimos.",
+      "2": "Los martes no abrimos.",
+      "3": "Los miércoles no abrimos.",
+      "4": "Los jueves no abrimos.",
+      "5": "Los viernes no abrimos.",
+      "6": "Los sábados no abrimos."
+    },
+    "closedDay": "El {day} no abrimos.",
+    "noBarbers": "El {day} no hay barberos disponibles.",
+    "dayFull": "El {day} ya no tiene lugar.",
+    "otherDays": "Estos días sí tienen lugar:",
+    "noOtherDays": "Por ahora no veo lugar en los próximos días.",
+    "barberOff": "{name} no trabaja el {day}.",
+    "barberNoSchedule": "{name} no tiene horario para citas por aquí.",
+    "pickOtherBarber": "¿Con quién quieres tu cita?",
+    "otherDayWith": "Otro día con {name}",
+    "repeatLead1": "Como te decía:",
+    "repeatLead2": "Te lo dejo de nuevo:"
   }
 }

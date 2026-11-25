@@ -177,7 +177,7 @@ const RE_CANCEL =
 const RE_MINE =
   /(mis citas|mi cita|cuando es mi cita|que citas tengo|tengo (alguna )?cita|a que hora (es|era) mi cita|ver mi cita|consultar mi cita|mi proxima cita)/;
 const RE_BOOK =
-  /(agendar|agendame|agendarme|agendo\b|agende\b|reservar|reserva\b|apartar (una |mi )?(cita|lugar|hora)|sacar (una )?cita|(quiero|quisiera|necesito|ocupo|busco|me gustaria|puedo|podria|se puede|quiero hacer|vengo por) (sacar |hacer |pedir |tener |agendar |apartar )?(una |un )?(cita|corte|barba|lugar|espacio|turno)|nueva cita|hacer (una )?cita|pedir (una )?cita|(hay|tienen|tiene|habra) (algun |algo de |un |una )?(espacio|lugar|cupo|disponibilidad|cita|turno)s?|disponibilidad|horarios? (libres?|disponibles?)|(me|nos) (pueden|podrian|puede|podria) (atender|recibir))/;
+  /(agendar|agendame|agendarme|agendo\b|agende\b|reservar|reserva\b|apartar (una |mi )?(cita|lugar|hora)|sacar (una )?cita|(quiero|quisiera|necesito|ocupo|busco|me gustaria|puedo|podria|se puede|quiero hacer|vengo por) (sacar |hacer |pedir |tener |agendar |apartar )?(una |un )?(cita|corte|barba|lugar|espacio|turno)|nueva cita|hacer (una )?cita|pedir (una )?cita|(hay|tienes|tienen|tiene|habra|tendras|tendran|tendra) (algun |algo de |un |una )?(espacio|lugar|cupo|disponibilidad|cita|turno)s?|disponibilidad|horarios? (libres?|disponibles?)|(me|nos) (pueden|podrian|puede|podria) (atender|recibir))/;
 const RE_HOURS = /(a que hora (abren|cierran|abre|cierra|atienden)|horario(s)?( de atencion)?\b|hasta que hora|abren (hoy|los|el|manana)|estan abiertos|cuando abren)/;
 const RE_ADDRESS = /(donde (estan|queda|se ubican|los encuentro)|direccion|ubicacion|como llego|me mandas la ubicacion|su ubicacion)/;
 const RE_SERVICES = /(que servicios|cuanto (cuesta|cuestan|cobran|sale)|precios?|lista de precios|tarifas?|cuanto es (el|un) corte|que ofrecen|catalogo)/;
@@ -284,6 +284,9 @@ export const FLOW_MARKS = {
   bookPeriod: "¿a qué hora del día te acomoda?",
   bookHour: "¿A qué hora? Elige",
   bookFull: "ya no tiene lugar",
+  /** La lista de días con lugar tras un día cerrado, sin barberos o lleno (bot-dia-core, es y en). */
+  bookOtherDays: "Estos días sí tienen lugar",
+  bookOtherDaysEn: "These days do have openings",
   rsPick: "¿Cuál cita quieres cambiar?",
   cnPick: "¿Cuál cita quieres cancelar?",
   rsDay: "¿A qué día la movemos?",
@@ -332,7 +335,9 @@ export function parseFlowContext(
     text.includes(FLOW_MARKS.bookDay) ||
     text.includes(FLOW_MARKS.bookPeriod) ||
     text.includes(FLOW_MARKS.bookHour) ||
-    text.includes(FLOW_MARKS.bookFull);
+    text.includes(FLOW_MARKS.bookFull) ||
+    text.includes(FLOW_MARKS.bookOtherDays) ||
+    text.includes(FLOW_MARKS.bookOtherDaysEn);
   if (!isBook) return null;
 
   const ctx: MotorCtx = { ...EMPTY_CTX };
