@@ -11,6 +11,8 @@ import {
   BARBER_BILLING_PATH,
   BARBER_FORGOT_PASSWORD_PATH,
   BARBER_LOGIN_PATH,
+  barberAnualCents,
+  barberCicloDeParam,
   barberPathWithPlan,
 } from "@/lib/barber/marketing";
 
@@ -26,6 +28,8 @@ export const metadata: Metadata = {
 
 /**
  * `?plan=` — los botones «Empezar con …» de la portada traen el plan elegido.
+ * `?ciclo=anual` — y, si se eligió Anual en el interruptor, el ciclo: viaja
+ * con el plan hasta Suscripción (cualquier otro valor = mensual).
  *
  * CON SESIÓN DE BARBERÍA NO SE REGISTRA OTRA (auditoría 14-nov, G5): quien ya
  * tiene cuenta y vuelve a la portada a contratar caía otra vez en el alta y
@@ -33,16 +37,21 @@ export const metadata: Metadata = {
  * con el plan a la vista, si venía de un botón de plan.
  */
 export default async function BarberRegistroPage(props: {
-  searchParams?: Promise<{ plan?: string | string[] }>;
+  searchParams?: Promise<{ plan?: string | string[]; ciclo?: string | string[] }>;
 }) {
   const sp = (await props.searchParams) ?? {};
   const plan = isBarberPlanId(sp.plan) ? sp.plan : null;
+  const ciclo = barberCicloDeParam(sp.ciclo);
 
   const ctx = await getBarberContext();
-  if (ctx) redirect(plan ? barberPathWithPlan(BARBER_BILLING_PATH, plan) : "/barber");
+  if (ctx) redirect(plan ? barberPathWithPlan(BARBER_BILLING_PATH, plan, ciclo) : "/barber");
 
   // El nombre sale de la tabla de planes; aquí no se escribe ninguno a mano.
-  const planName = plan ? (await getBarberPlan(plan)).name : null;
+  const elegido = plan ? await getBarberPlan(plan) : null;
+  const planName = elegido ? elegido.name : null;
+  // «…tu plan Avanzado anual…» solo si se pidió anual Y el plan tiene anual en
+  // la tabla (la misma regla con la que Suscripción decide el primer cobro).
+  const planAnual = ciclo === "year" && elegido !== null && barberAnualCents(elegido.priceYearly) !== null;
 
   return (
     <AuthShell
@@ -51,9 +60,10 @@ export default async function BarberRegistroPage(props: {
       visual={<BarberRegistroVisual />}
       form={
         <BarberRegistroForm
-          loginHref={barberPathWithPlan(BARBER_LOGIN_PATH, plan)}
+          loginHref={barberPathWithPlan(BARBER_LOGIN_PATH, plan, ciclo)}
           forgotHref={BARBER_FORGOT_PASSWORD_PATH}
           planName={planName}
+          planAnual={planAnual}
           captchaSiteKey={barberCaptchaSiteKey()}
         />
       }

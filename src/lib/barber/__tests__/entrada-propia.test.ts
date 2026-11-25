@@ -163,12 +163,12 @@ test("/barber/registro con sesión de barbería no registra otra", () => {
   const pagina = sinComentarios(leer(REGISTRO));
   assert.match(pagina, /const ctx = await getBarberContext\(\);\s*if \(ctx\) redirect\(/);
   assert.match(pagina, /: "\/barber"\)/);
-  assert.match(pagina, /barberPathWithPlan\(BARBER_BILLING_PATH, plan\)/, "con plan elegido va directo a Suscripción");
+  assert.match(pagina, /barberPathWithPlan\(BARBER_BILLING_PATH, plan, ciclo\)/, "con plan elegido va directo a Suscripción (con su ciclo)");
 });
 
 test("el registro termina en la entrada del vertical y lleva el plan", () => {
   const pagina = sinComentarios(leer(REGISTRO));
-  assert.match(pagina, /loginHref=\{barberPathWithPlan\(BARBER_LOGIN_PATH, plan\)\}/);
+  assert.match(pagina, /loginHref=\{barberPathWithPlan\(BARBER_LOGIN_PATH, plan, ciclo\)\}/);
   const form = sinComentarios(leer(REGISTRO_FORM));
   assert.match(form, /window\.location\.href = loginHref/);
 });
@@ -211,7 +211,7 @@ test("los botones de plan de la portada llevan ?plan= y Suscripción lo recibe",
   assert.match(precios, /href=\{barberPathWithPlan\(BARBER_REGISTER_PATH, c\.id\)\}/);
 
   const entrar = sinComentarios(leer(PAGINA));
-  assert.match(entrar, /barberPathWithPlan\(BARBER_BILLING_PATH, plan\)/);
+  assert.match(entrar, /barberPathWithPlan\(BARBER_BILLING_PATH, plan, ciclo\)/);
 
   const suscripcion = sinComentarios(leer("src/app/barber/(panel)/suscripcion/page.tsx"));
   assert.match(suscripcion, /chosenPlanId=\{isBarberPlanId\(searchParams\?\.plan\) \? searchParams\.plan : null\}/);

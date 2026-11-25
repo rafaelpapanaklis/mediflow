@@ -81,6 +81,7 @@ export function BarberRegistroForm({
   loginHref,
   forgotHref,
   planName = null,
+  planAnual = false,
   captchaSiteKey = null,
 }: {
   /** /barber/entrar (con ?plan= si se eligió plan en la portada). */
@@ -88,6 +89,8 @@ export function BarberRegistroForm({
   forgotHref: string;
   /** Nombre del plan elegido en la portada (sale de la tabla), o null. */
   planName?: string | null;
+  /** ¿Se eligió el plan en Anual (?ciclo=anual) y el plan tiene anual en la tabla? */
+  planAnual?: boolean;
   /** Llave del SITIO de Turnstile (servidor). null = sin captcha, como antes. */
   captchaSiteKey?: string | null;
 }) {
@@ -261,7 +264,7 @@ export function BarberRegistroForm({
         </h1>
         <p style={{ fontSize: 13.5, color: "var(--ld-fg-muted)", margin: 0, lineHeight: 1.5 }}>
           {planName
-            ? `Crea tu cuenta en un minuto. Después activas tu plan ${planName} con tarjeta.`
+            ? `Crea tu cuenta en un minuto. Después activas tu plan ${planName}${planAnual ? " anual" : ""} con tarjeta.`
             : "Crea tu cuenta en un minuto. Después eliges tu plan y lo activas con tarjeta."}
         </p>
       </div>

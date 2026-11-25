@@ -256,9 +256,21 @@
     "recommended": "Most chosen",
     "perMonth": "a month + VAT",
     "withTax": "{total} a month with VAT included",
-    "yearly": "or {price} + VAT a year ({perMonth} a month + VAT)",
+    "cycle": {
+      "label": "How you want to pay",
+      "monthly": "Monthly",
+      "yearly": "Yearly",
+      "pill": "−{pct}%",
+      "pillUpTo": "up to −{pct}%"
+    },
+    "yearlyPerMonth": "a month + VAT, paid yearly",
+    "yearlyTotal": "One payment of {price} + VAT a year",
+    "yearlyWithTax": "{total} a year with VAT included",
+    "yearlySave": "You save {amount} + VAT a year ({pct}%) versus paying monthly",
+    "yearlyOnlyMonthly": "This plan is paid month to month.",
     "firstMonth": "Your first month for {price} + VAT",
     "cta": "Start with {plan}",
+    "ctaYearly": "Start with {plan} yearly",
     "includes": "Includes",
     "plus": "Everything in {plan}, plus:",
     "limits": {
@@ -306,7 +318,7 @@
       "cobro": "Zero percentage of what you charge: deposits, memberships and tickets are yours.",
       "cancel": "Cancel from the panel whenever you want. The plan stays active until the last day you already paid for."
     },
-    "footnote": "Prices in Mexican pesos (MXN), plus VAT (16%). Paid by card, month to month, no contract."
+    "footnote": "Prices in Mexican pesos (MXN), plus VAT (16%). Paid by card, monthly or yearly, no contract."
   },
   "faq": {
     "eyebrow": "Frequently asked questions",

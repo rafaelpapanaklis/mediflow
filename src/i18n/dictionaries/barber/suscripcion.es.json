@@ -54,9 +54,12 @@
   },
   "chosen": {
     "title": "Elegiste el plan {plan}",
+    "titleYearly": "Elegiste el plan {plan} con pago anual",
     "bodyContract": "{amount} + IVA al mes ({total} con IVA). Págalo con tarjeta y tu panel se abre en cuanto se confirma el pago.",
+    "bodyContractYearly": "{amount} + IVA al año ({total} con IVA), {pct} % menos que pagar mes a mes. Págalo con tarjeta y tu panel se abre en cuanto se confirma el pago.",
     "bodyChange": "Hoy tienes el plan {current}. Antes de confirmar te mostramos cuánto cambia tu cobro.",
     "contract": "Contratar {plan}",
+    "contractYearly": "Contratar {plan} anual",
     "change": "Cambiar a {plan}"
   },
   "plans": {
@@ -65,20 +68,31 @@
     "yearly": "Anual",
     "perMonth": "/ mes + IVA",
     "perYear": "/ año + IVA",
+    "perMonthNoTax": "/ mes",
+    "perYearNoTax": "/ año",
     "yearlyEquivalent": "≈ {amount} al mes + IVA",
     "firstMonth": "Primer mes {amount} + IVA",
     "current": "Plan actual",
     "yourPlan": "Tu plan",
     "contract": "Contratar",
     "change": "Cambiar a este plan",
-    "lockedIntervalMonth": "Tu suscripción es mensual: el cambio de plan conserva ese ciclo.",
-    "lockedIntervalYear": "Tu suscripción es anual: el cambio de plan conserva ese ciclo.",
+    "lockedIntervalMonth": "Tu suscripción es mensual. Si te pasas a anual, hoy se cobra el año completo menos lo que no has usado de tu mes.",
+    "lockedIntervalYear": "Tu suscripción es anual. Si te pasas a mensual, lo que no has usado de tu año queda a tu favor.",
     "includes": "Incluye",
     "messages": "{count} mensajes de WhatsApp al mes",
     "messagesUnlimited": "Mensajes de WhatsApp ilimitados",
     "noYearly": "Sin precio anual",
     "working": "Un momento…",
-    "totalWithTax": "Total con IVA: {total} (IVA {pct} %: {iva})"
+    "totalWithTax": "Total con IVA: {total} (IVA {pct} %: {iva})",
+    "saveBadge": "Ahorra {pct} %",
+    "saveBadgeUpTo": "Ahorra hasta {pct} %",
+    "yearlySavings": "Ahorras {amount} ({pct} %) contra 12 meses",
+    "switchToYearly": "Cambiar a anual",
+    "switchToMonthly": "Cambiar a mensual",
+    "changeBlockedCancel": "Tienes la cancelación programada: reanuda tu plan para poder cambiar de plan o de ciclo.",
+    "changeBlockedPayment": "Tienes un pago pendiente: paga la factura abierta y después podrás cambiar de plan o de ciclo.",
+    "changeBlockedInactive": "Tu suscripción no está al corriente: por ahora no se puede cambiar de plan ni de ciclo. Escríbenos a soporte y lo vemos contigo.",
+    "resume": "Reanudar mi plan"
   },
   "limits": {
     "barbers": {
@@ -137,7 +151,19 @@
     "confirm": "Confirmar cambio",
     "confirmCharge": "Confirmar y pagar {amount}",
     "back": "Volver",
-    "taxLine": "IVA {pct} %"
+    "taxLine": "IVA {pct} %",
+    "titleToYearly": "Pasar tu plan {plan} a pago anual",
+    "titleToMonthly": "Pasar tu plan {plan} a pago mensual",
+    "toYearlyExplain": "Pasas a pago anual desde hoy: se cobra el año completo del plan {plan} menos lo que no has usado de tu periodo actual, con IVA. Desde hoy tu plan se renueva cada año.",
+    "toMonthlyExplain": "Pasas a pago mensual desde hoy: lo que no has usado de tu año se descuenta de lo que se cobra hoy (con IVA) y, si sobra, queda a tu favor para tus siguientes mensualidades. Desde hoy tu plan se renueva cada mes.",
+    "newPeriodYear": "Plan {plan} · año completo",
+    "newPeriodMonth": "Plan {plan} · mes completo",
+    "creditLeft": "Saldo a tu favor para tus próximas facturas: {amount}",
+    "titlePlanToYearly": "Cambiar al plan {plan} con pago anual",
+    "titlePlanToMonthly": "Cambiar al plan {plan} con pago mensual",
+    "planToYearlyExplain": "Cambias de {from} a {plan} y pasas a pago anual desde hoy: se cobra el año completo del plan {plan} menos lo que no has usado de tu periodo actual, con IVA. Desde hoy tu plan se renueva cada año.",
+    "planToMonthlyExplain": "Cambias de {from} a {plan} y pasas a pago mensual desde hoy: lo que no has usado de tu año se descuenta de lo que se cobra hoy (con IVA) y, si sobra, queda a tu favor para tus siguientes mensualidades. Desde hoy tu plan se renueva cada mes.",
+    "refreshed": "Actualizamos los importes con la hora de ahora: revísalos y confirma."
   },
   "cancelModal": {
     "title": "¿Cancelar tu suscripción?",
@@ -177,18 +203,24 @@
   },
   "support": {
     "goToSupport": "Ir a Soporte",
-    "whatsapp": "WhatsApp {number}"
+    "whatsapp": "WhatsApp {number}",
+    "whatsappMessage": "Hola, soy de la barbería {shop} y necesito ayuda con mi suscripción de DaleControl Barber.",
+    "whatsappMessageNoShop": "Hola, necesito ayuda con mi suscripción de DaleControl Barber."
   },
   "errors": {
     "generic": "Algo falló. Intenta de nuevo en un momento; si sigue igual, escríbenos y lo vemos contigo.",
     "alreadySubscribed": "Ya tienes una suscripción activa: cambia de plan desde aquí o paga la factura pendiente.",
-    "notConfigured": "El cobro en línea todavía no está conectado. Escríbenos y activamos tu plan."
+    "notConfigured": "El cobro en línea todavía no está conectado. Escríbenos y activamos tu plan.",
+    "cancelScheduled": "Tienes la cancelación programada: reanuda tu plan antes de cambiarlo.",
+    "paymentPending": "Tienes un pago pendiente: paga la factura abierta y después cambia de plan.",
+    "subscriptionChanged": "Tu suscripción acaba de cambiar. Recarga la página para ver tu plan antes de cambiarlo otra vez."
   },
   "reactivar": {
     "title": "Tu barbería está suspendida",
     "body": "Tu periodo pagado terminó el {date}. Para volver a abrirla paga tu plan {plan} o uno mayor. No se puede bajar de plan para reactivar.",
     "bodyNoDate": "Tu periodo pagado terminó. Para volver a abrirla paga tu plan {plan} o uno mayor. No se puede bajar de plan para reactivar.",
     "pay": "Pagar mi plan {plan}",
+    "payYearly": "Pagar mi plan {plan} anual",
     "lowerBlocked": "Para reactivar tu barbería elige {plan} o uno mayor.",
     "blocked": "Tu barbería está suspendida: para reactivarla paga tu plan {plan} o uno mayor. No se puede bajar de plan para reactivar."
   },
@@ -203,6 +235,7 @@
     "renewMonth": "Después se renueva cada mes por {amount} + IVA = {total}.",
     "renewYear": "Después se renueva cada año por {amount} + IVA = {total}.",
     "confirm": "Ir a pagar {total}",
-    "back": "Volver"
+    "back": "Volver",
+    "yearlyEquivalent": "Equivale a {amount} al mes + IVA. Ahorras {saving} ({pct} %) contra 12 meses."
   }
 }

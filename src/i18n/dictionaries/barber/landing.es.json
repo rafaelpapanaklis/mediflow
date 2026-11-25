@@ -256,9 +256,21 @@
     "recommended": "El más elegido",
     "perMonth": "al mes + IVA",
     "withTax": "{total} al mes con IVA incluido",
-    "yearly": "o {price} + IVA al año ({perMonth} al mes + IVA)",
+    "cycle": {
+      "label": "Cómo quieres pagar",
+      "monthly": "Mensual",
+      "yearly": "Anual",
+      "pill": "−{pct} %",
+      "pillUpTo": "hasta −{pct} %"
+    },
+    "yearlyPerMonth": "al mes + IVA, pagando el año",
+    "yearlyTotal": "Un pago de {price} + IVA al año",
+    "yearlyWithTax": "{total} al año con IVA incluido",
+    "yearlySave": "Ahorras {amount} + IVA al año ({pct} %) frente a pagar mes a mes",
+    "yearlyOnlyMonthly": "Este plan se paga mes a mes.",
     "firstMonth": "Tu primer mes por {price} + IVA",
     "cta": "Empezar con {plan}",
+    "ctaYearly": "Empezar con {plan} anual",
     "includes": "Incluye",
     "plus": "Todo lo de {plan}, y además:",
     "limits": {
@@ -306,7 +318,7 @@
       "cobro": "Cero porcentaje sobre lo que cobras: anticipos, membresías y tickets son tuyos.",
       "cancel": "Cancelas desde el panel cuando quieras. El plan sigue activo hasta el último día que ya pagaste."
     },
-    "footnote": "Precios en pesos mexicanos (MXN), más IVA (16 %). Pago con tarjeta, mes a mes, sin permanencia."
+    "footnote": "Precios en pesos mexicanos (MXN), más IVA (16 %). Pago con tarjeta, mensual o anual, sin permanencia."
   },
   "faq": {
     "eyebrow": "Preguntas frecuentes",

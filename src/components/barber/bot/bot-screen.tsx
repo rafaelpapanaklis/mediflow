@@ -35,6 +35,7 @@ import {
 } from "@/lib/barber/bot-core";
 import s from "./bot.module.css";
 import { botEmptyKey } from "./bot-empty";
+import { botNumero } from "./bot-numero";
 import { formatBarberPhone } from "@/lib/barber/phone-format";
 import { formatBarberShortWhen } from "@/lib/barber/fecha-corta";
 
@@ -317,8 +318,8 @@ function Screen({ locale, timezone, initial, connected, canEdit, canAttend, sald
           </Field>
           <p className={s.counter} data-near={settings.instructions.length >= BARBER_BOT_INSTRUCTIONS_MAX * 0.9 ? "true" : "false"}>
             {t("tone.counter", {
-              n: settings.instructions.length.toLocaleString(locale),
-              max: BARBER_BOT_INSTRUCTIONS_MAX.toLocaleString(locale),
+              n: botNumero(settings.instructions.length, locale),
+              max: botNumero(BARBER_BOT_INSTRUCTIONS_MAX, locale),
             })}
           </p>
         </section>
@@ -350,21 +351,23 @@ function Screen({ locale, timezone, initial, connected, canEdit, canAttend, sald
         {/* ── ¿Cuándo contesta? ─────────────────────────────────────── */}
         <section className={s.card}>
           <h2 className={s.cardTitle}>{t("hours.title")}</h2>
-          <Segmented
-            value={hoursChoice}
-            onChange={(choice) =>
-              patch(
-                choice === "shop"
-                  ? { useShopHours: true }
-                  : { useShopHours: false, hours: { ...settings.hours, mode: choice } },
-              )
-            }
-            options={[
-              { value: "always", label: t("hours.always") },
-              { value: "custom", label: t("hours.custom") },
-              { value: "shop", label: t("hours.shop") },
-            ]}
-          />
+          <div className={s.segmentos}>
+            <Segmented
+              value={hoursChoice}
+              onChange={(choice) =>
+                patch(
+                  choice === "shop"
+                    ? { useShopHours: true }
+                    : { useShopHours: false, hours: { ...settings.hours, mode: choice } },
+                )
+              }
+              options={[
+                { value: "always", label: t("hours.always") },
+                { value: "custom", label: t("hours.custom") },
+                { value: "shop", label: t("hours.shop") },
+              ]}
+            />
+          </div>
           {hoursChoice === "shop" ? <p className={s.hint}>{t("hours.shopHint")}</p> : null}
           {hoursChoice === "shop" ? null : hoursChoice === "always" ? (
             <p className={s.hint}>{t("hours.alwaysHint")}</p>

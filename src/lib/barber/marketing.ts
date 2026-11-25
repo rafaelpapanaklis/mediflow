@@ -38,7 +38,9 @@ import {
 } from "@/lib/barber/plan-shared";
 import { BARBER_WA_PRICE_USD } from "@/lib/barber/whatsapp-core";
 import { desgloseConIva } from "@/lib/billing/iva-cobro";
+import { toCents } from "@/lib/barber/money";
 import { BARBER_BOT_USD_MXN_FALLBACK } from "@/lib/barber/bot-core";
+import { getBarberT } from "@/i18n/dictionaries/barber";
 import { BARBER_LOYALTY_GOAL } from "@/lib/barber/portal-core";
 import { BARBER_WEB_OFRECIDAS } from "@/lib/barber/landing";
 
@@ -100,14 +102,18 @@ export function dalecontrolWhatsappUrl(texto?: string | null): string {
 }
 
 /**
- * Liga de WhatsApp a DaleControl con el mensaje ya escrito. El nombre de la
- * barbería va en el texto para que soporte sepa quién escribe sin preguntar.
+ * Liga de WhatsApp a DaleControl con el mensaje ya escrito, en el idioma de la
+ * barbería (diccionario suscripcion.{es,en}: `support.whatsappMessage*`), como
+ * el de Soporte. El nombre de la barbería va en el texto para que soporte
+ * sepa quién escribe sin preguntar. Sin locale: español.
  */
-export function barberSupportWhatsappUrl(shopName?: string | null): string {
+export function barberSupportWhatsappUrl(shopName?: string | null, locale?: string | null): string {
+  const t = getBarberT(locale);
+  const shop = shopName?.trim();
   // Sin nombre (el 500 genérico del cobro no lo tiene) salía «Hola, soy y necesito…».
-  const texto = shopName?.trim()
-    ? `Hola, soy de la barbería ${shopName.trim()} y necesito ayuda con mi suscripción de DaleControl Barber.`
-    : "Hola, necesito ayuda con mi suscripción de DaleControl Barber.";
+  const texto = shop
+    ? t("barber.suscripcion.support.whatsappMessage", { shop })
+    : t("barber.suscripcion.support.whatsappMessageNoShop");
   return dalecontrolWhatsappUrl(texto);
 }
 
@@ -115,12 +121,33 @@ export function barberSupportWhatsappUrl(shopName?: string | null): string {
 export const BARBER_PLAN_PARAM = "plan" as const;
 
 /**
+ * Ciclo de pago elegido en el interruptor Mensual | Anual de la portada. Viaja
+ * junto al plan (`?plan=AVANZADO&ciclo=anual`) por registro y entrada hasta
+ * Suscripción, donde el primer «Contratar» abre Stripe en ese ciclo. Mensual
+ * es lo de siempre y no se escribe en la URL.
+ */
+export const BARBER_CICLO_PARAM = "ciclo" as const;
+export const BARBER_CICLO_ANUAL = "anual" as const;
+export type BarberCicloPago = "month" | "year";
+
+/**
+ * Lo que venga en `?ciclo=` → ciclo de cobro. Solo «anual» exacto es anual;
+ * cualquier otra cosa (ausente, repetido, mayúsculas, basura) cae en mensual.
+ */
+export function barberCicloDeParam(value: unknown): BarberCicloPago {
+  return value === BARBER_CICLO_ANUAL ? "year" : "month";
+}
+
+/**
  * Le cuelga `?plan=<ID>` a una ruta SOLO si el plan es uno de los tres de la
  * casa. Lo que llega de una URL nunca se pega tal cual: si no es un id
- * conocido, la ruta sale limpia.
+ * conocido, la ruta sale limpia (y sin ciclo: el ciclo no viaja solo).
+ * Con `ciclo` "year" añade `&ciclo=anual`; mensual no añade nada.
  */
-export function barberPathWithPlan(path: string, plan: unknown): string {
-  return isBarberPlanId(plan) ? `${path}?${BARBER_PLAN_PARAM}=${plan}` : path;
+export function barberPathWithPlan(path: string, plan: unknown, ciclo?: BarberCicloPago | null): string {
+  if (!isBarberPlanId(plan)) return path;
+  const base = `${path}?${BARBER_PLAN_PARAM}=${plan}`;
+  return ciclo === "year" ? `${base}&${BARBER_CICLO_PARAM}=${BARBER_CICLO_ANUAL}` : base;
 }
 export const BARBER_PRODUCT_NAME = "DaleControl Barber" as const;
 
@@ -483,10 +510,18 @@ export interface BarberPlanCardVM {
   monthlyLabel: string;
   /** Mensualidad con el IVA 16 % ya sumado (los precios de la tabla son SIN IVA). */
   monthlyWithTaxLabel: string;
+  /** Anual con IVA ya sumado; null sin precio anual. */
+  yearlyWithTaxLabel: string | null;
+  /** % de ahorro del anual contra 12 mensualidades (de la tabla); null sin anual o sin ahorro. */
+  yearlySavingsPct: number | null;
   /** Solo si la tabla trae priceYearly > 0. */
   yearly: number | null;
   yearlyLabel: string | null;
   yearlyPerMonthLabel: string | null;
+  /** Mensualidad de lista en centavos enteros (sin IVA). */
+  monthlyCents: number;
+  /** Anual de lista en centavos enteros (sin IVA); null sin anual. */
+  yearlyCents: number | null;
   /** Solo si la tabla trae firstMonthPrice y es menor al mensual. */
   firstMonth: number | null;
   firstMonthLabel: string | null;
@@ -498,6 +533,25 @@ export interface BarberPlanCardVM {
   /** Las que este plan agrega respecto al anterior (el primero: todas). */
   addedFeatureKeys: string[];
   previousPlanName: string | null;
+}
+
+/**
+ * El anual de la tabla en centavos, o null si no hay anual que vender. Una sola
+ * regla para la portada y el panel: solo cuenta un priceYearly > 0 (0, negativo,
+ * null o basura = sin anual; no se ofrece un anual de $0).
+ */
+export function barberAnualCents(priceYearly: number | string | null | undefined): number | null {
+  if (priceYearly === null || priceYearly === undefined) return null;
+  const cents = toCents(priceYearly);
+  return cents > 0 ? cents : null;
+}
+
+/** % que se ahorra pagando el año contra 12 mensualidades (centavos enteros); null si no hay ahorro. */
+export function ahorroAnualPct(priceMonthly: number, priceYearly: number): number | null {
+  const doce = toCents(priceMonthly) * 12;
+  const ahorro = doce - toCents(priceYearly);
+  if (doce <= 0 || ahorro <= 0) return null;
+  return Math.round((ahorro * 100) / doce);
 }
 
 /** Planes activos, ordenados como la tabla (sortOrder) y, a empate, por rango. */
@@ -520,11 +574,18 @@ export function buildBarberPlanCards(plans: BarberResolvedPlan[]): BarberPlanCar
       ? featureKeys.filter((k) => prev.features[k] !== true)
       : featureKeys;
 
-    const yearly = p.priceYearly !== null && p.priceYearly > 0 ? p.priceYearly : null;
+    // Misma regla que el panel (suscripcion/page.tsx): anual solo si es > 0.
+    const yearlyCents = barberAnualCents(p.priceYearly);
+    const yearly = yearlyCents === null ? null : p.priceYearly;
     const firstMonth =
       p.firstMonthPrice !== null && p.firstMonthPrice >= 0 && p.firstMonthPrice < p.priceMonthly
         ? p.firstMonthPrice
         : null;
+
+    // Todo en centavos enteros (toCents de money.ts → moneyToCents: la MISMA
+    // regla de redondeo que el resto de barber); a pesos solo para formatear.
+    const monthlyCents = toCents(p.priceMonthly);
+    const pesos = (cents: number) => formatBarberPrice(cents / 100);
 
     const card: BarberPlanCardVM = {
       id: p.id,
@@ -532,10 +593,15 @@ export function buildBarberPlanCards(plans: BarberResolvedPlan[]): BarberPlanCar
       recommended: p.id === recommendedId,
       monthly: p.priceMonthly,
       monthlyLabel: formatBarberPrice(p.priceMonthly),
-      monthlyWithTaxLabel: formatBarberPrice(desgloseConIva(Math.round(p.priceMonthly * 100)).totalCents / 100),
+      monthlyWithTaxLabel: pesos(desgloseConIva(monthlyCents).totalCents),
       yearly,
       yearlyLabel: yearly === null ? null : formatBarberPrice(yearly),
-      yearlyPerMonthLabel: yearly === null ? null : formatBarberPrice(Math.round(yearly / 12)),
+      // Equivalente mensual: división entera de centavos, redondeo al centavo (yearlyToMonthlyCents del panel).
+      yearlyPerMonthLabel: yearlyCents === null ? null : pesos(Math.round(yearlyCents / 12)),
+      yearlyWithTaxLabel: yearlyCents === null ? null : pesos(desgloseConIva(yearlyCents).totalCents),
+      yearlySavingsPct: yearly === null ? null : ahorroAnualPct(p.priceMonthly, yearly),
+      monthlyCents,
+      yearlyCents,
       firstMonth,
       firstMonthLabel: firstMonth === null ? null : formatBarberPrice(firstMonth),
       maxBarbers: p.maxBarbers,

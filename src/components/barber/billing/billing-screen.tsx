@@ -12,10 +12,14 @@ import { SubscriptionPanel } from "./subscription-panel";
 import { InvoicesTable } from "./invoices-table";
 import {
   BARBER_IVA_PCT_UI,
+  barberAhorroAnual,
+  barberCambioBloqueado,
+  barberCicloParaReactivar,
   barberDesgloseConIva,
   billingStatusKey,
   formatBarberCents,
   formatBarberDate,
+  yearlyToMonthlyCents,
   type BarberBillingIntervalUI,
   type BarberBillingSummary,
   type BarberChangePreviewDTO,
@@ -25,7 +29,7 @@ import {
 } from "./shared";
 
 type NoticeTone = "ok" | "warn" | "danger" | "info";
-interface NoticeAction {
+export interface NoticeAction {
   label: string;
   href: string;
   external?: boolean;
@@ -94,6 +98,7 @@ export function BillingScreen({
   summary,
   checkout,
   chosenPlanId = null,
+  chosenInterval = "month",
   support,
   reactivacion = null,
   firstContract = true,
@@ -107,6 +112,8 @@ export function BillingScreen({
   checkout: CheckoutReturn;
   /** Plan elegido en la portada (viaja en ?plan= por registro y entrada). */
   chosenPlanId?: BarberPlanCardDTO["id"] | null;
+  /** Ciclo elegido en la portada (?ciclo=anual → "year"; lo demás, mensual). */
+  chosenInterval?: BarberBillingIntervalUI;
   support: BarberBillingSupport;
   /** Suspendida después de pagar (decisión #10). null = elige cualquier plan. */
   reactivacion?: BarberReactivacionUI | null;
@@ -122,8 +129,12 @@ export function BillingScreen({
   const [busy, setBusy] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(checkout.result === "success" && Boolean(checkout.sessionId));
   const [changeTarget, setChangeTarget] = useState<BarberPlanCardDTO | null>(null);
+  // Ciclo destino del cambio (ws6-t2): el de la tarjeta; si difiere del de la suscripción, es mensual ↔ anual.
+  const [changeInterval, setChangeInterval] = useState<BarberBillingIntervalUI | null>(null);
   const [preview, setPreview] = useState<BarberChangePreviewDTO | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  // Aviso dentro del modal cuando la simulación caducó y se rehízo (m4).
+  const [previewNote, setPreviewNote] = useState<string | null>(null);
   const [cancelOpen, setCancelOpen] = useState(false);
   // Antes de ir a Stripe: el cobro con el IVA desglosado (ws6-t2).
   const [contractTarget, setContractTarget] = useState<{ plan: BarberPlanCardDTO; interval: BarberBillingIntervalUI } | null>(null);
@@ -149,6 +160,8 @@ export function BillingScreen({
   const sub = summary.subscription;
   const hasLive = sub?.live === true;
   const lockedInterval: BarberBillingIntervalUI | null = hasLive && sub ? sub.interval : null;
+  // Cancelación programada (M2) o pago pendiente (m3): no se ofrece ningún cambio.
+  const cambioBloqueado = hasLive ? barberCambioBloqueado(sub) : null;
 
   // ¿La barbería tiene un plan CONTRATADO? Se responde con el estado de la BD
   // y no con `summary.subscription`, que viaja null sin permiso `billing.manage`
@@ -218,6 +231,24 @@ export function BillingScreen({
         });
         return;
       }
+      if (code === "CANCEL_SCHEDULED") {
+        setNotice({ tone: "warn", text: t("barber.suscripcion.errors.cancelScheduled") });
+        return;
+      }
+      if (code === "PAYMENT_PENDING") {
+        setNotice({
+          tone: "warn",
+          text: t("barber.suscripcion.errors.paymentPending"),
+          actions: data?.openInvoiceUrl
+            ? [{ label: t("barber.suscripcion.hero.payOpenInvoice"), href: data.openInvoiceUrl, external: true }]
+            : undefined,
+        });
+        return;
+      }
+      if (code === "SUBSCRIPTION_CHANGED") {
+        setNotice({ tone: "info", text: t("barber.suscripcion.errors.subscriptionChanged") });
+        return;
+      }
       if (code === "UPGRADE_PAYMENT_FAILED") {
         const reason = typeof data?.reason === "string" ? data.reason : "declined";
         setNotice({
@@ -275,13 +306,21 @@ export function BillingScreen({
   }, [contractTarget, failGeneric, failWith]);
 
   const openChange = useCallback(
-    async (plan: BarberPlanCardDTO) => {
+    async (plan: BarberPlanCardDTO, interval?: BarberBillingIntervalUI | null, note: string | null = null) => {
       setChangeTarget(plan);
+      setChangeInterval(interval ?? null);
       setPreview(null);
       setPreviewError(null);
+      setPreviewNote(note);
       try {
-        const { ok, data } = await postJson("/api/barber/billing/change-plan/preview", { plan: plan.id });
+        const { ok, data } = await postJson("/api/barber/billing/change-plan/preview", {
+          plan: plan.id,
+          ...(interval ? { interval } : {}),
+        });
         if (ok) setPreview(data as BarberChangePreviewDTO);
+        else if (data?.code === "CANCEL_SCHEDULED") setPreviewError(t("barber.suscripcion.errors.cancelScheduled"));
+        else if (data?.code === "PAYMENT_PENDING") setPreviewError(t("barber.suscripcion.errors.paymentPending"));
+        else if (data?.code === "SUBSCRIPTION_NOT_ACTIVE") setPreviewError(t("barber.suscripcion.plans.changeBlockedInactive"));
         else setPreviewError(typeof data?.error === "string" ? data.error : t("barber.suscripcion.errors.generic"));
       } catch {
         setPreviewError(t("barber.suscripcion.errors.generic"));
@@ -293,15 +332,28 @@ export function BillingScreen({
   const closeChange = useCallback(() => {
     if (busy === "change") return;
     setChangeTarget(null);
+    setChangeInterval(null);
     setPreview(null);
     setPreviewError(null);
+    setPreviewNote(null);
   }, [busy]);
 
   const confirmChange = useCallback(async () => {
     if (!changeTarget) return;
     setBusy("change");
     try {
-      const { ok, data } = await postJson("/api/barber/billing/change-plan", { plan: changeTarget.id });
+      const { ok, data } = await postJson("/api/barber/billing/change-plan", {
+        plan: changeTarget.id,
+        ...(changeInterval ? { interval: changeInterval } : {}),
+        // m4: el mismo instante con el que se calculó lo que el modal enseña.
+        ...(typeof preview?.prorationDate === "number" ? { prorationDate: preview.prorationDate } : {}),
+      });
+      if (!ok && data?.code === "PREVIEW_EXPIRED") {
+        // La simulación caducó (modal abierto mucho rato): se rehace y se pide confirmar otra vez.
+        setBusy(null);
+        await openChange(changeTarget, changeInterval, t("barber.suscripcion.change.refreshed"));
+        return;
+      }
       if (ok) {
         setNotice({
           tone: "ok",
@@ -323,7 +375,7 @@ export function BillingScreen({
     } finally {
       setBusy(null);
     }
-  }, [changeTarget, failGeneric, failWith, router, t]);
+  }, [changeInterval, changeTarget, failGeneric, failWith, openChange, preview, router, t]);
 
   const openPortal = useCallback(async () => {
     setBusy("portal");
@@ -385,6 +437,14 @@ export function BillingScreen({
     reactivacion !== null && barberPlanRank(planId) < barberPlanRank(reactivacion.planId);
 
   // ── Avisos de estado ─────────────────────────────────────────────────
+  // ¿El aviso de estado de abajo ya trae «Ir a Soporte» + WhatsApp? (suspendida
+  // por reactivar, pago vencido, cobro sin conectar). Mismas ramas que stateAlert.
+  const estadoTraeSoporte =
+    !confirming &&
+    (reactivacion !== null ||
+      statusKey === "pastDue" ||
+      ((statusKey === "pending" || statusKey === "unknown") && canManage && !summary.configured));
+
   const stateAlert = (() => {
     if (confirming) return null;
     if (reactivacion) {
@@ -396,6 +456,8 @@ export function BillingScreen({
           })
         : t("barber.suscripcion.reactivar.bodyNoDate", { plan: reactivacion.planName });
       const paga = plans.find((p) => p.id === reactivacion.planId && p.isActive) ?? null;
+      // Idea 4: se ofrece el ciclo que tenía (anual si pagaba anual y el plan lo sigue teniendo).
+      const cicloPaga = paga ? barberCicloParaReactivar(sub, paga) : "month";
       return (
         <Alert tone="danger" title={t("barber.suscripcion.reactivar.title")} body={body}>
           {!canManage && <p className="dcbb-alert__body" style={{ marginTop: 6 }}>{t("barber.suscripcion.hero.onlyOwner")}</p>}
@@ -410,10 +472,12 @@ export function BillingScreen({
                   type="button"
                   className="dcbb-btn barber-btn-primary"
                   disabled={busy !== null}
-                  onClick={() => contract(paga.id, "month")}
+                  onClick={() => contract(paga.id, cicloPaga)}
                 >
                   {busy === `plan:${paga.id}` ? <Loader2 size={15} className="dcbb-spin" aria-hidden /> : null}
-                  {t("barber.suscripcion.reactivar.pay", { plan: reactivacion.planName })}
+                  {t(cicloPaga === "year" ? "barber.suscripcion.reactivar.payYearly" : "barber.suscripcion.reactivar.pay", {
+                    plan: reactivacion.planName,
+                  })}
                 </button>
               ) : null}
               {hasLive && (
@@ -473,33 +537,59 @@ export function BillingScreen({
   const chosen = chosenPlanId
     ? plans.find((p) => p.id === chosenPlanId && p.isActive && !bajoReactivacion(p.id)) ?? null
     : null;
+  // Anual en la portada (ws6-t2): el primer «Contratar» va en anual, si el plan
+  // tiene anual en la tabla; si no, mensual como siempre. Con suscripción viva
+  // no cambia nada: el cambio sigue en su ciclo y el anual se elige en la tarjeta.
+  const chosenYearlyCents = !hasLive && chosen && chosenInterval === "year" ? chosen.priceYearlyCents : null;
+  const chosenCycle: BarberBillingIntervalUI = chosenYearlyCents !== null ? "year" : "month";
   const chosenAlert =
     chosen && !(subscribed && chosen.id === gate.planId) && !confirming && checkout.result !== "success" ? (
       <Alert
         tone="info"
-        title={t("barber.suscripcion.chosen.title", { plan: chosen.name })}
+        title={t(chosenYearlyCents !== null ? "barber.suscripcion.chosen.titleYearly" : "barber.suscripcion.chosen.title", {
+          plan: chosen.name,
+        })}
         body={
           hasLive
             ? t("barber.suscripcion.chosen.bodyChange", { current: gate.planName })
-            : t("barber.suscripcion.chosen.bodyContract", {
-                amount: formatBarberCents(chosen.priceMonthlyCents, "MXN", locale),
-                total: formatBarberCents(barberDesgloseConIva(chosen.priceMonthlyCents).totalCents, "MXN", locale),
-              })
+            : chosenYearlyCents !== null
+              ? t("barber.suscripcion.chosen.bodyContractYearly", {
+                  amount: formatBarberCents(chosenYearlyCents, "MXN", locale),
+                  total: formatBarberCents(barberDesgloseConIva(chosenYearlyCents).totalCents, "MXN", locale),
+                  pct: barberAhorroAnual(chosen.priceMonthlyCents, chosenYearlyCents).pct,
+                })
+              : t("barber.suscripcion.chosen.bodyContract", {
+                  amount: formatBarberCents(chosen.priceMonthlyCents, "MXN", locale),
+                  total: formatBarberCents(barberDesgloseConIva(chosen.priceMonthlyCents).totalCents, "MXN", locale),
+                })
         }
       >
         {!canManage && <p className="dcbb-alert__body" style={{ marginTop: 6 }}>{t("barber.suscripcion.hero.onlyOwner")}</p>}
-        {canManage && summary.configured && (
+        {canManage && summary.configured && cambioBloqueado === "cancel" && (
+          <div className="dcbb-alert__actions">
+            <button type="button" className="dcbb-btn barber-btn-primary" disabled={busy !== null} onClick={doResume}>
+              {busy === "resume" ? <Loader2 size={15} className="dcbb-spin" aria-hidden /> : null}
+              {t("barber.suscripcion.plans.resume")}
+            </button>
+          </div>
+        )}
+        {canManage && summary.configured && !cambioBloqueado && (
           <div className="dcbb-alert__actions">
             <button
               type="button"
               className="dcbb-btn barber-btn-primary"
               disabled={busy !== null}
-              onClick={() => (hasLive ? openChange(chosen) : contract(chosen.id, "month"))}
+              onClick={() => (hasLive ? openChange(chosen, lockedInterval) : contract(chosen.id, chosenCycle))}
             >
               {busy === `plan:${chosen.id}` ? <Loader2 size={15} className="dcbb-spin" aria-hidden /> : null}
-              {t(hasLive ? "barber.suscripcion.chosen.change" : "barber.suscripcion.chosen.contract", {
-                plan: chosen.name,
-              })}
+              {t(
+                hasLive
+                  ? "barber.suscripcion.chosen.change"
+                  : chosenCycle === "year"
+                    ? "barber.suscripcion.chosen.contractYearly"
+                    : "barber.suscripcion.chosen.contract",
+                { plan: chosen.name },
+              )}
             </button>
           </div>
         )}
@@ -524,7 +614,17 @@ export function BillingScreen({
   const NoticeIcon = notice ? ICON[notice.tone] : null;
   const changeTitleId = "dcbb-change-title";
   const cancelTitleId = "dcbb-cancel-title";
-  const previewChargeNow = preview && preview.direction === "upgrade";
+  const previewChargeNow = preview && (preview.chargesNow ?? preview.direction === "upgrade");
+  // Ciclo destino si cambia (mensual ↔ anual). Antes de la simulación se deduce de lo pedido.
+  const previewCycle: BarberBillingIntervalUI | null = preview
+    ? preview.intervalChange
+      ? preview.interval
+      : null
+    : changeInterval && lockedInterval && changeInterval !== lockedInterval
+      ? changeInterval
+      : null;
+  // m5: cambian plan Y ciclo a la vez → textos propios que dicen las dos cosas.
+  const planTambien = previewCycle !== null && changeTarget !== null && changeTarget.id !== gate.planId;
   const contractTitleId = "dcbb-contract-title";
 
   // Resumen del cobro de la contratación: lo mismo que el servidor manda a Stripe
@@ -541,7 +641,8 @@ export function BillingScreen({
       plan.firstMonthCents < plan.priceMonthlyCents;
     const hoy = barberDesgloseConIva(promo ? (plan.firstMonthCents as number) : regularCents);
     const renueva = barberDesgloseConIva(regularCents);
-    return { plan, interval, promo, hoy, renueva };
+    const ahorro = interval === "year" ? barberAhorroAnual(plan.priceMonthlyCents, regularCents) : null;
+    return { plan, interval, promo, hoy, renueva, ahorro };
   })();
 
   return (
@@ -563,7 +664,10 @@ export function BillingScreen({
           <NoticeIcon size={18} className="dcbb-alert__icon" aria-hidden />
           <div style={{ minWidth: 0, flex: 1 }}>
             <p className="dcbb-alert__body" style={{ color: "var(--text-1)" }}>{notice.text}</p>
-            {notice.actions && <NoticeActions actions={notice.actions} />}
+            {notice.actions && (
+              // Un solo juego de salidas: si el aviso de estado ya las trae, este no las repite.
+              <NoticeActions actions={accionesDelAviso(notice.actions, supportActions, estadoTraeSoporte)} />
+            )}
           </div>
         </div>
       )}
@@ -595,8 +699,14 @@ export function BillingScreen({
         firstContract={firstContract}
         subscribed={subscribed}
         lockedInterval={lockedInterval}
+        // El ciclo que de verdad se ofrece arriba: anual solo si el plan elegido lo tiene.
+        initialInterval={chosenCycle === "year" ? "year" : null}
         busyPlan={busy?.startsWith("plan:") ? busy.slice(5) : null}
         minPlan={reactivacion ? { id: reactivacion.planId, name: reactivacion.planName } : null}
+        cambioBloqueado={cambioBloqueado}
+        currentTaxed={hasLive && sub ? sub.taxed ?? null : null}
+        resumeBusy={busy !== null}
+        onResume={doResume}
         onContract={contract}
         onChange={openChange}
       />
@@ -610,7 +720,18 @@ export function BillingScreen({
         {changeTarget && (
           <>
             <h2 id={changeTitleId} className="dcbb-modal__title">
-              {t("barber.suscripcion.change.title", { plan: changeTarget.name })}
+              {t(
+                previewCycle === "year"
+                  ? planTambien
+                    ? "barber.suscripcion.change.titlePlanToYearly"
+                    : "barber.suscripcion.change.titleToYearly"
+                  : previewCycle === "month"
+                    ? planTambien
+                      ? "barber.suscripcion.change.titlePlanToMonthly"
+                      : "barber.suscripcion.change.titleToMonthly"
+                    : "barber.suscripcion.change.title",
+                { plan: changeTarget.name },
+              )}
             </h2>
             {!preview && !previewError && (
               <p className="dcbb-modal__body">
@@ -619,10 +740,24 @@ export function BillingScreen({
               </p>
             )}
             {previewError && <p className="dcbb-modal__body" style={{ color: "#b91c1c" }}>{previewError}</p>}
+            {previewNote && <p className="dcbb-modal__body" role="status">{previewNote}</p>}
             {preview && (
               <>
                 <p className="dcbb-modal__body">
-                  {t(preview.direction === "upgrade" ? "barber.suscripcion.change.upgradeExplain" : "barber.suscripcion.change.downgradeExplain")}
+                  {t(
+                    previewCycle === "year"
+                      ? planTambien
+                        ? "barber.suscripcion.change.planToYearlyExplain"
+                        : "barber.suscripcion.change.toYearlyExplain"
+                      : previewCycle === "month"
+                        ? planTambien
+                          ? "barber.suscripcion.change.planToMonthlyExplain"
+                          : "barber.suscripcion.change.toMonthlyExplain"
+                        : preview.direction === "upgrade"
+                          ? "barber.suscripcion.change.upgradeExplain"
+                          : "barber.suscripcion.change.downgradeExplain",
+                    { plan: changeTarget.name, from: gate.planName },
+                  )}
                 </p>
                 {previewChargeNow && preview.unavailable && (
                   <p className="dcbb-modal__body">{t("barber.suscripcion.change.unavailable")}</p>
@@ -637,6 +772,13 @@ export function BillingScreen({
                               ? t("barber.suscripcion.change.creditLine")
                               : line.kind === "charge"
                                 ? t("barber.suscripcion.change.chargeLine", { plan: changeTarget.name })
+                                : previewCycle
+                                  ? t(
+                                      previewCycle === "year"
+                                        ? "barber.suscripcion.change.newPeriodYear"
+                                        : "barber.suscripcion.change.newPeriodMonth",
+                                      { plan: changeTarget.name },
+                                    )
                                 : line.description ?? "—"}
                           </span>
                           <span>{formatBarberCents(line.amountCents, preview.currency, locale)}</span>
@@ -655,6 +797,13 @@ export function BillingScreen({
                       <span>{t("barber.suscripcion.change.upgradeNow")}</span>
                       <span>{formatBarberCents(preview.amountDueNowCents, preview.currency, locale)}</span>
                     </div>
+                    {preview.creditLeftCents > 0 && (
+                      <p className="dcbb-modal__body">
+                        {t("barber.suscripcion.change.creditLeft", {
+                          amount: formatBarberCents(preview.creditLeftCents, preview.currency, locale),
+                        })}
+                      </p>
+                    )}
                   </>
                 )}
                 <p className="dcbb-modal__body">
@@ -743,6 +892,15 @@ export function BillingScreen({
                 <span>{formatBarberCents(contractSummary.hoy.ivaCents, "MXN", locale)}</span>
               </li>
             </ul>
+            {contractSummary.ahorro && (
+              <p className="dcbb-modal__body">
+                {t("barber.suscripcion.contractModal.yearlyEquivalent", {
+                  amount: formatBarberCents(yearlyToMonthlyCents(contractSummary.renueva.subtotalCents), "MXN", locale),
+                  saving: formatBarberCents(contractSummary.ahorro.ahorroCents, "MXN", locale),
+                  pct: contractSummary.ahorro.pct,
+                })}
+              </p>
+            )}
             <div className="dcbb-modal__total">
               <span>{t("barber.suscripcion.contractModal.total")}</span>
               <span>{formatBarberCents(contractSummary.hoy.totalCents, "MXN", locale)}</span>
@@ -803,6 +961,21 @@ export function BillingScreen({
       </BillingModal>
     </div>
   );
+}
+
+/**
+ * Botones de un aviso pasajero (un cobro que falló, etc.). Si el aviso de
+ * estado de la pantalla ya pinta «Ir a Soporte» + WhatsApp, se quitan de aquí
+ * para que no salgan dos juegos iguales; las demás acciones se quedan.
+ */
+export function accionesDelAviso(
+  actions: NoticeAction[],
+  supportActions: NoticeAction[],
+  estadoTraeSoporte: boolean,
+): NoticeAction[] {
+  if (!estadoTraeSoporte) return actions;
+  const soporte = new Set(supportActions.map((a) => a.href));
+  return actions.filter((a) => !soporte.has(a.href));
 }
 
 /** Botones de un aviso. El primero es el principal. */

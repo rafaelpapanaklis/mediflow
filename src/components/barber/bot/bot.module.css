@@ -373,6 +373,36 @@
   min-width: 0;
 }
 
+/* ── Toques en celular (QA ws6-t5, M2 y M3) ─────────────────────────── */
+
+/* «Cuándo contesta»: tres opciones largas. Cada segmento se encoge y parte su
+   texto en dos renglones en vez de empujar la tarjeta. Segmented es de
+   team/admin-ui y lo usan otras pantallas: el ajuste se queda aquí. */
+.segmentos {
+  min-width: 0;
+}
+
+.segmentos button {
+  min-width: 0;
+  /* El alto de un renglón que ya tenía: en escritorio no cambia nada. */
+  min-height: 37px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+}
+
+/* Interruptores: el dibujo sigue midiendo 40×23; lo que crece es la zona que
+   recibe el toque, centrada sobre él y sin pintar nada. */
+.page [role="switch"]::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 48px;
+  height: 48px;
+  transform: translate(-50%, -50%);
+}
+
 /* ── Instrucciones, FAQ (ws6-t6) ────────────────────────────────────── */
 
 .counter {

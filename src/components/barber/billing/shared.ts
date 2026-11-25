@@ -189,6 +189,41 @@ export function barberDesgloseConIva(subtotalCents: number): DesgloseIva {
   return desgloseConIva(subtotalCents);
 }
 
+// ── Plan anual (ws6-t2) ──────────────────────────────────────────────────
+
+export interface BarberAhorroAnual {
+  /** 12 mensualidades al precio de lista (sin IVA). */
+  doceMesesCents: number;
+  /** Lo que se ahorra pagando el año (sin IVA). */
+  ahorroCents: number;
+  /** Porcentaje redondeado (20 con los precios de hoy). */
+  pct: number;
+}
+
+/** Ahorro del anual contra 12 mensualidades. Lo calcula la tabla, no un número escrito aquí. */
+export function barberAhorroAnual(monthlyCents: number, yearlyCents: number): BarberAhorroAnual {
+  const doceMesesCents = Math.round(monthlyCents) * 12;
+  const ahorroCents = Math.max(0, doceMesesCents - Math.round(yearlyCents));
+  return { doceMesesCents, ahorroCents, pct: doceMesesCents > 0 ? Math.round((ahorroCents * 100) / doceMesesCents) : 0 };
+}
+
+/**
+ * La insignia del interruptor: el % de ahorro de los planes que tienen anual.
+ * `pct` es el mayor; `igual` dice si todos ahorran lo mismo («Ahorra 20 %») o no
+ * («Ahorra hasta N %»). null si ningún plan tiene anual o ninguno ahorra.
+ */
+export function barberInsigniaAnual(
+  plans: Array<Pick<BarberPlanCardDTO, "priceMonthlyCents" | "priceYearlyCents" | "isActive">>,
+): { pct: number; igual: boolean } | null {
+  const pcts = plans
+    .filter((p) => p.isActive && p.priceYearlyCents !== null)
+    .map((p) => barberAhorroAnual(p.priceMonthlyCents, p.priceYearlyCents as number).pct)
+    .filter((n) => n > 0);
+  if (pcts.length === 0) return null;
+  const pct = Math.max(...pcts);
+  return { pct, igual: pcts.every((n) => n === pct) };
+}
+
 /** Precio anual → equivalente mensual en centavos (división entera, redondeo al centavo). */
 export function yearlyToMonthlyCents(yearlyCents: number): number {
   return Math.round(yearlyCents / 12);
@@ -208,4 +243,38 @@ export function formatBarberDate(iso: string | null | undefined, locale?: string
 export function formatCardExpiry(expMonth: number, expYear: number): string {
   if (!expMonth || !expYear) return "—";
   return `${String(expMonth).padStart(2, "0")}/${String(expYear).slice(-2)}`;
+}
+
+// ── Candados del cambio de plan / ciclo (revisión ws6-t3) ───────────────
+
+/**
+ * ¿Se puede cambiar de plan o de ciclo desde la pantalla? Mismo criterio que el
+ * servidor (assertSuscripcionCambiable en lib/barber/billing.ts):
+ *  · "payment"  — past_due/unpaid: primero se paga la factura abierta (m3);
+ *  · "inactive" — cualquier otro estado que no sea `active` (p. ej. trialing):
+ *                 el servidor responde SUBSCRIPTION_NOT_ACTIVE (revisión r2, idea 2);
+ *  · "cancel"   — cancelación programada: primero se reanuda (M2);
+ *  · null       — se puede (o no hay suscripción viva: eso es contratar).
+ */
+export type BarberCambioBloqueado = "payment" | "inactive" | "cancel" | null;
+
+export function barberCambioBloqueado(
+  sub: Pick<BarberSubscriptionSummary, "live" | "status" | "cancelAtPeriodEnd" | "cancelAt"> | null | undefined,
+): BarberCambioBloqueado {
+  if (!sub?.live) return null;
+  if (sub.status === "past_due" || sub.status === "unpaid") return "payment";
+  if (sub.status !== "active") return "inactive";
+  if (sub.cancelAtPeriodEnd || sub.cancelAt) return "cancel";
+  return null;
+}
+
+/**
+ * Ciclo que ofrece «Pagar mi plan» al reactivar (idea 4): el que tenía la
+ * suscripción anterior si el plan lo sigue teniendo en la tabla; si no, mensual.
+ */
+export function barberCicloParaReactivar(
+  sub: Pick<BarberSubscriptionSummary, "interval"> | null | undefined,
+  plan: Pick<BarberPlanCardDTO, "priceYearlyCents">,
+): BarberBillingIntervalUI {
+  return sub?.interval === "year" && plan.priceYearlyCents !== null ? "year" : "month";
 }

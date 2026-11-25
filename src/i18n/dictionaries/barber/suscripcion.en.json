@@ -54,9 +54,12 @@
   },
   "chosen": {
     "title": "You picked the {plan} plan",
+    "titleYearly": "You picked the {plan} plan, paid yearly",
     "bodyContract": "{amount} + VAT per month ({total} with VAT). Pay by card and your panel opens as soon as the payment is confirmed.",
+    "bodyContractYearly": "{amount} + VAT per year ({total} with VAT), {pct}% less than paying monthly. Pay by card and your panel opens as soon as the payment is confirmed.",
     "bodyChange": "You are on the {current} plan today. We show you how your charge changes before you confirm.",
     "contract": "Get {plan}",
+    "contractYearly": "Get {plan} yearly",
     "change": "Switch to {plan}"
   },
   "plans": {
@@ -65,20 +68,31 @@
     "yearly": "Yearly",
     "perMonth": "/ month + VAT",
     "perYear": "/ year + VAT",
+    "perMonthNoTax": "/ month",
+    "perYearNoTax": "/ year",
     "yearlyEquivalent": "≈ {amount} per month + VAT",
     "firstMonth": "First month {amount} + VAT",
     "current": "Current plan",
     "yourPlan": "Your plan",
     "contract": "Subscribe",
     "change": "Switch to this plan",
-    "lockedIntervalMonth": "Your subscription is monthly: switching plans keeps that cycle.",
-    "lockedIntervalYear": "Your subscription is yearly: switching plans keeps that cycle.",
+    "lockedIntervalMonth": "Your subscription is monthly. If you switch to yearly, today we charge the full year minus what you haven't used of your month.",
+    "lockedIntervalYear": "Your subscription is yearly. If you switch to monthly, what you haven't used of your year stays as credit.",
     "includes": "Includes",
     "messages": "{count} WhatsApp messages per month",
     "messagesUnlimited": "Unlimited WhatsApp messages",
     "noYearly": "No yearly price",
     "working": "One moment…",
-    "totalWithTax": "Total with VAT: {total} ({pct}% VAT: {iva})"
+    "totalWithTax": "Total with VAT: {total} ({pct}% VAT: {iva})",
+    "saveBadge": "Save {pct}%",
+    "saveBadgeUpTo": "Save up to {pct}%",
+    "yearlySavings": "You save {amount} ({pct}%) vs. 12 months",
+    "switchToYearly": "Switch to yearly",
+    "switchToMonthly": "Switch to monthly",
+    "changeBlockedCancel": "Your cancellation is scheduled: resume your plan to change your plan or billing cycle.",
+    "changeBlockedPayment": "You have a pending payment: pay the open invoice and then you can change your plan or billing cycle.",
+    "changeBlockedInactive": "Your subscription is not active: for now you can't change your plan or billing cycle. Message support and we will sort it out with you.",
+    "resume": "Resume my plan"
   },
   "limits": {
     "barbers": {
@@ -137,7 +151,19 @@
     "confirm": "Confirm change",
     "confirmCharge": "Confirm and pay {amount}",
     "back": "Back",
-    "taxLine": "VAT {pct}%"
+    "taxLine": "VAT {pct}%",
+    "titleToYearly": "Switch your {plan} plan to yearly billing",
+    "titleToMonthly": "Switch your {plan} plan to monthly billing",
+    "toYearlyExplain": "You move to yearly billing today: we charge the full year of the {plan} plan minus what you haven't used of your current period, plus VAT. From today your plan renews every year.",
+    "toMonthlyExplain": "You move to monthly billing today: what you haven't used of your year is deducted from today's charge (plus VAT) and any remainder stays as credit for your next months. From today your plan renews every month.",
+    "newPeriodYear": "{plan} plan · full year",
+    "newPeriodMonth": "{plan} plan · full month",
+    "creditLeft": "Credit left for your next invoices: {amount}",
+    "titlePlanToYearly": "Switch to the {plan} plan with yearly billing",
+    "titlePlanToMonthly": "Switch to the {plan} plan with monthly billing",
+    "planToYearlyExplain": "You move from {from} to {plan} and to yearly billing today: we charge the full year of the {plan} plan minus what you haven't used of your current period, plus VAT. From today your plan renews every year.",
+    "planToMonthlyExplain": "You move from {from} to {plan} and to monthly billing today: what you haven't used of your year is deducted from today's charge (plus VAT) and any remainder stays as credit for your next months. From today your plan renews every month.",
+    "refreshed": "We updated the amounts to the current time: review them and confirm."
   },
   "cancelModal": {
     "title": "Cancel your subscription?",
@@ -177,18 +203,24 @@
   },
   "support": {
     "goToSupport": "Go to Support",
-    "whatsapp": "WhatsApp {number}"
+    "whatsapp": "WhatsApp {number}",
+    "whatsappMessage": "Hi, I'm from the barbershop {shop} and I need help with my DaleControl Barber subscription.",
+    "whatsappMessageNoShop": "Hi, I need help with my DaleControl Barber subscription."
   },
   "errors": {
     "generic": "Something failed. Try again in a moment; if it keeps happening, message us and we will sort it out with you.",
     "alreadySubscribed": "You already have an active subscription: switch plans here or pay the open invoice.",
-    "notConfigured": "Online billing is not connected yet. Message us and we will activate your plan."
+    "notConfigured": "Online billing is not connected yet. Message us and we will activate your plan.",
+    "cancelScheduled": "Your cancellation is scheduled: resume your plan before changing it.",
+    "paymentPending": "You have a pending payment: pay the open invoice and then change your plan.",
+    "subscriptionChanged": "Your subscription just changed. Reload the page to see your plan before changing it again."
   },
   "reactivar": {
     "title": "Your barbershop is suspended",
     "body": "Your paid period ended on {date}. To reopen it, pay for your {plan} plan or a higher one. You can't switch to a lower plan to reactivate.",
     "bodyNoDate": "Your paid period ended. To reopen it, pay for your {plan} plan or a higher one. You can't switch to a lower plan to reactivate.",
     "pay": "Pay for my {plan} plan",
+    "payYearly": "Pay for my {plan} plan, yearly",
     "lowerBlocked": "To reactivate your barbershop, choose {plan} or a higher plan.",
     "blocked": "Your barbershop is suspended: to reactivate it, pay for your {plan} plan or a higher one. You can't switch to a lower plan to reactivate."
   },
@@ -203,6 +235,7 @@
     "renewMonth": "Then it renews every month for {amount} + VAT = {total}.",
     "renewYear": "Then it renews every year for {amount} + VAT = {total}.",
     "confirm": "Go to payment ({total})",
-    "back": "Back"
+    "back": "Back",
+    "yearlyEquivalent": "That's {amount} a month + VAT. You save {saving} ({pct}%) vs. 12 months."
   }
 }
