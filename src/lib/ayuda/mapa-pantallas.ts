@@ -60,6 +60,44 @@ export const MAPA_PANTALLAS: readonly (readonly [ruta: string, slug: string])[] 
   ["/dashboard/soporte", "soporte-tecnico"],
   ["/dashboard/suspended", "pago-rechazado-y-cuenta-suspendida"],
   ["/dashboard/ai-assistant", "asistente-ia"],
+
+  // ── Mapa 25-nov-2026 (pedido de Rafael) ──────────────────────────────────
+  ["/dashboard/walk-in", "fila-de-espera-sin-cita"],
+  ["/dashboard/xrays", "radiografias-y-analisis-con-ia"],
+  ["/dashboard/mi-perfil", "tu-cuenta-y-tu-perfil"],
+  ["/dashboard/cambiar-contrasena", "tu-cuenta-y-tu-perfil"],
+  ["/dashboard/2fa", "verificacion-en-dos-pasos"],
+  // «Sillones y consultorios» es /dashboard/resources (arriba). Esta es la
+  // pantalla vieja de reservas de esos mismos recursos: mismo artículo.
+  ["/dashboard/resource-bookings", "recursos-sillones-y-consultorios"],
+  // Sin artículo publicado todavía (t8/t12 los escriben): /ir manda a la portada.
+  ["/dashboard/inventory", "inventario-dental"],
+  ["/dashboard/compras", "compras-y-proveedores"],
+  ["/dashboard/suppliers", "compras-y-proveedores"],
+  ["/dashboard/proveedor-chat", "compras-y-proveedores"],
+  ["/dashboard/landing", "pagina-web-de-tu-clinica"],
+  // El artículo 10.8 de t12 se llama `clave-de-la-sede` (no `clave-de-sede`).
+  ["/dashboard/sede-con-clave", "clave-de-la-sede"],
+  // Más pantallas dentales que ya tenían artículo y no tenían liga:
+  ["/dashboard/orthodontics/tablero", "tablero-de-ortodoncia"],
+  ["/dashboard/orthodontics/pacientes", "abrir-un-caso-de-ortodoncia"],
+  ["/dashboard/orthodontics/controles", "controles-de-ortodoncia"],
+  ["/dashboard/orthodontics/cobranza", "cobranza-de-ortodoncia"],
+  ["/dashboard/orthodontics/alertas", "alertas-de-ortodoncia"],
+  ["/dashboard/orthodontics/configuracion", "tecnicas-y-precios-de-ortodoncia"],
+  ["/dashboard/whatsapp/plantillas", "plantillas-de-whatsapp"],
+  ["/dashboard/whatsapp/bot/aprende", "el-bot-aprende"],
+  ["/dashboard/settings/anticipos", "anticipos-de-cita"],
+  ["/dashboard/sedes", "sucursales"],
+  ["/dashboard/analytics/reports", "reportes-de-citas-y-pacientes"],
+  ["/dashboard/analytics/no-shows", "inasistencias-no-shows"],
+  ["/dashboard/analytics/waiting-room", "analitica-sala-de-espera"],
+  ["/dashboard/analytics/occupancy", "ocupacion-de-la-agenda"],
+  ["/dashboard/analytics/journey", "recorrido-del-paciente"],
+  ["/dashboard/analytics/doctors", "analitica-de-doctores"],
+  ["/dashboard/analytics/procedures", "analitica-de-procedimientos"],
+  ["/dashboard/analytics/costs", "costos-y-margen"],
+  ["/dashboard/analytics/crm", "analitica-crm"],
 ];
 
 /**

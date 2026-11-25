@@ -50,7 +50,7 @@ test("mapa de pantallas: el prefijo más largo gana, comodín para subrutas y pe
   assert.equal(articuloDePantalla("/dashboard/patients/cmabc123def456ghi789?tab=soap"), "ficha-del-paciente");
   assert.equal(articuloDePantalla("/dashboard/whatsapp/bot"), "bot-de-whatsapp");
   assert.equal(articuloDePantalla("/dashboard/whatsapp/bot/saldo"), "saldo-ia");
-  assert.equal(articuloDePantalla("/dashboard/whatsapp/plantillas"), "whatsapp-para-tu-clinica");
+  assert.equal(articuloDePantalla("/dashboard/whatsapp/eventos"), "whatsapp-para-tu-clinica", "subruta sin entrada propia → la de su pantalla");
   assert.equal(articuloDePantalla("/dashboard/settings?tab=horarios"), "horarios-de-atencion");
   assert.equal(articuloDePantalla("/dashboard/settings?tab=inventada"), "configurar-tu-clinica");
   assert.equal(articuloDePantalla("/dashboard/settings"), "configurar-tu-clinica");
@@ -163,4 +163,40 @@ test("buscador: encuentra por el TEXTO y lo pone después de los que coinciden p
   assert.match(ruta, /"X-Robots-Tag": "noindex"/);
   const indice = leer("src/components/ayuda/indice.tsx");
   assert.match(indice, /if \(!buscando \|\| pedido\.current\) return;/, "el índice se pide solo al escribir, una vez");
+});
+
+// ── Mapa 25-nov-2026 ────────────────────────────────────────────────────
+
+test("mapa 25-nov: las pantallas pedidas por Rafael y las dentales que faltaban", async () => {
+  const esperado: [string, string][] = [
+    ["/dashboard/walk-in", "fila-de-espera-sin-cita"],
+    ["/dashboard/xrays", "radiografias-y-analisis-con-ia"],
+    ["/dashboard/mi-perfil", "tu-cuenta-y-tu-perfil"],
+    ["/dashboard/2fa", "verificacion-en-dos-pasos"],
+    ["/dashboard/resources", "recursos-sillones-y-consultorios"],
+    ["/dashboard/resource-bookings", "recursos-sillones-y-consultorios"],
+    ["/dashboard/inventory", "inventario-dental"],
+    ["/dashboard/compras", "compras-y-proveedores"],
+    ["/dashboard/suppliers", "compras-y-proveedores"],
+    ["/dashboard/proveedor-chat", "compras-y-proveedores"],
+    ["/dashboard/landing", "pagina-web-de-tu-clinica"],
+    ["/dashboard/sede-con-clave", "clave-de-la-sede"],
+    ["/dashboard/orthodontics/controles", "controles-de-ortodoncia"],
+    ["/dashboard/orthodontics", "tablero-de-ortodoncia"],
+    ["/dashboard/analytics/no-shows", "inasistencias-no-shows"],
+    ["/dashboard/analytics", "reportes-y-analitica"],
+    ["/dashboard/whatsapp/plantillas", "plantillas-de-whatsapp"],
+    ["/dashboard/sedes/reporte", "sucursales"],
+    ["/dashboard/cambiar-contrasena", "tu-cuenta-y-tu-perfil"],
+  ];
+  for (const [ruta, slug] of esperado) assert.equal(articuloDePantalla(ruta), slug, ruta);
+  // Ninguna ruta dos veces en el mapa.
+  const rutas = MAPA_PANTALLAS.map(([r]) => r);
+  assert.deepEqual(rutas.filter((r, i) => rutas.indexOf(r) !== i), []);
+  // Lo que NO es de dental no se liga.
+  for (const fuera of ["/dashboard/exercises", "/dashboard/formulas", "/dashboard/orthotics", "/dashboard/marketplace"]) {
+    assert.equal(articuloDePantalla(fuera), null, fuera);
+  }
+  // Un slug del mapa que aún no está en la base sigue yendo a la portada.
+  assert.equal(await destinoAyuda(new URLSearchParams("ruta=/dashboard/inventory"), async () => false), "/dashboard/ayuda");
 });
