@@ -57,6 +57,7 @@ test("ningún redirect de auth/middleware se arma con request.url / nextUrl a pe
     "src/app/r/[code]/route.ts",
     "src/app/api/barber/affiliates/r/[code]/route.ts",
     "src/app/api/admin/impersonate/route.ts",
+    "src/app/dashboard/ayuda/ir/route.ts",
   ]) {
     const src = leer(rel);
     assert.match(src, /url-publica/, `${rel} no usa el origen público`);

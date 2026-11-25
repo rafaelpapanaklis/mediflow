@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { obtenerArticuloAyuda } from "@/lib/ayuda/consultas";
 import { destinoAyuda } from "@/lib/ayuda/destino";
+import { urlPublicaDe } from "@/lib/url-publica";
 
 // /dashboard/ayuda/ir — a dónde lleva el botón «?» de la barra superior y las
 // ligas «Ver cómo» de «Primeros pasos».
@@ -18,5 +19,7 @@ export async function GET(req: NextRequest) {
       return false;
     }
   });
-  return NextResponse.redirect(new URL(destino, req.nextUrl.origin), 307);
+  // Con el host PÚBLICO (url-publica.ts): detrás del proxy de panel.108 el origen de la petición es el puerto
+  // interno y el «?» mandaba a https://localhost:3300/… En Vercel sale igual que antes.
+  return NextResponse.redirect(urlPublicaDe(req, destino), 307);
 }
