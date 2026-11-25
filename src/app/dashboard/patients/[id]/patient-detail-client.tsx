@@ -1155,6 +1155,8 @@ export function PatientDetailClient({
     open: boolean;
     appointmentId: string;
     treatments: SuggestedTreatment[];
+    /** ws1-t11 (arreglo 7): desde cuándo es «esta consulta» (lo contesta /complete). */
+    consultaDesde?: string | null;
   }>({ open: false, appointmentId: "", treatments: [] });
   // ws1-t10: la cita que se acaba de terminar aquí (para ofrecer sus indicaciones de cuidado).
   const [citaTerminada, setCitaTerminada] = useState<string | null>(null);
@@ -2034,6 +2036,7 @@ export function PatientDetailClient({
           open: true,
           appointmentId: activeAppointment.id,
           treatments: suggested,
+          consultaDesde: typeof data.consultaDesde === "string" ? data.consultaDesde : null,
         });
       }
     } catch (err) {
@@ -4015,6 +4018,7 @@ export function PatientDetailClient({
         open={treatmentsModal.open}
         appointmentId={treatmentsModal.appointmentId}
         initialTreatments={treatmentsModal.treatments}
+        consultaDesde={treatmentsModal.consultaDesde ?? null}
         onClose={() => setTreatmentsModal((m) => ({ ...m, open: false }))}
         onInvoiced={() => {
           setTreatmentsModal((m) => ({ ...m, open: false }));

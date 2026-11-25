@@ -13,6 +13,8 @@ import {
   findPreviousSnapshot,
   readCurrentEntries,
 } from "@/lib/odontogram/snapshot";
+import { inicioDeLaConsulta, sinLoYaFacturado, soloCambiosDeEstaConsulta } from "@/lib/odontogram/lo-de-esta-consulta";
+import { lineasYaFacturadasEnLaVisita, marcasTocadasDesde } from "@/lib/odontogram/lo-de-esta-consulta.server";
 import { sendReviewInvitation } from "@/lib/reviews/invite";
 import { logMutation } from "@/lib/audit";
 import { EMPTY_NOTE_ERROR, isClinicalNoteEmpty } from "@/lib/clinical/note-validation";
@@ -68,7 +70,7 @@ export async function PATCH(req: NextRequest, props: Params) {
 
   const existing = await prisma.appointment.findFirst({
     where: { id: params.id, clinicId: session.clinic.id },
-    select: { id: true, status: true, doctorId: true, patientId: true, startsAt: true, endsAt: true, startedAt: true, overrideReason: true },
+    select: { id: true, status: true, doctorId: true, patientId: true, startsAt: true, endsAt: true, startedAt: true, checkedInAt: true, overrideReason: true },
   });
   if (!existing) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
@@ -306,6 +308,9 @@ export async function PATCH(req: NextRequest, props: Params) {
   // falla aquí (errores se loguean pero no rompen la respuesta principal).
   let snapshotId: string | null = null;
   let suggestedTreatments: Awaited<ReturnType<typeof changesToTreatments>> = [];
+  // ws1-t11 (arreglo 7): desde cuándo es «esta consulta». La ventana lo usa para no enseñar como de hoy lo del
+  // plan hecho otro día.
+  const consultaDesde = inicioDeLaConsulta(existing, completedAt, await zonaDeClinica(session.clinic.id));
   try {
     await ensureDentalCatalog(session.clinic.id);
     const currentEntries = await readCurrentEntries(existing.patientId);
@@ -321,21 +326,30 @@ export async function PATCH(req: NextRequest, props: Params) {
       new Date(),
       params.id,
     );
-    if (prevEntries) {
-      const changes = diffSnapshots(prevEntries, currentEntries);
-      suggestedTreatments = await changesToTreatments(changes, session.clinic.id);
-    } else {
-      // Primera consulta: tratamos el snapshot completo como "todas las
-      // condiciones activas son tratamientos hechos hoy".
-      const changes = currentEntries.map((e) => ({
-        toothNumber: e.toothNumber,
-        surface: e.surface,
-        conditionId: e.conditionId,
-        type: "added" as const,
-        estado: e.estado ?? null, // rojo (por hacer) o previo: no se cobra (ws1-t6)
-      }));
-      suggestedTreatments = await changesToTreatments(changes, session.clinic.id);
-    }
+    // Sin foto anterior (primera consulta), todo lo que hay cuenta como cambio; lo rojo y lo previo no se
+    // cobran nunca (ws1-t6).
+    const changes = prevEntries
+      ? diffSnapshots(prevEntries, currentEntries)
+      : currentEntries.map((e) => ({
+          toothNumber: e.toothNumber,
+          surface: e.surface,
+          conditionId: e.conditionId,
+          type: "added" as const,
+          estado: e.estado ?? null,
+        }));
+    // ws1-t11 (arreglo 7, Rafael 24-nov): solo lo marcado o cambiado en ESTA consulta. Sin esto, sin foto
+    // anterior, una resina marcada «Realizado» en otra visita se proponía facturar otra vez (QA de t12).
+    const deEstaConsulta = changes.some((c) => c.type === "added")
+      ? soloCambiosDeEstaConsulta(changes, await marcasTocadasDesde(existing.patientId, consultaDesde))
+      : [];
+    const propuestos = await changesToTreatments(deEstaConsulta, session.clinic.id);
+    // …y nada que ya esté en una nota de esta visita (el borrador de la consulta, «Cobrar hoy»).
+    suggestedTreatments = propuestos.length
+      ? sinLoYaFacturado(
+          propuestos,
+          await lineasYaFacturadasEnLaVisita({ clinicId: session.clinic.id, patientId: existing.patientId, appointmentId: params.id, desde: consultaDesde }),
+        )
+      : [];
   } catch (err) {
     console.error("[/api/appointments/:id/complete] snapshot/diff error", err);
   }
@@ -355,5 +369,7 @@ export async function PATCH(req: NextRequest, props: Params) {
     signed: willSign,
     odontogramSnapshotId: snapshotId,
     suggestedTreatments,
+    // ws1-t11 (arreglo 7): desde cuándo cuenta «hoy» en «Tratamientos detectados».
+    consultaDesde: consultaDesde.toISOString(),
   });
 }

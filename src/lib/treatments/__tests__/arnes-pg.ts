@@ -172,6 +172,12 @@ function compilarWhere(tabla: string, where: Record<string, any> | undefined, va
       for (const w of Array.isArray(val) ? val : [val]) partes.push(compilarWhere(tabla, w, valores));
       continue;
     }
+    // ws1-t11: «una de estas» (la nota de la visita: ligada a la cita O creada desde el inicio de la consulta).
+    if (k === "OR") {
+      const ramas = (Array.isArray(val) ? val : [val]).map((w) => `(${compilarWhere(tabla, w, valores)})`);
+      partes.push(ramas.length ? `(${ramas.join(" OR ")})` : "FALSE");
+      continue;
+    }
     const col = `${q(tabla)}.${q(k)}`;
     // v20 (B1 de t1): como Prisma de verdad, el PARÁMETRO va con el tipo del enum del esquema
     // (`$1::"TreatmentStatus"`), no la columna a texto. Así, contra una columna TEXT (la base real tiene

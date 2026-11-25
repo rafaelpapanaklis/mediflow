@@ -1824,6 +1824,27 @@
       "prevDay": "Previous day",
       "nextDay": "Next day"
     },
+    "recibo": {
+      "titulo": "Visit receipt",
+      "subtitulo": "{paciente} · {dia}",
+      "cargando": "Looking up what was charged at this visit…",
+      "error": "Couldn't load the visit receipt.",
+      "nadaTitulo": "Nothing was charged at this visit.",
+      "nadaAyuda": "There are no invoices or payments for {paciente} that day.",
+      "cobrar": "Charge",
+      "cerrar": "Close",
+      "pagada": "Paid",
+      "debe": "Owes {monto}",
+      "borrador": "Draft",
+      "sinPagosHoy": "No payments at this visit",
+      "devolucion": "Refund",
+      "comprobante": "Receipt (PDF)",
+      "abrirNota": "Open invoice",
+      "cobrarNota": "Charge this invoice",
+      "totalCobrado": "Total charged",
+      "faltaCobrar": "Still to charge",
+      "verRecibo": "View receipt"
+    },
     "enEstaCita": {
       "titulo": "In this appointment",
       "hecho": "done",
@@ -3554,8 +3575,8 @@
       "title": "Detected treatments",
       "noChanges": "No changes were detected in the odontogram.",
       "changesDetected": {
-        "one": "{count} change from the previous snapshot. Edit or remove before invoicing.",
-        "other": "{count} changes from the previous snapshot. Edit or remove before invoicing."
+        "one": "{count} procedure marked in this visit. Edit or remove before invoicing.",
+        "other": "{count} procedures marked in this visit. Edit or remove before invoicing."
       },
       "colTreatment": "Treatment",
       "colTooth": "Tooth",

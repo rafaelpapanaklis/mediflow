@@ -626,6 +626,8 @@
     "test:plan-consulta": "tsx --test src/components/dashboard/plan-tratamiento-rediseno/__tests__/consulta-y-limpieza.test.ts",
     "test:plan-consulta-toques": "tsx --test src/components/dashboard/plan-tratamiento-rediseno/__tests__/consulta-toques.test.ts",
     "test:plan-sin-doble-cobro": "tsx --test src/lib/treatments/__tests__/sin-doble-cobro.test.ts src/app/api/treatments/__tests__/sin-doble-cobro-api.test.ts",
+    "test:recibo-de-la-visita": "tsx --test src/lib/agenda/__tests__/recibo-de-la-visita.test.ts src/lib/agenda/__tests__/recibo-cableado.test.ts && tsx --tsconfig tsconfig.test.json --test src/app/api/appointments/__tests__/recibo-de-la-visita-api.test.ts",
+    "test:completar-solo-hoy": "tsx --test src/lib/odontogram/__tests__/lo-de-esta-consulta.test.ts",
     "test:plan-cobro-toques": "tsx --test src/components/dashboard/cobrar-hoy/__tests__/cobro-plan-toques.test.ts",
     "test:plan-v17-toques": "tsx --test src/components/dashboard/expediente-rediseno/__tests__/v17-toques.test.ts",
     "test:plan-por-cobrar": "tsx --test --experimental-test-module-mocks src/lib/treatments/__tests__/por-cobrar.test.ts src/app/api/treatments/__tests__/plan-por-cobrar-api.test.ts src/app/api/treatments/__tests__/plan-v17-api.test.ts src/lib/treatments/__tests__/estado-del-plan-texto.test.ts src/app/actions/clinical-shared/__tests__/treatment-links-estado.test.ts src/lib/sabina/tools/__tests__/deuda-plan.test.ts src/lib/orthodontics/__tests__/por-cobrar-vencido.test.ts src/lib/treatments/__tests__/cerrar-plan-fuzz.test.ts src/lib/dinero/__tests__/lo-que-se-debe-cableado.test.ts src/lib/treatments/__tests__/mensajes-que-se-debe.test.ts src/app/api/paciente/payments/__tests__/checkout-stripe-adelanto.test.ts",

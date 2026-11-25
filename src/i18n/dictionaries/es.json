@@ -1824,6 +1824,27 @@
       "prevDay": "Día anterior",
       "nextDay": "Día siguiente"
     },
+    "recibo": {
+      "titulo": "Recibo de la visita",
+      "subtitulo": "{paciente} · {dia}",
+      "cargando": "Buscando lo que se cobró en esta visita…",
+      "error": "No se pudo leer el recibo de la visita.",
+      "nadaTitulo": "En esta visita no se cobró nada.",
+      "nadaAyuda": "No hay notas ni pagos de {paciente} ese día.",
+      "cobrar": "Cobrar",
+      "cerrar": "Cerrar",
+      "pagada": "Pagada",
+      "debe": "Debe {monto}",
+      "borrador": "Borrador",
+      "sinPagosHoy": "Sin pagos en esta visita",
+      "devolucion": "Devolución",
+      "comprobante": "Comprobante (PDF)",
+      "abrirNota": "Abrir nota",
+      "cobrarNota": "Cobrar esta nota",
+      "totalCobrado": "Total cobrado",
+      "faltaCobrar": "Falta por cobrar",
+      "verRecibo": "Ver recibo"
+    },
     "enEstaCita": {
       "titulo": "En esta cita",
       "hecho": "hecho",
@@ -3554,8 +3575,8 @@
       "title": "Tratamientos detectados",
       "noChanges": "No se detectaron cambios en el odontograma.",
       "changesDetected": {
-        "one": "{count} cambio respecto al snapshot anterior. Edita o elimina antes de facturar.",
-        "other": "{count} cambios respecto al snapshot anterior. Edita o elimina antes de facturar."
+        "one": "{count} procedimiento marcado en esta consulta. Edita o elimina antes de facturar.",
+        "other": "{count} procedimientos marcados en esta consulta. Edita o elimina antes de facturar."
       },
       "colTreatment": "Tratamiento",
       "colTooth": "Pieza",
