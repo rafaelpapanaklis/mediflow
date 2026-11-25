@@ -407,3 +407,15 @@ test("revisión m4: «abre» no depende del tope de 30 nombres del bot (el únic
   assert.doesNotMatch(r.reply!, /no abrimos|no hay barberos/, "el lunes abre: Zeta trabaja");
   assert.match(r.reply!, /¿Qué servicio quieres\?/);
 });
+
+test("revisión r2 caso D: con la IA apagada, «¿tienen lugar para que me atiendan?» es cita (menú de servicios), no «te paso con alguien»", { skip }, async () => {
+  for (const texto of ["¿tienen lugar para que me atiendan?", "¿tiene espacio para atenderme?", "hay lugar para un niño?", "¿tienes espacio para pelarme?"]) {
+    const r = await turno(nuevoTel(), texto);
+    assert.match(r.reply!, /¿Qué servicio quieres\?/, `${texto} → ${r.reply}`);
+    assert.equal(r.effects.handoff, false, `${texto}: sin pasar a una persona`);
+    assert.notEqual(r.skipped, "handoff");
+  }
+  // Y una que de verdad no es cita va a la IA; apagada, a una persona (como siempre).
+  const estacionar = await turno(nuevoTel(), "¿tienes lugar de estacionamiento?");
+  assert.doesNotMatch(estacionar.reply!, /¿Qué servicio quieres\?/);
+});

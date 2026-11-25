@@ -73,22 +73,6 @@ describe("intención", () => {
     ["¿Tienes lugar mañana?", "book"],
     ["tendrás espacio el sábado?", "book"],
     ["¿tengo cita mañana?", "mine"],
-    // Revisión m3: «lugar/espacio para|donde …» sin nada de cita NO es agendar (va a la IA), en todas las formas.
-    ["¿tienes espacio para niños?", null],
-    ["tienes lugar donde estacionar?", null],
-    ["¿tienes lugar para cobrar con tarjeta?", null],
-    ["oye, tienes algún espacio para dejar mi bici?", null],
-    ["¿Tienes un espacio para platicar de una colaboración?", null],
-    ["¿tienen espacio para niños?", null],
-    ["hay lugar para estacionarse?", null],
-    // … y lo que sí es pedir lugar sigue siendo cita.
-    ["¿tienes lugar hoy?", "book"],
-    ["tienes espacio mañana a las 5?", "book"],
-    ["¿tienes citas para hoy?", "book"],
-    ["¿tienes lugar para mañana?", "book"],
-    ["¿tienen espacio para un corte?", "book"],
-    ["¿hay lugar para mí el sábado?", "book"],
-    ["¿tienes espacio para dos?", "book"],
     ["necesito cambiar mi cita", "reschedule"],
     ["quiero reagendar", "reschedule"],
     ["cancelar mi cita porfa", "cancel"],
@@ -104,6 +88,40 @@ describe("intención", () => {
   for (const [texto, esperado] of casos) {
     it(`«${texto}» → ${esperado}`, () => assert.equal(detectIntent(texto), esperado));
   }
+  // «lugar / espacio / cupo» (ws6-t1, revisión r2): lista NEGATIVA en toda la frase; ante la duda, es cita.
+  const LUGAR_ES_CITA = [
+  // encargo r2
+  "¿tienes lugar para que me atiendan?", "tienes espacio para atenderme?", "hay lugar para arreglarme el pelo?",
+  "¿tienes lugar para un niño?", "¿tienes espacio para atender a mi hijo?", "¿tienes lugar para él?",
+  "¿tienes espacio para pelarme?", "tendrás lugar para recibirme?", "¿tienes espacio para niños?",
+  // cita de la ronda anterior
+  "Hola buenas tardes tienes citas para hoy?", "¿Tienes lugar mañana?", "tendrás espacio el sábado?",
+  "¿tienes lugar hoy?", "tienes espacio mañana a las 5?", "¿tienes citas para hoy?", "¿tienes lugar para mañana?",
+  "¿tienen espacio para un corte?", "¿hay lugar para mí el sábado?", "¿tienes espacio para dos?",
+  // batería del revisor (cita)
+  "¿hay lugar para mi papá?", "tienes espacio para mi esposo", "hay cupo para la tarde?", "¿hay lugar para 2?",
+  "tienes lugar para un fade", "tienes lugar para un corte de niño", "hay espacio para un arreglo de barba",
+  "¿tienes espacio para hacerme un corte?", "¿hay lugar para mi hermano y para mí?", "hay lugar para un servicio completo?",
+  "¿tienes espacio para un corte y barba hoy?", "¿tienes lugar para más tarde?", "¿tienes lugar para en la tarde?",
+  "tienes espacio para un corte en la mañana", "¿hay lugar para la próxima semana?", "¿tienes lugar para mi?",
+  "tienes lugar para ahorita?", "Buenas tardes, ¿tienes espacio para mí?", "¿tienen lugar para que me atiendan?",
+  "¿tiene espacio para atenderme?", "hay lugar para un niño?", "¿tienes espacio para niños el sábado?",
+  ];
+  const LUGAR_NO_ES_CITA = [
+  // ronda anterior (sin las de «niños», que ahora son cita)
+  "tienes lugar donde estacionar?", "¿tienes lugar para cobrar con tarjeta?", "oye, tienes algún espacio para dejar mi bici?",
+  "¿Tienes un espacio para platicar de una colaboración?", "hay lugar para estacionarse?",
+  // m1-r2
+  "¿tienes lugar de estacionamiento?", "¿hay espacio en la barbería para dejar la bici?", "hay lugar cerca para estacionar?",
+  "¿hay lugar para estacionarse hoy?", "hay lugar para estacionar en la tarde?", "¿Tienen espacio para estacionar 2 autos?",
+  "tienes lugar donde cargar mi cel ahorita", "tienes espacio para mi bici?", "¿tienes lugar para mi perro?",
+  // batería del revisor (no cita)
+  "¿tienes lugar para dejar mi carro mientras me cortan?", "¿tienen espacio para una silla de ruedas?",
+  "¿hay lugar para esperar adentro?", "¿tienes espacio para platicar de una colaboración?",
+  "¿tienes lugar para trabajar? soy barbero", "¿tienes espacio para un barbero más? busco trabajo",
+  ];
+  for (const f of LUGAR_ES_CITA) it(`cita: «${f}» → book`, () => assert.equal(detectIntent(f), "book"));
+  for (const f of LUGAR_NO_ES_CITA) it(`no es cita: «${f}» → IA (null)`, () => assert.equal(detectIntent(f), null));
   it("«hola quiero una cita» es cita, no solo saludo", () => {
     assert.equal(isPureGreeting("hola quiero una cita"), false);
     assert.equal(detectIntent("hola quiero una cita"), "book");

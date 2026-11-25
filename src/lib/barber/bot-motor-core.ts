@@ -179,27 +179,36 @@ const RE_MINE =
 const RE_BOOK =
   /(agendar|agendame|agendarme|agendo\b|agende\b|reservar|reserva\b|apartar (una |mi )?(cita|lugar|hora)|sacar (una )?cita|(quiero|quisiera|necesito|ocupo|busco|me gustaria|puedo|podria|se puede|quiero hacer|vengo por) (sacar |hacer |pedir |tener |agendar |apartar )?(una |un )?(cita|corte|barba|lugar|espacio|turno)|nueva cita|hacer (una )?cita|pedir (una )?cita|(hay|tienes|tienen|tiene|habra|tendras|tendran|tendra) (algun |algo de |un |una )?(espacio|lugar|cupo|disponibilidad|cita|turno)s?|disponibilidad|horarios? (libres?|disponibles?)|(me|nos) (pueden|podrian|puede|podria) (atender|recibir))/;
 /**
- * «¿tienes espacio PARA niños?», «hay lugar DONDE estacionar?», «¿tienen lugar
- * para cobrar con tarjeta?»: «lugar/espacio» seguido de «para/donde» no es
- * pedir cita si en la frase no hay nada de cita (día, hora, persona o
- * servicio). Una sola regla para «hay / tienes / tienen / tendrás» (ws6-t1).
+ * «¿tienes lugar de estacionamiento?», «hay espacio para dejar la bici?»,
+ * «¿tienen lugar para cobrar con tarjeta?»: «lugar/espacio/cupo» que habla de
+ * OTRA cosa no es pedir cita (va a la IA). Lista NEGATIVA, buscada en TODA la
+ * frase, para «hay / tienes / tienen / tendrás» por igual (ws6-t1, revisión r2).
+ *
+ * Ante la duda ES cita: mandar una pregunta de estacionamiento al menú de cita
+ * cuesta poco; mandar una cita de verdad a la IA (o, con la IA apagada, a una
+ * persona y con el bot en pausa) no. Por eso «¿tienes espacio para niños?» o
+ * «¿tienes lugar para que me atiendan?» siguen siendo cita.
  */
-const RE_LUGAR_PARA = /\b(lugar|espacio|cupo)s? (para|donde)\b/;
-const RE_SENAL_DE_CITA = new RegExp(
+const RE_LUGAR = /\b(lugar|espacio|cupo)s?\b/;
+const RE_NO_ES_CITA = new RegExp(
   [
-    // cita o servicio
-    "\\b(citas?|turnos?|agendar|reservar|cortes?|barbas?|afeitad[oa]|rasurad[oa]|delineado|fade|degradado|cerquillo|tintes?|servicio)\\b",
-    // día u hora
-    "\\b(hoy|manana|pasado|ahorita|ahora|al rato|temprano|tarde|noche|semana|finde|lunes|martes|miercoles|jueves|viernes|sabado|domingo)\\b",
-    "\\b\\d",
-    // persona: «para mí», «para dos», «para mi hijo»
-    "\\bpara (mi|ti|nosotros|mi hijo|mis hijos|dos|tres|cuatro|una persona)\\b",
+    // estacionarse y dejar cosas
+    "\\b(estacion\\w*|aparcar\\w*|dejar\\w*|guardar\\w*|cargar\\w*|esperar\\w*)",
+    // cosas que no son una persona por atender
+    "\\b(bicis?|bicicletas?|carros?|coches?|autos?|motos?|camionetas?|perros?|perritos?|mascotas?|cel|celular)\\b",
+    "\\bsillas? de ruedas\\b",
+    // pagos
+    "\\btarjetas?\\b",
+    // otra conversación: platicar, colaborar, trabajo
+    "\\b(platicar|hablar|colaboracion\\w*|colaborar|trabajar|trabajo|empleo|vacantes?)\\b",
   ].join("|"),
 );
+/** Palabras que hacen la frase una cita aunque mencione algo de la lista negativa. */
+const RE_CITA_EXPLICITA = /\b(agendar\w*|agendame|reservar|citas?|apartar)\b/;
 
-/** «lugar/espacio para/donde …» que no habla de una cita: va a la IA, no a agendar. */
+/** «lugar/espacio/cupo» que habla de otra cosa (estacionar, la bici, pagar con tarjeta…): va a la IA. */
 export function lugarQueNoEsCita(n: string): boolean {
-  return RE_LUGAR_PARA.test(n) && !RE_SENAL_DE_CITA.test(n);
+  return RE_LUGAR.test(n) && RE_NO_ES_CITA.test(n) && !RE_CITA_EXPLICITA.test(n);
 }
 
 const RE_HOURS = /(a que hora (abren|cierran|abre|cierra|atienden)|horario(s)?( de atencion)?\b|hasta que hora|abren (hoy|los|el|manana)|estan abiertos|cuando abren)/;
