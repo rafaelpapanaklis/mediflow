@@ -196,7 +196,7 @@ export interface BarberAhorroAnual {
   doceMesesCents: number;
   /** Lo que se ahorra pagando el año (sin IVA). */
   ahorroCents: number;
-  /** Porcentaje redondeado (20 con los precios de hoy). */
+  /** Porcentaje redondeado (20 / 21 / 20 con los anuales redondos de Rafael, 24-nov). */
   pct: number;
 }
 
@@ -209,8 +209,9 @@ export function barberAhorroAnual(monthlyCents: number, yearlyCents: number): Ba
 
 /**
  * La insignia del interruptor: el % de ahorro de los planes que tienen anual.
- * `pct` es el mayor; `igual` dice si todos ahorran lo mismo («Ahorra 20 %») o no
- * («Ahorra hasta N %»). null si ningún plan tiene anual o ninguno ahorra.
+ * `pct` es el mayor; `igual` dice si todos ahorran lo mismo («Ahorra N %») o no
+ * («Ahorra hasta N %»; con los anuales redondos de hoy, 20 / 21 / 20 → «hasta
+ * 21 %»). null si ningún plan tiene anual o ninguno ahorra.
  */
 export function barberInsigniaAnual(
   plans: Array<Pick<BarberPlanCardDTO, "priceMonthlyCents" | "priceYearlyCents" | "isActive">>,
