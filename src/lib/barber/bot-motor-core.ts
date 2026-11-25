@@ -178,6 +178,30 @@ const RE_MINE =
   /(mis citas|mi cita|cuando es mi cita|que citas tengo|tengo (alguna )?cita|a que hora (es|era) mi cita|ver mi cita|consultar mi cita|mi proxima cita)/;
 const RE_BOOK =
   /(agendar|agendame|agendarme|agendo\b|agende\b|reservar|reserva\b|apartar (una |mi )?(cita|lugar|hora)|sacar (una )?cita|(quiero|quisiera|necesito|ocupo|busco|me gustaria|puedo|podria|se puede|quiero hacer|vengo por) (sacar |hacer |pedir |tener |agendar |apartar )?(una |un )?(cita|corte|barba|lugar|espacio|turno)|nueva cita|hacer (una )?cita|pedir (una )?cita|(hay|tienes|tienen|tiene|habra|tendras|tendran|tendra) (algun |algo de |un |una )?(espacio|lugar|cupo|disponibilidad|cita|turno)s?|disponibilidad|horarios? (libres?|disponibles?)|(me|nos) (pueden|podrian|puede|podria) (atender|recibir))/;
+/**
+ * «¿tienes espacio PARA niños?», «hay lugar DONDE estacionar?», «¿tienen lugar
+ * para cobrar con tarjeta?»: «lugar/espacio» seguido de «para/donde» no es
+ * pedir cita si en la frase no hay nada de cita (día, hora, persona o
+ * servicio). Una sola regla para «hay / tienes / tienen / tendrás» (ws6-t1).
+ */
+const RE_LUGAR_PARA = /\b(lugar|espacio|cupo)s? (para|donde)\b/;
+const RE_SENAL_DE_CITA = new RegExp(
+  [
+    // cita o servicio
+    "\\b(citas?|turnos?|agendar|reservar|cortes?|barbas?|afeitad[oa]|rasurad[oa]|delineado|fade|degradado|cerquillo|tintes?|servicio)\\b",
+    // día u hora
+    "\\b(hoy|manana|pasado|ahorita|ahora|al rato|temprano|tarde|noche|semana|finde|lunes|martes|miercoles|jueves|viernes|sabado|domingo)\\b",
+    "\\b\\d",
+    // persona: «para mí», «para dos», «para mi hijo»
+    "\\bpara (mi|ti|nosotros|mi hijo|mis hijos|dos|tres|cuatro|una persona)\\b",
+  ].join("|"),
+);
+
+/** «lugar/espacio para/donde …» que no habla de una cita: va a la IA, no a agendar. */
+export function lugarQueNoEsCita(n: string): boolean {
+  return RE_LUGAR_PARA.test(n) && !RE_SENAL_DE_CITA.test(n);
+}
+
 const RE_HOURS = /(a que hora (abren|cierran|abre|cierra|atienden)|horario(s)?( de atencion)?\b|hasta que hora|abren (hoy|los|el|manana)|estan abiertos|cuando abren)/;
 const RE_ADDRESS = /(donde (estan|queda|se ubican|los encuentro)|direccion|ubicacion|como llego|me mandas la ubicacion|su ubicacion)/;
 const RE_SERVICES = /(que servicios|cuanto (cuesta|cuestan|cobran|sale)|precios?|lista de precios|tarifas?|cuanto es (el|un) corte|que ofrecen|catalogo)/;
@@ -193,7 +217,7 @@ export function detectIntent(text: string): MotorIntent | null {
   if (RE_RESCHEDULE.test(n)) return "reschedule";
   if (RE_CANCEL.test(n)) return "cancel";
   if (RE_MINE.test(n) && !RE_BOOK.test(n)) return "mine";
-  if (RE_BOOK.test(n)) return "book";
+  if (RE_BOOK.test(n) && !lugarQueNoEsCita(n)) return "book";
   if (isPureGreeting(text)) return "greeting";
   // Información: solo preguntas cortas (una frase larga es conversación para la IA).
   if (n.split(" ").length <= 9) {

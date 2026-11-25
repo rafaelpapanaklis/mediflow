@@ -155,10 +155,11 @@
       "6": "Los sábados no abrimos."
     },
     "closedDay": "El {day} no abrimos.",
-    "noBarbers": "El {day} no hay barberos disponibles.",
+    "noBarbers": "El {day} no hay barberos con lugar.",
     "dayFull": "El {day} ya no tiene lugar.",
     "otherDays": "Estos días sí tienen lugar:",
     "noOtherDays": "Por ahora no veo lugar en los próximos días.",
+    "waitlistOnly": "Si quieres, te aviso si se libera.",
     "barberOff": "{name} no trabaja el {day}.",
     "barberNoSchedule": "{name} no tiene horario para citas por aquí.",
     "pickOtherBarber": "¿Con quién quieres tu cita?",

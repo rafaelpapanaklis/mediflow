@@ -155,10 +155,11 @@
       "6": "We're closed on Saturdays."
     },
     "closedDay": "We're closed on {day}.",
-    "noBarbers": "No barbers are available on {day}.",
+    "noBarbers": "No barbers have openings on {day}.",
     "dayFull": "{day} is fully booked.",
     "otherDays": "These days do have openings:",
     "noOtherDays": "I don't see any openings in the next few days.",
+    "waitlistOnly": "If you'd like, I'll let you know if a spot opens up.",
     "barberOff": "{name} doesn't work on {day}.",
     "barberNoSchedule": "{name} has no hours for bookings here.",
     "pickOtherBarber": "Who would you like to book with?",

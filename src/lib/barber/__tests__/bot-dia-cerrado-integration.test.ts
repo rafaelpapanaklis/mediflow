@@ -20,6 +20,8 @@ import { runBarberBotTurn, saveBarberBotSettings, type BarberBotTurnResult } fro
 import { addIsoDays, barberTodayISO, barberTzLocalToUtc } from "../booking-core";
 import { dayRowTitle, decodeId, detectIntent } from "../bot-motor-core";
 import { asegurarMonederoIa } from "../saldo-ia";
+import { saveWaitlistSetting } from "../lista-espera";
+import { guardarAjustesDeServicio } from "../precio-barbero";
 import { instalarFetch, modelQueue, modelRequests, limpiar, restaurarFetch, useTool } from "./_wa-arnes";
 
 const URL_DB = process.env.DATABASE_URL ?? "";
@@ -62,17 +64,17 @@ async function barbero(nombre: string, dias: number[], desde: number, hasta: num
 }
 
 /** Un turno del bot: el cliente escribe `texto` a la hora `now`. Lo que contesta queda como «último mensaje del bot». */
-async function turno(phone: string, texto: string, now: Date = AHORA): Promise<BarberBotTurnResult> {
+async function turno(phone: string, texto: string, now: Date = AHORA, tienda: string = shopId): Promise<BarberBotTurnResult> {
   await prisma.barberMessage.create({
-    data: { barbershopId: shopId, direction: "INBOUND", phone, body: texto, status: "DELIVERED", createdAt: now },
+    data: { barbershopId: tienda, direction: "INBOUND", phone, body: texto, status: "DELIVERED", createdAt: now },
   });
-  const r = await runBarberBotTurn({ barbershopId: shopId, phone, text: texto, now });
+  const r = await runBarberBotTurn({ barbershopId: tienda, phone, text: texto, now });
   if (r.reply) {
     // Como lo guarda whatsapp.ts: el texto y, abajo, «🔘 Opciones: …».
     const opciones = r.options.length > 0 ? `\n🔘 Opciones: ${r.options.map((o) => o.title).join(" · ")}` : "";
     await prisma.barberMessage.create({
       data: {
-        barbershopId: shopId,
+        barbershopId: tienda,
         direction: "OUTBOUND",
         phone,
         body: `${r.reply}${opciones}`,
@@ -109,6 +111,61 @@ async function bloqueo(barberId: string | null, dateISO: string): Promise<void> 
   });
 }
 
+/* ── Barberías propias de los casos A, B y C de la revisión (ws6-t3) ── */
+
+const extras: { shopId: string; ownerId: string }[] = [];
+
+async function tiendaExtra(nombre: string) {
+  const shop = await prisma.barbershop.create({
+    data: { name: nombre, slug: `${RUN}-${nombre.toLowerCase().replace(/\W/g, "")}`, plan: "PROFESIONAL" as never, subscriptionStatus: "active", timezone: TZ },
+  });
+  const owner = await prisma.barberUser.create({
+    data: { barbershopId: shop.id, supabaseId: `${RUN}-${shop.id}`, email: `${RUN}-${shop.id}@test.local`, firstName: "D", lastName: "P", role: "OWNER" },
+  });
+  await saveBarberBotSettings(shop.id, { enabled: true, aiDailyCapMxn: 50, hours: { mode: "always" }, abilities: { iaLibre: false } });
+  const t = { shopId: shop.id, ownerId: owner.id };
+  extras.push(t);
+  return t;
+}
+
+/** Una cita ocupada del panel (otro cliente) en LUNES de `desde` a `hasta` (minutos del día). */
+async function citaOcupada(tienda: string, barberId: string, serviceId: string, desde: number, hasta: number) {
+  const otro = await prisma.barberClient.create({ data: { barbershopId: tienda, name: "Otro", phone: `55888899${String(++tel).padStart(2, "0")}` } });
+  await prisma.barberAppointment.create({
+    data: {
+      barbershopId: tienda,
+      barberId,
+      source: "PANEL" as never,
+      clientName: "Otro",
+      clientPhone: otro.phone,
+      clientId: otro.id,
+      services: { create: [{ serviceId, priceAtBooking: 200 }] },
+      startAt: barberTzLocalToUtc(LUNES, Math.floor(desde / 60), desde % 60, TZ),
+      endAt: barberTzLocalToUtc(LUNES, Math.floor(hasta / 60), hasta % 60, TZ),
+      status: "CONFIRMED" as never,
+    } as never,
+  });
+}
+
+async function borrarTienda(id: string, owner: string) {
+  const raw = (sql: string) => prisma.$executeRawUnsafe(sql, id).catch(() => 0);
+  await raw(`DELETE FROM "barber_waitlist_offers" WHERE "barbershopId" = $1`);
+  await raw(`DELETE FROM "barber_waitlist" WHERE "barbershopId" = $1`);
+  await raw(`DELETE FROM "barber_service_barber_prices" WHERE "barbershopId" = $1`);
+  await prisma.barberAppointmentService.deleteMany({ where: { appointment: { barbershopId: id } } });
+  await prisma.barberAppointment.deleteMany({ where: { barbershopId: id } });
+  await prisma.barberMessage.deleteMany({ where: { barbershopId: id } });
+  await prisma.barberClient.deleteMany({ where: { barbershopId: id } });
+  await prisma.barberSchedule.deleteMany({ where: { barbershopId: id } });
+  await prisma.barberService.deleteMany({ where: { barbershopId: id } });
+  await prisma.barber.deleteMany({ where: { barbershopId: id } });
+  for (const t of ["barber_bot_settings", "barber_bot_usage", "barber_bot_pauses"]) {
+    await raw(`DELETE FROM "${t}" WHERE "barbershopId" = $1`);
+  }
+  await prisma.barberUser.delete({ where: { id: owner } });
+  await prisma.barbershop.delete({ where: { id } });
+}
+
 before(async () => {
   if (skip) return;
   const shop = await prisma.barbershop.create({
@@ -134,6 +191,7 @@ before(async () => {
 
 after(async () => {
   if (skip || !shopId) return;
+  for (const t of extras) await borrarTienda(t.shopId, t.ownerId);
   await prisma.barberMessage.deleteMany({ where: { barbershopId: shopId } });
   await prisma.barberTimeOff.deleteMany({ where: { barbershopId: shopId } });
   await prisma.barberSchedule.deleteMany({ where: { barbershopId: shopId } });
@@ -195,7 +253,7 @@ test("🔴 día abierto sin barberos (todos con bloqueo propio) → aviso de ent
   await bloqueo(ids.lalo, MIERCOLES);
   try {
     const r = await turno(nuevoTel(), "tienes citas para el miércoles?");
-    assert.match(r.reply!, /^El miércoles \d+ de \S+ no hay barberos disponibles\. Estos días sí tienen lugar:/);
+    assert.match(r.reply!, /^El miércoles \d+ de \S+ no hay barberos con lugar\. Estos días sí tienen lugar:/);
     assert.doesNotMatch(r.reply!, /¿Qué servicio|¿Con quién/);
     const dias = diasOfrecidos(r);
     assert.ok(dias.length > 0 && !dias.includes(MIERCOLES));
@@ -282,3 +340,70 @@ test("día abierto pero ya sin ningún hueco (lunes 8:25 pm; ni la barba de 20 m
   assert.ok(dias.length > 0 && !dias.includes(LUNES));
 });
 
+test("revisión caso A (m1): día lleno, sin servicio y con lista de espera → pide el servicio conservando el día y ofrece «🔔 Avísame si se libera»", { skip }, async () => {
+  const { shopId: t } = await tiendaExtra("Espera");
+  const corte = await prisma.barberService.create({ data: { barbershopId: t, name: "Corte", durationMin: 60, price: 200, isActive: true } });
+  const b = await prisma.barber.create({ data: { barbershopId: t, name: "Carlos", isActive: true } });
+  for (const d of [0, 1, 2, 3, 4, 5, 6]) {
+    await prisma.barberSchedule.create({ data: { barbershopId: t, barberId: b.id, dayOfWeek: d, startMinute: 14 * 60, endMinute: 15 * 60, isActive: true } });
+  }
+  await citaOcupada(t, b.id, corte.id, 14 * 60, 15 * 60); // el lunes, lleno
+  const phone = nuevoTel();
+  // Cliente con historial: la lista de espera solo le escribe a quien ya es cliente.
+  await prisma.barberClient.create({ data: { barbershopId: t, name: "Cliente", phone, totalVisits: 3, lastVisitAt: new Date(AHORA.getTime() - 30 * 86400_000) } });
+  await saveWaitlistSetting(t, true);
+
+  const uno = await turno(phone, "¿tienes citas para el lunes?", AHORA, t);
+  assert.doesNotMatch(uno.reply!, /ya no tiene lugar/, "con lista de espera no se adelanta el «lleno»");
+  assert.match(uno.reply!, /lunes \d+ de \S+\n\n¿Qué servicio quieres\?/, "pide el servicio con el día a la vista");
+  const dos = await turno(phone, "Corte", new Date(AHORA.getTime() + 60_000), t);
+  assert.match(dos.reply!, /El lunes \d+ de \S+ ya no tiene lugar\./, "el día se conservó");
+  const espera = dos.options.find((o) => o.title === "🔔 Avísame si se libera");
+  assert.ok(espera, "ofrece la lista de espera");
+  assert.equal(decodeId(espera!.id)!.ctx.d, LUNES);
+});
+
+test("revisión caso B (M1): un barbero que tarda MÁS en el servicio más corto del catálogo no hace pasar por lleno un día con hueco", { skip }, async () => {
+  const { shopId: t, ownerId } = await tiendaExtra("Corto");
+  const barba = await prisma.barberService.create({ data: { barbershopId: t, name: "Barba", durationMin: 20, price: 150, isActive: true } });
+  const corte = await prisma.barberService.create({ data: { barbershopId: t, name: "Corte", durationMin: 30, price: 200, isActive: true } });
+  const b = await prisma.barber.create({ data: { barbershopId: t, name: "Carlos", isActive: true } });
+  await prisma.barberSchedule.create({ data: { barbershopId: t, barberId: b.id, dayOfWeek: 1, startMinute: 14 * 60, endMinute: 15 * 60, isActive: true } });
+  // Carlos tarda 40 min en la barba (más que en el corte). Queda libre de 14:30 a 15:00: cabe un corte, no una barba.
+  await prisma.$transaction((tx) =>
+    guardarAjustesDeServicio(tx as never, { barbershopId: t, serviceId: barba.id, userId: ownerId, filas: [{ barberId: b.id, price: null, durationMin: 40 }] }),
+  );
+  await citaOcupada(t, b.id, corte.id, 14 * 60, 14 * 60 + 30);
+
+  const r = await turno(nuevoTel(), "¿tienes citas para el lunes?", AHORA, t);
+  assert.doesNotMatch(r.reply!, /ya no tiene lugar/, "el lunes SÍ tiene hueco (un corte a las 2:30)");
+  assert.match(r.reply!, /¿Qué servicio quieres\?/);
+  const corteLunes = await turno(nuevoTel(), "quiero un corte para el lunes", AHORA, t);
+  assert.ok(corteLunes.options.some((o) => o.title === "2:30 pm"), `hora libre: ${corteLunes.reply}`);
+});
+
+test("revisión caso C (m2): barbería sin ningún horario cargado → no dice «Los lunes no abrimos»: flujo de siempre («no veo lugar» + persona)", { skip }, async () => {
+  const { shopId: t } = await tiendaExtra("SinHorario");
+  await prisma.barberService.create({ data: { barbershopId: t, name: "Corte", durationMin: 30, price: 200, isActive: true } });
+  await prisma.barber.create({ data: { barbershopId: t, name: "Carlos", isActive: true } });
+  const uno = await turno(nuevoTel(), "¿tienes citas para el lunes?", AHORA, t);
+  assert.doesNotMatch(uno.reply!, /no abrimos|no hay barberos/);
+  const dos = await turno(nuevoTel(), "quiero agendar un corte", AHORA, t);
+  assert.doesNotMatch(dos.reply!, /no abrimos/);
+  assert.match(dos.reply!, /Por ahora no veo lugar en los próximos días/);
+  assert.ok(dos.options.some((o) => o.title === "🙋 Con una persona"));
+});
+
+
+test("revisión m4: «abre» no depende del tope de 30 nombres del bot (el único con turno el lunes es el barbero 31)", { skip }, async () => {
+  const { shopId: t } = await tiendaExtra("Treinta");
+  await prisma.barberService.create({ data: { barbershopId: t, name: "Corte", durationMin: 30, price: 200, isActive: true } });
+  await prisma.barber.createMany({
+    data: Array.from({ length: 30 }, (_, i) => ({ barbershopId: t, name: `Barbero ${String(i + 1).padStart(2, "0")}`, isActive: true, sortOrder: i })),
+  });
+  const ultimo = await prisma.barber.create({ data: { barbershopId: t, name: "Zeta", isActive: true, sortOrder: 99 } });
+  await prisma.barberSchedule.create({ data: { barbershopId: t, barberId: ultimo.id, dayOfWeek: 1, startMinute: 10 * 60, endMinute: 18 * 60, isActive: true } });
+  const r = await turno(nuevoTel(), "¿tienes citas para el lunes?", AHORA, t);
+  assert.doesNotMatch(r.reply!, /no abrimos|no hay barberos/, "el lunes abre: Zeta trabaja");
+  assert.match(r.reply!, /¿Qué servicio quieres\?/);
+});

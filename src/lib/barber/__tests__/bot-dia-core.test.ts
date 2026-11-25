@@ -8,11 +8,13 @@ import {
   avisoDiaLleno,
   barberosParaOfrecer,
   diaDeLaBarberia,
+  duracionMinimaPorBarbero,
   fechaHumana,
   sinEco,
 } from "../bot-dia-core";
 import { barberTzLocalToUtc } from "../booking-core";
 import type { ScheduleLike } from "../agenda";
+import { indexarAjustes } from "../precio-barbero-core";
 
 const TZ = "America/Mexico_City";
 const DOMINGO = "2026-11-22";
@@ -60,10 +62,10 @@ test("bloqueo de TODA la barbería = cierre puntual: «El martes 24 de noviembre
   assert.equal(avisoDelDia(dia, MARTES, "en"), "We're closed on Tuesday, November 24.");
 });
 
-test("todos los que trabajan con bloqueo propio = sin barberos: «El martes 24 de noviembre no hay barberos disponibles.»", () => {
+test("todos los que trabajan con bloqueo propio = sin barberos: «El martes 24 de noviembre no hay barberos con lugar.»", () => {
   const dia = diaDeLaBarberia({ barberIds: ["carlos"], schedules: SCHEDULES, timeOff: [diaEntero("carlos", MARTES)], dateISO: MARTES, timezone: TZ });
   assert.equal(dia, "sinBarberos");
-  assert.equal(avisoDelDia(dia, MARTES, "es"), "El martes 24 de noviembre no hay barberos disponibles.");
+  assert.equal(avisoDelDia(dia, MARTES, "es"), "El martes 24 de noviembre no hay barberos con lugar.");
 });
 
 test("«hoy» en la zona de la barbería: un bloqueo de 0:00 a 0:00 en CDMX tapa ESE día y no el siguiente", () => {
@@ -112,3 +114,30 @@ test("sinEco: la misma respuesta seguida nunca sale idéntica (alterna dos entra
   assert.deepEqual(sinEco(aviso, null, "es"), { reply: aviso, tercera: false });
   assert.equal(sinEco("We're closed on Sundays.", "We're closed on Sundays.", "en").reply, "As I mentioned:\n\nWe're closed on Sundays.");
 });
+
+test("revisión m2: si ningún barbero activo tiene NINGÚN turno no se inventa un cierre (sin aviso)", () => {
+  for (const d of [DOMINGO, LUNES, MARTES]) {
+    const dia = diaDeLaBarberia({ barberIds: ["carlos", "alexis"], schedules: [], timeOff: [], dateISO: d, timezone: TZ });
+    assert.equal(dia, "sinHorarios");
+    assert.equal(avisoDelDia(dia, d, "es"), null);
+  }
+  // Con UN turno en cualquier día, el resto de los días sí son cierre semanal.
+  assert.equal(diaDeLaBarberia({ barberIds: ["carlos"], schedules: [turno("carlos", 3)], timeOff: [], dateISO: LUNES, timezone: TZ }), "cierraSemanal");
+});
+
+test("revisión M1: la duración mínima es la de CADA barbero (sus duraciones propias), no la del catálogo", () => {
+  const services = [{ id: "barba", durationMin: 20 }, { id: "corte", durationMin: 30 }];
+  // Carlos tarda 40 en la barba (más que el corte); Lalo, 15 en el corte.
+  const ajustes = indexarAjustes([
+    { serviceId: "barba", barberId: "carlos", price: null, durationMin: 40 },
+    { serviceId: "corte", barberId: "lalo", price: null, durationMin: 15 },
+    { serviceId: "corte", barberId: "beto", price: 300, durationMin: null },
+  ]);
+  const r = duracionMinimaPorBarbero(services, ajustes);
+  assert.equal(r.durationMin, 20, "los que no tienen duraciones propias: el más corto del catálogo");
+  assert.equal(r.durationByBarber.get("carlos"), 30, "Carlos: su corte (30) es lo más corto que hace, no la barba (40)");
+  assert.equal(r.durationByBarber.get("lalo"), 15);
+  assert.equal(r.durationByBarber.has("beto"), false, "solo precio propio: tarda lo del catálogo");
+  assert.deepEqual([...duracionMinimaPorBarbero(services, indexarAjustes([])).durationByBarber], []);
+});
+
