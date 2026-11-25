@@ -11,6 +11,7 @@ import { getBarberDict } from "@/i18n/dictionaries/barber";
 import { makeBarberT } from "@/lib/barber/i18n";
 import { serializeBarberJsonLd } from "@/lib/barber/marketing";
 import { ArticuloCuerpo } from "@/components/public/barberias/blog/cuerpo";
+import { PortadaBlog } from "@/components/public/barberias/blog/portada";
 import { BARBER_BLOG_POSTS } from "../indice.generado";
 import { BARBER_BLOG_RESUMENES } from "../resumen.generado";
 import {
@@ -424,4 +425,17 @@ test("JSON-LD: sin preguntas no hay FAQPage, y el serializador escapa «<»", ()
   const ld = articuloBlogLd(post, { imagen: "/x" }) as { "@graph": { "@type": string }[] };
   assert.ok(!ld["@graph"].some((n) => n["@type"] === "FAQPage"));
   assert.ok(!serializeBarberJsonLd(ld).includes("</script>"));
+});
+
+/* ── Miniatura del listado ───────────────────────────────────────────── */
+
+test("miniatura: HTML+CSS decorativo, sin imágenes, tono por categoría y patrón estable por slug", () => {
+  const post = FIXTURES[0];
+  const a = renderToStaticMarkup(createElement(PortadaBlog, { post }));
+  const b = renderToStaticMarkup(createElement(PortadaBlog, { post }));
+  assert.equal(a, b, "misma miniatura para el mismo artículo");
+  assert.ok(a.includes('aria-hidden="true"'));
+  assert.ok(a.includes(`data-cat="${post.category}"`));
+  assert.match(a, /dcbb-cover--p[012]/);
+  assert.ok(!/<img|url\(/.test(a), "ni una petición de imagen");
 });

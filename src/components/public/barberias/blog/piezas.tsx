@@ -12,6 +12,7 @@ import {
   type BarberBlogFaq,
   type BarberBlogResumen,
 } from "@/lib/barber/blog/tipos";
+import { PortadaBlog } from "./portada";
 
 /* ═══════════════════════════════════════════════════════════════════════
    Piezas del blog de /barberias. Todas server components, sin JS: el
@@ -33,14 +34,16 @@ function Meta({ post }: { post: BarberBlogResumen }) {
 export function TarjetaBlog({ post }: { post: BarberBlogResumen }) {
   return (
     <article className="dcbb-card">
-      <span className="dcbb-cat">{etiquetaCategoriaBlog(post.category)}</span>
-      <h3 className="dcbb-card__title">
-        <Link href={rutaArticuloBlog(post.slug)} className="dcbb-card__link">
-          {post.title}
-        </Link>
-      </h3>
-      <p className="dcbb-card__excerpt">{post.excerpt}</p>
-      <Meta post={post} />
+      <PortadaBlog post={post} />
+      <div className="dcbb-card__body">
+        <h3 className="dcbb-card__title">
+          <Link href={rutaArticuloBlog(post.slug)} className="dcbb-card__link">
+            {post.title}
+          </Link>
+        </h3>
+        <p className="dcbb-card__excerpt">{post.excerpt}</p>
+        <Meta post={post} />
+      </div>
     </article>
   );
 }
@@ -48,10 +51,9 @@ export function TarjetaBlog({ post }: { post: BarberBlogResumen }) {
 export function DestacadoBlog({ post }: { post: BarberBlogResumen }) {
   return (
     <article className="dcbb-featured">
-      <div className="dcbb-featured__tape" aria-hidden="true" />
+      <PortadaBlog post={post} grande />
       <div className="dcbb-featured__body">
         <span className="dcbb-featured__label">Lo más reciente</span>
-        <span className="dcbb-cat">{etiquetaCategoriaBlog(post.category)}</span>
         <h2 className="dcbb-featured__title">
           <Link href={rutaArticuloBlog(post.slug)} className="dcbb-card__link">
             {post.title}
