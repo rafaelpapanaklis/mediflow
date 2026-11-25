@@ -260,13 +260,13 @@
       "label": "Cómo quieres pagar",
       "monthly": "Mensual",
       "yearly": "Anual",
-      "pill": "−{pct} %",
-      "pillUpTo": "hasta −{pct} %"
+      "pill": "−{pct} %",
+      "pillUpTo": "hasta −{pct} %"
     },
     "yearlyPerMonth": "al mes + IVA, pagando el año",
     "yearlyTotal": "Un pago de {price} + IVA al año",
     "yearlyWithTax": "{total} al año con IVA incluido",
-    "yearlySave": "Ahorras {amount} + IVA al año ({pct} %) frente a pagar mes a mes",
+    "yearlySave": "Ahorras {amount} + IVA al año ({pct} %) frente a pagar mes a mes",
     "yearlyOnlyMonthly": "Este plan se paga mes a mes.",
     "firstMonth": "Tu primer mes por {price} + IVA",
     "cta": "Empezar con {plan}",

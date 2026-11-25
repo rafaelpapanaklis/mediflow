@@ -261,7 +261,7 @@
       "monthly": "Monthly",
       "yearly": "Yearly",
       "pill": "−{pct}%",
-      "pillUpTo": "up to −{pct}%"
+      "pillUpTo": "up to −{pct}%"
     },
     "yearlyPerMonth": "a month + VAT, paid yearly",
     "yearlyTotal": "One payment of {price} + VAT a year",

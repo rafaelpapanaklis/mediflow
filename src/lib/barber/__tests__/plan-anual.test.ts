@@ -1,5 +1,6 @@
 /**
- * DaleControl BARBER — PLAN ANUAL con 20 % de descuento, de punta a punta con el IVA (ws6-t2, 23-nov-2026).
+ * DaleControl BARBER — PLAN ANUAL, de punta a punta con el IVA (ws6-t2, 23-nov-2026).
+ * Precios anuales REDONDOS que decidió Rafael el 24-nov (no «×12 −20 %»): 1908 / 3108 / 7188 + IVA.
  *
  * Run: npx tsx --test src/lib/barber/__tests__/plan-anual.test.ts
  *   (sin script de npm: package.json no es del vertical y el guardia barber no lo deja tocar)
@@ -7,8 +8,9 @@
  * Sin BD ni red: Stripe es el doble en memoria de _doble-stripe-cobro.ts (⛔ nada sale a Stripe).
  *
  * Qué se fija:
- *   · sql/barber_plan_anual.sql: 12 × mensual × 0.80 exacto, solo "priceYearly", sin DROP, idempotente;
- *   · centavos con IVA: 1910.40 → 2,216.06 · 3158.40 → 3,663.74 · 7190.40 → 8,340.86; ahorro 20 %;
+ *   · sql/barber_plan_anual.sql: los precios fijos de Rafael, solo "priceYearly", sin DROP, idempotente,
+ *     verificados contra esos valores (no contra una fórmula);
+ *   · centavos con IVA: 1908.00 → 2,213.28 · 3108.00 → 3,605.28 · 7188.00 → 8,338.08; ahorro 20 / 21 / 20 %;
  *   · contratar y reactivar en anual: precio anual con la tasa en la línea, sin cupón de primer mes;
  *   · cambiar mensual ↔ anual: reinicio del periodo, cobro al momento con IVA, misma tasa en la simulación;
  *   · mismo plan y mismo ciclo = SAME_PLAN; plan sin anual = INTERVAL_UNAVAILABLE;
@@ -41,7 +43,7 @@ import type { BarberPlanId } from "@/lib/barber/plan-shared";
 import { TASA, envIva, fakeDb, plan, sembrarPrecio, shop, stripeDoble, subVieja } from "./_doble-stripe-cobro";
 
 /** Anual de la tabla tras pegar sql/barber_plan_anual.sql. */
-const ANUAL: Record<BarberPlanId, number> = { BASICO: 1910.4, AVANZADO: 3158.4, PROFESIONAL: 7190.4 };
+const ANUAL: Record<BarberPlanId, number> = { BASICO: 1908, AVANZADO: 3108, PROFESIONAL: 7188 };
 
 function planAnual(id: BarberPlanId, over: Parameters<typeof plan>[1] = {}) {
   return plan(id, { priceYearly: ANUAL[id], ...over });
@@ -60,7 +62,7 @@ beforeEach(() => envIva({ STRIPE_IVA_TAX_RATE_ID: TASA }));
 
 /* ═══════════════ El SQL ═══════════════ */
 
-test("sql/barber_plan_anual.sql: 12 × mensual × 0.80 exacto, solo priceYearly, sin DROP y con verificación", () => {
+test("sql/barber_plan_anual.sql: los anuales redondos de Rafael, solo priceYearly, sin DROP y con verificación", () => {
   const sql = fs.readFileSync(path.resolve(__dirname, "../../../../sql/barber_plan_anual.sql"), "utf8");
   // Revisión ws6-t3 (M1): pegado ANTES del deploy, el código viejo vende el anual SIN IVA. El aviso va
   // en las primeras líneas, donde lo ve quien abre el archivo para copiarlo.
@@ -82,35 +84,46 @@ test("sql/barber_plan_anual.sql: 12 × mensual × 0.80 exacto, solo priceYearly,
     const anual = /"priceYearly"\s*=\s*([\d.]+)/.exec(set)![1];
     // Idempotente: no reescribe si ya está, y no toca una fila cuyo mensual cambió.
     assert.match(where, new RegExp(`"priceYearly" IS DISTINCT FROM ${anual.replace(".", "\\.")}`));
-    // 12 × mensual × 0.80 en centavos enteros.
-    assert.equal(Math.round(Number(anual) * 100), (Math.round(mensual * 100) * 12 * 80) / 100, planId);
+    // El precio fijo de Rafael (24-nov), sin centavos: ya NO es 12 × mensual × 0.80.
+    assert.equal(toCents(anual), toCents(ANUAL[planId as BarberPlanId]), planId);
+    assert.equal(toCents(anual) % 100, 0, `número redondo (${planId})`);
     assert.equal(mensual, plan(planId as BarberPlanId).priceMonthly, `el mensual del WHERE es el de hoy (${planId})`);
     vistos.set(planId, anual);
   }
-  assert.deepEqual(Object.fromEntries(vistos), { BASICO: "1910.40", AVANZADO: "3158.40", PROFESIONAL: "7190.40" });
+  assert.deepEqual(Object.fromEntries(vistos), { BASICO: "1908.00", AVANZADO: "3108.00", PROFESIONAL: "7188.00" });
   assert.match(sinComentarios, /SELECT[\s\S]+FROM "barber_plan_configs"/);
+  // La verificación compara contra los valores fijos, no contra ×12×0.8.
+  assert.doesNotMatch(sinComentarios, /0\.8/);
+  for (const [id, mensual, anual] of [["BASICO", 199, "1908.00"], ["AVANZADO", 329, "3108.00"], ["PROFESIONAL", 749, "7188.00"]] as const) {
+    assert.match(sinComentarios, new RegExp(`\\('${id}',\\s+${mensual}::numeric, ${anual.replace(".", "\\.")}::numeric\\)`), id);
+  }
+  assert.match(sinComentarios, /AS cuadra/);
+  assert.match(sinComentarios, /AS ahorro_pct/);
 });
 
 /* ═══════════════ Centavos ═══════════════ */
 
-test("anual con IVA: 2,216.06 · 3,663.74 · 8,340.86 (servidor y pantalla iguales), ahorro 20 %", () => {
-  const casos: Array<[BarberPlanId, number, number, number]> = [
-    ["BASICO", 191040, 30566, 221606],
-    ["AVANZADO", 315840, 50534, 366374],
-    ["PROFESIONAL", 719040, 115046, 834086],
+test("anual con IVA: 2,213.28 · 3,605.28 · 8,338.08 (servidor y pantalla iguales), ahorro 20 / 21 / 20 %", () => {
+  const casos: Array<[BarberPlanId, number, number, number, number, number]> = [
+    ["BASICO", 190800, 30528, 221328, 48000, 20],
+    ["AVANZADO", 310800, 49728, 360528, 84000, 21],
+    ["PROFESIONAL", 718800, 115008, 833808, 180000, 20],
   ];
-  for (const [id, sub, iva, total] of casos) {
+  for (const [id, sub, iva, total, ahorro, pct] of casos) {
     const cents = toCents(ANUAL[id]);
     assert.equal(cents, sub, id);
     assert.deepEqual(barberDesgloseIva(cents), { subtotalCents: sub, ivaCents: iva, totalCents: total }, id);
     assert.deepEqual(barberDesgloseConIva(cents), barberDesgloseIva(cents), `pantalla = servidor (${id})`);
     const mensual = toCents(plan(id).priceMonthly);
     const a = barberAhorroAnual(mensual, cents);
-    assert.equal(a.pct, 20, id);
+    assert.equal(a.pct, pct, id);
+    assert.equal(a.ahorroCents, ahorro, id);
     assert.equal(a.ahorroCents, mensual * 12 - sub, id);
-    assert.equal(ahorroAnualPct(plan(id).priceMonthly, ANUAL[id]), 20, `landing (${id})`);
+    assert.equal(ahorroAnualPct(plan(id).priceMonthly, ANUAL[id]), pct, `landing (${id})`);
+    // Al mes pagando el año: exacto, sin centavos ($159 / $259 / $599).
+    assert.equal(sub % 12, 0, id);
   }
-  assert.equal(barberAhorroAnual(19900, 191040).ahorroCents, 47760, "Básico: ahorras $477.60");
+  assert.equal(barberAhorroAnual(19900, 190800).ahorroCents, 48000, "Básico: ahorras $480");
 });
 
 /* ═══════════════ Sin priceYearly no hay anual ═══════════════ */
@@ -135,7 +148,10 @@ test("sin priceYearly no aparece el anual: sin insignia, sin anual en la landing
   const hoy = (["BASICO", "AVANZADO", "PROFESIONAL"] as const).map((id) => tarjeta(id, null));
   assert.equal(barberInsigniaAnual(hoy), null, "sin anual en la tabla: no hay interruptor ni insignia");
   const conAnual = (["BASICO", "AVANZADO", "PROFESIONAL"] as const).map((id) => tarjeta(id, ANUAL[id]));
-  assert.deepEqual(barberInsigniaAnual(conAnual), { pct: 20, igual: true });
+  // Ahorros 20 / 21 / 20: la píldora dice «hasta 21 %» (igual: false). Es lo correcto (Rafael, 24-nov).
+  assert.deepEqual(barberInsigniaAnual(conAnual), { pct: 21, igual: false });
+  // Todos iguales → «Ahorra N %».
+  assert.deepEqual(barberInsigniaAnual([tarjeta("BASICO", 1910.4), tarjeta("AVANZADO", 3158.4)]), { pct: 20, igual: true });
   // Uno distinto → «Ahorra hasta N %».
   assert.deepEqual(barberInsigniaAnual([...conAnual.slice(0, 2), tarjeta("PROFESIONAL", 749 * 12 * 0.7)]), { pct: 30, igual: false });
 
@@ -145,9 +161,9 @@ test("sin priceYearly no aparece el anual: sin insignia, sin anual en la landing
   assert.deepEqual(
     landing.map((c) => [c.yearlyLabel, c.yearlyPerMonthLabel, c.yearlyWithTaxLabel, c.yearlySavingsPct]),
     [
-      ["$1,910.40", "$159.20", "$2,216.06", 20],
-      ["$3,158.40", "$263.20", "$3,663.74", 20],
-      ["$7,190.40", "$599.20", "$8,340.86", 20],
+      ["$1,908", "$159", "$2,213.28", 20],
+      ["$3,108", "$259", "$3,605.28", 21],
+      ["$7,188", "$599", "$8,338.08", 20],
     ],
   );
 
@@ -166,9 +182,9 @@ test("sin priceYearly no aparece el anual: sin insignia, sin anual en la landing
 
 test("contratar anual: precio anual de la tabla, tasa en la línea (renovación anual con IVA) y sin cupón de primer mes", async () => {
   const { stripe, llamadas, precios } = stripeDoble();
-  // El anual ya preparado (12 × 329 × 0.80 = 3158.40 → 315840) y guardado en la tabla. La creación
+  // El anual ya preparado (3108.00 → 310800, el redondo de Rafael) y guardado en la tabla. La creación
   // del precio anual la cubre «Preparar precios» con su `persist` inyectado (nada se escribe en la base).
-  sembrarPrecio(precios, "price_av_y", "AVANZADO", 315840, "year");
+  sembrarPrecio(precios, "price_av_y", "AVANZADO", 310800, "year");
   const p = planAnual("AVANZADO", { firstMonthPrice: 99, stripePriceIdYearly: "price_av_y" });
   await createBarberCheckoutSession({
     stripe,
@@ -186,7 +202,7 @@ test("contratar anual: precio anual de la tabla, tasa en la línea (renovación 
 
 test("reactivar en anual (suscripción vieja cancelada): Checkout anual con IVA", async () => {
   const { stripe, llamadas, precios, subs } = stripeDoble();
-  sembrarPrecio(precios, "price_pro_y", "PROFESIONAL", 719040, "year");
+  sembrarPrecio(precios, "price_pro_y", "PROFESIONAL", 718800, "year");
   subs.set("sub_cancelada", { ...subVieja("PROFESIONAL", 74900), id: "sub_cancelada", status: "canceled" });
   await createBarberCheckoutSession({
     stripe,
@@ -205,7 +221,7 @@ const activa = (planId: string) => shop({ plan: planId, subscriptionStatus: "act
 
 test("mensual → anual (mismo plan): se reinicia el periodo, se cobra hoy con IVA y la tasa queda para las renovaciones", async () => {
   const { stripe, llamadas, precios, subs } = stripeDoble();
-  sembrarPrecio(precios, "price_av_y", "AVANZADO", 315840, "year");
+  sembrarPrecio(precios, "price_av_y", "AVANZADO", 310800, "year");
   subs.set("sub_vieja", subVieja("AVANZADO", 32900));
   const { db } = fakeDb();
   const r = await changeBarberPlan({
@@ -230,7 +246,7 @@ test("mensual → anual (mismo plan): se reinicia el periodo, se cobra hoy con I
 test("anual → mensual: también al momento; el crédito de lo no usado queda a favor", async () => {
   const { stripe, llamadas, precios, subs, respuestas } = stripeDoble();
   sembrarPrecio(precios, "price_b_m", "BASICO", 19900);
-  subs.set("sub_vieja", subAnual("BASICO", 191040));
+  subs.set("sub_vieja", subAnual("BASICO", 190800));
   // Stripe: crédito por ~200 días del anual (con su IVA) + el mes nuevo (con IVA) → total negativo.
   respuestas.preview = {
     currency: "mxn",
@@ -281,7 +297,7 @@ test("anual → mensual: también al momento; el crédito de lo no usado queda a
 
 test("mensual → anual simulado: enseña el año completo con IVA y la nueva renovación", async () => {
   const { stripe, precios, subs } = stripeDoble();
-  sembrarPrecio(precios, "price_pro_y", "PROFESIONAL", 719040, "year");
+  sembrarPrecio(precios, "price_pro_y", "PROFESIONAL", 718800, "year");
   subs.set("sub_vieja", subVieja("AVANZADO", 32900));
   const pv = await previewBarberPlanChange({
     stripe,
@@ -291,9 +307,9 @@ test("mensual → anual simulado: enseña el año completo con IVA y la nueva re
     targetInterval: "year",
   });
   assert.deepEqual([pv.interval, pv.intervalChange, pv.direction, pv.chargesNow], ["year", true, "upgrade", true]);
-  assert.equal(pv.nextAmountCents, 719040);
-  assert.equal(pv.nextTaxCents, 115046);
-  assert.equal(pv.nextTotalCents, 834086);
+  assert.equal(pv.nextAmountCents, 718800);
+  assert.equal(pv.nextTaxCents, 115008);
+  assert.equal(pv.nextTotalCents, 833808);
   assert.ok(pv.amountDueNowCents > 0);
 });
 
@@ -334,8 +350,8 @@ test("mismo plan y mismo ciclo = SAME_PLAN; ciclo sin precio = INTERVAL_UNAVAILA
 
 test("sin ciclo pedido se conserva el de la suscripción (las anuales cambian de plan en anual)", async () => {
   const { stripe, llamadas, precios, subs } = stripeDoble();
-  sembrarPrecio(precios, "price_pro_y", "PROFESIONAL", 719040, "year");
-  subs.set("sub_vieja", subAnual("AVANZADO", 315840));
+  sembrarPrecio(precios, "price_pro_y", "PROFESIONAL", 718800, "year");
+  subs.set("sub_vieja", subAnual("AVANZADO", 310800));
   const { db } = fakeDb();
   await changeBarberPlan({
     stripe, db, shop: activa("AVANZADO"), currentPlan: planAnual("AVANZADO"),
@@ -367,18 +383,18 @@ test("preparar precios: los 3 mensuales y los 3 anuales; la 2.ª vez no crea nad
     r1.map((r) => [r.planId, r.interval, r.unitAmountCents, r.currency, r.active]),
     [
       ["BASICO", "month", 19900, "MXN", true],
-      ["BASICO", "year", 191040, "MXN", true],
+      ["BASICO", "year", 190800, "MXN", true],
       ["AVANZADO", "month", 32900, "MXN", true],
-      ["AVANZADO", "year", 315840, "MXN", true],
+      ["AVANZADO", "year", 310800, "MXN", true],
       ["PROFESIONAL", "month", 74900, "MXN", true],
-      ["PROFESIONAL", "year", 719040, "MXN", true],
+      ["PROFESIONAL", "year", 718800, "MXN", true],
     ],
   );
   assert.equal(llamadas.pricesCreate.length, 6);
   assert.ok(llamadas.pricesCreate.every((c) => c.p.tax_behavior === "exclusive"));
   assert.deepEqual(
     llamadas.pricesCreate.filter((c) => c.p.recurring.interval === "year").map((c) => c.p.lookup_key),
-    ["dcbarber_BASICO_year_191040", "dcbarber_AVANZADO_year_315840", "dcbarber_PROFESIONAL_year_719040"],
+    ["dcbarber_BASICO_year_190800", "dcbarber_AVANZADO_year_310800", "dcbarber_PROFESIONAL_year_718800"],
   );
   const r2 = await prepararPreciosBarberEnStripe(stripe, planes(), { persist });
   assert.equal(llamadas.pricesCreate.length, 6, "segunda corrida: 0 precios nuevos");

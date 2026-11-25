@@ -6,10 +6,11 @@
 
    Fija:
    1. Sin priceYearly en la tabla NO hay interruptor (ni nada anual que comprar).
-   2. Con el anual de la tabla (mensual × 12 − 20 % EXACTO: 1910.40 / 3158.40 /
-      7190.40) cada tarjeta en Anual dice, al centavo: equivalente mensual,
-      total al año + IVA, total con IVA incluido y ahorro; el % de la píldora
-      sale de los datos.
+   2. Con los anuales REDONDOS de Rafael (24-nov: 1908 / 3108 / 7188 + IVA; ya
+      no es «×12 −20 %») cada tarjeta en Anual dice, al centavo: equivalente
+      mensual ($159 / $259 / $599, sin «.00»), total al año + IVA, total con
+      IVA incluido y ahorro (20 / 21 / 20 %); la píldora sale de los datos
+      («hasta −21 %», porque los ahorros no son iguales).
    3. El botón anual lleva `&ciclo=anual`; el mensual no. Registro, entrada y
       Suscripción lo pasan, y en Suscripción el primer «Contratar» va en anual.
    4. Un ciclo desconocido cae en mensual.
@@ -61,9 +62,10 @@ function plan(id: BarberPlanId, over: Partial<BarberResolvedPlan> = {}): BarberR
   return { id, ...fb, features: { ...fb.features }, ...over } as BarberResolvedPlan;
 }
 
-/** El anual del SQL (sql/barber_plan_anual.sql): mensual × 12 − 20 %, en centavos enteros. */
+/** El anual del SQL (sql/barber_plan_anual.sql): los precios fijos que decidió Rafael el 24-nov. */
+const ANUAL_SQL: Record<BarberPlanId, number> = { BASICO: 1908, AVANZADO: 3108, PROFESIONAL: 7188 };
 function anualDelSql(id: BarberPlanId): number {
-  return (toCents(FALLBACK_BARBER_PLAN_CONFIG[id].priceMonthly) * 12 * 80) / 100 / 100;
+  return ANUAL_SQL[id];
 }
 
 const conAnual = () => IDS.map((id) => plan(id, { priceYearly: anualDelSql(id) }));
@@ -132,7 +134,7 @@ test("sin priceYearly no sale el interruptor ni nada anual (antes del SQL no hay
 /* ── 2. Con anual: cifras exactas ─────────────────────────────────────── */
 
 test("idea 2: un priceYearly de 0 (o negativo) es «sin anual» en la portada Y en el panel, con la misma función", () => {
-  assert.deepEqual([0, -5, "0.00", null, undefined, 0.004, 1910.4, "3158.40"].map((v) => barberAnualCents(v)), [null, null, null, null, null, null, 191040, 315840]);
+  assert.deepEqual([0, -5, "0.00", null, undefined, 0.004, 1908, "3108.00"].map((v) => barberAnualCents(v)), [null, null, null, null, null, null, 190800, 310800]);
   // Portada: con anual 0 no hay interruptor.
   assert.doesNotMatch(pinta(IDS.map((id) => plan(id, { priceYearly: 0 }))), /dcbl-ciclo/);
   assert.ok(buildBarberPlanCards(IDS.map((id) => plan(id, { priceYearly: 0 }))).every((c) => c.yearlyCents === null && c.yearly === null));
@@ -143,9 +145,13 @@ test("idea 2: un priceYearly de 0 (o negativo) es «sin anual» en la portada Y 
   assert.match(mk, /const yearlyCents = barberAnualCents\(p\.priceYearly\);/);
 });
 
-test("los anuales de la prueba son mensual × 12 − 20 % exacto", () => {
-  assert.deepEqual(IDS.map(anualDelSql), [1910.4, 3158.4, 7190.4]);
-  assert.deepEqual([1910.4, 3158.4, 7190.4, 0.1, 199].map((v) => toCents(v)), [191040, 315840, 719040, 10, 19900]);
+test("los anuales de la prueba son los del SQL (redondos, los mismos que ahí)", () => {
+  assert.deepEqual(IDS.map(anualDelSql), [1908, 3108, 7188]);
+  const sql = readFileSync(join(RAIZ, "sql/barber_plan_anual.sql"), "utf8").replace(/--.*$/gm, "");
+  for (const id of IDS) {
+    assert.match(sql, new RegExp(`SET "priceYearly" = ${anualDelSql(id)}\\.00,[\\s\\S]*?"planId" = '${id}'`), id);
+  }
+  assert.deepEqual([1908, 3108, 7188, 0.1, 199].map((v) => toCents(v)), [190800, 310800, 718800, 10, 19900]);
 });
 
 test("idea 5: una sola regla de centavos — la portada usa toCents de money.ts (moneyToCents), no una propia", () => {
@@ -153,11 +159,11 @@ test("idea 5: una sola regla de centavos — la portada usa toCents de money.ts 
   assert.match(fuente, /import \{ toCents \} from "@\/lib\/barber\/money";/);
   assert.doesNotMatch(fuente, /toFixed\(2\)/, "sin un redondeo propio con toFixed");
   // La misma regla de medio hacia arriba que el resto de barber, también con texto (Decimal).
-  for (const v of ["1910.40", "7190.4", "1.005", "0.004"]) assert.equal(toCents(v), moneyToCents(v), v);
+  for (const v of ["1908.00", "7188", "1.005", "0.004"]) assert.equal(toCents(v), moneyToCents(v), v);
   assert.equal(toCents("1.005"), 101);
 });
 
-test("con anual: interruptor Mensual | Anual con la píldora −20 % de los datos, arrancando en Mensual", () => {
+test("con anual: interruptor Mensual | Anual con la píldora «hasta −21 %» de los datos, arrancando en Mensual", () => {
   const html = pinta(conAnual());
   assert.match(html, /<div class="dcbl-ciclo" data-ciclo="month">/);
   assert.match(html, /role="group" aria-label="Cómo quieres pagar"/);
@@ -166,12 +172,18 @@ test("con anual: interruptor Mensual | Anual con la píldora −20 % de los dato
   );
   assert.deepEqual(botones, [
     ["true", "Mensual"],
-    ["false", "Anual −20 %"],
+    ["false", "Anual hasta −21 %"],
   ]);
+  // Si todos ahorran lo mismo, sin «hasta».
+  const parejo = conAnual();
+  parejo[1].priceYearly = 3158.4; // 20 % como los otros dos
+  assert.match(pinta(parejo), /dcbl-ciclo__pill">−20\u00a0%</);
   // El % sale de la tabla: con 30 % en uno, «hasta −30 %».
   const otro = conAnual();
   otro[2].priceYearly = (toCents(otro[2].priceMonthly) * 12 * 70) / 100 / 100;
-  assert.match(pinta(otro), /dcbl-ciclo__pill">hasta −30 %</);
+  // Espacios no separables: a 320 px el «%» no se queda solo en otra línea.
+  assert.match(html, /al año \(21\u00a0%\) frente/);
+  assert.match(pinta(otro), /dcbl-ciclo__pill">hasta\u00a0−30\u00a0%</);
 });
 
 test("en Anual cada tarjeta: equivalente mensual, total + IVA, total con IVA y ahorro, al centavo", () => {
@@ -179,9 +191,9 @@ test("en Anual cada tarjeta: equivalente mensual, total + IVA, total con IVA y a
   assert.deepEqual(
     cards.map((c) => soloModo(c, "year")),
     [
-      "$159.20 al mes + IVA, pagando el año Un pago de $1,910.40 + IVA al año $2,216.06 al año con IVA incluido Ahorras $477.60 + IVA al año (20 %) frente a pagar mes a mes Empezar con Básico anual",
-      "$263.20 al mes + IVA, pagando el año Un pago de $3,158.40 + IVA al año $3,663.74 al año con IVA incluido Ahorras $789.60 + IVA al año (20 %) frente a pagar mes a mes Empezar con Avanzado anual",
-      "$599.20 al mes + IVA, pagando el año Un pago de $7,190.40 + IVA al año $8,340.86 al año con IVA incluido Ahorras $1,797.60 + IVA al año (20 %) frente a pagar mes a mes Empezar con Profesional anual",
+      "$159 al mes + IVA, pagando el año Un pago de $1,908 + IVA al año $2,213.28 al año con IVA incluido Ahorras $480 + IVA al año (20 %) frente a pagar mes a mes Empezar con Básico anual",
+      "$259 al mes + IVA, pagando el año Un pago de $3,108 + IVA al año $3,605.28 al año con IVA incluido Ahorras $840 + IVA al año (21 %) frente a pagar mes a mes Empezar con Avanzado anual",
+      "$599 al mes + IVA, pagando el año Un pago de $7,188 + IVA al año $8,338.08 al año con IVA incluido Ahorras $1,800 + IVA al año (20 %) frente a pagar mes a mes Empezar con Profesional anual",
     ],
   );
   // Lo mensual queda aparte, solo en Mensual (sin el primer mes en anual: no aplica).
@@ -199,17 +211,17 @@ test("el ahorro y el total con IVA salen de los helpers del panel (barberAhorroA
   // Ningún precio ni porcentaje escrito a mano en el componente ni en el interruptor.
   for (const f of ["pricing.tsx", "pricing-ciclo.tsx"]) {
     const s = readFileSync(join(RAIZ, "src/components/public/barberias", f), "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
-    assert.doesNotMatch(s, /\b(199|329|749|1910|3158|7190|20 ?%)\b/, f);
+    assert.doesNotMatch(s, /\b(199|329|749|1908|3108|7188|1910|3158|7190|159|259|599|20 ?%|21 ?%)\b/, f);
   }
 });
 
 test("en inglés también (llaves es/en)", () => {
   const html = pinta(conAnual(), "en");
   assert.match(html, /aria-label="How you want to pay"/);
-  assert.match(html, /Yearly<span class="dcbl-ciclo__pill">−20%</);
+  assert.match(html, /Yearly<span class="dcbl-ciclo__pill">up\u00a0to\u00a0−21%</);
   assert.match(
     soloModo(tarjetas(html)[1], "year"),
-    /^\$263\.20 a month \+ VAT, paid yearly One payment of \$3,158\.40 \+ VAT a year \$3,663\.74 a year with VAT included You save \$789\.60 \+ VAT a year \(20%\)/,
+    /^\$259 a month \+ VAT, paid yearly One payment of \$3,108 \+ VAT a year \$3,605\.28 a year with VAT included You save \$840 \+ VAT a year \(21%\)/,
   );
 });
 
@@ -295,16 +307,16 @@ function interruptorPanel(html: string): string[] {
     .filter((x) => /^(Mensual|Anual)/.test(x));
 }
 
-function suscripcion(chosenInterval: "month" | "year", yearlyAvanzado: number | null = 315840, locale: "es" | "en" = "es") {
+function suscripcion(chosenInterval: "month" | "year", yearlyAvanzado: number | null = 310800, locale: "es" | "en" = "es") {
   return renderToStaticMarkup(
     createElement(BillingScreen, {
       locale,
       dict: getBarberDict(locale),
       canManage: true,
       plans: [
-        tarjetaDTO("BASICO", "Básico", 19900, 191040),
+        tarjetaDTO("BASICO", "Básico", 19900, 190800),
         tarjetaDTO("AVANZADO", "Avanzado", 32900, yearlyAvanzado),
-        tarjetaDTO("PROFESIONAL", "Profesional", 74900, 719040),
+        tarjetaDTO("PROFESIONAL", "Profesional", 74900, 718800),
       ],
       gate: {
         planId: "BASICO", planName: "Básico", subscriptionStatus: "pending_payment", subscriptionActive: false,
@@ -323,20 +335,30 @@ function suscripcion(chosenInterval: "month" | "year", yearlyAvanzado: number | 
 test("Suscripción con ?ciclo=anual: el plan elegido se ofrece en anual con IVA y el interruptor arranca en Anual", () => {
   const html = texto(suscripcion("year"));
   assert.match(html, /Elegiste el plan Avanzado con pago anual/);
-  assert.match(html, /\$3,158\.40 \+ IVA al año \(\$3,663\.74 con IVA\), 20 % menos que pagar mes a mes/);
+  assert.match(html, /\$3,108 \+ IVA al año \(\$3,605\.28 con IVA\), 21 % menos que pagar mes a mes/);
   assert.match(html, /Contratar Avanzado anual/);
   // Las tarjetas de abajo, ya en Anual.
   assert.match(suscripcion("year"), /aria-pressed="true"[^>]*>Anual/);
-  assert.match(texto(suscripcion("year", 315840, "en")), /Get Avanzado yearly/);
+  assert.match(texto(suscripcion("year", 310800, "en")), /Get Avanzado yearly/);
+  // Precios redondos (24-nov): en Anual las tarjetas del panel dicen 20 / 21 / 20 % y nada de «.00».
+  const tarjetasPanel = texto(suscripcion("year"));
+  assert.deepEqual(
+    [...tarjetasPanel.matchAll(/Ahorras (\$[\d,.]+) \((\d+) %\) contra 12 meses/g)].map((m) => `${m[1]} ${m[2]}`),
+    ["$480 20", "$840 21", "$1,800 20"],
+  );
+  assert.match(tarjetasPanel, /≈ \$159 al mes \+ IVA[\s\S]*≈ \$259 al mes \+ IVA[\s\S]*≈ \$599 al mes \+ IVA/);
+  assert.match(tarjetasPanel, /Ahorra hasta 21 %/);
+  assert.doesNotMatch(tarjetasPanel, /\.00\b/);
 });
 
 test("idea 3: ?ciclo=anual con un plan elegido SIN anual — la alerta ofrece mensual y las tarjetas también arrancan en Mensual", () => {
   // Avanzado sin anual; Básico y Profesional sí lo tienen (el interruptor existe).
   const html = suscripcion("year", null);
   assert.match(texto(html), /Contratar Avanzado(?! anual)/);
+  // Sin Avanzado, los que tienen anual ahorran 20 % parejo: «Ahorra 20 %», sin «hasta».
   assert.deepEqual(interruptorPanel(html), ["Mensual:true", "Anual Ahorra 20 %:false"]);
   // Con anual en el plan elegido, las dos cosas en Anual.
-  assert.deepEqual(interruptorPanel(suscripcion("year")), ["Mensual:false", "Anual Ahorra 20 %:true"]);
+  assert.deepEqual(interruptorPanel(suscripcion("year")), ["Mensual:false", "Anual Ahorra hasta 21 %:true"]);
 });
 
 test("Suscripción sin ciclo, con ciclo desconocido o con un plan sin anual: mensual, como siempre", () => {

@@ -57,7 +57,7 @@ const { BillingScreen } = require("@/components/barber/billing/billing-screen") 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { getBarberDict } = require("@/i18n/dictionaries/barber") as typeof import("@/i18n/dictionaries/barber");
 
-const ANUAL: Record<BarberPlanId, number> = { BASICO: 1910.4, AVANZADO: 3158.4, PROFESIONAL: 7190.4 };
+const ANUAL: Record<BarberPlanId, number> = { BASICO: 1908, AVANZADO: 3108, PROFESIONAL: 7188 };
 const planAnual = (id: BarberPlanId, over: Parameters<typeof plan>[1] = {}) => plan(id, { priceYearly: ANUAL[id], ...over });
 const activa = (planId: string) => shop({ plan: planId, subscriptionStatus: "active", stripeSubscriptionId: "sub_vieja" });
 
@@ -79,7 +79,7 @@ async function rechazo(p: Promise<unknown>): Promise<BarberBillingError> {
 /** Mensual de Avanzado, viva, con la tasa ya en el concepto, lista para pasar a anual. */
 function escenarioCiclo() {
   const d = stripeDoble();
-  sembrarPrecio(d.precios, "price_av_y", "AVANZADO", 315840, "year");
+  sembrarPrecio(d.precios, "price_av_y", "AVANZADO", 310800, "year");
   const s = subVieja("AVANZADO", 32900);
   (s.items.data[0] as any).current_period_start = Math.floor(Date.now() / 1000) - 10 * 86400;
   d.subs.set("sub_vieja", s);
@@ -428,7 +428,7 @@ const tarjeta = (id: BarberPlanId, name: string, cents: number, yearly: number |
   id, name, priceMonthlyCents: cents, priceYearlyCents: yearly, firstMonthCents: null,
   maxBarbers: 5, maxBranches: 1, messageQuota: 100, features: [], isActive: true,
 });
-const PLANES = [tarjeta("BASICO", "Básico", 19900, 191040), tarjeta("AVANZADO", "Avanzado", 32900, 315840), tarjeta("PROFESIONAL", "Profesional", 74900, 719040)];
+const PLANES = [tarjeta("BASICO", "Básico", 19900, 190800), tarjeta("AVANZADO", "Avanzado", 32900, 310800), tarjeta("PROFESIONAL", "Profesional", 74900, 718800)];
 
 function resumenSub(over: Record<string, unknown> = {}) {
   return {
@@ -521,9 +521,9 @@ test("idea 4: reactivar ofrece el ciclo que tenía — anual si pagaba anual (y 
   const mensual = pinta({ sub: resumenSub({ status: "canceled", live: false, interval: "month" }), status: "canceled", reactivacion: SUSPENDIDA });
   assert.match(mensual, /Pagar mi plan Avanzado</);
   assert.doesNotMatch(mensual, /Pagar mi plan Avanzado anual/);
-  assert.equal(barberCicloParaReactivar({ interval: "year" }, { priceYearlyCents: 315840 }), "year");
+  assert.equal(barberCicloParaReactivar({ interval: "year" }, { priceYearlyCents: 310800 }), "year");
   assert.equal(barberCicloParaReactivar({ interval: "year" }, { priceYearlyCents: null }), "month", "sin anual en la tabla, mensual");
-  assert.equal(barberCicloParaReactivar(null, { priceYearlyCents: 315840 }), "month");
+  assert.equal(barberCicloParaReactivar(null, { priceYearlyCents: 310800 }), "month");
 });
 
 test("r2 idea 2: trialing (u otro no activo) también se bloquea en pantalla, como el servidor (SUBSCRIPTION_NOT_ACTIVE)", () => {
