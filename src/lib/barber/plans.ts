@@ -72,7 +72,18 @@ function buildResolved(planId: BarberPlanId, row: BarberPlanConfigShape | null):
   const fb = FALLBACK_BARBER_PLAN_CONFIG[planId];
   const src = row ?? fb;
   const features = row ? { ...fb.features, ...row.features } : fb.features;
-  return { id: planId, ...src, features };
+  return { id: planId, ...src, priceYearly: anualDeVistaPrevia(src.priceMonthly, src.priceYearly), features };
+}
+
+// ⛔ SOLO PANEL.108 — NUNCA A MAIN. La base del panel es la de producción y aún
+// no tiene "priceYearly" (sql/barber_plan_anual.sql va DESPUÉS del deploy). Para
+// enseñar el interruptor anual se rellena aquí, sin tocar la base:
+// mensual × 12 − 20 %, exacto en centavos (199 → 1910.40, 329 → 3158.40, 749 → 7190.40).
+function anualDeVistaPrevia(priceMonthly: number, priceYearly: number | null): number | null {
+  if (priceYearly !== null && priceYearly !== undefined) return priceYearly;
+  const mensualCents = Math.round(Number(priceMonthly) * 100);
+  if (!Number.isFinite(mensualCents) || mensualCents <= 0) return priceYearly;
+  return Math.round((mensualCents * 12 * 80) / 100) / 100;
 }
 
 async function loadAll(): Promise<Record<BarberPlanId, BarberResolvedPlan>> {
