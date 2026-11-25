@@ -1606,6 +1606,7 @@
       "whatsappDesc": "En Administración → WhatsApp y recordatorios, conecta tu número"
     },
     "onboardingSteps": {
+      "verComo": "Ver cómo",
       "doctorLabel": "Agrega un doctor",
       "doctorDesc": "Ve a Equipo → Nuevo usuario",
       "scheduleLabel": "Configura tu horario",

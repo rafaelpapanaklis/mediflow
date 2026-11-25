@@ -63,6 +63,20 @@ export const MAPA_PANTALLAS: readonly (readonly [ruta: string, slug: string])[] 
 ];
 
 /**
+ * «Ver cómo» de cada paso de «Primeros pasos» (pantalla Hoy): id del paso
+ * (src/components/dashboard/onboarding-steps.ts) → artículo del capítulo 1
+ * (INDICE-ws1-t8.md: 1.3 equipo … 1.8 WhatsApp).
+ */
+export const ARTICULO_DE_PASO_INICIO: Readonly<Record<string, string>> = {
+  doctor: "invitar-a-tu-equipo",
+  schedule: "horarios-de-atencion",
+  patient: "registrar-un-paciente",
+  appointment: "agendar-una-cita",
+  invoice: "crear-una-factura",
+  whatsapp: "conectar-whatsapp-en-3-pasos",
+};
+
+/**
  * El slug del artículo de una pantalla, o null (→ portada del Centro de Ayuda).
  * `rutaConQuery` es `location.pathname + location.search`.
  *  · `/dashboard/x/*` = cualquier subruta de /dashboard/x (no la propia).

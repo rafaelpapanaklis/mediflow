@@ -1606,6 +1606,7 @@
       "whatsappDesc": "In Administration → WhatsApp & reminders, connect your number"
     },
     "onboardingSteps": {
+      "verComo": "How to",
       "doctorLabel": "Add a doctor",
       "doctorDesc": "Go to Team → New user",
       "scheduleLabel": "Set up your schedule",

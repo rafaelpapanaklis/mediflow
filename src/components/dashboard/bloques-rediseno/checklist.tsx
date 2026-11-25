@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { CheckCircle2, ChevronDown, ChevronUp, Circle, Rocket, X } from "lucide-react";
 import { STEPS } from "@/components/dashboard/onboarding-steps";
+import { VerComo } from "@/components/ayuda/ver-como";
+import { ARTICULO_DE_PASO_INICIO } from "@/lib/ayuda/mapa-pantallas";
 import { useT } from "@/i18n/i18n-provider";
 import s from "./bloques.module.css";
 
@@ -75,10 +77,11 @@ export function ChecklistRediseno({
           {STEPS.map((paso) => {
             const hecho = completados.has(paso.id);
             return (
+              <div key={paso.id} style={{ display: "flex", alignItems: "center", gap: 2, minWidth: 0 }}>
               <Link
-                key={paso.id}
                 href={destinoConBandera(paso.href)}
                 className={`${s.paso} ${hecho ? s.pasoHecho : ""}`}
+                style={{ flex: 1 }}
               >
                 {hecho ? (
                   <CheckCircle2 size={16} strokeWidth={1.75} aria-hidden className={`${s.pasoIcono} ${s.pasoIconoHecho}`} />
@@ -93,6 +96,11 @@ export function ChecklistRediseno({
                   {!hecho && <div className={s.pasoDesc}>{t(`shell.onboarding.${paso.id}Desc`)}</div>}
                 </div>
               </Link>
+              {/* «Ver cómo»: su artículo del Centro de Ayuda (ws1-t1). */}
+              {ARTICULO_DE_PASO_INICIO[paso.id] && (
+                <VerComo slug={ARTICULO_DE_PASO_INICIO[paso.id]} texto={t("shell.onboardingSteps.verComo")} />
+              )}
+              </div>
             );
           })}
         </div>

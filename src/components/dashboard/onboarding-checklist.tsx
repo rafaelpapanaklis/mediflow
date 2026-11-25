@@ -5,6 +5,8 @@ import Link from "next/link";
 import { STEPS } from "./onboarding-steps";
 import { useT } from "@/i18n/i18n-provider";
 import { ChecklistRediseno } from "./bloques-rediseno/checklist";
+import { VerComo } from "@/components/ayuda/ver-como";
+import { ARTICULO_DE_PASO_INICIO } from "@/lib/ayuda/mapa-pantallas";
 
 interface Props {
   completed: string[]; // IDs of completed steps from server
@@ -87,8 +89,9 @@ export function OnboardingChecklist({ completed: initial, clinicId, rediseno = f
           {STEPS.map(step => {
             const isDone = completed.has(step.id);
             return (
-              <Link key={step.id} href={step.href}
-                className={`flex items-center gap-3 p-2 rounded-xl transition-colors ${isDone ? "opacity-50" : "hover:bg-muted/50"}`}>
+              <div key={step.id} className="flex items-center gap-1 min-w-0">
+              <Link href={step.href}
+                className={`flex flex-1 min-w-0 items-center gap-3 p-2 rounded-xl transition-colors ${isDone ? "opacity-50" : "hover:bg-muted/50"}`}>
                 {isDone
                   ? <CheckCircle size={16} className="text-emerald-500 shrink-0" />
                   : <Circle size={16} className="text-muted-foreground shrink-0" />
@@ -99,6 +102,11 @@ export function OnboardingChecklist({ completed: initial, clinicId, rediseno = f
                   {!isDone && <div className="text-xs text-muted-foreground truncate">{t(`shell.onboarding.${step.id}Desc`)}</div>}
                 </div>
               </Link>
+              {/* «Ver cómo»: su artículo del Centro de Ayuda (ws1-t1). */}
+              {ARTICULO_DE_PASO_INICIO[step.id] && (
+                <VerComo slug={ARTICULO_DE_PASO_INICIO[step.id]} texto={t("shell.onboardingSteps.verComo")} />
+              )}
+              </div>
             );
           })}
         </div>
