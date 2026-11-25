@@ -45,6 +45,12 @@ const validar = require("../validar.cjs") as {
 };
 
 const POSTS_DIR = path.join(__dirname, "..", "posts");
+const FIX_DIR = path.join(__dirname, "fixtures");
+/** 3 artículos completos de PRUEBA (no se publican: viven fuera de posts/). */
+const FIX_ENTRADAS = validar.leerPosts(
+  fs.readdirSync(FIX_DIR).filter((f) => f.endsWith(".json")).sort().map((f) => path.join(FIX_DIR, f)),
+);
+const FIXTURES = FIX_ENTRADAS.map((e) => e.post as BarberBlogPost);
 
 /* ── Artículo de muestra para el validador ──────────────────────────── */
 
@@ -91,8 +97,8 @@ test("validador: la muestra pasa sin errores", () => {
   assert.deepEqual(r.errores, []);
 });
 
-test("validador: los 3 artículos reales pasan sin errores", () => {
-  const res = validar.validarPosts(validar.leerPosts([]));
+test("validador: los fixtures y todo lo que haya en posts/ pasan sin errores", () => {
+  const res = validar.validarPosts([...FIX_ENTRADAS, ...validar.leerPosts([])]);
   assert.ok(res.length >= 3);
   for (const r of res) assert.deepEqual(r.errores, [], path.basename(r.archivo));
 });
@@ -207,22 +213,22 @@ test("publishAt: solo se ve lo que ya salió; el borde exacto cuenta; una fecha 
   assert.equal(estaPublicado(posts[2], new Date("2026-11-26T13:00:01Z")), true, "sale solo al llegar su hora");
 });
 
-test("el artículo real programado a futuro no se ve hoy pero sí después", () => {
-  const futuro = BARBER_BLOG_RESUMENES.find((p) => Date.parse(p.publishAt) > Date.parse("2026-11-25T00:00:00Z"));
-  assert.ok(futuro, "falta un ejemplo programado");
+test("un artículo programado a futuro no se ve antes de su hora pero sí después (página y sitemap)", () => {
+  const futuro = FIXTURES.find((p) => Date.parse(p.publishAt) > Date.parse("2026-11-25T00:00:00Z"));
+  assert.ok(futuro, "falta un fixture programado");
   const antes = new Date(Date.parse(futuro.publishAt) - 1000);
   const despues = new Date(Date.parse(futuro.publishAt) + 1000);
-  assert.equal(buscarPublicado(BARBER_BLOG_POSTS, futuro.slug, antes), null);
-  assert.equal(buscarPublicado(BARBER_BLOG_POSTS, futuro.slug, despues)?.slug, futuro.slug);
-  assert.ok(!barberBlogSitemapPaths(antes).some((r) => r.path.endsWith(futuro.slug)), "sitemap: futuro fuera");
-  assert.ok(barberBlogSitemapPaths(despues).some((r) => r.path.endsWith(futuro.slug)), "sitemap: ya publicado");
+  assert.equal(buscarPublicado(FIXTURES, futuro.slug, antes), null);
+  assert.equal(buscarPublicado(FIXTURES, futuro.slug, despues)?.slug, futuro.slug);
+  assert.ok(!barberBlogSitemapPaths(antes, FIXTURES).some((r) => r.path.endsWith(futuro.slug)), "sitemap: futuro fuera");
+  assert.ok(barberBlogSitemapPaths(despues, FIXTURES).some((r) => r.path.endsWith(futuro.slug)), "sitemap: ya publicado");
 });
 
 test("sitemap del blog: sin publicados no anuncia nada; con publicados, índice + categorías con artículos", () => {
-  assert.deepEqual(barberBlogSitemapPaths(new Date("2000-01-01T00:00:00Z")), []);
-  const rutas = barberBlogSitemapPaths(new Date("2030-01-01T00:00:00Z")).map((r) => r.path);
+  assert.deepEqual(barberBlogSitemapPaths(new Date("2000-01-01T00:00:00Z"), FIXTURES), []);
+  const rutas = barberBlogSitemapPaths(new Date("2030-01-01T00:00:00Z"), FIXTURES).map((r) => r.path);
   assert.equal(rutas[0], "/barberias/blog");
-  const cats = new Set(BARBER_BLOG_RESUMENES.map((p) => p.category));
+  const cats = new Set(FIXTURES.map((p) => p.category));
   for (const c of cats) assert.ok(rutas.includes(`/barberias/blog/categoria/${c}`));
   assert.equal(rutas.filter((r) => r.startsWith("/barberias/blog/categoria/")).length, cats.size);
 });
@@ -315,8 +321,8 @@ function pintar(post: BarberBlogPost, from = "$199", planDelBot: string | null =
   );
 }
 
-test("render: cada artículo real lleva EXACTAMENTE 2 anuncios en su lugar", () => {
-  for (const post of BARBER_BLOG_POSTS) {
+test("render: cada artículo lleva EXACTAMENTE 2 anuncios en su lugar", () => {
+  for (const post of FIXTURES) {
     const html = pintar(post);
     assert.equal((html.match(/data-anuncio="/g) ?? []).length, 2, post.slug);
     const h2 = [...html.matchAll(/<h2 id="([^"]+)"/g)].map((m) => m.index!);
@@ -332,13 +338,13 @@ test("render: cada artículo real lleva EXACTAMENTE 2 anuncios en su lugar", () 
 });
 
 test("render: sin planes el anuncio no inventa precio", () => {
-  const html = pintar(BARBER_BLOG_POSTS[0], "");
+  const html = pintar(FIXTURES[0], "");
   assert.ok(!/desde \$/.test(html));
   assert.ok(html.includes("Tu barbería en control"));
 });
 
 test("render: el HTML crudo de un Markdown NO se pinta", () => {
-  const post = { ...BARBER_BLOG_POSTS[0], contentMd: BARBER_BLOG_POSTS[0].contentMd + "\n\n<script>alert(1)</script><img src=x onerror=alert(1)>" };
+  const post = { ...FIXTURES[0], contentMd: FIXTURES[0].contentMd + "\n\n<script>alert(1)</script><img src=x onerror=alert(1)>" };
   const html = pintar(post);
   assert.ok(!html.includes("<script>alert"));
   assert.ok(!html.includes("onerror"));
@@ -360,7 +366,7 @@ test("utm: /barberias?utm…#precios con slug, posición y variante", () => {
 });
 
 test("render: los dos enlaces de anuncio llevan la utm del artículo", () => {
-  const post = BARBER_BLOG_POSTS[0];
+  const post = FIXTURES[0];
   const html = pintar(post);
   const hrefs = [...html.matchAll(/href="(\/barberias\?[^"]+)"/g)].map((m) => m[1].replace(/&amp;/g, "&"));
   assert.equal(hrefs.length, 2);
@@ -393,7 +399,7 @@ test("letra chica: + IVA y el plan del bot cuando no es el más barato", () => {
 /* ── JSON-LD ─────────────────────────────────────────────────────────── */
 
 test("JSON-LD: Article + BreadcrumbList + FAQPage con los textos del acordeón", () => {
-  const post = BARBER_BLOG_POSTS[0];
+  const post = FIXTURES[0];
   const ld = articuloBlogLd(post, { imagen: `/barberias/blog/${post.slug}/opengraph-image` }) as {
     "@graph": Record<string, unknown>[];
   };
@@ -414,7 +420,7 @@ test("JSON-LD: Article + BreadcrumbList + FAQPage con los textos del acordeón",
 });
 
 test("JSON-LD: sin preguntas no hay FAQPage, y el serializador escapa «<»", () => {
-  const post = { ...BARBER_BLOG_POSTS[0], faq: [], title: "Hola </script><b>" };
+  const post = { ...FIXTURES[0], faq: [], title: "Hola </script><b>" };
   const ld = articuloBlogLd(post, { imagen: "/x" }) as { "@graph": { "@type": string }[] };
   assert.ok(!ld["@graph"].some((n) => n["@type"] === "FAQPage"));
   assert.ok(!serializeBarberJsonLd(ld).includes("</script>"));

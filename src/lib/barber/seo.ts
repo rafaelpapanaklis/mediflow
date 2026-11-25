@@ -25,11 +25,13 @@
 
 import { SITE_URL } from "@/lib/seo";
 import { COMPETIDOR_SLUGS } from "@/lib/barber/comparativas";
-import { resumenesPublicados } from "@/lib/barber/blog/datos";
+import { BARBER_BLOG_RESUMENES } from "@/lib/barber/blog/datos";
+import { publicados } from "@/lib/barber/blog/publicados";
 import {
   BARBER_BLOG_PATH,
   rutaArticuloBlog,
   rutaCategoriaBlog,
+  type BarberBlogResumen,
 } from "@/lib/barber/blog/tipos";
 
 /* ── 1. Las rutas públicas del vertical ─────────────────────────────── */
@@ -105,8 +107,11 @@ export function barberStaticSitemapPaths(ahora: Date = new Date()): BarberSitema
  * Añadir artículos NO toca `src/app/sitemap.ts`. Ojo: el sitemap solo ve
  * un artículo nuevo cuando se vuelve a generar (ver REPORTE ws6-t6).
  */
-export function barberBlogSitemapPaths(ahora: Date = new Date()): BarberSitemapPath[] {
-  const posts = resumenesPublicados(ahora);
+export function barberBlogSitemapPaths(
+  ahora: Date = new Date(),
+  todos: readonly BarberBlogResumen[] = BARBER_BLOG_RESUMENES,
+): BarberSitemapPath[] {
+  const posts = publicados(todos, ahora);
   if (posts.length === 0) return [];
   const categorias = Array.from(new Set(posts.map((p) => p.category))).sort();
   return [
