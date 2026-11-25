@@ -126,6 +126,11 @@ export interface Surface2DProps {
   onTooth?: () => void;
   dimmed?: boolean;
   size?: number;
+  /**
+   * Idioma de los nombres de las caras (el `<title>` de cada zona: «Lingual» en un 46,
+   * «Palatino» en un 16). Sin él no se ponen: la muestra de la paleta no es un diente.
+   */
+  nombres?: Lang;
 }
 
 /** ToothGlyph — schematic anatomical tooth drawing. (design: jsx/surface2d.jsx) */

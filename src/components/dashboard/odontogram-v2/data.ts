@@ -111,6 +111,62 @@ export const SURFACE_NAMES: Record<SurfaceLetter, Record<Lang, string>> = {
   L: { es: "Palatino / Lingual", en: "Palatal / Lingual" },
 };
 
+/** ¿Es un número FDI de verdad? Cuadrantes 1–4 (permanente, piezas 1–8) y 5–8 (temporal, piezas 1–5). */
+function esFdiValido(fdi: number): boolean {
+  if (!Number.isInteger(fdi)) return false;
+  const q = Math.floor(fdi / 10), n = fdi % 10;
+  if (q >= 1 && q <= 4) return n >= 1 && n <= 8;
+  if (q >= 5 && q <= 8) return n >= 1 && n <= 5;
+  return false;
+}
+
+/**
+ * El nombre de una cara PARA ESE DIENTE (ws1-t9, 24-nov-2026): la cara interna
+ * («L» en la base y en la pantalla) es «Palatino» en la arcada superior
+ * (cuadrantes 1, 2, 5, 6) y «Lingual» en la inferior (3, 4, 7, 8). Solo cambia
+ * cómo se muestra: lo guardado sigue siendo «L».
+ *
+ * Sin diente (o con uno que no es FDI) no se puede saber la arcada y se queda
+ * el nombre doble de siempre, «Palatino / Lingual»: no se inventa.
+ * Una letra que no es cara se devuelve tal cual.
+ */
+export function nombreCara(letter: string, fdi: number | null | undefined, lang: Lang = "es"): string {
+  const nombres = SURFACE_NAMES[letter as SurfaceLetter];
+  if (!nombres) return letter;
+  if (letter !== "L") return nombres[lang];
+  if (fdi == null || !esFdiValido(fdi)) return nombres[lang];
+  const [palatino, lingual] = nombres[lang].split(" / ");
+  return classify(fdi).upper ? palatino : lingual;
+}
+
+/**
+ * El nombre de una cara TAL COMO ESTÁ EN LA BASE: ahí la incisal de un anterior se guarda como «O»
+ * (ver `toServerSurface` en adapter.ts), así que una «O» de un 11 es «Incisal», no «Oclusal».
+ * Sin cara, `null`. Es lo que usan `rotuloCara` (expediente, PDF, Sabina) y Movimientos.
+ */
+export function nombreCaraGuardada(
+  toothNumber: number | null | undefined,
+  surface: string | null | undefined,
+  lang: Lang = "es",
+): string | null {
+  if (!surface) return null;
+  const fdi = toothNumber != null && esFdiValido(toothNumber) ? toothNumber : null;
+  const letter = surface === "O" && fdi != null && !classify(fdi).posterior ? "I" : surface;
+  return nombreCara(letter, fdi, lang);
+}
+
+/**
+ * Lo mismo para un renglón con varios dientes (plan de tratamiento: «16, 26» o «36, 46»): si todos
+ * son de la misma arcada, su nombre; si se mezclan arriba y abajo (o no hay dientes), el doble.
+ */
+export function nombreCaraDeDientes(letter: string, dientes: readonly number[], lang: Lang = "es"): string {
+  const validos = dientes.filter(esFdiValido);
+  if (letter !== "L" || validos.length === 0 || validos.length !== dientes.length) return nombreCara(letter, null, lang);
+  const arriba = validos.every((d) => classify(d).upper);
+  const abajo = validos.every((d) => !classify(d).upper);
+  return arriba || abajo ? nombreCara(letter, validos[0], lang) : nombreCara(letter, null, lang);
+}
+
 /* -----------------------------------------------------------
    5. SPECIALTY GROUPS (color per specialty)
    ----------------------------------------------------------- */

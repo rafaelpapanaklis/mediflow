@@ -29,7 +29,7 @@ export function PalmerLabel({ quad, label }: PalmerLabelProps) {
  * Composes Surface2D/ToothGlyph and wires the click logic
  * (surface vs whole-tooth vs select). 1:1 with design jsx/odontogram.jsx.
  */
-export const ToothCell = memo(function ToothCell({ fdi, numbering, record, brush, eraser, selected, onApply, onSelect, compact }: ToothCellProps) {
+export const ToothCell = memo(function ToothCell({ fdi, lang, numbering, record, brush, eraser, selected, onApply, onSelect, compact }: ToothCellProps) {
   const meta = classify(fdi);
   const num = numberLabel(fdi, numbering);
   const glyphW = compact ? 34 : 42;
@@ -49,7 +49,7 @@ export const ToothCell = memo(function ToothCell({ fdi, numbering, record, brush
 
   const glyph = <ToothGlyph meta={meta} record={record} w={glyphW} h={glyphH} />;
   const circ = (
-    <Surface2D meta={meta} record={record} size={circle} onSurface={surfaceClick} dimmed={(record.tooth || []).includes("missing")} />
+    <Surface2D meta={meta} record={record} size={circle} onSurface={surfaceClick} dimmed={(record.tooth || []).includes("missing")} nombres={lang} />
   );
   const label = (
     <button type="button" className="odo-num" data-screen-label={`tooth-${num.label}`} onClick={(e) => { e.stopPropagation(); onSelect(fdi); }}>

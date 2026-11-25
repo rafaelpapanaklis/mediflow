@@ -6,7 +6,7 @@ import toast from "react-hot-toast";
 import { AlertTriangle, ChevronRight, ClipboardList, Grid3x3, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { useLocale, useT } from "@/i18n/i18n-provider";
 import { CLASES_MENU } from "@/components/dashboard/menu-dos-niveles/clases";
-import { COND_BY_ID, PERM, PRIMARY, SURFACE_NAMES, classify } from "@/components/dashboard/odontogram-v2/data";
+import { COND_BY_ID, PERM, PRIMARY, SURFACE_NAMES, classify, nombreCaraDeDientes } from "@/components/dashboard/odontogram-v2/data";
 import {
   CARAS, FASES, FASE_CLAVE, PLAN_VACIO, PRONOSTICOS, PRONOSTICO_CLAVE,
   alternarDiente, avisosDeOrden, componerDescripcion, fechaDeMarca, hallazgosPorTratar, importeRenglon,
@@ -633,7 +633,7 @@ export function VentanaNuevoPlan({ paciente, doctores, form, setForm, sugerencia
                                 type="button"
                                 className={`${s.cara} ${puesta ? s.caraPuesta : ""}`}
                                 aria-pressed={puesta}
-                                title={t(`planTratamiento.cara.${c === "O" ? centro : c}`)}
+                                title={c === "L" ? nombreCaraDeDientes(c, leidos.dientes, idioma) : t(`planTratamiento.cara.${c === "O" ? centro : c}`)}
                                 onClick={() => cambiar(r.id, { caras: puesta ? r.caras.filter((x) => x !== c) : [...r.caras, c] })}
                               >
                                 {c === "O" ? centro : c}

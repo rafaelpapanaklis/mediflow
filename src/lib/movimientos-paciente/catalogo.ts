@@ -11,6 +11,8 @@
  * valores (un teléfono o un diagnóstico no salen en una lista de movimientos).
  */
 
+import { COND_BY_ID, nombreCaraGuardada } from "@/components/dashboard/odontogram-v2/data";
+
 export type CategoriaMovimiento = "citas" | "perfil" | "expediente" | "archivos" | "dinero" | "otros";
 
 export const CATEGORIAS_MOVIMIENTO: readonly CategoriaMovimiento[] = [
@@ -558,13 +560,114 @@ function redactarAccionDeModulo(action: string): string | null {
 
 /**
  * El rojo/azul de una marca del odontograma (ws1-t6): «Marcó por hacer un procedimiento en el
- * odontograma». Sin qué procedimiento ni qué diente, como el resto de esta lista (nunca valores).
+ * odontograma». Es la frase de las filas que NO traen el diente; las que sí, ver `marcaConDiente`.
  */
 const TEXTO_ESTADO_MARCA: Record<string, string> = {
   por_hacer: "por hacer",
   hecho: "realizado",
   previo: "previo (de otra clínica)",
 };
+
+/**
+ * ws1-t9 (24-nov-2026, aprobado por Rafael): cada acción del odontograma dice en qué diente y cara,
+ * «Registró caries en el 46 (mesial)». Es dato clínico, y por eso quien no tiene permiso clínico
+ * sigue viendo «Se actualizó el expediente» (la máscara de `consultar.ts`, intacta).
+ *
+ * Sale de lo que la ruta ya guardaba en `changes._odontogram.after` (toothNumber, surface,
+ * conditionId): nada se migra. Una fila que no trae el diente se lee como antes (no se inventa).
+ * La cara es la del diente: «L» de un 46 es «lingual» y de un 16 «palatino»; «O» de un 11, «incisal».
+ */
+function datosDeMarca(changes: unknown): Record<string, unknown> | null {
+  return comoObjeto(comoObjeto(comoObjeto(changes)?._odontogram)?.after);
+}
+
+/** «el 46 (mesial)» / «el 21»; `null` si la fila no trae un diente. */
+function lugarDeMarca(d: Record<string, unknown>): string | null {
+  const t = d.toothNumber;
+  if (typeof t !== "number" || !Number.isInteger(t) || t <= 0) return null;
+  const cara = typeof d.surface === "string" ? nombreCaraGuardada(t, d.surface) : null;
+  return cara ? `el ${t} (${cara.toLowerCase()})` : `el ${t}`;
+}
+
+/** «caries», «restauración (resina/amalgama)»; `null` si el id no está en el catálogo. */
+function nombreDeHallazgo(conditionId: unknown): string | null {
+  if (typeof conditionId !== "string") return null;
+  const es = COND_BY_ID[conditionId]?.es;
+  return es ? es.charAt(0).toLocaleLowerCase("es") + es.slice(1) : null;
+}
+
+/** «el 46 (mesial)» → «del 46 (mesial)». */
+function delLugar(lugar: string): string {
+  return lugar.startsWith("el ") ? `del ${lugar.slice(3)}` : `de ${lugar}`;
+}
+
+/**
+ * Hallazgos que son un estado del diente (un adjetivo, no una cosa): «Registró el 18 como
+ * ausente» se lee; «Registró ausente en el 18», no.
+ */
+const HALLAZGOS_ADJETIVO = new Set(["missing", "rotated", "displaced", "unerupted"]);
+
+function marcaConDiente(accion: string, changes: unknown): string | null {
+  const d = datosDeMarca(changes);
+  if (!d) return null;
+  const lugar = lugarDeMarca(d);
+  if (!lugar) return null;
+  const hallazgo = nombreDeHallazgo(d.conditionId);
+  const adjetivo = hallazgo && typeof d.conditionId === "string" && HALLAZGOS_ADJETIVO.has(d.conditionId);
+  if (accion === "odontogram_delete") {
+    if (d.conditionId == null) return `Quitó los hallazgos ${delLugar(lugar)}`;
+    if (adjetivo) return `Quitó la marca de ${hallazgo} ${delLugar(lugar)}`;
+    return `Quitó ${hallazgo ?? "un hallazgo"} ${delLugar(lugar)}`;
+  }
+  if (accion !== "odontogram_write") return null;
+  const estado = typeof d.estado === "string" ? TEXTO_ESTADO_MARCA[d.estado] : undefined;
+  if (estado) {
+    return `${d.existia === true ? "Marcó" : "Registró"} ${estado}: ${hallazgo ?? "un procedimiento"} en ${lugar}`;
+  }
+  if (adjetivo) return `Registró ${lugar} como ${hallazgo}`;
+  return `Registró ${hallazgo ?? "un hallazgo"} en ${lugar}`;
+}
+
+/** La nota por diente (`/api/odontogram/note`): «Escribió una nota en el 46» / «Quitó la nota del 46». */
+export function textoDeNota(toothNumber: number, quito: boolean): string {
+  return quito ? `Quitó la nota del ${toothNumber}` : `Escribió una nota en el ${toothNumber}`;
+}
+
+/** Máximo de dientes que se nombran en una fila de «Guardó el odontograma»; el resto, «y N más». */
+const TOPE_DIENTES_EN_MOVIMIENTO = 8;
+
+function listaDeDientes(dientes: number[]): string {
+  const unicos = Array.from(new Set(dientes)).sort((a, b) => a - b);
+  const vistos = unicos.slice(0, TOPE_DIENTES_EN_MOVIMIENTO).map(String);
+  const resto = unicos.length - vistos.length;
+  if (resto > 0) return `${vistos.join(", ")} y ${resto} más`;
+  if (vistos.length === 1) return `el ${vistos[0]}`;
+  return `${vistos.slice(0, -1).join(", ")} y ${vistos[vistos.length - 1]}`;
+}
+
+/**
+ * «Guardó el odontograma completo (cambios en 16, 26 y 46)». La consulta guarda de golpe: la fila
+ * trae los dientes que tocó (`before.dientes`, modo «cambios») o las marcas que agregó
+ * (`after.agregadas`, «16:O:caries», modo compatible). Sin ellos, la frase de siempre.
+ */
+function guardadoConDientes(changes: unknown): string | null {
+  const o = comoObjeto(comoObjeto(changes)?._odontogram);
+  if (!o) return null;
+  const esDiente = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n > 0;
+  const tocados = comoObjeto(o.before)?.dientes;
+  if (Array.isArray(tocados)) {
+    const dientes = tocados.filter(esDiente);
+    if (dientes.length > 0) return `Guardó el odontograma completo (cambios en ${listaDeDientes(dientes)})`;
+  }
+  const agregadas = comoObjeto(o.after)?.agregadas;
+  if (Array.isArray(agregadas)) {
+    const dientes = agregadas
+      .map((k) => (typeof k === "string" ? Number(k.split(":")[0]) : NaN))
+      .filter(esDiente);
+    if (dientes.length > 0) return `Guardó el odontograma completo (marcas nuevas en ${listaDeDientes(dientes)})`;
+  }
+  return null;
+}
 
 function textoDeEstadoDeMarca(changes: unknown): string | null {
   const d = comoObjeto(comoObjeto(comoObjeto(changes)?._odontogram)?.after);
@@ -578,6 +681,12 @@ function textoDeEstadoDeMarca(changes: unknown): string | null {
 /** Filas del paciente que dicen otra cosa (odontograma, cuestionario, referencia, invitación al portal). */
 function redactarEspecial(fila: FilaParaRedactar): string | null {
   if (fila.entityType !== "patient") return null;
+  const conDiente = marcaConDiente(fila.action, fila.changes);
+  if (conDiente) return conDiente;
+  if (fila.action === "odontogram_sync") {
+    const guardado = guardadoConDientes(fila.changes);
+    if (guardado) return guardado;
+  }
   if (fila.action === "odontogram_write") {
     const conEstado = textoDeEstadoDeMarca(fila.changes);
     if (conEstado) return conEstado;
