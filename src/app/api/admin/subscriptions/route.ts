@@ -4,7 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { isAdminAuthed, getAdminSession } from "@/lib/admin-auth";
 import { logAdminClinicMutation } from "@/lib/admin-audit";
 import { manualPeriodFields } from "@/lib/billing/proration";
-import { clinicaEstabaSuspendida, esPagoManualDelPlan, finDeLoPagado, inicioDeNuevoPeriodo, mesesDeUnPeriodo } from "@/lib/billing/cobro-rechazado";
+import { clinicaEstabaSuspendida, esPagoManualDelPlan, finDeLoPagado, inicioDeNuevoPeriodo, mesesDeUnPeriodo, METODO_ACTIVACION_ADMIN } from "@/lib/billing/cobro-rechazado";
+import { enviarCompraMetaManual, montoSinIvaDePagoManual, prepararCompraMetaManual } from "@/lib/analytics/meta-capi.server";
 import { marcarFacturasDeLaClinica, type ResultadoMarcado } from "@/lib/billing/factura-fuera-de-stripe.server";
 
 export async function POST(req: NextRequest) {
@@ -50,6 +51,13 @@ export async function POST(req: NextRequest) {
   // cobraba dos veces). La fila guarda el periodo REAL.
   const pagado = status === "paid";
   const ahora = new Date();
+  // Purchase de Meta (medición, no cobro): ¿es la PRIMERA contratación? Se lee ANTES de escribir el periodo, porque después
+  // la clínica ya tiene nextBillingDate y no se distinguiría de una renovación. Solo un pago real del plan: pagado, de método
+  // manual (no «stripe», que ya cuenta el webhook) y no la marca de activación sin cobro («admin»). Nunca lanza. Un doble clic
+  // ya volvió arriba con la fila existente (`duplicado: true`): nunca llega aquí, así que no avisa dos veces.
+  const compraMeta = pagado && esPagoManualDelPlan(method) && method !== METODO_ACTIVACION_ADMIN
+    ? await prepararCompraMetaManual(clinicId)
+    : null;
   let estabaSuspendida: boolean | undefined;
   let current: { trialEndsAt: Date | null; nextBillingDate: Date | null; subscriptionStatus: string | null } | null = null;
   let periodoReal = { inicio: new Date(periodStart), fin: new Date(periodEnd) };
@@ -111,6 +119,10 @@ export async function POST(req: NextRequest) {
       method: method ?? null, status: invoice.status, activated: status === "paid", facturaTarjeta,
     },
   });
+
+  // Con el pago, la activación y la bitácora ya hechos: el aviso a Meta (event_id manual.<id de la fila>). Mismo criterio de
+  // valor que «verificar pago» (montoSinIvaDePagoManual). Sin cobro (amount ≤ 0) no manda nada.
+  await enviarCompraMetaManual(compraMeta, { id: invoice.id, montoSinIva: montoSinIvaDePagoManual(invoice.amount) });
 
   return NextResponse.json({ ...invoice, facturaTarjeta }, { status: 201 });
 }

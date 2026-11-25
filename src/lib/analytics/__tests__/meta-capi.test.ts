@@ -501,6 +501,11 @@ test("cableado de medición (ws1-t4): enlaces de /admin, webhook y pago manual",
   assert.ok(adminBilling.indexOf("prepararCompraMetaManual(") < adminBilling.indexOf("manualPeriodFields(current, nextBilling)"), "primera contratación ANTES de escribir el periodo");
   assert.ok(adminBilling.indexOf("enviarCompraMetaManual(") > adminBilling.indexOf('op: "verify_payment", invoiceId, amount: invoice.amount, subscriptionStatus: "active"'), "el aviso va con la activación ya hecha");
   assert.equal((adminBilling.match(/enviarCompraMetaManual\(/g) ?? []).length, 1, "solo verify_payment; activate_clinic (cortesía) no avisa");
+  const subs = leer("src/app/api/admin/subscriptions/route.ts");
+  assert.ok(subs.indexOf("prepararCompraMetaManual(") < subs.indexOf("subscriptionInvoice.create("), "«Registrar pago»: primera contratación ANTES de escribir");
+  assert.ok(subs.indexOf("enviarCompraMetaManual(") > subs.indexOf("logAdminClinicMutation({"), "el aviso va con todo ya hecho");
+  assert.equal((subs.match(/enviarCompraMetaManual\(/g) ?? []).length, 1);
+  for (const r of [adminBilling, subs]) assert.match(r, /montoSinIvaDePagoManual\(invoice\.amount\)/, "el valor sale de UNA función");
 });
 
 // ── 7. Navegador ────────────────────────────────────────────────────────────

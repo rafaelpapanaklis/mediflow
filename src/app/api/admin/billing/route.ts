@@ -14,7 +14,7 @@ import { sinActivacionManual } from "@/lib/billing/pagos-reales";
 import { CFDI_OVERAGE_METHOD } from "@/lib/cfdi-overage";
 import { marcarFacturasDeLaClinica } from "@/lib/billing/factura-fuera-de-stripe.server";
 import { getPlanStatus, isInTrial } from "@/lib/plan-status";
-import { enviarCompraMetaManual, prepararCompraMetaManual } from "@/lib/analytics/meta-capi.server";
+import { enviarCompraMetaManual, montoSinIvaDePagoManual, prepararCompraMetaManual } from "@/lib/analytics/meta-capi.server";
 
 // GET — Dashboard metrics
 export async function GET(req: NextRequest) {
@@ -199,7 +199,7 @@ export async function POST(req: NextRequest) {
 
     // Con la activación ya hecha y registrada: el aviso a Meta (event_id manual.<id del pago>). `amount` es el precio
     // del plan SIN IVA (de él sale monthlyPrice, arriba). Un doble clic ya devolvió 409 antes; este es el único envío.
-    await enviarCompraMetaManual(compraMeta, { id: invoice.id, montoSinIva: invoice.amount });
+    await enviarCompraMetaManual(compraMeta, { id: invoice.id, montoSinIva: montoSinIvaDePagoManual(invoice.amount) });
 
     return NextResponse.json({ success: true, facturaTarjeta });
   }

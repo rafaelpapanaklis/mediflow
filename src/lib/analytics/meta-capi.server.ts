@@ -415,6 +415,16 @@ export function eventIdPagoManual(idDelPago: string): string {
   return `manual.${idDelPago}`;
 }
 
+/**
+ * Valor SIN IVA, en pesos, que se manda a Meta por un pago manual (verificado o registrado en /admin). UN solo sitio
+ * para el criterio: hoy `subscription_invoices.amount` se toma tal cual como precio sin IVA (de él sale `monthlyPrice`,
+ * que alimenta el MRR). Si Rafael decide que ahí se captura el total CON IVA, el cambio es esta línea (dividir entre
+ * 1 + IVA_TASA de billing/iva-cobro).
+ */
+export function montoSinIvaDePagoManual(amount: number): number {
+  return amount;
+}
+
 export interface CompraManualPendiente {
   clinicId: string;
   primeraContratacion: boolean;

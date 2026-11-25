@@ -372,6 +372,7 @@ before(async () => {
       return c ? { clinicId, primeraContratacion: !c.stripeSubscriptionId && !c.subscriptionId && !c.nextBillingDate } : null;
     },
     enviarCompraMetaManual: async (previa: any, pago: any) => { avisosMeta.manuales.push({ previa, pago }); return "enviado"; },
+    montoSinIvaDePagoManual: (amount: number) => amount,
   });
   dobles.set(path.join(RAIZ, "src/lib/analytics/tiktok-capi.server.ts"), { enviarCompraTiktokDeSesion: async () => {} });
   ({ NextRequest: NextRequestCtor } = await import("next/server"));
@@ -3060,4 +3061,49 @@ test("Meta · lo que NO es una compra no se avisa: pago hecho en Stripe, exceden
   reiniciar({ subscriptionStatus: "pending_payment", stripeSubscriptionId: null, subscriptionId: null, trialEndsAt: new Date(Date.now() - DIA), nextBillingDate: null });
   assert.equal((await llamarAdmin({ action: "activate_clinic", clinicId: CLINIC, plan: "PRO", months: 1 })).status, 200);
   assert.equal(avisosMeta.preparadas.length + avisosMeta.manuales.length, 0, "«Activar» es cortesía: no es compra");
+});
+
+/* ── «Registrar pago» (POST /api/admin/subscriptions) también avisa a Meta (ws1-t4, 2.ª tanda) ─────────────────────────── */
+
+const registrarPago = (extra: Record<string, unknown> = {}) =>
+  POSTSubs(new NextRequestCtor("http://localhost/api/admin/subscriptions", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ clinicId: CLINIC, amount: 689, method: "transfer", reference: "SPEI-123", periodStart: new Date().toISOString(), periodEnd: mesesDesde(Date.now(), 1).toISOString(), status: "paid", ...extra }),
+  }));
+const sinPeriodo = () => reiniciar({ subscriptionStatus: "pending_payment", stripeSubscriptionId: null, subscriptionId: null, trialEndsAt: new Date(Date.now() - DIA), nextBillingDate: null });
+
+test("Meta · «Registrar pago» de la PRIMERA contratación: se lee ANTES del periodo y se avisa UNA vez (id de la fila, monto); repetir no duplica", async () => {
+  sinPeriodo();
+  const r = await registrarPago();
+  assert.equal(r.status, 201);
+  const fila = await r.json();
+  assert.ok(clinica().nextBillingDate, "el pago sí escribió el periodo");
+  assert.deepEqual(avisosMeta.preparadas, [CLINIC]);
+  assert.equal(avisosMeta.manuales.length, 1, "uno y solo uno");
+  assert.equal(avisosMeta.manuales[0].previa.primeraContratacion, true, "leída antes: si fuera después saldría false");
+  assert.deepEqual(avisosMeta.manuales[0].pago, { id: fila.id, montoSinIva: 689 });
+  // Doble clic con la misma referencia: la ruta devuelve la fila existente y NO avisa otra vez.
+  const otra = await registrarPago();
+  assert.equal(otra.status, 200);
+  assert.equal(((await otra.json()) as any).duplicado, true);
+  assert.equal(avisosMeta.manuales.length, 1);
+});
+
+test("Meta · «Registrar pago» de una RENOVACIÓN: previa.primeraContratacion = false (enviarCompraMetaManual no manda)", async () => {
+  reiniciar();
+  assert.equal((await registrarPago()).status, 201);
+  assert.equal(avisosMeta.manuales.length, 1);
+  assert.equal(avisosMeta.manuales[0].previa.primeraContratacion, false);
+});
+
+test("Meta · «Registrar pago» que NO es compra: pendiente, hecho en Stripe, marca «admin» (cortesía) o sin monto → ni se consulta la clínica", async () => {
+  sinPeriodo();
+  assert.equal((await registrarPago({ status: "pending", reference: "R1" })).status, 201);
+  assert.equal((await registrarPago({ method: "stripe", reference: "R2" })).status, 201);
+  assert.equal((await registrarPago({ method: "admin", reference: "R3" })).status, 201);
+  assert.equal((await registrarPago({ amount: 0, reference: "R4" })).status, 400);
+  assert.deepEqual(avisosMeta.preparadas, []);
+  assert.equal(avisosMeta.manuales.length, 3, "las tres filas llamaron a enviar con previa null (que no manda); la de monto 0 ni llegó");
+  assert.ok(avisosMeta.manuales.every((m) => m.previa === null));
 });
