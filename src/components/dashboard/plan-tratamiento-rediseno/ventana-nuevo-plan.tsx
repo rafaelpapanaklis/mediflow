@@ -20,7 +20,7 @@ import { buscarEnTarifario, exactoEnTarifario } from "./buscar-tarifario";
 import { renglonesDelPlanSinPrecio, useTextosSinPrecio } from "@/lib/quotes/sin-precio";
 import { dineroExacto } from "@/lib/treatments/dinero-exacto";
 import { PROCEDIMIENTOS, type ProcedimientoTarifario } from "@/lib/treatments/sugerir-procedimiento";
-import { DIAS_ENTRE_SESIONES, agregarDesdeChip, chipsDelPlan, filasParaGuardar, nombrePorDefecto, sillon, type Chip } from "./armar-plan";
+import { DIAS_ENTRE_SESIONES, agregarDesdeChip, chipsDelPlan, chipsParaAgregarTodo, filasParaGuardar, nombrePorDefecto, sillon, type Chip } from "./armar-plan";
 import { filasEnPlanesDelPaciente, guardarPlan, presentarDisponible, presentarPlan } from "./guardar-plan";
 import type { FilaEnPlan } from "@/lib/treatments/ya-en-planes";
 
@@ -244,11 +244,13 @@ export function VentanaNuevoPlan({ paciente, doctores, form, setForm, sugerencia
   // El toque en un chip: entra el procedimiento con su precio, sus minutos y su fase.
   const tocarChip = (c: Chip) =>
     cambiarPlan((p) => ({ ...p, renglones: agregarDesdeChip(p.renglones, c, { tarifario, entradas, nuevoId, motivo: motivoDe(c), idioma }) }));
-  // «Agregar todo lo marcado por hacer»: un toque por cada chip rojo que falte.
+  // «Agregar todo lo marcado por hacer»: un toque por cada chip rojo que falte. Lo previo / de otra
+  // clínica (p. ej. un «Ausente» en azul) NO entra solo: se toca a mano (ws1-t10).
+  const paraAgregarTodo = useMemo(() => chipsParaAgregarTodo(chipsRojos), [chipsRojos]);
   const agregarRojos = () =>
     !comprobandoPlanes && cambiarPlan((p) => ({
       ...p,
-      renglones: chipsRojos.filter((c) => !c.puesto && c.enOtroPlan == null).reduce(
+      renglones: paraAgregarTodo.reduce(
         (rs, c) => agregarDesdeChip(rs, c, { tarifario, entradas, nuevoId, motivo: motivoDe(c), idioma }), p.renglones),
     }));
   // «ya en el plan «X»» o, si esa fila ya se hizo, «ya hecha en el plan «X» (3 mar 2025)» (v4, m1).
@@ -455,7 +457,7 @@ export function VentanaNuevoPlan({ paciente, doctores, form, setForm, sugerencia
                 <h4 id="plan-por-hacer-titulo" className={s.seccionTitulo}>
                   <span className={s.puntoPorHacer} aria-hidden />{t("planTratamiento.nuevo.porHacer")}
                 </h4>
-                {chipsRojos.some((c) => !c.puesto && c.enOtroPlan == null) && (
+                {paraAgregarTodo.length > 0 && (
                   <button type="button" className={s.ficha} onClick={agregarRojos} disabled={guardando || comprobandoPlanes} data-agregar-por-hacer>
                     <Plus size={12} strokeWidth={2} aria-hidden />{t("planTratamiento.nuevo.agregarTodoPorHacer")}
                   </button>

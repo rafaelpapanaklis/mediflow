@@ -67,6 +67,8 @@ interface Opciones {
   citas?: unknown[];
   usuario?: { id: string; esDoctor: boolean };
   viewport?: { width: number; height: number };
+  /** ws1-t10: la descripción del plan de la tarjeta. */
+  descripcion?: string;
 }
 
 async function abrir(chromium: { launch(o?: any): Promise<any> }, paquete: string, opciones: Opciones = {}) {
@@ -74,7 +76,8 @@ async function abrir(chromium: { launch(o?: any): Promise<any> }, paquete: strin
   const pagina = await navegador.newPage({ viewport: opciones.viewport ?? { width: 1280, height: 900 } });
   const pedidas: Pedida[] = [];
   const previo = `window.__ESCENA__=${JSON.stringify(opciones.escena ?? "tarjeta")};window.__LOCALE__=${JSON.stringify(opciones.locale ?? "es")};` +
-    (opciones.usuario ? `window.__USUARIO__=${JSON.stringify(opciones.usuario)};` : "");
+    (opciones.usuario ? `window.__USUARIO__=${JSON.stringify(opciones.usuario)};` : "") +
+    (opciones.descripcion !== undefined ? `window.__DESCRIPCION__=${JSON.stringify(opciones.descripcion).replace(/</g, "\\u003c")};` : "");
   const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
     <style>*,::before,::after{box-sizing:border-box}html,body{margin:0}body{font-family:system-ui,sans-serif}${CSS}</style></head>
     <body><div id="raiz"></div><script>${previo}</script><script src="/paquete.js"></script></body></html>`;
@@ -312,3 +315,33 @@ test("1 · v18: la cita de hoy de otro doctor sin terminar — «la escribe Luis
   }
 });
 
+// ═══════════════════════════════════════════════════════════════════════════
+// ws1-t10: la tarjeta resume TODAS las fases del plan, no solo la primera
+// ═══════════════════════════════════════════════════════════════════════════
+
+/** El texto que guarda la ventana para el plan de la captura 13 de t12, ya con cada procedimiento en su fase. */
+const DESCRIPCION_T12 = [
+  "▸ Fase II · Correctiva — $5,700\n• Endodoncia multirradicular — 46 · 1 × $4,500 = $4,500 · por: Marcado por hacer en el odontograma\n• Extracción dental — 48 · 1 × $1,200 = $1,200 · por: Marcado por hacer en el odontograma",
+  "▸ Fase III · Restauradora — $5,200\n• Restauración resina 1 cara — 16 (O) · 1 × $700 = $700 · por: Marcado por hacer en el odontograma\n• Corona dental — 36 · 1 × $4,500 = $4,500 · por: Marcado por hacer en el odontograma",
+  "▸ Total de procedimientos:\u00a0$10,900",
+].join("\n\n");
+
+test("ws1-t10: la tarjeta enseña cada fase con su subtotal (antes solo «Fase I · Higiénica — $6,400»), también a 390 px", async (t) => {
+  const chromium = await cargarChromium();
+  if (!chromium) { t.skip("Playwright no está en ~/navegador"); return; }
+  const paquete = await empaquetar(ARNES);
+  for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
+    const { navegador, pagina } = await abrir(chromium, paquete, { descripcion: DESCRIPCION_T12, viewport });
+    try {
+      await pagina.waitForSelector("[data-fases-del-plan]");
+      const fases = await pagina.locator("[data-fases-del-plan] > span").allTextContents();
+      assert.deepEqual(fases, ["Fase II · Correctiva — $5,700", "Fase III · Restauradora — $5,200"]);
+      const tarjeta = await pagina.textContent("[data-fases-del-plan]");
+      assert.doesNotMatch(tarjeta ?? "", /Total de procedimientos|Endodoncia/, "ni el total ni los renglones: solo las fases");
+      await sinScrollHorizontal(pagina);
+      await foto(pagina, `tarjeta-fases-${viewport.width}.png`);
+    } finally {
+      await navegador.close();
+    }
+  }
+});

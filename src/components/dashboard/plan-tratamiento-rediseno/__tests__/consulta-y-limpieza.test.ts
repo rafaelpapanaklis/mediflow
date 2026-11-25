@@ -41,7 +41,8 @@ test("el odontograma de la consulta pasa a entradas con caras de la base y sin l
 test("lo que marcó el doctor en la consulta (aún sin guardar) sale como chip", () => {
   const entradas = entradasDeRegistros(CONSULTA);
   const chips = chipsDelPlan(hallazgosPorTratar(entradas), [], entradas, []);
-  assert.deepEqual(chips.map((c) => c.clave), ["h:36:pulpitis", "h:11:caries", "h:48:ext_indicated"]);
+  // en orden de fase (ws1-t10): urgencia, II correctiva (extracción), III restauradora (resina)
+  assert.deepEqual(chips.map((c) => c.clave), ["h:36:pulpitis", "h:48:ext_indicated", "h:11:caries"]);
   assert.deepEqual(chips.find((c) => c.clave === "h:11:caries")!.caras, ["O", "M"]);
 });
 

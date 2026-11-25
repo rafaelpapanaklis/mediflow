@@ -360,6 +360,13 @@
   overflow-wrap: anywhere;
 }
 
+/* Las fases del plan, cada una con su subtotal (ws1-t10): una tras otra, sin partir una fase. */
+.planFases {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+}
+
 .planLado {
   display: flex;
   align-items: center;
