@@ -18,6 +18,7 @@ export function ArticuloCuerpo({
   secciones,
   from,
   planDelBot,
+  enlaceVivo,
 }: {
   t: TFunction;
   slug: string;
@@ -25,6 +26,8 @@ export function ArticuloCuerpo({
   secciones: SeccionBlog[];
   from: string;
   planDelBot: string | null;
+  /** ¿El artículo con este slug ya está publicado? (sin él, todo enlace vale) */
+  enlaceVivo?: (slug: string) => boolean;
 }) {
   const plan = planDeAnuncios(secciones);
   const variantes = variantesParaSlug(slug);
@@ -43,7 +46,7 @@ export function ArticuloCuerpo({
         <div key={s.id ?? `intro-${i}`} className="dcbb-seccion">
           {anunciosEn(i)}
           {s.titulo !== null && s.id !== null ? <h2 id={s.id}>{s.titulo}</h2> : null}
-          <BarberBlogMarkdown md={s.md} />
+          <BarberBlogMarkdown md={s.md} enlaceVivo={enlaceVivo} />
         </div>
       ))}
       {anunciosEn(secciones.length)}

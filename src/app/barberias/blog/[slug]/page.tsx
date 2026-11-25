@@ -80,6 +80,8 @@ export default async function BarberBlogArticuloPage(props: Props) {
   const secciones = partirEnSecciones(post.contentMd);
   const toc = tablaDeContenido(secciones);
   const vecinos = relacionados(post, BARBER_BLOG_RESUMENES, ahora, 3);
+  // Enlaces del texto a artículos aún programados: texto plano hasta que salgan.
+  const vivos = new Set(resumenesPublicados(ahora).map((p) => p.slug));
   const categoria = etiquetaCategoriaBlog(post.category);
   const url = `${SITE_URL}${rutaArticuloBlog(post.slug)}`;
   const ld = articuloBlogLd(post, { imagen: `${rutaArticuloBlog(post.slug)}/opengraph-image` });
@@ -118,6 +120,7 @@ export default async function BarberBlogArticuloPage(props: Props) {
             secciones={secciones}
             from={from}
             planDelBot={planDelBot}
+            enlaceVivo={(s) => vivos.has(s)}
           />
           <PreguntasBlog items={post.faq} />
           <div className="dcbb-article__end">

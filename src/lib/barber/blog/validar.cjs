@@ -85,12 +85,27 @@ function lineasFueraDeCodigo(md) {
   return out;
 }
 
+/**
+ * Palabras como las cuenta el validador del trabajo (validar-post.py,
+ * `re.findall(r'\w+')`): tokens de letras/dígitos Unicode. Así los dos
+ * validadores dan el mismo número para el mismo artículo.
+ */
 function contarPalabras(md) {
-  const t = md
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/[#>|*_`\-]+/g, " ")
-    .trim();
-  return t ? t.split(/\s+/).length : 0;
+  return (md.match(/[\p{L}\p{N}_]+/gu) || []).length;
+}
+
+const VACIAS = new Set(["de", "del", "la", "las", "el", "los", "en", "para", "por", "con", "un", "una", "y", "o", "a", "al", "tu", "mi", "que", "como", "vs"]);
+
+/**
+ * ¿La metaDescription trae la keyword? Por palabras significativas, sin
+ * acentos y tolerando preposiciones en medio y plural/singular: «agenda
+ * online barberia» SÍ está en «Agenda online para barbería: …».
+ */
+function keywordEnTexto(keyword, texto) {
+  const raiz = (w) => w.replace(/(es|s)$/, "");
+  const palabras = new Set((sinAcentos(texto).match(/[a-z0-9ñ]+/g) || []).map(raiz));
+  const clave = (sinAcentos(keyword).match(/[a-z0-9ñ]+/g) || []).filter((w) => !VACIAS.has(w)).map(raiz);
+  return clave.length > 0 && clave.every((w) => palabras.has(w));
 }
 
 function sinAcentos(s) {
@@ -153,7 +168,7 @@ function validarPosts(entradas, opts = {}) {
     if (md < 140 || md > 155) errores.push(`metaDescription mide ${md} (140–155)`);
     if (p.title.length > 110) avisos.push(`title mide ${p.title.length}: Google lo corta (≤ 110 en el JSON-LD)`);
     if (!RE_SLUG.test(p.cluster)) errores.push(`cluster inválido "${p.cluster}" (mismo formato que un slug)`);
-    if (p.keyword.trim() && !sinAcentos(p.metaDescription).includes(sinAcentos(p.keyword.trim()))) {
+    if (p.keyword.trim() && !keywordEnTexto(p.keyword, p.metaDescription)) {
       avisos.push(`la keyword "${p.keyword}" no aparece en la metaDescription`);
     }
     if (p.keywords.length < 3 || p.keywords.length > 6 || p.keywords.some((k) => typeof k !== "string" || !k.trim())) {
@@ -279,6 +294,6 @@ function main(argv) {
   return nErr ? 1 : 0;
 }
 
-module.exports = { validarPosts, leerPosts, indiceAlDia, CATEGORIAS, RESERVADOS };
+module.exports = { validarPosts, leerPosts, indiceAlDia, keywordEnTexto, contarPalabras, CATEGORIAS, RESERVADOS };
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));

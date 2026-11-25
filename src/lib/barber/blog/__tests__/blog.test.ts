@@ -12,6 +12,7 @@ import { makeBarberT } from "@/lib/barber/i18n";
 import { serializeBarberJsonLd } from "@/lib/barber/marketing";
 import { ArticuloCuerpo } from "@/components/public/barberias/blog/cuerpo";
 import { PortadaBlog } from "@/components/public/barberias/blog/portada";
+import { BarberBlogMarkdown } from "@/components/public/barberias/blog/markdown";
 import { BARBER_BLOG_POSTS } from "../indice.generado";
 import { BARBER_BLOG_RESUMENES } from "../resumen.generado";
 import {
@@ -438,4 +439,32 @@ test("miniatura: HTML+CSS decorativo, sin imágenes, tono por categoría y patr�
   assert.ok(a.includes(`data-cat="${post.category}"`));
   assert.match(a, /dcbb-cover--p[012]/);
   assert.ok(!/<img|url\(/.test(a), "ni una petición de imagen");
+});
+
+test("validador: keyword por palabras (sin acentos, con preposiciones y plural) y palabras como validar-post.py", () => {
+  const v = validar as unknown as { keywordEnTexto: (k: string, t: string) => boolean; contarPalabras: (md: string) => number };
+  assert.equal(v.keywordEnTexto("agenda online barberia", "Agenda online para barbería: cómo funciona."), true);
+  assert.equal(v.keywordEnTexto("tijeras de barbero", "Tijera para barberos: cuál comprar."), true);
+  assert.equal(v.keywordEnTexto("whatsapp api negocio", "WhatsApp API o Business para tu barbería."), false);
+  assert.equal(v.contarPalabras("| Plantones | $1,600 |\n|---|---|\n¿Cuánto cuesta?"), 5);
+});
+
+test("render: una lista de tareas «- [ ]» sale como checklist sin <input>", () => {
+  const html = renderToStaticMarkup(createElement(BarberBlogMarkdown, { md: "- [ ] uno\n- [x] dos" }));
+  assert.ok(!html.includes("<input"));
+  assert.ok(html.includes('class="contains-task-list"'));
+  assert.equal((html.match(/class="task-list-item"/g) ?? []).length, 2);
+});
+
+test("render: un enlace a un artículo todavía programado sale como texto (no 404); los demás, enlace", () => {
+  const md = "Lee [lo publicado](/barberias/blog/ya-salio) y [lo que viene](/barberias/blog/aun-no#x), la [categoría](/barberias/blog/categoria/negocio) y [la portada](/barberias).";
+  const vivos = new Set(["ya-salio"]);
+  const html = renderToStaticMarkup(createElement(BarberBlogMarkdown, { md, enlaceVivo: (s: string) => vivos.has(s) }));
+  assert.ok(html.includes('<a href="/barberias/blog/ya-salio">lo publicado</a>'));
+  assert.ok(!html.includes('href="/barberias/blog/aun-no'));
+  assert.ok(html.includes('<span data-pronto="aun-no">lo que viene</span>'));
+  assert.ok(html.includes('href="/barberias/blog/categoria/negocio"'));
+  assert.ok(html.includes('href="/barberias"'));
+  // Sin la función (vista previa, pruebas) todo enlace se respeta.
+  assert.ok(renderToStaticMarkup(createElement(BarberBlogMarkdown, { md })).includes('href="/barberias/blog/aun-no#x"'));
 });
