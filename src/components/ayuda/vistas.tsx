@@ -3,6 +3,7 @@ import { AyudaIndice } from "./indice";
 import { AyudaMarkdown } from "./markdown";
 import { AyudaVideo } from "./video";
 import { IconoDeCapitulo } from "./icono-capitulo";
+import { LateralFijo } from "./lateral-fijo";
 import { idDeYoutube } from "@/lib/ayuda/contenido";
 import {
   agruparEnCategorias,
@@ -209,7 +210,7 @@ export function AyudaArticuloVista({
           </article>
 
           {hermanos.length > 0 && (
-            <aside className="cda-lateral" aria-label={`Artículos de «${capituloNombre}»`}>
+            <LateralFijo etiqueta={`Artículos de «${capituloNombre}»`}>
               <p className="cda-lateral__titulo">
                 <Link href={capituloHref}>
                   {articulo.capitulo}. {capituloNombre}
@@ -217,7 +218,7 @@ export function AyudaArticuloVista({
               </p>
               <ListaCapitulo hermanos={hermanos} actual={articulo.slug} base={base} />
               <Link href={base} className="cda-lateral__todo">Todas las categorías</Link>
-            </aside>
+            </LateralFijo>
           )}
         </div>
       </div>

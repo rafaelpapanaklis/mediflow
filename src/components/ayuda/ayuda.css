@@ -335,12 +335,30 @@ a.cda-categoria:focus-visible { outline: 2px solid var(--cda-accent); outline-of
 .cda-boton:focus-visible { outline: 2px solid var(--cda-accent); outline-offset: 2px; }
 
 /* ── Índice del capítulo (a un lado en escritorio, plegable en celular) ── */
+/* Fijo justo DEBAJO de la barra superior: --cda-tope es la altura REAL de
+   las barras pegadas arriba, medida en lateral-fijo.tsx. Los valores de aquí
+   son solo el respaldo mientras hidrata (medidos el 25-nov-2026: cabecera
+   pública 71 px, barra del panel 56 px). Si no cabe en la pantalla, scroll
+   propio: nunca se corta arriba ni abajo. */
 .cda-lateral { display: none; }
+.cda--publico { --cda-tope: 71px; --cda-fondo: #ffffff; }
+.cda--panel { --cda-tope: 56px; --cda-fondo: var(--bg); }
 @media (min-width: 1024px) {
-  .cda-lateral { display: block; position: sticky; top: 88px; align-self: start; max-height: calc(100vh - 110px); overflow-y: auto; }
-  .cda--panel .cda-lateral { top: 16px; }
+  .cda-lateral {
+    display: block;
+    position: sticky;
+    top: calc(var(--cda-tope) + var(--cda-tope-margen, 16px));
+    align-self: start;
+    max-height: calc(100vh - var(--cda-tope) - 2 * var(--cda-tope-margen, 16px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    padding-right: 4px;
+  }
   .cda-plegable { display: none; }
 }
+/* Con scroll propio, el nombre del capítulo se queda arriba a la vista. */
+.cda-lateral .cda-lateral__titulo { position: sticky; top: 0; z-index: 1; padding: 0 0 8px; background: var(--cda-fondo, transparent); }
 .cda-lateral__titulo { margin: 0 0 10px; font-size: 12.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--cda-muted); }
 .cda-lateral__lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; border-left: 1px solid var(--cda-line); }
 .cda-lateral__liga {
