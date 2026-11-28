@@ -47,7 +47,8 @@ export function useT(): AdminT {
 
 // ── Botón ──────────────────────────────────────────────────────────────
 
-type BtnVariant = "primary" | "default" | "ghost" | "danger";
+/** dangerSolid = el rojo LLENO de la acción que no se deshace (Eliminar para siempre). */
+type BtnVariant = "primary" | "default" | "ghost" | "danger" | "dangerSolid";
 
 export function Btn({
   variant = "default",
@@ -68,7 +69,9 @@ export function Btn({
         ? s.btnGhost
         : variant === "danger"
           ? s.btnDanger
-          : "";
+          : variant === "dangerSolid"
+            ? s.btnDangerSolid
+            : "";
   return (
     <button
       type="button"

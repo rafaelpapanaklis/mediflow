@@ -46,6 +46,8 @@ import {
 } from "@/lib/barber/agenda";
 import { Toast, agendaCss as css, barberColor } from "./agenda-ui";
 import { DayBoard } from "./day-board";
+import { citasSinBarbero } from "./sin-barbero";
+import { SinBarberoTira } from "./sin-barbero-tira";
 import { WeekBoard } from "./week-board";
 import { AppointmentDialog, type AppointmentDialogFocus } from "./appointment-dialog";
 import { AppointmentDetail } from "./appointment-detail";
@@ -463,6 +465,10 @@ export function AgendaClient(props: AgendaClientProps) {
     [dayAppointments, chair],
   );
 
+  // Citas cuyo barbero se eliminó: en el día no caen en ninguna columna, así
+  // que van en una tira arriba de la rejilla (ws6-t1). La semana ya las pinta.
+  const unassigned = useMemo(() => citasSinBarbero(dayAppointments, chair), [dayAppointments, chair]);
+
   // Si la silla filtrada desaparece (se dio de baja), se vuelve a "todas".
   useEffect(() => {
     if (chair && !activeBarbers.some((b) => b.id === chair)) setChair(null);
@@ -782,6 +788,8 @@ export function AgendaClient(props: AgendaClientProps) {
             <div className={css.empty}>{t("barber.agenda.state.loading")}</div>
           </div>
         ) : data && view === "day" ? (
+          <>
+          <SinBarberoTira citas={unassigned} timezone={timezone} t={t} onOpen={openDetail} />
           <DayBoard
             dateISO={dateISO}
             timezone={timezone}
@@ -806,6 +814,7 @@ export function AgendaClient(props: AgendaClientProps) {
             onResize={(appt, minutes) => void handleResize(appt, minutes)}
             onDropRejected={(message) => setToast({ message, tone: "bad" })}
           />
+          </>
         ) : data ? (
           <WeekBoard
             dateISO={dateISO}

@@ -42,7 +42,15 @@
     "closed": "Fuera de horario",
     "readOnly": "Solo puedes ver la agenda. Pide permiso para editarla.",
     "readOnlyOwnBarber": "Puedes iniciar y completar tus visitas confirmadas; lo demás lo ve recepción.",
-    "noScheduleAction": "Cargar su horario"
+    "noScheduleAction": "Cargar su horario",
+    "sinBarbero": {
+      "title": {
+        "one": "{count} cita sin barbero este día",
+        "other": "{count} citas sin barbero este día"
+      },
+      "hint": "Su barbero se eliminó. Tócala y en «Barbero» elige quién la atiende.",
+      "open": "Asignar barbero a la cita de las {time} · {client}"
+    }
   },
   "summary": {
     "appointments": {

@@ -214,7 +214,11 @@ export async function voidCashMovement(
   // Pago marcado en Comisiones: anularlo DESHACE ese pago (revisión ws6-t8,
   // N2). Pide además poder marcar pagado (commissions.manage, no rol Barbero).
   const linked = isLinkedCommissionMovement(found);
-  if (linked && (!found.barberId || !found.periodKey)) {
+  // Barbero ELIMINADO (ws6-t1): el pago queda con barberId null y sus
+  // comisiones ya se borraron con él. No hay pago que deshacer: se anula solo
+  // el movimiento (el dinero vuelve a contar en la caja), como un gasto.
+  const barberoEliminado = linked && !found.barberId;
+  if (linked && !barberoEliminado && !found.periodKey) {
     throw new BarberCajaError(409, "LINKED_PAYOUT", "Ese pago no dice de qué barbero ni de qué periodo: no se puede deshacer.");
   }
   const reason = cleanOptionalText(input.reason, 300);
@@ -226,7 +230,7 @@ export async function voidCashMovement(
       }
       const n = await markMovementVoided(tx, { barbershopId, id: found.id, userId: ctx.barberUserId, reason, now });
       if (n === 0) throw new BarberCajaError(409, "ALREADY_VOIDED", "Ese movimiento ya estaba anulado.");
-      if (linked) {
+      if (linked && !barberoEliminado) {
         await undoCommissionPaymentTx(tx, ctx, { barberId: found.barberId!, periodKey: found.periodKey!, paidAt: new Date(found.createdAt) });
       }
     },

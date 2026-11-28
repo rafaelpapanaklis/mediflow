@@ -42,7 +42,15 @@
     "closed": "Outside working hours",
     "readOnly": "You can only view the schedule. Ask for permission to edit it.",
     "readOnlyOwnBarber": "You can start and complete your confirmed visits; the front desk handles the rest.",
-    "noScheduleAction": "Set their hours"
+    "noScheduleAction": "Set their hours",
+    "sinBarbero": {
+      "title": {
+        "one": "{count} appointment without a barber this day",
+        "other": "{count} appointments without a barber this day"
+      },
+      "hint": "Their barber was deleted. Tap it and pick who takes it under “Barber”.",
+      "open": "Assign a barber to the {time} appointment · {client}"
+    }
   },
   "summary": {
     "appointments": {

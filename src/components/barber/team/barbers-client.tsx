@@ -32,6 +32,7 @@ import {
   useSaving,
   useT,
 } from "./admin-ui";
+import { EliminarBarberoDialog } from "./eliminar-barbero-dialog";
 
 // ═══════════════════════════════════════════════════════════════════════
 // /barber/barberos — la ficha del profesional.
@@ -121,6 +122,9 @@ export function BarbersClient({
   const [barbers, setBarbers] = useState(initialBarbers);
   const [form, setForm] = useState<FormState | null>(null);
   const [listError, setListError] = useState<string | null>(null);
+  // «Eliminar barbero» (ws6-t1): a quién se está por borrar y el aviso de después.
+  const [borrando, setBorrando] = useState<{ id: string; name: string } | null>(null);
+  const [aviso, setAviso] = useState<{ text: string; agenda: boolean } | null>(null);
   const { saving, error, setError, run } = useSaving();
 
   const branchLabelById = useMemo(
@@ -358,6 +362,21 @@ export function BarbersClient({
 
       {listError ? <ErrorText>{listError}</ErrorText> : null}
 
+      {aviso ? (
+        <Banner
+          icon={<Info size={16} />}
+          action={
+            aviso.agenda ? (
+              <Link href="/barber/agenda" className={s.btn}>
+                {t("barbers.delete.goAgenda")}
+              </Link>
+            ) : undefined
+          }
+        >
+          <span role="status">{aviso.text}</span>
+        </Banner>
+      ) : null}
+
       {barbers.length === 0 ? (
         <div className={s.card}>
           <EmptyState
@@ -487,6 +506,26 @@ export function BarbersClient({
           }}
           footer={
             <>
+              {form.id ? (
+                // Rojo y a la izquierda, lejos de «Guardar»: borrar no es guardar.
+                <span className={s.deleteZone}>
+                  <Btn
+                    variant="danger"
+                    title={t("barbers.delete.buttonHint")}
+                    data-accion="eliminar-barbero"
+                    disabled={saving}
+                    onClick={() => {
+                      const id = form.id as string;
+                      setBorrando({ id, name: form.name.trim() || (barbers.find((b) => b.id === id)?.name ?? "") });
+                      openForm(null);
+                      setError(null);
+                    }}
+                  >
+                    <Trash2 size={15} aria-hidden />
+                    {t("barbers.delete.button")}
+                  </Btn>
+                </span>
+              ) : null}
               <Btn variant="ghost" onClick={() => openForm(null)} disabled={saving}>
                 {t("common.cancel")}
               </Btn>
@@ -735,6 +774,26 @@ export function BarbersClient({
             onChange={(v) => patch({ isActive: v })}
           />
         </Modal>
+      ) : null}
+
+      {borrando ? (
+        <EliminarBarberoDialog
+          barberId={borrando.id}
+          barberName={borrando.name}
+          t={t}
+          onClose={() => setBorrando(null)}
+          onDeleted={(hecho) => {
+            setBarbers((prev) => prev.filter((b) => b.id !== hecho.id));
+            setBorrando(null);
+            setAviso({
+              text:
+                hecho.citasProximas > 0
+                  ? t("barbers.delete.doneWithUpcoming", { name: hecho.name, count: hecho.citasProximas })
+                  : t("barbers.delete.done", { name: hecho.name }),
+              agenda: hecho.citasProximas > 0,
+            });
+          }}
+        />
       ) : null}
     </>
   );

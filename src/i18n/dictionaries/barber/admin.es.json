@@ -108,7 +108,57 @@
     "salarySavedOff": "Sueldo guardado: {salary}. No cuenta mientras no cobre por Sueldo; vuelve a contar si regresa a Sueldo.",
     "payHint": "Con estos datos la caja calcula lo suyo. Aquí solo se administran.",
     "activeLabel": "Puede recibir citas",
-    "inactiveNote": "Inactivo: no aparece en la agenda ni en tu página."
+    "inactiveNote": "Inactivo: no aparece en la agenda ni en tu página.",
+    "delete": {
+      "button": "Eliminar barbero",
+      "buttonHint": "Lo borra para siempre. Si solo dejará de trabajar un tiempo, apaga «Puede recibir citas».",
+      "title": "Eliminar a {name}",
+      "forever": "Esto es para siempre y no se puede deshacer.",
+      "loading": "Revisando lo que tiene ligado…",
+      "countsTitle": "Lo que tiene {name} hoy:",
+      "upcoming": {
+        "one": "{count} cita próxima",
+        "other": "{count} citas próximas"
+      },
+      "past": {
+        "one": "{count} cita pasada",
+        "other": "{count} citas pasadas"
+      },
+      "clients": {
+        "one": "{count} cliente lo tiene como «Su barbero»",
+        "other": "{count} clientes lo tienen como «Su barbero»"
+      },
+      "sales": {
+        "one": "{count} venta",
+        "other": "{count} ventas"
+      },
+      "commissions": {
+        "one": "{count} comisión registrada",
+        "other": "{count} comisiones registradas"
+      },
+      "upcomingWarn": {
+        "one": "Tiene {count} cita próxima; quedará sin barbero, asígnala en la Agenda.",
+        "other": "Tiene {count} citas próximas; quedarán sin barbero, asígnalas en la Agenda."
+      },
+      "goneTitle": "Se BORRA para siempre:",
+      "gone": "El barbero, su horario, sus días libres, su foto, sus precios y duraciones propias, su historial de comisiones y de sueldos pagados, sus entradas y salidas del checador y su conexión con Google Calendar.",
+      "keptTitle": "NO se borra, solo queda «sin barbero»:",
+      "kept": "Las citas (pasadas y futuras), los clientes, las ventas y cobros, los movimientos de caja, los walk-ins y la lista de espera. Los clientes que lo tenían como «Su barbero» se quedan sin uno asignado.",
+      "access": {
+        "one": "Su acceso al panel ({emails}) NO se borra: la cuenta se queda, pero ya sin ficha de barbero. Si ya no debe entrar, dalo de baja en Equipo.",
+        "other": "Sus accesos al panel ({emails}) NO se borran: las cuentas se quedan, pero ya sin ficha de barbero. Si ya no deben entrar, dalos de baja en Equipo."
+      },
+      "typeLabel": "Para confirmar, escribe «eliminar»",
+      "typePlaceholder": "eliminar",
+      "confirm": "Eliminar para siempre",
+      "deleting": "Eliminando…",
+      "done": "{name} se eliminó. Sus citas y clientes quedaron sin barbero.",
+      "doneWithUpcoming": {
+        "one": "{name} se eliminó. Su {count} cita próxima quedó sin barbero: asígnala en la Agenda.",
+        "other": "{name} se eliminó. Sus {count} citas próximas quedaron sin barbero: asígnalas en la Agenda."
+      },
+      "goAgenda": "Ir a la Agenda"
+    }
   },
   "checador": {
     "title": "Checador",

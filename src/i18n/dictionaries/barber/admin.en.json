@@ -108,7 +108,57 @@
     "salarySavedOff": "Saved salary: {salary}. It doesn't count while they aren't paid by Salary; it counts again if they go back to Salary.",
     "payHint": "The register uses these numbers. Here you only maintain them.",
     "activeLabel": "Can take appointments",
-    "inactiveNote": "Inactive: hidden from the calendar and your page."
+    "inactiveNote": "Inactive: hidden from the calendar and your page.",
+    "delete": {
+      "button": "Delete barber",
+      "buttonHint": "Deletes them for good. If they are only taking time off, turn off “Can take appointments” instead.",
+      "title": "Delete {name}",
+      "forever": "This is permanent and cannot be undone.",
+      "loading": "Checking what is linked to them…",
+      "countsTitle": "What {name} has today:",
+      "upcoming": {
+        "one": "{count} upcoming appointment",
+        "other": "{count} upcoming appointments"
+      },
+      "past": {
+        "one": "{count} past appointment",
+        "other": "{count} past appointments"
+      },
+      "clients": {
+        "one": "{count} client has them as “Their barber”",
+        "other": "{count} clients have them as “Their barber”"
+      },
+      "sales": {
+        "one": "{count} sale",
+        "other": "{count} sales"
+      },
+      "commissions": {
+        "one": "{count} commission record",
+        "other": "{count} commission records"
+      },
+      "upcomingWarn": {
+        "one": "They have {count} upcoming appointment; it will be left without a barber, assign it in the Calendar.",
+        "other": "They have {count} upcoming appointments; they will be left without a barber, assign them in the Calendar."
+      },
+      "goneTitle": "Permanently DELETED:",
+      "gone": "The barber, their schedule, their days off, their photo, their own prices and durations, their commission and salary history, their time clock punches and their Google Calendar connection.",
+      "keptTitle": "NOT deleted, just left “without a barber”:",
+      "kept": "Appointments (past and upcoming), clients, sales and payments, cash movements, walk-ins and the waitlist. Clients who had them as “Their barber” are left without one.",
+      "access": {
+        "one": "Their panel login ({emails}) is NOT deleted: the account stays, just no longer linked to a barber. If they should no longer get in, deactivate it in Team.",
+        "other": "Their panel logins ({emails}) are NOT deleted: the accounts stay, just no longer linked to a barber. If they should no longer get in, deactivate them in Team."
+      },
+      "typeLabel": "To confirm, type “eliminar”",
+      "typePlaceholder": "eliminar",
+      "confirm": "Delete for good",
+      "deleting": "Deleting…",
+      "done": "{name} was deleted. Their appointments and clients are now without a barber.",
+      "doneWithUpcoming": {
+        "one": "{name} was deleted. Their {count} upcoming appointment has no barber now: assign it in the Calendar.",
+        "other": "{name} was deleted. Their {count} upcoming appointments have no barber now: assign them in the Calendar."
+      },
+      "goAgenda": "Go to the Calendar"
+    }
   },
   "checador": {
     "title": "Time clock",

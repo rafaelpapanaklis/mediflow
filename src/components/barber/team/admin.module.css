@@ -999,3 +999,37 @@
   .switch { position: relative; }
   .switch::before { content: ""; position: absolute; inset: -10px -4px; }
 }
+
+/* ── Rojo lleno: la acción que NO se deshace (ws6-t1, Eliminar barbero) ──
+   Sale del token del tema (--danger), igual en claro y en oscuro. */
+.btnDangerSolid,
+:global(.dark) .btnDangerSolid {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--bg-elev);
+}
+.btnDangerSolid:hover:not(:disabled),
+:global(.dark) .btnDangerSolid:hover:not(:disabled) {
+  filter: brightness(0.92);
+}
+.deleteZone {
+  margin-right: auto;
+}
+.deleteList {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 2px;
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+.deleteBlock {
+  display: grid;
+  gap: 4px;
+  margin-top: 12px;
+}
+.deleteBlockTitle {
+  font-weight: 600;
+  font-size: 13.5px;
+  color: var(--text-1);
+}
