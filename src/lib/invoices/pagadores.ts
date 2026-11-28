@@ -116,14 +116,15 @@ export function guardarFiscalesEnPersona(a: {
 }
 
 // ── Ids ────────────────────────────────────────────────────────────────────
-// Los ids importados (BEVADENT…) NO son uuid: son cuid. Validar solo uuid
-// tiraba «Invalid uuid» con datos buenos. Se acepta cualquiera de los dos.
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const CUID = /^c[a-z0-9]{20,32}$/;
-const CUID2 = /^[a-z][a-z0-9]{23,31}$/;
+// Los ids de la base no tienen una sola forma: uuid, cuid, cuid2 y también ids
+// escritos a mano (`prueba-orto-pac-02`, `demo-altabrisa-patient-01`…). Validar
+// una forma concreta tiraba «Paciente inválido» con datos buenos. Aquí solo se
+// descarta lo que no puede ser un id (vacío, espacios, comillas, barras, >64);
+// la protección real es que toda consulta filtra por el clinicId de la sesión.
+const ID_SEGURO = /^[A-Za-z0-9_-]{1,64}$/;
 
 export function esIdDePersona(v: unknown): v is string {
-  return typeof v === "string" && (UUID.test(v) || CUID.test(v) || CUID2.test(v));
+  return typeof v === "string" && ID_SEGURO.test(v);
 }
 
 /**

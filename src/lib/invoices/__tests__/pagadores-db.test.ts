@@ -469,3 +469,69 @@ if (CON_SQL) {
     assert.equal(await db.contactoDelPagador(A.clinic, { invoiceId: factura1 }), null, "ni se le ofrece el recibo");
   });
 }
+
+// ── fix-ids (ws1-t11): ids escritos a mano, como los de los datos de prueba de producción ──
+// panel.108 dio «Paciente inválido» con `prueba-orto-pac-02`: la validación solo aceptaba
+// uuid/cuid. Si la base local ya tiene el id de una corrida anterior, se le pone sufijo (sigue
+// siendo un id con guiones, que es lo que se prueba).
+test("ids escritos a mano (prueba-orto-pac-02…): alta de persona, elegirla en un pago y recibo", { skip: SALTAR }, async () => {
+  sesion = sesionDe(A);
+  const libre = async (base: string, existe: (id: string) => Promise<unknown>) => ((await existe(base)) ? `${base}-${sufijo}` : base);
+  const pac = await libre("prueba-orto-pac-02", (id) => prisma.patient.findUnique({ where: { id } }));
+  const inv = await libre("prueba-orto-inv-02", (id) => prisma.invoice.findUnique({ where: { id } }));
+  const pay = await libre("prueba-orto-pay-02-01", (id) => prisma.payment.findUnique({ where: { id } }));
+  const tut = await libre("prueba-orto-guardian-08", (id) => prisma.guardian.findUnique({ where: { id } }));
+  await prisma.patient.create({ data: { id: pac, clinicId: A.clinic, patientNumber: "P-PRUEBA-02", firstName: "Diego", lastName: "Hernández" } as any });
+  await prisma.invoice.create({
+    data: { id: inv, clinicId: A.clinic, patientId: pac, invoiceNumber: `F-${sufijo}-PO2`, items: [{ description: "Ortodoncia — mensualidad", quantity: 1, unitPrice: 2000, total: 2000 }], subtotal: 2000, total: 2000, balance: 1900, paid: 100, status: "PARTIAL" as any },
+  });
+  await prisma.payment.create({ data: { id: pay, invoiceId: inv, amount: 100, method: "cash" } });
+  await prisma.guardian.create({ data: { id: tut, clinicId: A.clinic, patientId: pac, fullName: "Laura Hernández", parentesco: "madre" as any, phone: "5522223333", createdBy: A.user } });
+
+  const lista = await json(await R.personasGet(pedir(`/api/payments/pagadores?patientId=${pac}`, "GET")));
+  assert.equal(lista.status, 200, `antes: 400 «Paciente inválido» — ${JSON.stringify(lista.body)}`);
+  assert.equal(lista.body.activo, CON_SQL);
+  const f0 = await json(await R.facturaGet(pedir(`/api/invoices/${inv}/pagadores`, "GET"), params({ id: inv })));
+  assert.equal(f0.status, 200, JSON.stringify(f0.body));
+
+  const alta = await json(await R.personasPost(pedir("/api/payments/pagadores", "POST", { patientId: pac, nombre: "Pedro Hernández", parentesco: "padre", telefono: "5544445555" })));
+  if (!CON_SQL) {
+    assert.equal(alta.status, 409, "sin el SQL el alta se niega como siempre (no 400)");
+    const r = await json(await R.cobrar(pedir(`/api/invoices/${inv}`, "POST", { amount: 100, method: "cash", pagadorId: tut }), params({ id: inv })));
+    assert.equal(r.status, 200, `el cobro sale como hoy — ${JSON.stringify(r.body)}`);
+    return;
+  }
+  assert.equal(alta.status, 200, JSON.stringify(alta.body));
+  const pedro = alta.body.persona.id as string;
+  assert.ok(lista.body.personas.some((p: any) => p.id === tut), "el tutor con id escrito a mano sale en la lista");
+
+  // Editar al tutor con id escrito a mano (no es principal ni responsable: edición completa).
+  const ed = await json(await R.personaPatch(pedir(`/api/payments/pagadores/${tut}`, "PATCH", { patientId: pac, nombre: "Laura Hernández R.", parentesco: "madre", telefono: "5522223333", correo: "" }), params({ guardianId: tut })));
+  assert.equal(ed.status, 200, JSON.stringify(ed.body));
+
+  // Elegir a cada uno en un pago (rutas de cobrar y abonar).
+  const c1 = await json(await R.cobrar(pedir(`/api/invoices/${inv}`, "POST", { amount: 500, method: "cash", pagadorId: pedro }), params({ id: inv })));
+  assert.equal(c1.status, 200, JSON.stringify(c1.body));
+  const c2 = await json(await R.abonar(pedir(`/api/invoices/${inv}/abonar`, "POST", { amount: 300, method: "transfer", reference: "SPEI-PO2", pagadorId: tut }), params({ id: inv })));
+  assert.equal(c2.status, 200, JSON.stringify(c2.body));
+  const pagos = await prisma.payment.findMany({ where: { invoiceId: inv }, select: { id: true } });
+  const quien = await db.pagadoresDePagosObjeto(A.clinic, pagos.map((p) => p.id));
+  assert.deepEqual(Object.values(quien).map((x: any) => x.guardianId).sort(), [pedro, tut].sort());
+
+  const f = await json(await R.facturaGet(pedir(`/api/invoices/${inv}/pagadores`, "GET"), params({ id: inv })));
+  assert.equal(Object.keys(f.body.porPago).length, 2);
+  // Guardar fiscales tras timbrar, con el id escrito a mano (no 400; su nombre → se guarda).
+  const put = await R.facturaPut(pedir(`/api/invoices/${inv}/pagadores`, "PUT", { guardianId: tut, rfc: "HERL800101AB1", nombre: "LAURA HERNÁNDEZ R.", regimen: "605", cp: "01000" }), params({ id: inv }));
+  assert.equal(put.status, 200);
+
+  const out = await pdf.buildInvoicePrintPdf(inv, A.clinic);
+  const texto = textoPdf(out!.buffer).join("\n").replace(/\s+/g, " ");
+  assert.match(texto, /Recibimos pagos de .*Pedro Hernández \(padre\) por \$500\.00.*Laura Hernández R\. \(madre\) por \$300\.00|Recibimos pagos de .*Laura Hernández R\. \(madre\) por \$300\.00.*Pedro Hernández \(padre\) por \$500\.00/);
+  assert.match(texto, /Recibimos de Pedro Hernández \(padre\)/);
+
+  // Lo malo sigue fuera.
+  for (const malo of ["a b", "x'--", "a/b", "x".repeat(65)]) {
+    assert.equal((await R.personasGet(pedir(`/api/payments/pagadores?patientId=${encodeURIComponent(malo)}`, "GET"))).status, 400, malo);
+    assert.equal((await R.cobrar(pedir(`/api/invoices/${inv}`, "POST", { amount: 1, method: "cash", pagadorId: malo }), params({ id: inv }))).status, 400, malo);
+  }
+});

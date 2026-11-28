@@ -27,15 +27,18 @@ test("pagador por defecto = el paciente: vacío, null o «paciente» no eligen a
   }
 });
 
-test("ids: uuid y cuid valen (los importados son cuid); lo demás no se cobra", () => {
+test("ids: uuid, cuid y los escritos a mano valen; lo que no puede ser un id, no", () => {
   assert.ok(esIdDePersona("3f2c1d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f"));
   assert.ok(esIdDePersona("ckx1a2b3c4d5e6f7g8h9i0j1k"), "cuid (BEVADENT dio «Invalid uuid» por validar solo uuid)");
   assert.ok(esIdDePersona("tz4a98xxat96iws9zmbrgj3a"), "cuid2");
-  for (const malo of ["", "abc", "1; DROP TABLE x", "' OR 1=1 --", 42, {}]) {
-    assert.equal(esIdDePersona(malo), false, String(malo));
+  for (const bueno of ["prueba-orto-pac-02", "prueba-orto-inv-02", "prueba-orto-pay-02-01", "prueba-orto-guardian-08", "demo-altabrisa-patient-01", "a_b", "x".repeat(64)]) {
+    assert.ok(esIdDePersona(bueno), bueno + " (panel.108 dio «Paciente inválido»)");
   }
-  const r = leerPagadorDelCuerpo("no-es-un-id");
-  assert.equal(r.ok, false);
+  for (const malo of ["", " ", "a b", " abc", "x'--", "' OR 1=1 --", "1; DROP TABLE x", "a/b", "a\\b", 'a"b', "x".repeat(65), "ñandú", 42, null, undefined, {}]) {
+    assert.equal(esIdDePersona(malo), false, JSON.stringify(malo) ?? String(malo));
+  }
+  assert.equal(leerPagadorDelCuerpo("no es un id").ok, false);
+  assert.deepEqual(leerPagadorDelCuerpo("prueba-orto-guardian-08"), { ok: true, guardianId: "prueba-orto-guardian-08" });
 });
 
 test("alta: el nombre es obligatorio; teléfono y correo opcionales pero válidos", () => {
