@@ -9,6 +9,7 @@ import { getBarberT } from "@/i18n/dictionaries/barber";
 import { PortalClient } from "@/components/barber/portal/portal-client";
 import { PortalLogin } from "@/components/barber/portal/portal-login";
 import { barberCaptchaSiteKey } from "@/lib/barber/captcha";
+import { barberiaPuedeMandarCodigoPortal } from "@/lib/barber/whatsapp";
 import "@/app/barber/barber-theme.css";
 import "@/components/barber/booking/barber-public.css";
 
@@ -69,11 +70,21 @@ export default async function BarberPortalPage(props: PageProps) {
   const data = session
     ? await loadPortalData({ barbershopId: shop.id, clientId: session.clientId })
     : null;
+  // m6 (ws6-t1): el código de entrada SOLO sale por WhatsApp. Si no puede
+  // salir, en vez de «te lo mandamos» se dice que no hay portal todavía y se
+  // manda a reservar. Quien ya tiene sesión, entra. La regla es la del envío
+  // del código (barberiaPuedeMandarCodigoPortal, r1 de ws6-t4).
+  const puedeEntrar = data ? true : await barberiaPuedeMandarCodigoPortal(shop.id);
 
   return (
     <Shell>
       {data ? (
         <PortalClient slug={shop.slug} shop={shop} initial={data} />
+      ) : !puedeEntrar ? (
+        <>
+          <Head shop={shop} />
+          <SinPortal slug={shop.slug} locale={shop.locale} />
+        </>
       ) : (
         <>
           <Head shop={shop} />
@@ -86,6 +97,19 @@ export default async function BarberPortalPage(props: PageProps) {
         </>
       )}
     </Shell>
+  );
+}
+
+function SinPortal({ slug, locale }: { slug: string; locale: string | null | undefined }) {
+  const t = getBarberT(locale ?? "es");
+  return (
+    <div className="dcb-card" style={{ marginTop: 16, textAlign: "center" }}>
+      <h1 className="dcb-title" style={{ marginTop: 0 }}>{t("barber.reserva.portal.sinPortal.title")}</h1>
+      <p className="dcb-sub">{t("barber.reserva.portal.sinPortal.sub")}</p>
+      <a className="dcb-btn dcb-btn--primary" href={`/b/${slug}/reservar`}>
+        {t("barber.reserva.portal.sinPortal.reservar")}
+      </a>
+    </div>
   );
 }
 

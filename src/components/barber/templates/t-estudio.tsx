@@ -77,7 +77,7 @@ export function PlantillaEstudio({ data }: { data: BarberWebData }) {
   const wa = urlWhatsApp(config.whatsapp, `Hola, quisiera reservar en ${shop.name}`);
   const marca = logo(data);
   const conHorario = tieneHorario(config);
-  // La lateral pinta el horario agrupado ("Lun – Vie: 9:00 am – 8:00 pm")
+  // La lateral pinta el horario agrupado ("Lun – Vie: 9:00 a. m. – 8:00 p. m.")
   // porque cabe en la columna; la tabla completa va en el contacto.
   const horario = conHorario ? horarioAgrupado(config) : [];
   const ambiente = foto(data, "ambiente");

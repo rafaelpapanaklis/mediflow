@@ -104,6 +104,11 @@
       "title": "Mi cuenta en {shop}",
       "description": "Tus citas, tus visitas y tus pagos en {shop}."
     },
+    "sinPortal": {
+      "title": "Esta barbería todavía no tiene portal",
+      "sub": "Por ahora no puedes ver tus citas aquí. Para apartar tu lugar, reserva en línea.",
+      "reservar": "Reservar cita"
+    },
     "login": {
       "title": "Entra con tu WhatsApp",
       "sub": "Sin contraseñas: te mandamos un código de 6 dígitos.",
@@ -163,7 +168,7 @@
     "membresia": {
       "title": "Tu membresía",
       "vigencia": "Vigente hasta {fecha}",
-      "cortes": "{n} cortes disponibles",
+      "cortes": { "one": "{count} corte disponible", "other": "{count} cortes disponibles" },
       "cortesIlimitados": "Cortes ilimitados",
       "sinMembresia": "No tienes membresía activa."
     },

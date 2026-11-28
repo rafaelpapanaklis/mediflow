@@ -4,17 +4,11 @@
 // mensual; en: weekly / biweekly / monthly).
 import type { BarberSalaryPeriod } from "@/lib/barber/sueldo-core";
 
-const MXN = new Intl.NumberFormat("es-MX", {
-  style: "currency",
-  currency: "MXN",
-  minimumFractionDigits: 0,
-  maximumFractionDigits: 2,
-});
+import { formatoPesos } from "@/lib/barber/pesos";
 
-/** $3,000 · $4,500.50 (sin centavos cuando son cero). */
+/** $3,000 · $4,500.50 (sin centavos cuando son cero): el formateador único (m9). */
 export function salaryMoney(amount: number): string {
-  const n = Math.round(amount * 100) / 100;
-  return Number.isInteger(n) ? MXN.format(n) : new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN", minimumFractionDigits: 2 }).format(n);
+  return formatoPesos(amount);
 }
 
 export function salaryLabel(

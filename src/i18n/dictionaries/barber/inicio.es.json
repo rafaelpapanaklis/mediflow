@@ -245,6 +245,7 @@
       "closed": "Cerrado",
       "dead": "Abierto sin visitas",
       "deadSummary": { "one": "1 hora abierta sin visitas, de {open} en total", "other": "{count} horas abiertas sin visitas, de {open} en total" },
+      "noneYet": "Todavía no pasa ninguna hora abierta del periodo.",
       "peak": "Horas pico",
       "noSchedule": "Sin horario cargado: se muestra de {from}:00 a {to}:00 todos los días.",
       "legendLow": "Menos",
@@ -276,6 +277,7 @@
       "title": "Métodos de pago",
       "colMethod": "Método",
       "colTickets": "Tickets",
+      "ticketsCount": { "one": "1 ticket", "other": "{n} tickets" },
       "colTotal": "Cobrado",
       "colShare": "Reparto",
       "empty": "Sin cobros en el periodo."

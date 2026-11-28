@@ -270,8 +270,9 @@ export function BranchesClient({
           <p className={s.hint} style={{ marginTop: 4 }}>
             {t("branches.consolidatedBody", {
               branches: branches.length,
-              barbers: totals.barbers,
-              users: totals.users,
+              // m8 (ws6-t1): «1 barbero», no «1 barberos».
+              barbers: t("branches.barbersCount", { count: totals.barbers }),
+              users: t("branches.peopleCount", { count: totals.users }),
             })}
           </p>
           {!isConsolidated ? (

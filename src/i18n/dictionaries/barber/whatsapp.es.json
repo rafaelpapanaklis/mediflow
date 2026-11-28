@@ -160,7 +160,7 @@
     "lead": "Estos mensajes son de promoción: cuestan unas 4 veces más que un recordatorio y tu cliente puede bloquearlos. Por eso nunca se mandan solos.",
     "birthday": "Cumpleañeros del mes",
     "winback": "Clientes que no han vuelto",
-    "recipients": "{count} clientes con WhatsApp",
+    "recipients": { "one": "1 cliente con WhatsApp", "other": "{count} clientes con WhatsApp" },
     "estimated": "Costo estimado: {usd} USD ({unit} USD por mensaje)",
     "promoLabel": "¿Qué les ofreces?",
     "promoHint": "Una línea. Se agrega al final del mensaje.",

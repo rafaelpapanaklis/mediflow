@@ -78,7 +78,7 @@
     "title": "Consumo de los últimos {days} días",
     "total": "Total gastado",
     "empty": "Todavía no hay consumo. El bot solo gasta cuando contesta con IA o transcribe una nota de voz.",
-    "times": "{count} veces",
+    "times": { "one": "1 vez", "other": "{count} veces" },
     "byBranch": "Por sede",
     "byDay": "Por día",
     "notCharged": "{amount} no se cobraron porque el saldo no alcanzó."

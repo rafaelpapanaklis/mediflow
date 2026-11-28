@@ -2636,6 +2636,25 @@ async function scheduleAutoMessagesFor(barbershopId: string): Promise<number> {
  * minuto ya no sirve para entrar. El código NUNCA se guarda: la fila del
  * Inbox deja constancia del envío con un cuerpo neutro.
  */
+/**
+ * ¿Puede salir el código de entrada a «Mi cuenta» de esta barbería? La MISMA
+ * regla que usa sendBarberPortalCode (aquí abajo): hay credenciales con las
+ * que mandar (resolveSenderCredentials), sean de la barbería o, con el emisor
+ * de plataforma encendido, de DaleControl. «Mi cuenta» la usa para decir
+ * «esta barbería todavía no tiene portal» (m6 de ws6-t1; r1 de ws6-t4: antes
+ * miraba solo el número propio y se habría equivocado al encender la
+ * plataforma). El cupo del mes NO cuenta: agotarlo es pasajero, no «no hay
+ * portal». Ante cualquier error, false: no se promete un código.
+ */
+export async function barberiaPuedeMandarCodigoPortal(barbershopId: string): Promise<boolean> {
+  try {
+    const shop = await loadShop(barbershopId);
+    return shop ? resolveSenderCredentials(shop) !== null : false;
+  } catch {
+    return false;
+  }
+}
+
 export async function sendBarberPortalCode(args: {
   barbershopId: string;
   phone: string;
@@ -2645,6 +2664,7 @@ export async function sendBarberPortalCode(args: {
   if (!phone) return false;
   const shop = await loadShop(args.barbershopId);
   if (!shop) return false;
+  // Misma regla que barberiaPuedeMandarCodigoPortal (lo que pinta «Mi cuenta»).
   const creds = resolveSenderCredentials(shop);
   if (!creds) return false;
 

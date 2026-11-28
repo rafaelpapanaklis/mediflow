@@ -28,6 +28,7 @@ import {
   minuteToLabel,
   shopMinuteOfDay,
 } from "@/lib/barber/agenda";
+import { esperaDeLaFila } from "@/lib/barber/fila-espera";
 import { Field, Modal, Pill, agendaCss } from "@/components/barber/agenda/agenda-ui";
 import { formatBarberPhone } from "@/lib/barber/phone-format";
 import { mxTenDigits } from "@/lib/phone-mx";
@@ -192,6 +193,8 @@ export function WalkinPanel(props: WalkinPanelProps) {
   };
 
   const queue = data?.queue ?? [];
+  // m2 (ws6-t1): sin gente no hay espera; con gente, la de quien llega ahora.
+  const espera = data ? esperaDeLaFila({ enFila: queue.length, sillas: data.chairs, avgServiceMin: data.avgServiceMin }) : null;
 
   return (
     <div>
@@ -200,7 +203,11 @@ export function WalkinPanel(props: WalkinPanelProps) {
           <h1 className={agendaCss.dateTitle}>{t("barber.agenda.queue.title")}</h1>
           <p className={agendaCss.dateSub}>
             {t("barber.agenda.queue.waiting", { count: queue.length })}
-            {data ? ` · ${t("barber.agenda.queue.eta")} ${data.avgServiceMin} min` : ""}
+            {espera
+              ? espera.tipo === "sinEspera"
+                ? ` · ${t("barber.agenda.queue.noWait")}`
+                : ` · ${t("barber.agenda.queue.eta")} ${espera.texto}`
+              : ""}
           </p>
         </div>
         <span className={agendaCss.toolbarSpacer} />

@@ -154,8 +154,8 @@ test("encender un día hace aparecer el horario en la plantilla, y apagarlo lo q
     const lunes = renderToStaticMarkup(<Plantilla data={datos(tpl, horarioDe([0]), LLENA, true)} />);
     // El rango sólo puede salir si hay un día abierto: es EL cambio que
     // dispara el bug del reporte.
-    assert.ok(!cerrado.includes("9:00 am"), `${tpl} enseña horas con todo cerrado`);
-    assert.ok(lunes.includes("9:00 am"), `${tpl} no enseña el horario con el lunes abierto`);
+    assert.ok(!cerrado.includes("9:00\u00a0a.\u00a0m."), `${tpl} enseña horas con todo cerrado`);
+    assert.ok(lunes.includes("9:00\u00a0a.\u00a0m."), `${tpl} no enseña el horario con el lunes abierto`);
   }
 });
 

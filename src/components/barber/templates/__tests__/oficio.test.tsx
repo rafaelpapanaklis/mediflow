@@ -162,7 +162,7 @@ test("portada: el horario es el primer tramo ABIERTO, nunca «Lun: Cerrado»", (
   const html = pinta(d);
   const portada = html.slice(html.indexOf('id="portada"'), html.indexOf('id="servicios"'));
   assert.ok(!portada.includes("Cerrado"), "la portada enseña un tramo cerrado");
-  assert.match(portada, /Mar – Sáb: 10:00 am – 8:00 pm/);
+  assert.match(portada, /Mar – Sáb: 10:00\u00a0a.\u00a0m. – 8:00\u00a0p.\u00a0m./);
 });
 
 test("sin nada de contacto: ni «Visítanos» ni su ancla en el menú", () => {

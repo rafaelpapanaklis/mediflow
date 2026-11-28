@@ -30,6 +30,7 @@
    es disposición, no contenido.
    ═══════════════════════════════════════════════════════════════════════ */
 
+import { horaCliente } from "@/lib/barber/hora-cliente";
 import { BARBER_WEB_MANIFESTS } from "@/components/barber/templates/manifest";
 
 /* ══════════════════════════════════════════════════════════════
@@ -650,7 +651,7 @@ export function duracionBarberWeb(min: number): string {
 }
 
 /**
- * "09:00" → "9:00 am" (como lo lee un cliente, no como lo guarda la base).
+ * "09:00" → "9:00 a. m." (como lo lee un cliente, no como lo guarda la base).
  *
  * El tipo dice `string` y `normalizarConfigBarberWeb` lo garantiza, pero
  * esto se pinta DENTRO de la página pública de la barbería y de la vista
@@ -659,12 +660,8 @@ export function duracionBarberWeb(min: number): string {
  * entero. Una hora fea es un renglón feo; nunca una pantalla en blanco.
  */
 export function horaBarberWeb(t: string): string {
-  const crudo = typeof t === "string" ? t : t == null ? "" : String(t);
-  const [h, m] = crudo.split(":").map(Number);
-  if (!Number.isFinite(h)) return crudo;
-  const ampm = h >= 12 ? "pm" : "am";
-  const h12 = h % 12 === 0 ? 12 : h % 12;
-  return `${h12}:${String(Number.isFinite(m) ? m : 0).padStart(2, "0")} ${ampm}`;
+  // m16 (ws6-t1): la misma forma que la reserva y el panel («9:00 a. m.»).
+  return horaCliente(t);
 }
 
 export const BARBER_WEB_DIAS = [

@@ -45,7 +45,7 @@
     "empty": "Nobody is on this list right now. That's good news.",
     "loading": "Working out the list…",
     "eligible": "{count} you can message",
-    "selected": "{count} selected",
+    "selected": { "one": "1 selected", "other": "{count} selected" },
     "selectAll": "Select all",
     "clear": "Clear selection",
     "batchNote": "Sent in batches of {max}. Pick who goes in this one.",
@@ -62,9 +62,9 @@
       "birthday": "Birthday on the {day}",
       "membershipExpiring": "{name} ends on {date}",
       "membershipExpired": "{name} ended on {date}",
-      "loyaltyReward": "{count} visits saved up",
-      "noShow": "{count} no-shows",
-      "visits": "{count} visits"
+      "loyaltyReward": { "one": "1 visit saved up", "other": "{count} visits saved up" },
+      "noShow": { "one": "1 no-show", "other": "{count} no-shows" },
+      "visits": { "one": "1 visit", "other": "{count} visits" }
     },
     "skip": {
       "optOut": "Asked not to be messaged",
@@ -78,7 +78,7 @@
   },
   "cost": {
     "heading": "What this will cost",
-    "messages": "{count} messages",
+    "messages": { "one": "1 message", "other": "{count} messages" },
     "oneMessage": "1 message",
     "total": "{amount} USD",
     "unit": "{amount} USD per message",
@@ -107,9 +107,9 @@
   "send": {
     "cta": "Review and send",
     "confirmTitle": "Confirm the send",
-    "confirmLead": "You're about to message {count} clients. This costs your WhatsApp account:",
+    "confirmLead": { "one": "You're about to message 1 client. This costs your WhatsApp account:", "other": "You're about to message {count} clients. This costs your WhatsApp account:" },
     "confirmCheck": "I understand this is a marketing message and my clients opted in.",
-    "confirmCta": "Yes, send {count} messages",
+    "confirmCta": { "one": "Yes, send 1 message", "other": "Yes, send {count} messages" },
     "cancel": "Cancel",
     "sending": "Sending…",
     "done": "{sent} messages went out.",

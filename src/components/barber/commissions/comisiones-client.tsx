@@ -1,5 +1,6 @@
 "use client";
 
+import { partirBase } from "@/lib/barber/comisiones-bases-core";
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -31,6 +32,7 @@ export function ComisionesClient({
   dict,
   locale,
   summary,
+  productBases = {},
   maxPeriod,
   canManage,
   noBarberLinked,
@@ -40,6 +42,8 @@ export function ComisionesClient({
   dict: Dictionary;
   locale: string;
   summary: CommissionSummary;
+  /** m11 (ws6-t1): Σ base de productos por barbero (vacío = una sola base, como antes). */
+  productBases?: Record<string, number>;
   maxPeriod: string;
   canManage: boolean;
   noBarberLinked: boolean;
@@ -247,7 +251,20 @@ export function ComisionesClient({
                         </td>
                         <td className="bcaja-num" data-label={t("comisiones.colTickets")}>{r.ticketCount}</td>
                         <td className="bcaja-num" data-label={t("comisiones.colProduced")}>{fmtMoney(r.produced)}</td>
-                        <td className="bcaja-num" data-label={t("comisiones.colBase")}>{fmtMoney(r.commissionBase)}</td>
+                        <td className="bcaja-num" data-label={t("comisiones.colBase")}>
+                          {fmtMoney(r.commissionBase)}
+                          {/* m11 (ws6-t1): $300 con comisión $110 no se entendía; se parte en servicios y productos. */}
+                          {(() => {
+                            const partes = partirBase(r.commissionBase, productBases[r.barberId]);
+                            return partes ? (
+                              <span className="bcaja-hint" style={{ display: "block", marginTop: 2 }} data-base-partida>
+                                {t("comisiones.baseServices", { amount: fmtMoney(partes.servicios) })}
+                                <br />
+                                {t("comisiones.baseProducts", { amount: fmtMoney(partes.productos) })}
+                              </span>
+                            ) : null;
+                          })()}
+                        </td>
                         <td className="bcaja-num" data-label={t("comisiones.colCommission")}>
                           {fmtMoney(r.commissionTotal)}
                           {/* Idea 25: la parte de productos YA está dentro del total; solo se enseña. */}

@@ -1,5 +1,6 @@
 "use client";
 
+import { fechaHoraCliente } from "@/lib/barber/hora-cliente";
 import { formatoPrecioReserva } from "@/lib/barber/precio-reserva";
 import { useMemo } from "react";
 import { CalendarPlus, Check, MapPin, User } from "lucide-react";
@@ -59,15 +60,8 @@ export function BookingDone({
   const start = new Date(confirmation.startAt);
   const end = new Date(confirmation.endAt);
 
-  const when = new Intl.DateTimeFormat(locale, {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: true,
-    timeZone: shop.timezone,
-  }).format(start);
+  // m16 (ws6-t1): la hora con la forma del panel («7:30 a. m.», no «07:30 a.m.»).
+  const when = fechaHoraCliente(start, shop.timezone, shop.locale);
 
   const firstName = confirmation.clientName.split(" ")[0];
   const confirmed = confirmation.status === "CONFIRMED";

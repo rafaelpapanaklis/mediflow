@@ -354,7 +354,7 @@ export function ReportesView({
           {s.payments.every((p) => p.count === 0) ? (
             <div className="bdash-empty">{t("payments.empty")}</div>
           ) : (
-            <PaymentsBar payments={s.payments} locale={locale} methodLabels={methodLabels} ticketsLabel={t("payments.colTickets").toLowerCase()} />
+            <PaymentsBar payments={s.payments} locale={locale} methodLabels={methodLabels} ticketsLabel={(n) => t("payments.ticketsCount", { count: n, n: fmtInt(n, locale) })} />
           )}
         </CardNew>
       </div>
@@ -413,7 +413,9 @@ export function ReportesView({
             />
             <div className="bdash-foot">
               <span>
-                {t("occupancy.deadSummary", { count: occ.deadSlots.length, open: occ.openSlots })}
+                {occ.openSlots === 0
+                  ? t("occupancy.noneYet")
+                  : t("occupancy.deadSummary", { count: occ.deadSlots.length, open: occ.openSlots })}
                 {noSchedule && occ.openHours[0] ? ` · ${t("occupancy.noSchedule", { from: occ.openHours[0].from, to: occ.openHours[0].to })}` : ""}
               </span>
               {occ.peak.length > 0 && (

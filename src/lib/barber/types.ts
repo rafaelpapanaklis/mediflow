@@ -456,6 +456,8 @@ export interface BarberNavItem {
   icon: string;
   section: "operacion" | "negocio" | "crecimiento" | "cuenta";
   label: string;
+  /** Contador junto a la entrada. Hoy solo Soporte: tickets que esperan a la barbería. */
+  count?: number;
 }
 
 // ── DTOs — shape JSON que devuelven las APIs del vertical. ──────────────

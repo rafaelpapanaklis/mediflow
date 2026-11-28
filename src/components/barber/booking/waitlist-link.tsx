@@ -1,5 +1,6 @@
 "use client";
 
+import { fechaHoraCliente } from "@/lib/barber/hora-cliente";
 import { useMemo, useState } from "react";
 import { CalendarCheck, CalendarOff, Check, MessageCircle } from "lucide-react";
 import { getBarberT } from "@/i18n/dictionaries/barber";
@@ -101,14 +102,7 @@ export function WaitlistLink({
   }
 
   if (done) {
-    const when = new Intl.DateTimeFormat(locale, {
-      timeZone: shop.timezone,
-      weekday: "long",
-      day: "numeric",
-      month: "long",
-      hour: "numeric",
-      minute: "2-digit",
-    }).format(new Date(done.startAt));
+    const when = fechaHoraCliente(done.startAt, shop.timezone, shop.locale);
     return (
       <div className="dcb-card" style={{ marginTop: 20 }} data-espera-listo>
         <span className="dcb-notice__icon" aria-hidden="true">

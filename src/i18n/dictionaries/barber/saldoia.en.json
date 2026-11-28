@@ -78,7 +78,7 @@
     "title": "Usage in the last {days} days",
     "total": "Total spent",
     "empty": "No usage yet. The bot only spends when it answers with AI or transcribes a voice note.",
-    "times": "{count} times",
+    "times": { "one": "once", "other": "{count} times" },
     "byBranch": "By location",
     "byDay": "By day",
     "notCharged": "{amount} wasn't charged because the balance ran out."
