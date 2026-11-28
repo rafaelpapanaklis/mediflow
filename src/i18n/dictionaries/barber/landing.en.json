@@ -17,7 +17,8 @@
     "faq": "Questions",
     "login": "Log in",
     "cta": "Register your barbershop",
-    "ctaShort": "Start"
+    "ctaShort": "Start",
+    "blog": "Blog"
   },
   "hero": {
     "eyebrow": "Barbershop software · Made in Mexico",
@@ -414,6 +415,7 @@
     "login": "Log in",
     "register": "Register your barbershop",
     "dental": "DaleControl also makes software for dentists",
+    "blog": "Blog",
     "rights": "© {year} DaleControl"
   }
 }

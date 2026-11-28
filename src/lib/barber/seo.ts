@@ -24,6 +24,14 @@
    ═══════════════════════════════════════════════════════════════════════ */
 
 import { SITE_URL } from "@/lib/seo";
+import { BARBER_BLOG_RESUMENES } from "@/lib/barber/blog/datos";
+import { publicados } from "@/lib/barber/blog/publicados";
+import {
+  BARBER_BLOG_PATH,
+  rutaArticuloBlog,
+  rutaCategoriaBlog,
+  type BarberBlogResumen,
+} from "@/lib/barber/blog/tipos";
 
 /* ── 1. Las rutas públicas del vertical ─────────────────────────────── */
 
@@ -65,7 +73,48 @@ export interface BarberSitemapPath {
  *
  * Lo que NO está aquí está explicado en `BARBER_RUTAS_NO_INDEXADAS`.
  */
-export function barberStaticSitemapPaths(): BarberSitemapPath[] {
+export function barberStaticSitemapPaths(ahora: Date = new Date()): BarberSitemapPath[] {
+  return [
+    ...barberSitemapComercial(),
+    ...barberBlogSitemapPaths(ahora),
+  ];
+}
+
+/**
+ * El blog (/barberias/blog). Sin base: los artículos son JSON del repo
+ * (src/lib/barber/blog/posts) y aquí entran SOLO los publicados
+ * (`publishAt <= ahora`, la misma regla que la página: un programado da
+ * 404 y no se anuncia). Las categorías entran solo con algún artículo
+ * publicado: vacía se sirve con noindex. Las páginas /pagina/<n> no
+ * entran: son listados que ya cubre el rastreo desde el índice.
+ *
+ * Añadir artículos NO toca `src/app/sitemap.ts`. Ojo: el sitemap solo ve
+ * un artículo nuevo cuando se vuelve a generar (ver REPORTE ws6-t6).
+ */
+export function barberBlogSitemapPaths(
+  ahora: Date = new Date(),
+  todos: readonly BarberBlogResumen[] = BARBER_BLOG_RESUMENES,
+): BarberSitemapPath[] {
+  const posts = publicados(todos, ahora);
+  if (posts.length === 0) return [];
+  const categorias = Array.from(new Set(posts.map((p) => p.category))).sort();
+  return [
+    { path: BARBER_BLOG_PATH, changeFrequency: "daily", priority: 0.7 },
+    ...categorias.map((c) => ({
+      path: rutaCategoriaBlog(c),
+      changeFrequency: "weekly" as const,
+      priority: 0.5,
+    })),
+    ...posts.map((p) => ({
+      path: rutaArticuloBlog(p.slug),
+      changeFrequency: "monthly" as const,
+      priority: 0.6,
+    })),
+  ];
+}
+
+/** La landing (las comparativas se retiraron el 28-nov). */
+function barberSitemapComercial(): BarberSitemapPath[] {
   return [
     { path: BARBER_LANDING_PATH, changeFrequency: "monthly", priority: 0.9 },
   ];

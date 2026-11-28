@@ -21,6 +21,7 @@ import {
   BARBER_RUTAS_NO_INDEXADAS,
   barberComparativaLd,
   barberStaticSitemapPaths,
+  barberBlogSitemapPaths,
   barberiasIndexables,
   rutaSitemapBarberia,
   type BarberShopSeoRow,
@@ -130,9 +131,10 @@ test("las rutas estáticas incluyen la landing y NADA que sea privado", () => {
   }
 });
 
-test("las rutas estáticas del sitemap son SOLO la landing: las comparativas se retiraron (28-nov-2026)", () => {
-  const rutas = barberStaticSitemapPaths().map((r) => r.path);
-  assert.deepEqual(rutas, [BARBER_LANDING_PATH]);
+test("las rutas estáticas del sitemap son la landing y el blog publicado: las comparativas se retiraron (28-nov-2026)", () => {
+  const ahora = new Date();
+  const rutas = barberStaticSitemapPaths(ahora).map((r) => r.path);
+  assert.deepEqual(rutas, [BARBER_LANDING_PATH, ...barberBlogSitemapPaths(ahora).map((r) => r.path)]);
   assert.ok(rutas.every((r) => !r.includes("/comparar")), "nada de /barberias/comparar en el sitemap");
 });
 

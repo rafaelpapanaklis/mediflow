@@ -127,9 +127,12 @@ test("/barberias/comparar y /barberias/comparar/<cualquiera> redirigen 308 a /ba
 });
 
 test("el sitemap del vertical ya no anuncia /barberias/comparar", async () => {
-  const { barberStaticSitemapPaths } = await import("@/lib/barber/seo");
-  const rutas = barberStaticSitemapPaths().map((r) => r.path);
-  assert.deepEqual(rutas, ["/barberias"]);
+  const { barberStaticSitemapPaths, barberBlogSitemapPaths } = await import("@/lib/barber/seo");
+  // En panel/barber-push8 el sitemap trae además el blog publicado (ws6-t6, al unir).
+  const ahora = new Date();
+  const rutas = barberStaticSitemapPaths(ahora).map((r) => r.path);
+  assert.deepEqual(rutas, ["/barberias", ...barberBlogSitemapPaths(ahora).map((r) => r.path)]);
+  assert.ok(rutas.every((r) => !r.includes("/comparar")), "nada de /barberias/comparar en el sitemap");
   const seo = readFileSync(join(RAIZ, "src/lib/barber/seo.ts"), "utf8");
   assert.doesNotMatch(seo, /comparativas"/, "seo.ts ya no importa comparativas.ts");
 });
