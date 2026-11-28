@@ -88,17 +88,31 @@ export function contactoConCanal<T extends { telefono?: string | null; correo?: 
   return respaldo ?? null;
 }
 
+const comparable = (v: unknown) => String(v ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+
 /**
- * Tras timbrar, ¿los fiscales se guardan en la persona que pagó? Solo si el
- * formulario arrancó con SUS datos y lo timbrado no es el RFC del paciente (ni
- * un genérico): si la recepcionista cambió el receptor al paciente, el RFC del
- * paciente NUNCA se copia a la persona — rev1, hallazgo 3.
+ * Tras timbrar, ¿los fiscales se guardan en la persona que pagó? Solo si lo
+ * timbrado SIGUE SIENDO DE ELLA (rev1 #3 + rev2 A):
+ *  - el RFC timbrado es el que tenía guardado (y se precargó); o
+ *  - no tenía RFC guardado y la razón social timbrada es su nombre o su razón social.
+ * Nunca el RFC del paciente ni uno genérico. Si la recepcionista cambió el receptor
+ * a otra persona (el paciente sin RFC capturado, el papá…), no se guarda nada.
  */
-export function guardarFiscalesEnPersona(a: { arrancoConLaPersona: boolean; rfcTimbrado: string; rfcPaciente?: string | null }): boolean {
-  if (!a.arrancoConLaPersona) return false;
-  const rfc = normalizarRfc(a.rfcTimbrado);
+export function guardarFiscalesEnPersona(a: {
+  /** Lo timbrado. */
+  timbrado: { rfc: string; nombre?: string | null };
+  /** La persona como estaba antes de timbrar (lo que se precargó). */
+  persona: { nombre: string; fiscales?: Partial<DatosFiscales> | null };
+  rfcPaciente?: string | null;
+}): boolean {
+  const rfc = normalizarRfc(a.timbrado.rfc);
   if (!rfc || rfc === "XAXX010101000" || rfc === "XEXX010101000") return false;
-  return rfc !== normalizarRfc(a.rfcPaciente ?? "");
+  if (rfc === normalizarRfc(a.rfcPaciente ?? "")) return false;
+  const rfcGuardado = normalizarRfc(a.persona.fiscales?.rfc ?? "");
+  if (rfcGuardado) return rfc === rfcGuardado;
+  const nombre = comparable(a.timbrado.nombre);
+  if (!nombre) return false;
+  return nombre === comparable(a.persona.nombre) || (!!comparable(a.persona.fiscales?.nombre) && nombre === comparable(a.persona.fiscales?.nombre));
 }
 
 // ── Ids ────────────────────────────────────────────────────────────────────

@@ -146,13 +146,15 @@ test("rev1 #2: quien pagó sin el canal NO tapa al responsable de ortodoncia (y 
 
 test("rev1 #3: tras timbrar, el RFC del PACIENTE nunca se guarda en la persona que pagó", () => {
   const rfcPaciente = "PELU100101XY1";
-  assert.equal(guardarFiscalesEnPersona({ arrancoConLaPersona: true, rfcTimbrado: "PEMM800101AB1", rfcPaciente }), true, "lo precargado de ella");
-  assert.equal(guardarFiscalesEnPersona({ arrancoConLaPersona: true, rfcTimbrado: "PEMM800101AB2", rfcPaciente }), true, "lo cambió partiendo de ella");
-  assert.equal(guardarFiscalesEnPersona({ arrancoConLaPersona: true, rfcTimbrado: " pelu100101xy1 ", rfcPaciente }), false, "cambiaron el receptor al paciente");
-  assert.equal(guardarFiscalesEnPersona({ arrancoConLaPersona: true, rfcTimbrado: "XAXX010101000", rfcPaciente }), false, "público en general");
-  assert.equal(guardarFiscalesEnPersona({ arrancoConLaPersona: true, rfcTimbrado: "XEXX010101000", rfcPaciente }), false, "extranjero");
-  assert.equal(guardarFiscalesEnPersona({ arrancoConLaPersona: false, rfcTimbrado: "PEMM800101AB1", rfcPaciente }), false, "el formulario no arrancó con ella");
-  assert.equal(guardarFiscalesEnPersona({ arrancoConLaPersona: true, rfcTimbrado: "", rfcPaciente }), false);
+  const maria = { nombre: "María Pérez", fiscales: { rfc: "PEMM800101AB1", nombre: "MARIA PEREZ MARTINEZ", regimen: "612", cp: "06600" } };
+  const g = (rfc: string, nombre = "MARIA PEREZ MARTINEZ", persona: any = maria, rfcPac: string | null = rfcPaciente) =>
+    guardarFiscalesEnPersona({ timbrado: { rfc, nombre }, persona, rfcPaciente: rfcPac });
+  assert.equal(g("PEMM800101AB1"), true, "su RFC precargado (con régimen/CP corregidos)");
+  assert.equal(g(" pemm800101ab1 "), true, "mismo RFC con otro formato");
+  assert.equal(g(" pelu100101xy1 "), false, "cambiaron el receptor al paciente");
+  assert.equal(g("XAXX010101000", "PUBLICO EN GENERAL"), false, "público en general");
+  assert.equal(g("XEXX010101000"), false, "extranjero");
+  assert.equal(g(""), false);
 });
 
 test("rev1 #4: la frase dice «pagos … por $X» (lo cobrado, no un neto)", () => {
@@ -184,4 +186,20 @@ test("rev1 #8: sin parentesco elegido el servidor guarda «otro» (nunca «madre
   assert.ok(v.ok && v.datos.parentesco === "otro");
   const w = validarPersonaQuePaga({ nombre: "Acme SA" });
   assert.ok(w.ok && w.datos.parentesco === "otro");
+});
+
+test("rev2 A: solo se guarda en la persona si lo timbrado SIGUE SIENDO DE ELLA", () => {
+  const maria = { nombre: "María Pérez", fiscales: { rfc: "PEMM800101AB1", nombre: "MARIA PEREZ MARTINEZ", regimen: "612", cp: "06600" } };
+  const sinRfc = { nombre: "María Pérez", fiscales: { rfc: "", nombre: "", regimen: "", cp: "" } };
+  const conRazon = { nombre: "María Pérez", fiscales: { rfc: "", nombre: "MARIA PEREZ MARTINEZ", regimen: "", cp: "" } };
+  const g = (timbrado: { rfc: string; nombre: string }, persona: any, rfcPaciente: string | null = null) => guardarFiscalesEnPersona({ timbrado, persona, rfcPaciente });
+  // El caso de t11: paciente SIN RFC capturado; precargado a la mamá; teclearon RFC y nombre del hijo.
+  assert.equal(g({ rfc: "PELU100101XY1", nombre: "LUIS PEREZ" }, maria, null), false, "con RFC guardado, otro RFC no es de ella");
+  assert.equal(g({ rfc: "PELU100101XY1", nombre: "LUIS PEREZ" }, sinRfc, null), false, "sin RFC guardado, otro nombre no es de ella");
+  assert.equal(g({ rfc: "PEJU700101AB1", nombre: "JUAN PEREZ" }, sinRfc, ""), false, "un tercero (el papá) tampoco");
+  // Lo de ella:
+  assert.equal(g({ rfc: "PEMM800101AB1", nombre: "otro nombre" }, maria), true, "su RFC: aunque corrijan la razón social");
+  assert.equal(g({ rfc: "PEMM800101AB1", nombre: "  maría   pérez " }, sinRfc), true, "sin RFC guardado: su nombre (espacios y mayúsculas no cuentan)");
+  assert.equal(g({ rfc: "PEMM800101AB1", nombre: "Maria Perez Martinez" }, conRazon), true, "o su razón social guardada");
+  assert.equal(g({ rfc: "PEMM800101AB1", nombre: "" }, sinRfc), false, "sin nombre no hay cómo saber");
 });

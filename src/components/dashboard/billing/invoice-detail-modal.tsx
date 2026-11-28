@@ -709,8 +709,13 @@ export function InvoiceDetailModal({ open, invoice: invoiceProp, patientName, on
         // nada
       } else if (fiscalOrigen === "pagador") {
         // ws1-t10: lo pagó otra persona; sus fiscales son SUYOS (el paciente no se toca).
-        // rev1 (hallazgo 3): si se timbró con el RFC del PACIENTE, no se copia a la persona.
-        if (fiscalPagadorId && guardarFiscalesEnPersona({ arrancoConLaPersona: true, rfcTimbrado: rfc, rfcPaciente: invoice.patient?.rfcPaciente })) {
+        // rev1 #3 + rev2 A: solo si lo timbrado sigue siendo DE ELLA (su RFC precargado, o sin
+        // RFC guardado, su nombre); nunca el del paciente ni el de un tercero tecleado encima.
+        if (fiscalPagadorId && pagadorUnico && guardarFiscalesEnPersona({
+          timbrado: { rfc, nombre },
+          persona: { nombre: pagadorUnico.nombreCompleto, fiscales: pagadorUnico.fiscales },
+          rfcPaciente: invoice.patient?.rfcPaciente,
+        })) {
           fetch(`/api/invoices/${invoice.id}/pagadores`, {
             method:  "PUT",
             headers: { "Content-Type": "application/json" },
@@ -1273,8 +1278,9 @@ export function InvoiceDetailModal({ open, invoice: invoiceProp, patientName, on
                               pagadores.porPago[p.id] ? responsableDesdePagador(pagadores.porPago[p.id], pagadores.personas) : responsableDePago,
                             ).datos}
                             alTimbrarConReceptor={pagadores.porPago[p.id]?.guardianId ? (r) => {
-                              // rev1 (hallazgo 3): el RFC del paciente nunca se copia a la persona.
-                              if (!guardarFiscalesEnPersona({ arrancoConLaPersona: true, rfcTimbrado: r.rfc, rfcPaciente: invoice.patient?.rfcPaciente })) return;
+                              // rev1 #3 + rev2 A: solo si lo timbrado sigue siendo de quien pagó.
+                              const deElla = responsableDesdePagador(pagadores.porPago[p.id]!, pagadores.personas);
+                              if (!guardarFiscalesEnPersona({ timbrado: { rfc: r.rfc, nombre: r.nombre }, persona: { nombre: deElla.nombreCompleto, fiscales: deElla.fiscales }, rfcPaciente: invoice.patient?.rfcPaciente })) return;
                               fetch(`/api/invoices/${invoice.id}/pagadores`, {
                                 method: "PUT",
                                 headers: { "Content-Type": "application/json" },

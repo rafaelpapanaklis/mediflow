@@ -19,7 +19,7 @@ import { prisma } from "@/lib/prisma";
 import { isUsableWhereId } from "@/lib/validations";
 import { esIdDePersona, guardarFiscalesEnPersona, pagadorDeLaFactura } from "@/lib/invoices/pagadores";
 import {
-  estadoPagadores, guardarFiscalesDePersona, pagadoresDePagosObjeto, personasQuePaganDelPaciente, receptorTimbradoDeFactura,
+  estadoPagadores, guardarFiscalesDePersona, pagadoresDePagosObjeto, personaDelPaciente, personasQuePaganDelPaciente, receptorTimbradoDeFactura,
 } from "@/lib/invoices/pagadores-db";
 
 export const dynamic = "force-dynamic";
@@ -73,10 +73,13 @@ export async function PUT(req: NextRequest, props: { params: Promise<{ id: strin
   const body = await req.json().catch(() => ({}));
   if (!esIdDePersona(body?.guardianId)) return NextResponse.json({ error: "Persona inválida" }, { status: 400 });
   if (!c.inv.patientId) return NextResponse.json({ error: "La factura no tiene paciente" }, { status: 400 });
-  // rev1 (hallazgo 3): el RFC del PACIENTE (o uno genérico) nunca se guarda en la persona que pagó.
+  // rev1 #3 + rev2 A: solo se guarda si lo timbrado sigue siendo DE ESA PERSONA (su RFC guardado o,
+  // sin él, su nombre/razón social); nunca el RFC del paciente, uno genérico ni el de un tercero.
+  const persona = await personaDelPaciente(c.clinicId, c.inv.patientId, body.guardianId);
+  if (!persona) return NextResponse.json({ error: "Esa persona no es de este paciente" }, { status: 404 });
   const pac = await prisma.patient.findFirst({ where: { id: c.inv.patientId, clinicId: c.clinicId }, select: { rfcPaciente: true } });
-  if (!guardarFiscalesEnPersona({ arrancoConLaPersona: true, rfcTimbrado: String(body?.rfc ?? ""), rfcPaciente: pac?.rfcPaciente })) {
-    return NextResponse.json({ error: "Ese RFC es el del paciente (o uno genérico): no se guarda en la persona que pagó.", code: "RFC_DEL_PACIENTE" }, { status: 409 });
+  if (!guardarFiscalesEnPersona({ timbrado: { rfc: String(body?.rfc ?? ""), nombre: String(body?.nombre ?? "") }, persona, rfcPaciente: pac?.rfcPaciente })) {
+    return NextResponse.json({ error: "Lo timbrado no es de esta persona (es del paciente, de otra persona o un RFC genérico): no se guarda en ella.", code: "RECEPTOR_NO_ES_DE_LA_PERSONA" }, { status: 409 });
   }
   const r = await guardarFiscalesDePersona({
     clinicId: c.clinicId, patientId: c.inv.patientId, guardianId: body.guardianId,

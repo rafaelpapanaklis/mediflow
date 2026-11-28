@@ -12079,7 +12079,8 @@
     "par_otro": "Other (partner, company…)",
     "eligeOpcion": "Choose…",
     "eligeParentesco": "Choose the relationship (or «Other»).",
-    "tutorSoloLectura": "This is the patient’s main guardian: their phone and email decide who gets the reminders and are changed in their record. Here you can fix their name and tax data.",
+    "tutorSoloLectura": "This contact receives the balance reminders; their phone and email are not changed here.",
+    "tutorSoloLecturaOrto": "This contact receives the balance reminders; their phone and email are changed in the orthodontic case.",
     "tutorPrincipal": "Main guardian"
   }
 }

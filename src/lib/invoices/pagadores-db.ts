@@ -80,13 +80,19 @@ export interface PersonaQuePaga {
    * rev1 (hallazgo MAYOR 1): tutor principal o responsable legal. De él dependen los
    * destinatarios del aviso de saldo, la factura por correo y el cobro automático
    * (`contactosDeResponsablesDeFacturas`), así que desde Facturación NO se da de baja ni se
-   * le cambia teléfono/correo (se hace en su ficha). Nombre, parentesco y fiscales, sí.
+   * le cambia teléfono/correo. Nombre, parentesco y fiscales, sí.
    */
   tutorPrincipal: boolean;
 }
 
-/** El aviso cuando se intenta tocar lo que no se toca desde aquí. */
-export const TEXTO_TUTOR_PRINCIPAL = "Es el tutor principal (o responsable legal) del paciente: su teléfono y correo deciden a quién llegan los avisos. Cámbialo en su ficha, no desde Facturación.";
+/**
+ * El aviso cuando se intenta tocar lo que no se toca desde aquí (rev2 B: no promete una
+ * pantalla que no existe; dónde se edita al tutor sin caso de ortodoncia lo decide Rafael).
+ */
+export const TEXTO_TUTOR_PRINCIPAL = "A este contacto le llegan los avisos de saldo; su teléfono y correo no se cambian aquí.";
+/** El responsable de un caso de ortodoncia sí tiene dónde: el caso. */
+export const TEXTO_RESPONSABLE_ORTODONCIA = "A este contacto le llegan los avisos de saldo; su teléfono y correo se cambian en el caso de ortodoncia.";
+export const textoTutorPrincipal = (p: { responsableOrtodoncia: boolean }) => (p.responsableOrtodoncia ? TEXTO_RESPONSABLE_ORTODONCIA : TEXTO_TUTOR_PRINCIPAL);
 
 const soloDigitos = (v: string | null | undefined) => String(v ?? "").replace(/[^\d+]/g, "");
 const correoIgual = (a: string | null | undefined, b: string | null | undefined) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
@@ -228,7 +234,7 @@ export async function editarPersonaQuePaga(a: {
   // rev1 (MAYOR 1): al tutor principal no se le cambian teléfono ni correo desde aquí.
   const enviado = a.contactoEnviado !== false;
   const cambiaContacto = enviado && (soloDigitos(antes.telefono) !== a.datos.telefono || !correoIgual(antes.correo, a.datos.correo));
-  if (antes.tutorPrincipal && cambiaContacto) return { ok: false, error: TEXTO_TUTOR_PRINCIPAL, status: 409 };
+  if (antes.tutorPrincipal && cambiaContacto) return { ok: false, error: textoTutorPrincipal(antes), status: 409 };
   await prisma.$transaction(async (tx) => {
     await tx.guardian.updateMany({
       where: { id: a.guardianId, clinicId: a.clinicId, deletedAt: null },
@@ -253,7 +259,7 @@ export async function bajaPersonaQuePaga(a: { clinicId: string; patientId: strin
   if (!(await estadoPagadores()).activo) return SIN_SQL;
   const persona = await personaDelPaciente(a.clinicId, a.patientId, a.guardianId);
   if (!persona) return { ok: false, error: "Esta persona no está en la lista de este paciente", status: 404 };
-  if (persona.tutorPrincipal) return { ok: false, error: TEXTO_TUTOR_PRINCIPAL, status: 409 };
+  if (persona.tutorPrincipal) return { ok: false, error: textoTutorPrincipal(persona), status: 409 };
   if (!persona.delPaciente) {
     return { ok: false, error: "Esta persona se registró en otro paciente (un hermano): quítala desde ahí o desde el caso de ortodoncia.", status: 409 };
   }

@@ -303,11 +303,11 @@ if (CON_SQL) {
     const pre = receptorInicial({ rfc: "PELU100101XY1", nombre: "LUIS PEREZ", regimen: "605", cp: "01000" }, responsableDesdePagador(f.body.deLaFactura.pagador, f.body.personas));
     assert.deepEqual(pre.datos, { rfc: "PEMM800101AB1", nombre: "MARIA PEREZ MARTINEZ", regimen: "612", cp: "06600" });
     // Tras timbrar: el formulario manda los fiscales a la persona (PUT), no al paciente.
-    const put = await R.facturaPut(pedir(`/api/invoices/${solo}/pagadores`, "PUT", { guardianId: mama, rfc: "PEMM800101AB2", nombre: "MARIA PEREZ M", regimen: "612", cp: "06601" }), params({ id: solo }));
+    const put = await R.facturaPut(pedir(`/api/invoices/${solo}/pagadores`, "PUT", { guardianId: mama, rfc: "PEMM800101AB1", nombre: "MARIA PEREZ M", regimen: "612", cp: "06601" }), params({ id: solo }));
     assert.equal(put.status, 200);
     const pac = await prisma.patient.findUnique({ where: { id: A.patient }, select: { rfcPaciente: true, razonSocialPac: true, regimenFiscalPac: true, cpPaciente: true } });
     assert.deepEqual(pac, { rfcPaciente: "PELU100101XY1", razonSocialPac: "LUIS PEREZ", regimenFiscalPac: "605", cpPaciente: "01000" });
-    assert.equal((await db.fiscalesDePersona(A.clinic, mama)).rfc, "PEMM800101AB2");
+    assert.deepEqual(await db.fiscalesDePersona(A.clinic, mama), { rfc: "PEMM800101AB1", nombre: "MARIA PEREZ M", regimen: "612", cp: "06601" }, "corrigió su razón social y CP");
     // Recepción no puede guardar fiscales (como timbrar).
     sesion = sesionDe(A, "RECEPTIONIST");
     assert.equal((await R.facturaPut(pedir(`/api/invoices/${solo}/pagadores`, "PUT", { guardianId: mama, rfc: "X" }), params({ id: solo }))).status, 403);
@@ -346,7 +346,8 @@ if (CON_SQL) {
     // Baja: 409.
     const baja = await json(await R.personaDelete(pedir(`/api/payments/pagadores/${ana.id}?patientId=${A.patient}`, "DELETE"), params({ guardianId: ana.id })));
     assert.equal(baja.status, 409);
-    assert.match(baja.body.error, /tutor principal/);
+    // rev2 B: el texto no promete una ficha que no existe.
+    assert.equal(baja.body.error, "A este contacto le llegan los avisos de saldo; su teléfono y correo no se cambian aquí.");
     // Cambiar el teléfono (o el correo): 409 y no se toca nada.
     const tel = await R.personaPatch(pedir(`/api/payments/pagadores/${ana.id}`, "PATCH", { patientId: A.patient, nombre: "Ana Ruiz", parentesco: "tutor_legal", telefono: "5599999999", correo: "ana@x.mx" }), params({ guardianId: ana.id }));
     assert.equal(tel.status, 409);
@@ -391,10 +392,31 @@ if (CON_SQL) {
     const antes = await db.fiscalesDePersona(A.clinic, mama);
     const r = await json(await R.facturaPut(pedir(`/api/invoices/${factura1}/pagadores`, "PUT", { guardianId: mama, rfc: "pelu100101xy1", nombre: "LUIS PEREZ", regimen: "605", cp: "01000" }), params({ id: factura1 })));
     assert.equal(r.status, 409);
-    assert.equal(r.body.code, "RFC_DEL_PACIENTE");
+    assert.equal(r.body.code, "RECEPTOR_NO_ES_DE_LA_PERSONA");
     assert.deepEqual(await db.fiscalesDePersona(A.clinic, mama), antes);
     const generico = await R.facturaPut(pedir(`/api/invoices/${factura1}/pagadores`, "PUT", { guardianId: mama, rfc: "XAXX010101000", nombre: "PUBLICO EN GENERAL", regimen: "616", cp: "01000" }), params({ id: factura1 }));
     assert.equal(generico.status, 409);
+  });
+
+  test("rev2 A: el PUT guarda solo si lo timbrado sigue siendo de la persona; B: el responsable de ortodoncia se cambia en el caso", { skip: SALTAR }, async () => {
+    sesion = sesionDe(A);
+    // Juan (sin RFC guardado): un tercero tecleado encima → 409 y nada cambia.
+    const antes = await db.fiscalesDePersona(A.clinic, papa);
+    const tercero = await json(await R.facturaPut(pedir(`/api/invoices/${factura1}/pagadores`, "PUT", { guardianId: papa, rfc: "GOMR700101AB1", nombre: "ROSA GOMEZ", regimen: "605", cp: "01000" }), params({ id: factura1 })));
+    assert.equal(tercero.status, 409);
+    assert.equal(tercero.body.code, "RECEPTOR_NO_ES_DE_LA_PERSONA");
+    assert.deepEqual(await db.fiscalesDePersona(A.clinic, papa), antes);
+    // Con SU nombre (sin RFC guardado): sí.
+    const suyo = await R.facturaPut(pedir(`/api/invoices/${factura1}/pagadores`, "PUT", { guardianId: papa, rfc: "PELJ800101AB1", nombre: "juan pérez l.", regimen: "605", cp: "01000" }), params({ id: factura1 }));
+    assert.equal(suyo.status, 200);
+    assert.equal((await db.fiscalesDePersona(A.clinic, papa)).rfc, "PELJ800101AB1");
+    // Desde ahora su RFC es ése: otro RFC con su mismo nombre ya no entra.
+    const otroRfc = await R.facturaPut(pedir(`/api/invoices/${factura1}/pagadores`, "PUT", { guardianId: papa, rfc: "PELJ800101AB9", nombre: "JUAN PEREZ L.", regimen: "605", cp: "01000" }), params({ id: factura1 }));
+    assert.equal(otroRfc.status, 409);
+    // B: al responsable de ortodoncia (Rosa) el 409 le dice dónde sí se cambia.
+    const rosa = await json(await R.personaPatch(pedir(`/api/payments/pagadores/${respOrto}`, "PATCH", { patientId: A.patient, nombre: "Rosa Gómez", parentesco: "abuela", telefono: "5500000000", correo: "" }), params({ guardianId: respOrto })));
+    assert.equal(rosa.status, 409);
+    assert.equal(rosa.body.error, "A este contacto le llegan los avisos de saldo; su teléfono y correo se cambian en el caso de ortodoncia.");
   });
 
   test("rev1 #4: un reembolso NO se resta de la frase, que dice «pagos» (lo cobrado)", { skip: SALTAR }, async () => {

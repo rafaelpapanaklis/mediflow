@@ -131,7 +131,7 @@ export function FormularioPersonaQuePaga({ abierto, patientId, persona, alCerrar
       const cuerpo = {
         patientId,
         nombre: c.nombre, parentesco: c.parentesco, relacion: c.parentesco === "otro" ? c.relacion : "",
-        // rev1 (MAYOR 1): del tutor principal no se mandan teléfono ni correo (se cambian en su ficha).
+        // rev1 (MAYOR 1): del tutor principal no se mandan teléfono ni correo (no se cambian aquí).
         ...(soloLecturaContacto ? {} : { telefono: c.telefono, correo: c.correo }),
         rfc: c.conFactura ? c.rfc : "", razonSocial: c.conFactura ? c.razonSocial : "", regimen: c.conFactura ? c.regimen : "", cp: c.conFactura ? c.cp : "",
       };
@@ -197,7 +197,7 @@ export function FormularioPersonaQuePaga({ abierto, patientId, persona, alCerrar
             </div>
           </div>
           {soloLecturaContacto && (
-            <p className="text-[11px] m-0" style={{ color: "var(--text-3)" }} data-tutor-solo-lectura>{t("pagaOtraPersona.tutorSoloLectura")}</p>
+            <p className="text-[11px] m-0" style={{ color: "var(--text-3)" }} data-tutor-solo-lectura>{t(persona?.responsableOrtodoncia ? "pagaOtraPersona.tutorSoloLecturaOrto" : "pagaOtraPersona.tutorSoloLectura")}</p>
           )}
           <label className="flex items-center gap-2 text-sm text-foreground cursor-pointer select-none">
             <input type="checkbox" checked={c.conFactura} onChange={(e) => setC((x) => ({ ...x, conFactura: e.target.checked }))} />
