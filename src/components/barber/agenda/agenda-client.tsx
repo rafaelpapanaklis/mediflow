@@ -34,6 +34,7 @@ import {
   type BarberTimeOffDTO,
 } from "@/lib/barber/types";
 import type { AjusteBarbero } from "@/lib/barber/precio-barbero-core";
+import type { CitaVenta } from "@/lib/barber/cita-total";
 import {
   addDaysISO,
   formatMXN,
