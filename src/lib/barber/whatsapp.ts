@@ -1332,7 +1332,7 @@ function planDelivery(
       },
     };
   }
-  if (kind === "starsCard" && stars) {
+  if (kind === "starsCard" && stars?.cardPath) {
     // Las estrellas se RECUENTAN al mandar (como la cita del recordatorio):
     // el mensaje dice lo que la tarjeta dice AHORA. El dominio sale del
     // enlace que se escribió al encolar (la petición de Caja lo conocía);
@@ -1520,7 +1520,7 @@ async function processOutboxRow(
           }
         : null;
     const stale =
-      kind === "starsCard" && !stars
+      kind === "starsCard" && !stars?.cardPath
         ? "la tarjeta de estrellas de ese ticket ya no aplica"
         : kind === "waitlistOffer" && !waitlist
         ? "el aviso de lista de espera ya no aplica (reservó, la quitaron o el hueco pasó)"
@@ -3369,7 +3369,7 @@ async function understandBarberVoice(
   // Motivos por los que el bot no atendería NI un mensaje escrito.
   const botOff = ["disabled", "planLocked", "subscriptionInactive", "storageMissing", "offHours", "notConnected", "error"];
   // Motivos por los que sí atendería, pero no hay con qué pagar la IA.
-  const noBudget = ["aiCapReached", "sinSaldo", "aiUnavailable", "quotaExhausted"];
+  const noBudget = ["aiCapReached", "phoneCapReached", "sinSaldo", "aiUnavailable", "quotaExhausted"];
 
   const deps: DepsNotaDeVoz = {
     botEncendido: async () => !botOff.includes(gate.reason ?? ""),
@@ -3467,7 +3467,10 @@ async function answerUntranscribedVoice(
 ): Promise<void> {
   try {
     const { barberBotVoiceFallback } = await import("@/lib/barber/bot");
-    const skipped = gateReason === "sinSaldo" || gateReason === "aiCapReached" ? gateReason : "aiUnavailable";
+    const skipped =
+      gateReason === "sinSaldo" || gateReason === "aiCapReached" || gateReason === "phoneCapReached"
+        ? gateReason
+        : "aiUnavailable";
     const turn = await barberBotVoiceFallback(shop.id, phone, skipped);
     if (!turn?.reply) return;
     await replyInline(shop, creds, phone, turn.reply, { options: turn.options });

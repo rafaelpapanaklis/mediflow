@@ -12,6 +12,8 @@ import bcrypt from "bcryptjs";
 import { borrarTodo, crearCita, crearTienda, prisma, skip, telefono, BASE_LOCAL } from "./_wa-arnes";
 import { requestPortalReschedule, verifyPortalCode } from "../client-portal";
 import { PORTAL_CODE_MAX_ATTEMPTS, PORTAL_RESCHEDULE_NOTES_MAX } from "../portal-core";
+// Sin llave el portal y la tarjeta quedan CERRADOS (revisión 28-nov, m2): la prueba trae la suya.
+process.env.BARBER_PORTAL_SECRET ??= "llave-de-prueba-del-portal-barber";
 
 after(async () => {
   if (BASE_LOCAL) await borrarTodo();

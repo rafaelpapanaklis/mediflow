@@ -52,6 +52,8 @@ import {
   type StarBonus,
 } from "../stars-core";
 import { BASE_LOCAL as HAS_DB, skip } from "./_base-local";
+// Sin llave el portal y la tarjeta quedan CERRADOS (revisión 28-nov, m2): la prueba trae la suya.
+process.env.BARBER_PORTAL_SECRET ??= "llave-de-prueba-del-portal-barber";
 
 // ═══════════════════════════════════════════════════════════════════════
 // 0. Puro

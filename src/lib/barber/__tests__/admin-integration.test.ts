@@ -36,6 +36,7 @@ import {
 import { Prisma } from "@prisma/client";
 import { resumirIngresosBarber } from "@/lib/barber/admin-ingresos";
 import { cargarCobrosAdmin } from "@/lib/barber/cobros";
+import { partirSql } from "./_sql-eliminar-barbero";
 
 const HAS_DB = Boolean(process.env.DATABASE_URL);
 const skip = HAS_DB ? false : "DATABASE_URL no definido: se salta la integración";
@@ -149,14 +150,8 @@ before(async () => {
  * statements en una llamada), igual que lo haría el editor de SQL de Supabase.
  */
 async function aplicarSqlAdmin(): Promise<void> {
-  const ddl = readFileSync("sql/barber_admin.sql", "utf8")
-    .split(/\r?\n/)
-    .filter((l) => !l.trim().startsWith("--"))
-    .join("\n")
-    .split(";")
-    .map((s) => s.trim())
-    .filter(Boolean);
-  for (const statement of ddl) await db.$executeRawUnsafe(statement);
+  // Respeta los bloques $tag$ … $tag$: el candado de RLS del final es un DO (revisión 28-nov, M1).
+  for (const statement of partirSql(readFileSync("sql/barber_admin.sql", "utf8"))) await db.$executeRawUnsafe(statement);
 }
 
 after(async () => {

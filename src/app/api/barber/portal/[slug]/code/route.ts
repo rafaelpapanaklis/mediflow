@@ -4,7 +4,9 @@ import { portalLoginPhone } from "@/lib/barber/telefono-wa";
 import { checkBarberCaptcha } from "@/lib/barber/captcha";
 import { BARBER_CAPTCHA_ACTIONS } from "@/lib/barber/captcha-core";
 import {
+  PORTAL_CLOSED_MESSAGE,
   PORTAL_CODE_SENT_MESSAGE,
+  portalAbierto,
   requestPortalCode,
   resolvePortalShop,
 } from "@/lib/barber/client-portal";
@@ -31,6 +33,12 @@ export async function POST(req: NextRequest, props: { params: Promise<{ slug: st
   try {
     const limited = await persistentRateLimit(req, { ...RL, scope: "barber-portal-code" });
     if (limited) return limited;
+    // Sin llave para firmar la sesión (revisión 28-nov, m2), un código no
+    // serviría de nada: no se genera ni se cobra el WhatsApp. Igual para todos.
+    if (!portalAbierto()) {
+      console.error("[barber/portal/code] portal cerrado: falta BARBER_PORTAL_SECRET (o COOKIE_SECRET)");
+      return NextResponse.json({ error: PORTAL_CLOSED_MESSAGE, code: "PORTAL_CLOSED" }, { status: 503 });
+    }
 
     const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
     const phone = portalLoginPhone(body?.phoneCountry, body?.phone);

@@ -92,16 +92,91 @@ export function pickPortalShop(row: Record<string, unknown>): PortalShopDTO {
  * puede fabricar una válida, y el contenido es solo un par de ids — nada
  * secreto viaja al navegador.
  */
-export function portalSecret(): string {
-  return (
-    process.env.COOKIE_SECRET ||
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    "dalecontrol-barber-portal-dev-only"
-  );
+//
+// LA LLAVE (revisión de seguridad 28-nov-2026, m2). Antes caía a
+// SUPABASE_SERVICE_ROLE_KEY y, sin ella, a una llave FIJA escrita aquí: en un
+// despliegue sin secretos cualquiera fabricaba la cookie de cualquier cliente.
+// Ahora SIN llave no se firma nada y el portal (y el enlace de «Mi tarjeta»,
+// que usa la misma) queda CERRADO. (recuperacion-cookie.ts todavía cae a la
+// service-role: está fuera de esta rama, va en las notas del reporte.)
+//   · BARBER_PORTAL_SECRET — la propia del portal;
+//   · COOKIE_SECRET        — respaldo, la de las cookies firmadas de la casa;
+//   · nunca la service-role, nunca una fija.
+// BARBER_PORTAL_SECRET_ANTERIOR (opcional) solo VERIFICA: sirve para cambiar
+// de llave sin tirar las cookies y los enlaces de tarjeta ya emitidos.
+
+/** Mismo piso que env.ts le pone a COOKIE_SECRET: una llave más corta no cuenta. */
+export const PORTAL_SECRET_MIN_LENGTH = 16;
+
+type PortalEnv = Record<string, string | undefined>;
+
+function llaveUtil(v: string | undefined): string | null {
+  const s = (v ?? "").trim();
+  return s.length >= PORTAL_SECRET_MIN_LENGTH ? s : null;
+}
+
+/** La llave que FIRMA, o null = portal cerrado. */
+export function portalSecret(env: PortalEnv = process.env): string | null {
+  return llaveUtil(env.BARBER_PORTAL_SECRET) ?? llaveUtil(env.COOKIE_SECRET);
+}
+
+/**
+ * El valor TAL CUAL de la variable, si es útil y difiere del recortado.
+ * Lo emitido hasta el 28-nov se firmó con el valor crudo (sin `trim`): si en
+ * Vercel quedó con un salto de línea o un espacio al final (`echo … | vercel
+ * env add`), solo el crudo lo verifica (revisión r1 de seguridad, m2).
+ */
+function crudoUtil(v: string | undefined): string | null {
+  return llaveUtil(v) !== null && v !== llaveUtil(v) ? (v as string) : null;
+}
+
+/**
+ * Las llaves que VERIFICAN. Vacía = cerrado. En orden: la actual (recortada,
+ * la única que firma) y, para lo ya emitido, `COOKIE_SECRET` tal cual si es
+ * ella la que firma, y la anterior recortada y tal cual. Sin repetidas.
+ */
+export function portalVerifySecrets(env: PortalEnv = process.env): string[] {
+  const actual = portalSecret(env);
+  if (!actual) return [];
+  const desdeCookie = llaveUtil(env.BARBER_PORTAL_SECRET) === null;
+  const todas = [
+    actual,
+    desdeCookie ? crudoUtil(env.COOKIE_SECRET) : null,
+    llaveUtil(env.BARBER_PORTAL_SECRET_ANTERIOR),
+    crudoUtil(env.BARBER_PORTAL_SECRET_ANTERIOR),
+  ];
+  return [...new Set(todas.filter((k): k is string => k !== null))];
+}
+
+/** ¿Hay con qué firmar? Sin llave, el portal no manda códigos ni abre sesiones. */
+export function portalAbierto(env: PortalEnv = process.env): boolean {
+  return portalSecret(env) !== null;
+}
+
+/** Lo que oye el cliente si el portal está cerrado por falta de llave. */
+export const PORTAL_CLOSED_MESSAGE =
+  "«Mi cuenta» no está disponible por ahora. Escríbele a la barbería para cualquier cambio en tu cita.";
+
+export class BarberPortalCerradoError extends Error {
+  constructor() {
+    super("Portal de barber cerrado: falta BARBER_PORTAL_SECRET (o COOKIE_SECRET)");
+    this.name = "BarberPortalCerradoError";
+  }
+}
+
+/** La llave que firma, o lanza: nadie firma con algo inventado. */
+export function portalSecretOrThrow(env: PortalEnv = process.env): string {
+  const s = portalSecret(env);
+  if (!s) throw new BarberPortalCerradoError();
+  return s;
+}
+
+function signWith(key: string, payload: string): string {
+  return createHmac("sha256", key).update(payload).digest("hex");
 }
 
 function sign(payload: string): string {
-  return createHmac("sha256", portalSecret()).update(payload).digest("hex");
+  return signWith(portalSecretOrThrow(), payload);
 }
 
 export interface PortalSession {
@@ -131,15 +206,21 @@ export function readPortalSession(raw: string | undefined | null): PortalSession
   if (idx < 1) return null;
   const payload = raw.slice(0, idx);
   const mac = raw.slice(idx + 1);
-  const expected = sign(payload);
+  // Sin llave no hay sesión que valga (portal cerrado). Con la anterior
+  // puesta, una cookie firmada con ella sigue sirviendo hasta que caduque.
+  const llaves = portalVerifySecrets();
+  if (llaves.length === 0) return null;
+  let cuadra = false;
   try {
     const a = Buffer.from(mac);
-    const b = Buffer.from(expected);
-    if (a.length !== b.length) return null;
-    if (!timingSafeEqual(a, b)) return null;
+    for (const llave of llaves) {
+      const b = Buffer.from(signWith(llave, payload));
+      if (a.length === b.length && timingSafeEqual(a, b)) cuadra = true;
+    }
   } catch {
     return null;
   }
+  if (!cuadra) return null;
   const [version, clientId, barbershopId, expMs] = payload.split(".");
   if (version !== "v1" || !clientId || !barbershopId) return null;
   const expiresAt = new Date(Number(expMs));

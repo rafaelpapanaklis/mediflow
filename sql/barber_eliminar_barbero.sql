@@ -212,6 +212,44 @@ END $$;
 CREATE INDEX IF NOT EXISTS "barber_cash_movements_deleted_idx"
     ON "barber_cash_movements" ("deletedBarberId", "periodKey") WHERE "deletedBarberId" IS NOT NULL;
 
+-- ═══════════════════════════════════════════════════════════════════════
+-- CANDADO DE LA API PÚBLICA (revisión de seguridad 28-nov-2026, M1)
+-- ═══════════════════════════════════════════════════════════════════════
+-- Va con el resto de este archivo, dentro de su lock_timeout: al pegarlo, la tabla nueva nace
+-- ya cerrada.
+-- Sin estas líneas la tabla nacía sin RLS y con permiso TOTAL para anon y
+-- authenticated: con la llave pública de Supabase (va en el navegador)
+-- cualquiera la leía, la reescribía o la vaciaba por PostgREST.
+--
+-- La app no se entera: entra como postgres (rolbypassrls) por Prisma, igual
+-- que en las otras tablas del vertical. RLS encendido y SIN políticas =
+-- cerrada para anon/authenticated.
+--
+-- Idempotente: ENABLE dos veces no hace nada y el REVOKE se puede repetir.
+-- El REVOKE va por rol y solo si el rol existe: en un Postgres local (las
+-- pruebas) no hay roles de Supabase y el archivo corre igual.
+ALTER TABLE public.barber_deleted_barbers ENABLE ROW LEVEL SECURITY;
+
+DO $barberelimrls$
+DECLARE
+  r text;
+BEGIN
+  FOREACH r IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
+      EXECUTE format('REVOKE ALL ON TABLE public.barber_deleted_barbers FROM %I', r);
+    END IF;
+  END LOOP;
+END
+$barberelimrls$;
+
+-- Comprobación (debe salir 0 filas):
+-- SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+--  WHERE n.nspname = 'public' AND c.relkind = 'r'
+--    AND c.relname IN ('barber_deleted_barbers')
+--    AND (NOT c.relrowsecurity
+--         OR has_table_privilege('anon', c.oid, 'SELECT')
+--         OR has_table_privilege('authenticated', c.oid, 'SELECT'));
+
 RESET lock_timeout;
 
 -- ── 5. Verificación: todo debe decir «ok» ──────────────────────────────

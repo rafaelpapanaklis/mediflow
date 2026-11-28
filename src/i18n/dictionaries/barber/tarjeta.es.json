@@ -31,7 +31,8 @@
     "phone": "Escribe tu teléfono completo (10 dígitos en México).",
     "generic": "No pudimos atender tu solicitud. Intenta de nuevo.",
     "network": "No hay conexión. Revisa tu internet e intenta de nuevo.",
-    "tooMany": "Demasiados intentos. Espera unos minutos y vuelve a intentar."
+    "tooMany": "Demasiados intentos. Espera unos minutos y vuelve a intentar.",
+    "closed": "«Mi tarjeta» no está disponible por ahora. Pregunta por tus estrellas en la barbería."
   },
   "install": {
     "title": "Guárdala en tu inicio",

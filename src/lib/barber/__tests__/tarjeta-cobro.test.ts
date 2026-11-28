@@ -30,6 +30,8 @@ import {
   starsCardParams,
   starsCardTotal,
 } from "@/lib/barber/tarjeta-cobro-core";
+// Sin llave el portal y la tarjeta quedan CERRADOS (revisión 28-nov, m2): la prueba trae la suya.
+process.env.BARBER_PORTAL_SECRET ??= "llave-de-prueba-del-portal-barber";
 
 const RAIZ = join(__dirname, "..", "..", "..", "..");
 

@@ -33,6 +33,8 @@ import { barberWaTemplate } from "../whatsapp-core";
 import { POST as bookingPOST } from "@/app/api/barber/public/booking/[slug]/route";
 import { POST as walkinPOST } from "@/app/api/barber/walkins/public/route";
 import { POST as portalCodePOST } from "@/app/api/barber/portal/[slug]/code/route";
+// Sin llave el portal y la tarjeta quedan CERRADOS (revisión 28-nov, m2): la prueba trae la suya.
+process.env.BARBER_PORTAL_SECRET ??= "llave-de-prueba-del-portal-barber";
 
 const SITE = "NEXT_PUBLIC_TURNSTILE_SITE_KEY";
 const SECRET = "TURNSTILE_SECRET_KEY";

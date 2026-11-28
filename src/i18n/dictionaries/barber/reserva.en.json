@@ -118,7 +118,8 @@
       "entrando": "Entering…",
       "reenviar": "Send another code",
       "cambiarNumero": "Use a different number",
-      "invalido": "That code isn't valid or it expired. Ask for a new one."
+      "invalido": "That code isn't valid or it expired. Ask for a new one.",
+      "cerrado": "«My account» isn't available right now. Message the barbershop for any change to your appointment."
     },
     "nav": {
       "citas": "My appointments",

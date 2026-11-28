@@ -6,6 +6,7 @@ import { resolvePortalShop } from "@/lib/barber/client-portal";
 import { panelPhone } from "@/lib/barber/telefono-panel";
 import { buscarTarjeta, depsDeTarjeta } from "@/lib/barber/tarjeta-web";
 import { TARJETA_IP_LIMIT } from "@/lib/barber/tarjeta-web-core";
+import { BarberPortalCerradoError, portalAbierto } from "@/lib/barber/portal-core";
 
 /**
  * POST /api/barber/public/tarjeta/[slug] — «Mi tarjeta» (ws6-t2).
@@ -23,6 +24,7 @@ import { TARJETA_IP_LIMIT } from "@/lib/barber/tarjeta-web-core";
  *   body { iso?, phone, captchaToken?, website? }
  *   200  { ok: true, found: true, view, link } | { ok: true, found: false }
  *   429  { error, code: "tooMany" }
+ *   503  { error, code: "closed" } — sin llave del portal no hay enlace que firmar
  */
 
 export const dynamic = "force-dynamic";
@@ -35,11 +37,21 @@ const CABECERAS = {
 
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: CABECERAS });
 
+/**
+ * Sin llave del portal (revisión r1 de seguridad, 28-nov, m1) el enlace
+ * personal no se puede firmar. Se contesta ANTES de buscar el número y
+ * IGUAL para todos: si saliera solo cuando el número sí es cliente, diría
+ * quién lo es. El navegador pinta su propio texto (es/en) por `code`.
+ */
+const cerrada = () =>
+  json({ error: "«Mi tarjeta» no está disponible por ahora. Pregunta por tus estrellas en la barbería.", code: "closed" }, 503);
+
 export async function POST(req: NextRequest, props: { params: Promise<{ slug: string }> }) {
   const params = await props.params;
   try {
     const limited = await persistentRateLimit(req, { ...TARJETA_IP_LIMIT, scope: "barber-public-tarjeta" });
     if (limited) return limited;
+    if (!portalAbierto()) return cerrada();
 
     const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
     if (!body || typeof body !== "object") return json({ error: "Solicitud inválida" }, 400);
@@ -64,6 +76,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ slug: st
     if (r.estado !== "encontrada") return json({ ok: true, found: false });
     return json({ ok: true, found: true, view: r.view, link: r.ruta });
   } catch (err) {
+    if (err instanceof BarberPortalCerradoError) return cerrada();
     console.error("[barber/public/tarjeta] error:", err);
     return json({ error: "No pudimos atender tu solicitud. Intenta de nuevo." }, 500);
   }

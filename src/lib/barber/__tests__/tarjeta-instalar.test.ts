@@ -27,6 +27,8 @@ import {
   rutaIconoTarjeta,
   rutaManifestTarjeta,
 } from "../tarjeta-instalar-core";
+// Sin llave el portal y la tarjeta quedan CERRADOS (revisión 28-nov, m2): la prueba trae la suya.
+process.env.BARBER_PORTAL_SECRET ??= "llave-de-prueba-del-portal-barber";
 
 const TOKEN = signCardToken("shop_aaaaaaaa", "cli_luis0001", 0);
 const base = { shopName: "Barbería El Corte", slug: "el-corte", token: TOKEN, template: "oficio", acento: "caramelo", locale: "es" };

@@ -26,6 +26,8 @@ import {
   portalCookieOptions,
   readPortalSession,
 } from "../portal-core";
+// Sin llave el portal y la tarjeta quedan CERRADOS (revisión 28-nov, m2): la prueba trae la suya.
+process.env.BARBER_PORTAL_SECRET ??= "llave-de-prueba-del-portal-barber";
 
 const CLIENTE_A = "cli_aaaaaaaaaaaa";
 const CLIENTE_B = "cli_bbbbbbbbbbbb";

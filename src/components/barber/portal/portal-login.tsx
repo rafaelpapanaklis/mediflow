@@ -68,7 +68,11 @@ export function PortalLogin({
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
-        setError(data?.error ?? t("barber.reserva.errores.generico"));
+        setError(
+          data?.code === "PORTAL_CLOSED"
+            ? t("barber.reserva.portal.login.cerrado")
+            : data?.error ?? t("barber.reserva.errores.generico"),
+        );
         return;
       }
       setNotice(data?.message ?? null);
@@ -99,7 +103,11 @@ export function PortalLogin({
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.ok) {
-        setError(data?.error ?? t("barber.reserva.portal.login.invalido"));
+        setError(
+          data?.code === "PORTAL_CLOSED"
+            ? t("barber.reserva.portal.login.cerrado")
+            : data?.error ?? t("barber.reserva.portal.login.invalido"),
+        );
         setCode("");
         return;
       }
