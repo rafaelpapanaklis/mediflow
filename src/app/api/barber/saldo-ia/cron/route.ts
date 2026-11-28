@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { cronAuthorized } from "../../whatsapp/_server";
 import { correrCronSaldoIa } from "@/lib/barber/saldo-ia-cron";
+import { avisarFalloCron, avisoDeSaldoIa, mensajeDeError } from "@/lib/barber/cron-avisos";
 
 // GET /api/barber/saldo-ia/cron — auto-recargas pendientes y bajo el umbral,
 // aviso de saldo bajo (una vez por cruce) y limpieza de reservas. Mismo
@@ -20,6 +21,8 @@ export async function GET(req: Request) {
     return NextResponse.json({ ok: true, ...r, timestamp: new Date().toISOString() });
   } catch (err) {
     console.error("[barber/saldo-ia/cron] error:", (err as Error)?.message ?? err);
+    // ws6-t5 · m1: avisa a DaleControl (uno por hora como mucho).
+    await avisarFalloCron(avisoDeSaldoIa(mensajeDeError(err)));
     return NextResponse.json({ error: "Error en el cron del Saldo IA" }, { status: 500 });
   }
 }

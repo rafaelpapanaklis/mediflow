@@ -22,6 +22,7 @@ import { test, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { listBarberTemplates, provisionBarberTemplates } from "../whatsapp";
 import { explainBarberTemplateFailure } from "../wa-plantillas-core";
+import { BARBER_WA_TEMPLATES } from "../whatsapp-core";
 
 before(() => {
   if (BASE_LOCAL) instalarFetch();
@@ -39,7 +40,7 @@ beforeEach(() => {
 const altas = () =>
   graph.filter((c) => c.method === "POST" && c.url.endsWith("/message_templates")).map((c) => c.body);
 
-test("Meta rechaza la de AUTENTICACIÓN: las otras 6 entran y la pantalla recibe el motivo completo", { skip }, async () => {
+test("Meta rechaza la de AUTENTICACIÓN: las de utilidad entran y la pantalla recibe el motivo completo", { skip }, async () => {
   const t = await crearTienda();
   onGraph((call) => {
     if (call.method === "GET" && call.url.includes("/message_templates")) return { status: 200, json: { data: [] } };
@@ -66,7 +67,9 @@ test("Meta rechaza la de AUTENTICACIÓN: las otras 6 entran y la pantalla recibe
   // 6 de utilidad: las 4 de siempre + la tarjeta de estrellas tras el cobro (ws6-t1, 16-nov)
   // + el aviso «pedido nuevo» al dueño (ws6-t6, feat/barber-pedidos-aviso). Unión pase 26 (ws6-t4):
   // cada rama contaba solo la suya; pedidos-aviso no había tocado esta prueba.
-  assert.equal(r.created.length, 6, JSON.stringify(r.created));
+  // ws6-t5 · m7: hoy son 8 (+ tarjeta de regalo y lista de espera); se cuentan del catálogo.
+  assert.equal(r.created.length, UTILES.length, JSON.stringify(r.created));
+  assert.equal(UTILES.length, 8);
   assert.equal(r.failed.length, 1);
   const f = r.failed[0];
   assert.equal(f.name, "dc_barber_codigo_acceso");
@@ -111,7 +114,9 @@ test("sin respuesta de Meta en el alta: queda como fallo de red, no se pierde", 
 
 const G = "https://graph.facebook.com/v19.0";
 const CODIGO = "dc_barber_codigo_acceso";
-const UTILES = ["dc_barber_recordatorio_cita_botones", "dc_barber_recordatorio_cita", "dc_barber_turno_fila", "dc_barber_reserva_confirmada", "dc_barber_tarjeta_estrellas", "dc_barber_pedido_nuevo_dueno"];
+// ws6-t5 · m7: las de UTILIDAD salen del catálogo (whatsapp-core), no de una lista a mano: ya
+// se habían sumado dc_barber_tarjeta_regalo y dc_barber_lista_espera y la prueba contaba 6.
+const UTILES = BARBER_WA_TEMPLATES.filter((x) => x.category === "UTILITY").map((x) => x.name);
 const tpl = (name: string, status = "APPROVED", language = "es_MX") => ({ name, status, language, category: "UTILITY", rejected_reason: "NONE" });
 
 /**

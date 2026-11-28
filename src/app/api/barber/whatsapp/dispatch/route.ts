@@ -26,10 +26,16 @@
 //    y así la reserva, la fila, el bot y los recordatorios de ESTA misma
 //    pasada ya la ven cerrada. Se aprovecha este cron porque ya corre cada
 //    5 min: vercel.json no se toca. Si el corte falla, el despacho sigue.
+//
+// Fallos (ws6-t5 · m1): el corte de vencidas que truena, una barbería que no
+// se despacha o el despacho entero que falla ya no se quedan solo en el log:
+// van en la respuesta (fallosCorte, tiendasConError) y salen en UN correo a
+// DaleControl, como mucho uno por hora (cron-avisos.ts).
 // ═══════════════════════════════════════════════════════════════════════
 import { NextResponse } from "next/server";
 import { runBarberWaDispatch } from "@/lib/barber/whatsapp";
 import { vencerSuscripcionesBarber } from "@/lib/barber/cobros";
+import { avisarFalloCron, avisoDeDispatch, mensajeDeError } from "@/lib/barber/cron-avisos";
 import { asString, cronAuthorized, jsonError, openWaGate, readJson } from "../_server";
 
 export const dynamic = "force-dynamic";
@@ -40,17 +46,26 @@ export async function GET(req: Request) {
   if (denied) return denied;
 
   let suspendidas = 0;
+  let corteFallo: string | null = null;
   try {
     suspendidas = (await vencerSuscripcionesBarber()).suspendidas.length;
   } catch (err) {
     console.error("[GET barber/whatsapp/dispatch] corte de vencidas", err);
+    corteFallo = mensajeDeError(err);
   }
 
   try {
     const result = await runBarberWaDispatch();
-    return NextResponse.json({ ok: true, suspendidas, ...result });
+    await avisarFalloCron(avisoDeDispatch({ corteFallo, tiendasConError: result.tiendasConError, despachoFallo: null }));
+    return NextResponse.json({
+      ok: corteFallo === null && result.tiendasConError.length === 0,
+      suspendidas,
+      fallosCorte: corteFallo ? 1 : 0,
+      ...result,
+    });
   } catch (err) {
     console.error("[GET barber/whatsapp/dispatch]", err);
+    await avisarFalloCron(avisoDeDispatch({ corteFallo, tiendasConError: [], despachoFallo: mensajeDeError(err) }));
     return jsonError("El despacho falló.", 500);
   }
 }

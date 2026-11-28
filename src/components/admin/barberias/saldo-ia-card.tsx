@@ -143,7 +143,10 @@ export function SaldoIaCard({ barbershopId }: { barbershopId: string }) {
                     <tr key={p.id}>
                       <td>{shortDate(p.createdAt)}</td>
                       <td>{p.referencia ?? "—"}</td>
-                      <td style={{ textAlign: "right" }}>{pesos(p.amountCents)}</td>
+                      <td style={{ textAlign: "right" }} data-spei-total>
+                        {pesos(p.totalCents)}
+                        {p.totalCents !== p.amountCents ? <div className="dcba-note">saldo {pesos(p.amountCents)} + IVA</div> : null}
+                      </td>
                       <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
                         <ButtonNew
                           size="sm"
@@ -152,7 +155,7 @@ export function SaldoIaCard({ barbershopId }: { barbershopId: string }) {
                           onClick={() =>
                             void accion(
                               { accion: "confirmar_spei", topupId: p.id },
-                              `¿Confirmas que llegó la transferencia de ${pesos(p.amountCents)} (${p.referencia ?? "sin referencia"})? Se abona al saldo.`,
+                              `¿Confirmas que llegó la transferencia de ${pesos(p.totalCents)} (${p.referencia ?? "sin referencia"})? Se abonan ${pesos(p.amountCents)} al saldo.`,
                             )
                           }
                         >

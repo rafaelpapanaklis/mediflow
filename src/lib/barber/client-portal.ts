@@ -42,6 +42,7 @@ import type {
   BarberPhotoKind,
 } from "@/lib/barber/types";
 import { sincronizarCitaGoogleEnSegundoPlano } from "@/lib/barber/google-calendar";
+import { clientFacingLine } from "@/lib/barber/descuento-comision-core";
 
 /* ═══════════════════════════════════════════════════════════════════════
    DaleControl BARBER — PORTAL DEL CLIENTE (/b/[slug]/mi-cuenta).
@@ -358,7 +359,8 @@ export interface PortalPaymentDTO {
   total: number;
   tip: number;
   paymentMethod: BarberPaymentMethod;
-  items: { description: string; qty: number; unitPrice: number }[];
+  /** discount: la línea del descuento del ticket (la pantalla la traduce). */
+  items: { description: string; qty: number; unitPrice: number; discount?: true }[];
 }
 
 export interface PortalMembershipDTO {
@@ -605,11 +607,14 @@ export async function loadPortalData(args: {
       total: Number(s.total),
       tip: Number(s.tip),
       paymentMethod: s.paymentMethod as BarberPaymentMethod,
-      items: s.items.map((i) => ({
-        description: i.description,
-        qty: i.qty,
-        unitPrice: Number(i.unitPrice),
-      })),
+      // r1 m2: la opción de comisión del descuento no se le enseña al cliente.
+      items: s.items.map((i) =>
+        clientFacingLine({
+          description: i.description,
+          qty: i.qty,
+          unitPrice: Number(i.unitPrice),
+        }),
+      ),
     })),
     gallery,
     policy: {

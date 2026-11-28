@@ -32,9 +32,11 @@ const TICKET: CommissionLine[] = [
   { kind: "adjustment", qty: 1, unitPrice: D(-20) },
 ];
 
-test("política SERVICES: base = servicios − descuento; el producto queda fuera", () => {
+test("política SERVICES: base = servicios − su parte del descuento; el producto queda fuera", () => {
   const base = commissionBaseFor(TICKET, { base: "SERVICES" });
-  assert.equal(base.toFixed(2), "300.00"); // 180 + 140 − 20
+  // ws6-t5 · M1: el descuento se reparte por peso (320:150 de 470) → 20 × 320/470 = 13.62.
+  // Antes: 180 + 140 − 20 = 300 (todo el descuento al barbero).
+  assert.equal(base.toFixed(2), "306.38");
 });
 
 test("política SERVICES_AND_PRODUCTS: base = todo el subtotal", () => {

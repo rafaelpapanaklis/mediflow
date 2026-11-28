@@ -252,7 +252,7 @@ test("2 · descuento en %: se convierte a pesos en el servidor, en la misma lín
   const pepe = await newClient(A, "Pepe");
   const diez = await charge(A, pepe, { discountPct: "10" });
   assert.equal(diez.total, 180, "10% de $200");
-  assert.deepEqual(diez.items.map((i) => [i.description, i.unitPrice]), [["Corte", 200], ["Descuento", -20]]);
+  assert.deepEqual(diez.items.map((i) => [i.description, i.unitPrice]), [["Corte", 200], ["Descuento · sobre el precio final", -20]]); // ws6-t5 · M1: la línea dice su opción
 
   // Sobre servicio + producto, con decimales: 12.5% de $350 = $43.75.
   const mixto = await charge(A, pepe, { items: [{ kind: "service", id: A.serviceId }, { kind: "product", id: A.productId }], discountPct: 12.5 });

@@ -26,6 +26,12 @@ export interface SaleDraftPayload {
   discount: string | null;
   /** Descuento en % (texto decimal) o null. Excluye a `discount`. */
   discountPct: string | null;
+  /**
+   * ¿A quién le pega el descuento? (ws6-t5 · M1). Solo se guarda la opción que
+   * NO es la de por defecto: "SHOP_ABSORBS" = «No afecta al barbero». Ausente
+   * o null = «Sobre el precio final». Vive en el JSON de la nota: sin SQL.
+   */
+  discountCommission?: "SHOP_ABSORBS" | null;
   notes: string | null;
   /**
    * Nota LIGADA A UNA CITA (cita «B»): los productos que se agregaron desde la
@@ -78,7 +84,8 @@ export function normalizeSaleDraftPayload(raw: unknown): SaleDraftPayload {
   if (discount && discountPct) throw new SaleDraftInputError("El descuento va en pesos o en porcentaje, no los dos.");
   const notes = typeof r.notes === "string" ? r.notes.trim().slice(0, SALE_DRAFT_NOTES_MAX) || null : null;
   if (notes && notes.startsWith("[CANCELADA]")) throw new SaleDraftInputError("La nota no puede empezar con la marca de cancelación.");
-  return { items, barberId: idOf(r.barberId), discount, discountPct, notes, appointmentId: idOf(r.appointmentId) };
+  const discountCommission = (discount || discountPct) && r.discountCommission === "SHOP_ABSORBS" ? "SHOP_ABSORBS" : null;
+  return { items, barberId: idOf(r.barberId), discount, discountPct, ...(discountCommission ? { discountCommission } : {}), notes, appointmentId: idOf(r.appointmentId) };
 }
 
 /** ¿Existe la tabla? `to_regclass` nunca falla (no aborta una transacción). */

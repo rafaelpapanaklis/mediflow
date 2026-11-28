@@ -460,7 +460,7 @@ export function PortalClient({
                 {p.items.map((it, i) => (
                   <div className="dcb-kv" key={`${p.id}-${i}`}>
                     <span>
-                      {it.description}
+                      {it.discount ? t("barber.reserva.portal.pagos.descuento") : it.description}
                       {it.qty > 1 ? ` ×${it.qty}` : ""}
                     </span>
                     <b>{money.format(it.unitPrice * it.qty)}</b>

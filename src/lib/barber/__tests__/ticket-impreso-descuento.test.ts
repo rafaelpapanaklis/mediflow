@@ -30,9 +30,17 @@ test("un bono con nombre se queda (dice qué bono fue)", () => {
   assert.deepEqual(ticketPrintLines(items, true).map((i) => i.description), ["Corte de cabello", "Bono: 10% en tu próxima visita"]);
 });
 
-test("cash.ts sigue escribiendo «Descuento» en la línea del descuento", () => {
+test("cash.ts escribe la línea del descuento con su opción (ws6-t5 · M1)", () => {
   const cash = readFileSync(join(__dirname, "../cash.ts"), "utf8");
-  assert.match(cash, /const DISCOUNT_DESCRIPTION = "Descuento";/);
+  assert.match(cash, /description: discountLineDescription\(discountCommission\)/);
+});
+
+test("las dos opciones nuevas también se ocultan en el impreso (el cliente no ve a quién le pega)", () => {
+  for (const d of ["Descuento · sobre el precio final", "Descuento · no afecta al barbero"]) {
+    const items = [T1[0], { id: "b", description: d, unitPrice: -18, qty: 1 }];
+    assert.deepEqual(ticketPrintLines(items, true).map((i) => i.description), ["Corte de cabello"]);
+    assert.deepEqual(ticketPrintLines(items, false).map((i) => i.description), ["Corte de cabello", d]);
+  }
 });
 
 test("el ticket impreso usa el filtro", () => {

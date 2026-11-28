@@ -6,6 +6,7 @@ import { esCuentaEliminada, SIN_LAPIDAS } from "@/lib/barber/eliminar-cuenta-cor
 import { usoParaLista, usuariosEnLinea } from "@/lib/barber/uso/actividad";
 import { isMissingTableError } from "@/lib/barber/db-errors";
 import { getBarberPlans } from "@/lib/barber/plans";
+import { currentPeriodKey, periodRange } from "@/lib/barber/commissions";
 import {
   cargarCobrosAdmin,
   marcarReactivacionManualBarber,
@@ -122,12 +123,24 @@ function latest(...dates: Array<Date | null | undefined>): Date | null {
   return best;
 }
 
+/**
+ * «Este mes» de /admin/barberías en hora de MÉXICO (ws6-t5 · m4). Antes usaba
+ * la hora del servidor: en Vercel (UTC) el mes empezaba el día anterior a las
+ * 18:00 de CDMX y las altas/bajas de la última noche caían en el mes que no
+ * era. Misma regla que Comisiones (periodRange en la zona).
+ */
+export const ADMIN_BARBER_TZ = "America/Mexico_City";
+
+export function adminMonthRange(ref: Date): { start: Date; end: Date } {
+  return periodRange(currentPeriodKey(ADMIN_BARBER_TZ, ref), ADMIN_BARBER_TZ);
+}
+
 function startOfMonth(ref: Date): Date {
-  return new Date(ref.getFullYear(), ref.getMonth(), 1, 0, 0, 0, 0);
+  return adminMonthRange(ref).start;
 }
 
 function startOfNextMonth(ref: Date): Date {
-  return new Date(ref.getFullYear(), ref.getMonth() + 1, 1, 0, 0, 0, 0);
+  return adminMonthRange(ref).end;
 }
 
 /** Estados que significan "esta cuenta ya no paga" (para las bajas del mes). */

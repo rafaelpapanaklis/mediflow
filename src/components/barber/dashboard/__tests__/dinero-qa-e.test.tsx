@@ -100,7 +100,10 @@ test("D2: sin «Ver comisiones» no se pintan la Ganancia, lo que les toca ni lo
 test("D2: Inicio y Reportes condicionan los renglones a la marca del servidor, no a un rol escrito a mano", () => {
   const dir = path.resolve(__dirname, "..");
   const inicio = readFileSync(path.join(dir, "inicio-view.tsx"), "utf8");
-  assert.equal(inicio.match(/!m\.noProfit && \(/g)?.length, 2, "«Te queda hoy» y «Comisiones y sueldos de hoy»");
+  // ws6-t5 · anexo (28-nov): Inicio ya no pinta «Te queda hoy» ni «Comisiones y sueldos de hoy»
+  // para NADIE (solo «Vendido hoy»), así que tampoco hay renglones que condicionar.
+  assert.equal(inicio.match(/!m\.noProfit && \(/g), null);
+  assert.match(inicio, /<VendidoHoyCard m=\{m\} t=\{t\} \/>/);
   const reportes = readFileSync(path.join(dir, "reportes-view.tsx"), "utf8");
   assert.match(reportes, /const paidCols = Boolean\(s\.cashFlow\) && s\.can\.commissions;/);
 });

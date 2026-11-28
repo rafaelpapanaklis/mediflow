@@ -20,7 +20,8 @@ import { skip } from "./_base-local";
 process.env.STRIPE_SECRET_KEY = process.env.STRIPE_SECRET_KEY || "sk_test_de_prueba_no_sale_a_la_red";
 process.env.NEXT_PUBLIC_APP_URL = "http://localhost:3000";
 // IVA 16 % (ws6-t2): sin tasa configurada todo cobro barber responde 503 a propósito.
-process.env.STRIPE_IVA_TAX_RATE_ID = "txr_prueba_reactivar";
+// ws6-t5 · m7: con forma VÁLIDA (esIdDeTasa: txr_ + alfanumérico, sin «_»); la de antes daba 503 IVA_NO_CONFIGURADO.
+process.env.STRIPE_IVA_TAX_RATE_ID = "txr_pruebaReactivar01";
 
 /* ═══════════════ Sesión simulada ═══════════════ */
 
