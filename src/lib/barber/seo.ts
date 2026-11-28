@@ -18,42 +18,26 @@
    superficie: en todo el vertical, jamás `MedicalBusiness`,
    `MedicalClinic`, `Dentist`, `Physician` ni `MedicalSpecialty`.
 
-   La landing y las comparativas NO son un negocio: son el PRODUCTO de
+   La landing NO es un negocio: son el PRODUCTO de
    software que se le vende a la barbería. Su tipo es
    `SoftwareApplication`, igual que el dental.
    ═══════════════════════════════════════════════════════════════════════ */
 
 import { SITE_URL } from "@/lib/seo";
-import { COMPETIDOR_SLUGS } from "@/lib/barber/comparativas";
 
 /* ── 1. Las rutas públicas del vertical ─────────────────────────────── */
 
 /** La landing del producto. La construye la terminal de landing. */
 export const BARBER_LANDING_PATH = "/barberias";
 
-/** La base de las comparativas. La construye la terminal de comparativas. */
-export const BARBER_COMPARAR_PATH = "/barberias/comparar";
+// /barberias/comparar y /barberias/comparar/* se RETIRARON el 28-nov-2026
+// (regla de Rafael: nunca se nombra a la competencia ante clientes). Hoy
+// solo redirigen 308 a la landing y no se anuncian en el sitemap.
 
 /** La mini-web de una barbería. Punto ÚNICO: `rutaWebBarberia` en landing.ts. */
 export function rutaSitemapBarberia(slug: string): string {
   return `/b/${slug}`;
 }
-
-/**
- * Los slugs de comparativa que se publican en el sitemap.
- *
- * NO es una lista a mano: es exactamente `COMPETIDOR_SLUGS`, la misma
- * fuente de la que `/barberias/comparar/[competidor]` saca su
- * `generateStaticParams`. Así no puede existir una comparativa que se
- * genere y no se anuncie, ni una URL anunciada que dé 404: la página y
- * el sitemap leen el MISMO array.
- *
- * Publicar una comparativa nueva es añadir su competidor en
- * `src/lib/barber/comparativas.ts` y nada más. En particular **no hay
- * que volver a tocar `src/app/sitemap.ts`**, que es un archivo
- * COMPARTIDO con el dental y está vivo en producción.
- */
-export const BARBER_COMPARATIVA_SLUGS: readonly string[] = COMPETIDOR_SLUGS;
 
 export type BarberChangeFrequency =
   | "always"
@@ -76,23 +60,14 @@ export interface BarberSitemapPath {
  *
  * Prioridades alineadas con el criterio que ya usa el dental en
  * `src/app/sitemap.ts`: una landing de producto vale 0.9 (como
- * `/software-agenda-dental`), y el contenido editorial de apoyo
- * —comparativas— vale 0.7 (como `/casos-de-uso/*`).
+ * `/software-agenda-dental`). Añadir una ruta aquí NO vuelve a tocar
+ * `src/app/sitemap.ts`, que es COMPARTIDO con el dental.
  *
  * Lo que NO está aquí está explicado en `BARBER_RUTAS_NO_INDEXADAS`.
  */
 export function barberStaticSitemapPaths(): BarberSitemapPath[] {
   return [
     { path: BARBER_LANDING_PATH, changeFrequency: "monthly", priority: 0.9 },
-    // El índice de comparativas vale más que cada comparativa suelta: es
-    // el que captura "alternativas a X" en genérico y reparte hacia las
-    // tres, igual que /casos-de-uso vale más que un caso concreto.
-    { path: BARBER_COMPARAR_PATH, changeFrequency: "monthly", priority: 0.8 },
-    ...BARBER_COMPARATIVA_SLUGS.map((slug) => ({
-      path: `${BARBER_COMPARAR_PATH}/${slug}`,
-      changeFrequency: "monthly" as const,
-      priority: 0.7,
-    })),
   ];
 }
 
@@ -233,7 +208,9 @@ export function barberiasIndexables(
   return out;
 }
 
-/* ── 3. Datos estructurados de las comparativas ─────────────────────── */
+/* ── 3. Datos estructurados de una página de producto ──────────────────
+   SIN USO desde que se retiraron las comparativas (28-nov-2026): se deja
+   para que Rafael decida. No nombra a nadie por sí mismo. */
 
 export interface BarberBreadcrumbItem {
   name: string;
@@ -245,7 +222,7 @@ export interface BarberComparativaLdOptions {
   /** Nombre del producto ("DaleControl Barber"). */
   producto: string;
   descripcion: string;
-  /** Ruta de ESTA página ("/barberias/comparar/booksy"). */
+  /** Ruta de ESTA página ("/barberias/…"). */
   path: string;
   /** Precios mensuales REALES, ya resueltos con `getBarberPlans()`. */
   precios: number[];

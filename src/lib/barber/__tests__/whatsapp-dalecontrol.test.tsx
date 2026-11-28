@@ -59,7 +59,6 @@ const ARCHIVOS = [
   "src/components/public/barberias/barra-movil.tsx",
   "src/components/public/barberias/footer.tsx",
   "src/app/barberias/page.tsx",
-  "src/app/barberias/comparar/layout.tsx",
   "src/components/barber/contacto/dalecontrol-whatsapp.tsx",
   "src/components/barber/support/support-client.tsx",
   "src/app/barber/(panel)/soporte/page.tsx",
@@ -242,14 +241,8 @@ test("contraste: el reinicio de enlaces de /barberias ya no le gana a los botone
 });
 
 // ── Revisión independiente (m9, m12) ───────────────────────────────────
-test("m9: /barberias/comparar deja abajo el mismo hueco que la landing (el flotante llega a 78 px)", () => {
-  const css = leer("src/components/public/barberias/comparar/comparar.css");
-  const pie = css.match(/^\.dcb-cmp__footer \{([^}]*)\}/m)?.[1] ?? "";
-  const abajo = pie.match(/padding:\s*\S+\s+\S+\s+calc\((\d+)px \+ env\(safe-area-inset-bottom/)?.[1];
-  assert.ok(abajo && Number(abajo) >= 84, `padding-bottom del pie: ${abajo ?? "sin hueco"}`);
-  // El flotante sigue montado en las comparativas (es lo que pide el hueco).
-  assert.match(leer("src/app/barberias/comparar/layout.tsx"), /<BarberWhatsappFloat /);
-});
+// m9 (el hueco del flotante en /barberias/comparar) se fue con las comparativas
+// (28-nov-2026): ya no pintan nada, redirigen a /barberias.
 
 test("m12: el WhatsApp de Suscripción sale del diccionario en el idioma de la barbería", () => {
   const texto = (u: string) => new URL(u).searchParams.get("text");
@@ -304,22 +297,5 @@ test("m12: con pago vencido o por reactivar, un error de otra acción no repite 
   assert.equal((pantalla.match(/<NoticeActions actions=\{supportActions\} sinPrincipal \/>/g) ?? []).length, 2);
 });
 
-test("/barberias/comparar a 320 px: la barra de arriba usa el texto corto en celular, como la landing", async () => {
-  const { CompararShell } = await import("@/components/public/barberias/comparar/comparar-ui");
-  for (const locale of ["es", "en"] as const) {
-    const t = getBarberT(locale);
-    const corto = t("barber.comparar.nav.ctaCorto");
-    assert.equal(corto, t("barber.landing.nav.ctaShort"), `${locale}: el mismo «Empezar» de la barra de /barberias`);
-    const html = renderToStaticMarkup(<CompararShell t={t}>{null}</CompararShell>);
-    assert.ok(html.includes(`<span class="dcb-cmp__ctaLargo">${t("barber.comparar.nav.cta")}</span>`));
-    assert.ok(html.includes(`<span class="dcb-cmp__ctaCorto">${corto}</span>`));
-  }
-  const css = leer("src/components/public/barberias/comparar/comparar.css");
-  // El contenedor es la barra (fuera de .dcb-cmp__main) y solo actúa bajo 560 px: escritorio igual.
-  assert.match(css.match(/^\.dcb-cmp__nav \{([^}]*)\}/m)?.[1] ?? "", /container:\s*cmpnav \/ inline-size;/);
-  const celular = css.match(/@container cmpnav \(max-width: 559\.98px\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
-  assert.match(celular, /\.dcb-cmp__ctaLargo \{ display: none; \}/);
-  assert.match(celular, /\.dcb-cmp__ctaCorto \{ display: inline; \}/);
-  assert.match(celular, /white-space: nowrap/);
-  assert.match(css, /^\.dcb-cmp__ctaCorto \{ display: none; \}/m, "fuera del celular, el texto largo de siempre");
-});
+// La de «/barberias/comparar a 320 px» se fue con las comparativas (28-nov-2026):
+// esas páginas solo redirigen a /barberias (sin-competencia.test.ts).

@@ -164,10 +164,8 @@ import { sincronizarCitaGoogleEnSegundoPlano } from "@/lib/barber/google-calenda
    DaleControl BARBER — WhatsApp (SERVIDOR).
    ═══════════════════════════════════════════════════════════════════════
 
-   Es EL diferenciador del producto: en México WhatsApp es el canal y la
-   competencia no lo resuelve (Booksy/Squire/Vagaro no lo tienen, Fresha da
-   20 mensajes al mes, AgendaPro lo revende, Amyra cobra $2,499/mes).
-   Nosotros lo incluimos.
+   Es EL diferenciador del producto: en México WhatsApp es el canal, y
+   nosotros lo incluimos.
 
    ── AISLAMIENTO DEL DENTAL (lo más importante de este archivo) ─────────
    DaleControl Dental está VIVO en producción con clínicas pagando y su
