@@ -8,6 +8,14 @@ import { normalizeBarberPhone } from "@/lib/barber/phone-countries";
 import { BARBER_PASSWORD_WEAK_MESSAGE, problemaContrasenaNueva } from "@/lib/barber/contrasena";
 import { checkBarberCaptcha } from "@/lib/barber/captcha";
 import { BARBER_CAPTCHA_ACTIONS } from "@/lib/barber/captcha-core";
+import { origenParaEnlaceDeAuth } from "@/lib/auth/origen-de-enlaces";
+import {
+  BARBER_EMAIL_PENDING_KEY,
+  BARBER_REGISTER_OK_MESSAGE,
+  avisarCuentaExistente,
+  correoDeConfirmacionDisponible,
+  enviarLigaDeConfirmacion,
+} from "@/lib/barber/correo-confirmacion";
 
 // Alta pública de barbería (DaleControl Barber) — espejo de
 // /api/laboratorios/auth/register. Crea el usuario en Supabase Auth y, en UNA
@@ -43,6 +51,17 @@ const BARBER_REGISTER_RATE_LIMIT = { limit: 5, windowSec: 60 } as const;
 const LOCKOUT_SCOPE = "barber-register";
 
 const TEAM_SIZES = new Set(["1", "2-3", "4-5", "6+"]);
+
+/**
+ * La respuesta del alta, IGUAL se haya creado la cuenta o el correo ya
+ * existiera (revisión de seguridad 28-nov, m3): «EMAIL_TAKEN» le decía a
+ * cualquiera si un correo ya es cliente de DaleControl en cualquier vertical
+ * (la auth es compartida). Lo que cambia entre los dos casos va al BUZÓN: la
+ * liga para confirmar el correo, o las instrucciones para entrar.
+ */
+function registroListo(): NextResponse {
+  return NextResponse.json({ ok: true, message: BARBER_REGISTER_OK_MESSAGE }, { status: 201 });
+}
 
 export async function POST(req: NextRequest) {
   // a) Freno por IP y bloqueo por fallos (el correo aún no se ha leído).
@@ -114,29 +133,40 @@ export async function POST(req: NextRequest) {
   const phone = tel.stored;
 
   const email = rawEmail.toLowerCase();
+  // El origen de las ligas del correo sale de la lista fija del servidor,
+  // nunca del header Origin (mismo criterio que /api/barber/auth/recuperar).
+  const origin = origenParaEnlaceDeAuth(req.headers.get("origin"));
+
+  // Sin proveedor de correo la liga no llegaría nunca: se da de alta como antes.
+  const pedirConfirmacion = correoDeConfirmacionDisponible();
+  if (!pedirConfirmacion) {
+    console.error("[barber-register] sin RESEND_API_KEY: el alta no pide confirmar el correo");
+  }
 
   // c) Crear el usuario en Supabase Auth.
+  //
+  // email_confirm sigue en true para que entre con su contraseña en cuanto
+  // termina, como siempre (no depende de cómo esté configurado Supabase). Lo
+  // que confirma que el correo es suyo es la marca de app_metadata: mientras
+  // siga puesta, la barbería no se puede activar (el checkout no abre) y no
+  // le llegan correos de cobro. Ver src/lib/barber/correo-confirmacion-core.ts.
   const { data: created, error: createError } = await getAdminClient().auth.admin.createUser({
     email,
     password,
     email_confirm: true,
     user_metadata: { firstName, lastName, barbershopName: shopName },
+    ...(pedirConfirmacion ? { app_metadata: { [BARBER_EMAIL_PENDING_KEY]: true } } : {}),
   });
 
   if (createError || !created?.user) {
     // Todo fallo al crear la cuenta cuenta para el bloqueo (IP y correo).
     await recordAuthFailure(req, { scope: LOCKOUT_SCOPE, account: email });
     if (esCorreoYaRegistrado(createError)) {
-      // `code` es para el formulario: con él pinta «Iniciar sesión» y
-      // «Recuperar contraseña» junto al error (G5: sin esas salidas lo
-      // natural era registrarse otra vez con otro correo).
-      return NextResponse.json(
-        {
-          error: "Este correo ya tiene una cuenta. Inicia sesión o recupera tu contraseña.",
-          code: "EMAIL_TAKEN",
-        },
-        { status: 400 },
-      );
+      // Antes: 400 + code "EMAIL_TAKEN" (enumeración, m3). Ahora la misma
+      // respuesta que un alta buena, y las dos salidas de siempre («Iniciar
+      // sesión», «Recuperar contraseña», G5) llegan al buzón del dueño real.
+      await avisarCuentaExistente(email, origin);
+      return registroListo();
     }
     // Supabase contesta en inglés y con detalle interno: su mensaje se queda
     // en el log y al navegador solo sale un texto nuestro, en español
@@ -233,6 +263,10 @@ export async function POST(req: NextRequest) {
     console.error("[barber-register] atribución de socio (ignorada)", err);
   }
 
-  // h) Éxito. El cliente manda a /barber/entrar (la entrada del vertical).
-  return NextResponse.json({ ok: true }, { status: 201 });
+  // h) La liga para confirmar el correo (m3). Si no sale (sin proveedor de
+  // correo, tope), el alta NO se cae: al intentar pagar se le vuelve a mandar.
+  if (pedirConfirmacion) await enviarLigaDeConfirmacion(email, origin);
+
+  // i) Éxito. El cliente manda a /barber/entrar (la entrada del vertical).
+  return registroListo();
 }

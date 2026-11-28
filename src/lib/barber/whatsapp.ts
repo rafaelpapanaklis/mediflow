@@ -3310,7 +3310,7 @@ async function understandBarberVoice(
   // Motivos por los que el bot no atendería NI un mensaje escrito.
   const botOff = ["disabled", "planLocked", "subscriptionInactive", "storageMissing", "offHours", "notConnected", "error"];
   // Motivos por los que sí atendería, pero no hay con qué pagar la IA.
-  const noBudget = ["aiCapReached", "sinSaldo", "aiUnavailable", "quotaExhausted"];
+  const noBudget = ["aiCapReached", "phoneCapReached", "sinSaldo", "aiUnavailable", "quotaExhausted"];
 
   const deps: DepsNotaDeVoz = {
     botEncendido: async () => !botOff.includes(gate.reason ?? ""),
@@ -3408,7 +3408,10 @@ async function answerUntranscribedVoice(
 ): Promise<void> {
   try {
     const { barberBotVoiceFallback } = await import("@/lib/barber/bot");
-    const skipped = gateReason === "sinSaldo" || gateReason === "aiCapReached" ? gateReason : "aiUnavailable";
+    const skipped =
+      gateReason === "sinSaldo" || gateReason === "aiCapReached" || gateReason === "phoneCapReached"
+        ? gateReason
+        : "aiUnavailable";
     const turn = await barberBotVoiceFallback(shop.id, phone, skipped);
     if (!turn?.reply) return;
     await replyInline(shop, creds, phone, turn.reply, { options: turn.options });

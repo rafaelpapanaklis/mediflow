@@ -14,6 +14,12 @@ import {
   requireBarberStripe,
 } from "../_lib";
 import { respuestaSiVerComo } from "@/lib/barber/ver-como";
+import { origenParaEnlaceDeAuth } from "@/lib/auth/origen-de-enlaces";
+import {
+  BARBER_EMAIL_PENDING_MESSAGE,
+  correoPendienteDeLaSesion,
+  enviarLigaDeConfirmacion,
+} from "@/lib/barber/correo-confirmacion";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,6 +35,9 @@ export const dynamic = "force-dynamic";
  * Con una suscripción viva responde 409 ALREADY_SUBSCRIBED (jamás dos).
  * Suspendida después de haber pagado: solo su plan o uno mayor (409
  * REACTIVATE_SAME_PLAN; decisión #10 de Rafael, 15-nov-2026).
+ * Con el correo del alta sin confirmar responde 403 EMAIL_NOT_CONFIRMED y le
+ * vuelve a mandar la liga (revisión de seguridad 28-nov, m3): así una
+ * barbería registrada con un correo ajeno no se activa ni le manda recibos.
  */
 export async function POST(req: NextRequest) {
   const auth = await requireBarberBilling();
@@ -36,6 +45,13 @@ export async function POST(req: NextRequest) {
   // «Ver como barbería» (ws6-t1): esto no es soporte, es de la cuenta del dueño.
   const bloqueo = respuestaSiVerComo(auth.ctx);
   if (bloqueo) return bloqueo;
+  // Antes que Stripe: sin el correo confirmado no hay cliente de Stripe ni
+  // cobro, aunque Stripe esté configurado.
+  const correo = await correoPendienteDeLaSesion();
+  if (correo.pendiente) {
+    if (correo.email) await enviarLigaDeConfirmacion(correo.email, origenParaEnlaceDeAuth(req.headers.get("origin")));
+    return NextResponse.json({ error: BARBER_EMAIL_PENDING_MESSAGE, code: "EMAIL_NOT_CONFIRMED" }, { status: 403 });
+  }
   const stripe = requireBarberStripe();
   if (stripe instanceof NextResponse) return stripe;
 

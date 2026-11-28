@@ -32,6 +32,8 @@ import type { BarberContext } from "@/lib/barber-auth";
 import { BarberForbiddenError, hasBarberPermission } from "@/lib/barber/permissions";
 import { FALLBACK_BARBER_PLAN_CONFIG } from "@/lib/barber/plan-shared";
 import { BASE_LOCAL as HAS_DB, skip } from "./_base-local";
+// Sin llave el portal y la tarjeta quedan CERRADOS (revisión 28-nov, m2): la prueba trae la suya.
+process.env.BARBER_PORTAL_SECRET ??= "llave-de-prueba-del-portal-barber";
 
 const ROOT = path.resolve(__dirname, "../../../..");
 const abs = (rel: string) => path.join(ROOT, rel);

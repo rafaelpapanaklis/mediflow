@@ -123,3 +123,46 @@ $barberbot$;
 
 CREATE INDEX IF NOT EXISTS "barber_bot_pauses_shop_idx"
   ON "barber_bot_pauses" ("barbershopId", "pausedAt" DESC);
+
+
+-- ═══════════════════════════════════════════════════════════════════════
+-- CANDADO DE LA API PÚBLICA (revisión de seguridad 28-nov-2026, M1)
+-- ═══════════════════════════════════════════════════════════════════════
+-- En producción ya lo pegó Rafael a mano el 28-nov (0 tablas de barber sin RLS); aquí queda
+-- para que una base nueva no nazca abierta.
+-- Sin estas líneas la tabla nacía sin RLS y con permiso TOTAL para anon y
+-- authenticated: con la llave pública de Supabase (va en el navegador)
+-- cualquiera la leía, la reescribía o la vaciaba por PostgREST.
+--
+-- La app no se entera: entra como postgres (rolbypassrls) por Prisma, igual
+-- que en las otras tablas del vertical. RLS encendido y SIN políticas =
+-- cerrada para anon/authenticated.
+--
+-- Idempotente: ENABLE dos veces no hace nada y el REVOKE se puede repetir.
+-- El REVOKE va por rol y solo si el rol existe: en un Postgres local (las
+-- pruebas) no hay roles de Supabase y el archivo corre igual.
+SET lock_timeout = '5s';
+ALTER TABLE public.barber_bot_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.barber_bot_usage ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.barber_bot_pauses ENABLE ROW LEVEL SECURITY;
+
+DO $barberbotrls$
+DECLARE
+  r text;
+BEGIN
+  FOREACH r IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
+      EXECUTE format('REVOKE ALL ON TABLE public.barber_bot_settings, public.barber_bot_usage, public.barber_bot_pauses FROM %I', r);
+    END IF;
+  END LOOP;
+END
+$barberbotrls$;
+RESET lock_timeout;
+
+-- Comprobación (debe salir 0 filas):
+-- SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+--  WHERE n.nspname = 'public' AND c.relkind = 'r'
+--    AND c.relname IN ('barber_bot_settings', 'barber_bot_usage', 'barber_bot_pauses')
+--    AND (NOT c.relrowsecurity
+--         OR has_table_privilege('anon', c.oid, 'SELECT')
+--         OR has_table_privilege('authenticated', c.oid, 'SELECT'));

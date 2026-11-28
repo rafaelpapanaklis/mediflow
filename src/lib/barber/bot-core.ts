@@ -669,6 +669,7 @@ export type BarberBotSkipReason =
   | "quotaExhausted"
   | "handoff"
   | "aiCapReached"
+  | "phoneCapReached"
   | "sinSaldo"
   | "aiUnavailable"
   | "error";
@@ -684,6 +685,7 @@ export const BARBER_BOT_SKIP_LABELS: Record<BarberBotSkipReason, string> = {
   quotaExhausted: "Se acabó el cupo de mensajes del plan.",
   handoff: "El cliente pidió hablar con una persona.",
   aiCapReached: "Se alcanzó el tope de gasto de IA del día.",
+  phoneCapReached: "Este número pasó el tope de mensajes con IA del día.",
   sinSaldo: "Se acabó el Saldo IA.",
   aiUnavailable: "La IA no está configurada o no respondió.",
   error: "Hubo un error al procesar el mensaje.",
