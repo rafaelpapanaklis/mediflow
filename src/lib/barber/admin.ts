@@ -2,6 +2,7 @@ import "server-only";
 import { Prisma } from "@prisma/client";
 import { createClient as createSupabaseAdmin } from "@supabase/supabase-js";
 import { prisma } from "@/lib/prisma";
+import { esCuentaEliminada, SIN_LAPIDAS } from "@/lib/barber/eliminar-cuenta-core";
 import { usoParaLista, usuariosEnLinea } from "@/lib/barber/uso/actividad";
 import { isMissingTableError } from "@/lib/barber/db-errors";
 import { getBarberPlans } from "@/lib/barber/plans";
@@ -321,7 +322,7 @@ export async function listBarbershopsForAdmin(
       whatsappVerifiedAt: true,
       messagesUsedPeriod: true,
       parent: { select: { name: true } },
-      _count: { select: { users: true } },
+      _count: { select: { users: { where: SIN_LAPIDAS } } },
     },
   });
 
@@ -673,6 +674,8 @@ export interface AdminBarberTeamMember {
   barberName: string | null;
   /** Usó el panel en los últimos MINUTOS_EN_LINEA (false sin la tabla de uso). */
   enLinea: boolean;
+  /** Cuenta ELIMINADA desde Equipo (lápida, ws6-t2): no es una baja; su correo no se enseña. */
+  eliminada: boolean;
 }
 
 export interface AdminBarberOperator {
@@ -778,7 +781,7 @@ export async function getBarbershopDetailForAdmin(
       createdAt: true,
       updatedAt: true,
       parent: { select: { name: true } },
-      _count: { select: { users: true } },
+      _count: { select: { users: { where: SIN_LAPIDAS } } },
     },
   });
   if (!shop) return null;
@@ -830,6 +833,7 @@ export async function getBarbershopDetailForAdmin(
         firstName: true,
         lastName: true,
         email: true,
+        supabaseId: true,
         role: true,
         isActive: true,
         lastLogin: true,
@@ -971,13 +975,15 @@ export async function getBarbershopDetailForAdmin(
     team: team.map((u) => ({
       id: u.id,
       name: `${u.firstName} ${u.lastName}`.trim() || u.email,
-      email: u.email,
+      // El correo de una lápida es uno inventado (.invalid): no se enseña.
+      email: esCuentaEliminada(u.supabaseId) ? "" : u.email,
       role: u.role,
       isActive: u.isActive,
       lastLogin: iso(u.lastLogin),
       createdAt: u.createdAt.toISOString(),
       barberName: u.barber?.name ?? null,
       enLinea: equipoEnLinea.has(u.id),
+      eliminada: esCuentaEliminada(u.supabaseId),
     })),
     barbers: barbers.map((b) => ({
       id: b.id,

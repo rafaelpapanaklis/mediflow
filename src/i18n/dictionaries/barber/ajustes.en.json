@@ -311,6 +311,7 @@
         "sesion": "Your session changed while connecting Mercado Pago. Please try again.",
         "canje": "Mercado Pago didn't confirm the connection. Please try again.",
         "guardar": "We couldn't save the Mercado Pago connection. Please try again later.",
+        "retiro": "There are still shop orders waiting for payment on the previous Mercado Pago account (that of someone removed from the team). You can reconnect that same account now; a different one as soon as those orders are paid, cancelled or expire (4 days at most).",
         "ver_como": "Not available while viewing as this barbershop: the owner decides where payments go.",
         "generic": "Mercado Pago couldn't be connected. Please try again."
       }

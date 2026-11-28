@@ -74,6 +74,8 @@ export interface FilaCuentaGoogle {
   last_error: string | null;
   last_error_at: Date | null;
   last_sync_at: Date | null;
+  /** barber_users.id de quien conectó (ws6-t2 r2). Opcional: los dobles viejos no lo traen. */
+  connected_by_id?: string | null;
 }
 
 export interface CitaConTienda {
@@ -104,8 +106,12 @@ export interface NuevaConexion {
 export interface PuertosGoogle {
   leerCuenta(barberId: string): Promise<FilaCuentaGoogle | null>;
   guardarConexion(c: NuevaConexion, ahora: Date): Promise<void>;
-  /** Pone tokens en NULL; devuelve si había algo conectado. */
-  desconectar(barberId: string, ahora: Date): Promise<boolean>;
+  /**
+   * Pone tokens en NULL; devuelve si había algo conectado. Con `solo` (ws6-t2
+   * r2 m1), únicamente si la conexión sigue siendo la que se leyó: la conectó
+   * esa cuenta y con ese refresh token (si otra persona la rehízo, no se toca).
+   */
+  desconectar(barberId: string, ahora: Date, solo?: { connectedById: string; refreshLeido: string }): Promise<boolean>;
   /** Guarda el access token renovado SOLO si el refresh token sigue siendo el leído. */
   guardarAccessToken(barberId: string, refreshLeido: string, access: string, expiresAt: Date, ahora: Date): Promise<boolean>;
   marcarError(barberId: string, error: string | null, ahora: Date): Promise<void>;
@@ -132,7 +138,7 @@ export function puertosPrisma(db: Db = prisma): PuertosGoogle {
       if (!barberId) return null;
       const filas = await db.$queryRaw<FilaCuentaGoogle[]>(Prisma.sql`
         SELECT barber_id, barbershop_id, google_email, access_token, refresh_token, token_expires_at,
-               connected_at, last_error, last_error_at, last_sync_at
+               connected_at, last_error, last_error_at, last_sync_at, connected_by_id
           FROM barber_google_calendar_accounts
          WHERE barber_id = ${barberId}
       `);
@@ -163,12 +169,13 @@ export function puertosPrisma(db: Db = prisma): PuertosGoogle {
       `);
     },
 
-    async desconectar(barberId, ahora) {
+    async desconectar(barberId, ahora, solo) {
       const n = await db.$executeRaw(Prisma.sql`
         UPDATE barber_google_calendar_accounts
            SET access_token = NULL, refresh_token = NULL, token_expires_at = NULL,
                disconnected_at = ${ahora}, last_error = NULL, last_error_at = NULL, updated_at = ${ahora}
          WHERE barber_id = ${barberId} AND refresh_token IS NOT NULL
+           ${solo ? Prisma.sql`AND connected_by_id = ${solo.connectedById} AND refresh_token = ${solo.refreshLeido}` : Prisma.empty}
       `);
       return n > 0;
     },
@@ -749,7 +756,12 @@ export async function guardarConexionGoogle(
  * están en su Google SE QUEDAN (son suyos); los cambios nuevos ya no llegan.
  * Devuelve si había algo conectado.
  */
-export async function desconectarGoogle(barberId: string, over?: Partial<DepsGoogle>): Promise<boolean> {
+export async function desconectarGoogle(
+  barberId: string,
+  over?: Partial<DepsGoogle>,
+  /** ws6-t2 r2 m1: solo si la conectó ESTA cuenta (barber_users.id); si no, no se toca. */
+  soloSiLaConecto?: string,
+): Promise<boolean> {
   const d = deps(over);
   if (!barberId) return false;
   let fila: FilaCuentaGoogle | null;
@@ -760,6 +772,7 @@ export async function desconectarGoogle(barberId: string, over?: Partial<DepsGoo
     throw e;
   }
   if (!fila?.refresh_token) return false;
+  if (soloSiLaConecto && fila.connected_by_id !== soloSiLaConecto) return false;
   const refresh = abrir(fila.refresh_token, barberId);
   if (refresh) {
     try {
@@ -773,8 +786,13 @@ export async function desconectarGoogle(barberId: string, over?: Partial<DepsGoo
     }
   }
   const ahora = d.ahora();
-  const habia = await d.puertos.desconectar(barberId, ahora);
-  await d.puertos.quitarEventosDelBarbero(barberId).catch(() => undefined);
+  const habia = await d.puertos.desconectar(
+    barberId,
+    ahora,
+    soloSiLaConecto ? { connectedById: soloSiLaConecto, refreshLeido: fila.refresh_token } : undefined,
+  );
+  // Si la conexión ya era otra (la rehízo alguien entre la lectura y aquí), sus eventos no se tocan.
+  if (habia || !soloSiLaConecto) await d.puertos.quitarEventosDelBarbero(barberId).catch(() => undefined);
   return habia;
 }
 

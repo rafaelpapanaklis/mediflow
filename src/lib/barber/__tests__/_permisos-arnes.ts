@@ -27,6 +27,17 @@ export const sesion: { supabaseId: string | null; cookieSede: string | null; pin
 
 /** Cuentas de Supabase que pidió crear el alta de Equipo (para las pruebas). */
 export const cuentasCreadas: { email: string; id: string }[] = [];
+/**
+ * Supabase Auth SIMULADO (ws6-t2, eliminar cuenta). `authCuentas`: las cuentas
+ * que «existen» (id → correo); las pruebas que lo necesitan las registran.
+ * `authBorradas`: las que se borraron con auth.admin.deleteUser. Una sesión
+ * de una cuenta borrada ya no tiene usuario (getUser → null), como en Supabase.
+ * `authFallaBorrar`: true = deleteUser contesta error.
+ */
+export const authCuentas = new Map<string, string>();
+export const authBorradas: string[] = [];
+export const authSimulado = { fallaBorrar: false, intentosBorrar: 0 };
+
 /** Cada fetch que intentó salir de la máquina (debería quedar vacío). */
 export const fetchExternos: string[] = [];
 
@@ -38,11 +49,20 @@ const supabaseAdminDoble = {
     auth: {
       admin: {
         createUser: async (args: { email: string }) => {
+          // Un correo que ya tiene cuenta viva no se puede volver a registrar (como Supabase).
+          const viva = [...authCuentas].find(([cid, e]) => e === args.email && !authBorradas.includes(cid));
+          if (viva) return { data: { user: null }, error: { message: "A user with this email address has already been registered" } };
           const id = `sb-${Math.random().toString(36).slice(2)}`;
+          authCuentas.set(id, args.email);
           cuentasCreadas.push({ email: args.email, id });
           return { data: { user: { id, email: args.email } }, error: null };
         },
-        deleteUser: async () => ({ data: null, error: null }),
+        deleteUser: async (id: string) => {
+          authSimulado.intentosBorrar++;
+          if (authSimulado.fallaBorrar) return { data: null, error: { message: "Supabase no contesta (simulado)" } };
+          authBorradas.push(id);
+          return { data: null, error: null };
+        },
         updateUserById: async () => ({ data: { user: null }, error: null }),
         getUserById: async (id: string) => ({ data: { user: { id, app_metadata: {} } }, error: null }),
       },
@@ -72,7 +92,7 @@ const dobles = new Map<string, unknown>([
         auth: {
           getUser: async () => ({
             data: {
-              user: sesion.supabaseId
+              user: sesion.supabaseId && !authBorradas.includes(sesion.supabaseId)
                 ? { id: sesion.supabaseId, app_metadata: {}, last_sign_in_at: null }
                 : null,
             },

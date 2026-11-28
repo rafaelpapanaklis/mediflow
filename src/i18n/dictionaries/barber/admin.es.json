@@ -145,8 +145,8 @@
       "keptTitle": "NO se borra, solo queda «sin barbero»:",
       "kept": "Las citas (pasadas y futuras), los clientes, las ventas y cobros, sus comisiones (pagadas y pendientes), sus sueldos pagados, los movimientos de caja, los walk-ins y la lista de espera. Su dinero se queda con su monto y sale como «Barbero eliminado» en Comisiones y Reportes: los números de los meses pasados no cambian. Los clientes que lo tenían como «Su barbero» se quedan sin uno asignado.",
       "access": {
-        "one": "Su acceso al panel ({emails}) NO se borra: la cuenta se queda, pero ya sin ficha de barbero. Si ya no debe entrar, dalo de baja en Equipo.",
-        "other": "Sus accesos al panel ({emails}) NO se borran: las cuentas se quedan, pero ya sin ficha de barbero. Si ya no deben entrar, dalos de baja en Equipo."
+        "one": "Su acceso al panel ({emails}) NO se borra: la cuenta se queda, pero ya sin ficha de barbero. Si ya no debe entrar, elimina su cuenta o dala de baja en Equipo.",
+        "other": "Sus accesos al panel ({emails}) NO se borran: las cuentas se quedan, pero ya sin ficha de barbero. Si ya no deben entrar, elimina sus cuentas o dalas de baja en Equipo."
       },
       "typeLabel": "Para confirmar, escribe «eliminar»",
       "typePlaceholder": "eliminar",
@@ -273,6 +273,7 @@
     "confirmDeactivate": "¿Dar de baja a {name}? Deja de entrar al panel, pero se conserva todo lo que registró.",
     "onlyOwnerAssignsOwner": "Solo el dueño puede nombrar a otro dueño.",
     "roleChangeResetsOverrides": "Al cambiar de rol, sus permisos vuelven a los de fábrica del rol nuevo.",
+    "roleOwnerOnlyManager": "Solo el dueño puede cambiarle el rol a un Encargado.",
     "branchAccessTitle": "Sedes de {name}",
     "branchAccessBody": "Marca a qué sedes puede entrar además de la suya.",
     "branchAccessHome": "Su sede (siempre incluida)",
@@ -283,6 +284,92 @@
     "branchAccessCount": {
       "one": "1 sede",
       "other": "{count} sedes"
+    },
+    "delete": {
+      "deletedLabel": "Usuario eliminado",
+      "button": "Eliminar cuenta",
+      "buttonHint": "La quita para siempre. Si solo dejará de entrar un tiempo, apaga «Activo».",
+      "title": "Eliminar la cuenta de {name}",
+      "forever": "Esto es para siempre y no se puede deshacer.",
+      "loading": "Revisando lo que registró…",
+      "countsTitle": "Lo que registró {name}:",
+      "nothing": "Todavía no registró nada.",
+      "g": {
+        "ventas": {
+          "one": "{count} venta cobrada",
+          "other": "{count} ventas cobradas"
+        },
+        "cortes": {
+          "one": "{count} turno de caja abierto o cerrado",
+          "other": "{count} turnos de caja abiertos o cerrados"
+        },
+        "caja": {
+          "one": "{count} movimiento de caja",
+          "other": "{count} movimientos de caja"
+        },
+        "porCobrar": {
+          "one": "{count} cuenta «Por cobrar»",
+          "other": "{count} cuentas «Por cobrar»"
+        },
+        "diasLibres": {
+          "one": "{count} día libre o bloqueo de agenda",
+          "other": "{count} días libres o bloqueos de agenda"
+        },
+        "inventario": {
+          "one": "{count} movimiento de inventario",
+          "other": "{count} movimientos de inventario"
+        },
+        "fotos": {
+          "one": "{count} foto de visita",
+          "other": "{count} fotos de visitas"
+        },
+        "soporte": {
+          "one": "{count} ticket o mensaje de soporte",
+          "other": "{count} tickets o mensajes de soporte"
+        },
+        "otros": {
+          "one": "{count} registro más (checador, tarjetas de regalo, cupones, lista de espera…)",
+          "other": "{count} registros más (checador, tarjetas de regalo, cupones, lista de espera…)"
+        }
+      },
+      "goneTitle": "Se BORRA para siempre:",
+      "gone": "Su acceso al panel ({email}): ya no podrá entrar y, si lo tiene abierto, se le cierra al momento. También sus permisos personales y su acceso a otras sedes.",
+      "goneBranches": {
+        "one": "Tenía acceso a {count} sede más.",
+        "other": "Tenía acceso a {count} sedes más."
+      },
+      "keptTitle": "NO se borra:",
+      "kept": "Todo lo que registró se queda tal cual (ventas, caja, cortes, cuentas por cobrar, citas, inventario, notas…) y saldrá como «Usuario eliminado ({name})».",
+      "keptBarber": "Su ficha de barbero {barber} se queda; solo pierde el acceso. Sus citas, comisiones y horario siguen en Barberos.",
+      "blockOWNER": "A un dueño no se le puede eliminar. Si ya no debe ser dueño, cámbiale el rol primero.",
+      "blockSELF": "No puedes eliminar tu propia cuenta.",
+      "blockLAST_ADMIN": "Es la única persona que puede administrar el equipo de esta sede: nombra a alguien más antes.",
+      "typeLabel": "Para confirmar, escribe «eliminar»",
+      "typePlaceholder": "eliminar",
+      "confirm": "Eliminar para siempre",
+      "deleting": "Eliminando…",
+      "done": "Se eliminó la cuenta de {name}. Lo que registró se queda como «Usuario eliminado ({name})».",
+      "doneBarber": "Su ficha de barbero {barber} sigue en Barberos.",
+      "doneEmailFree": "Su correo quedó libre: puedes volver a darlo de alta.",
+      "doneEmailShared": "Ese correo lo usa en otra cuenta de DaleControl: su acceso a esta barbería se quitó, pero el correo no se puede volver a dar de alta aquí.",
+      "doneEmailPending": "Su acceso a esta barbería se quitó, pero su correo NO quedó libre (no se pudo borrar su cuenta de acceso). Si lo vas a volver a dar de alta y no te deja, pídeselo a soporte de DaleControl.",
+      "goneGoogle": {
+        "one": "Su Google Calendar conectado a la ficha {barbers} se desconecta: las citas ya no se copiarán a su calendario personal.",
+        "other": "Su Google Calendar conectado a las fichas {barbers} se desconecta: las citas ya no se copiarán a su calendario personal."
+      },
+      "doneGoogle": {
+        "one": "Se desconectó el Google Calendar que había conectado.",
+        "other": "Se desconectaron los {count} Google Calendar que había conectado."
+      },
+      "goneMp": "Su Mercado Pago se desconecta: la barbería deja de cobrar en línea con Mercado Pago (los pedidos de la tienda) hasta que alguien lo vuelva a conectar en Configuración → Pagos en línea.",
+      "goneMpCobro": "Es la cuenta de cobro de la barbería.",
+      "goneMpOrders": {
+        "one": "Hay {count} pedido de la tienda esperando pago con su Mercado Pago. Si ya se pagó, se registra igual: su cuenta se guarda SOLO para verificar ese pago (ya no cobra nada nuevo) y se borra en cuanto termine.",
+        "other": "Hay {count} pedidos de la tienda esperando pago con su Mercado Pago. Si ya se pagaron, se registran igual: su cuenta se guarda SOLO para verificar esos pagos (ya no cobra nada nuevo) y se borra en cuanto terminen."
+      },
+      "doneMp": "Se desconectó su Mercado Pago: la tienda ya no ofrece pagar en línea hasta que el dueño lo vuelva a conectar.",
+      "doneMpOrders": "Su Mercado Pago ya no cobra: la tienda dejó de ofrecer pagar en línea. Como había pedidos esperando ese pago, su cuenta se guarda solo para registrarlos si llegan, y se borra en cuanto terminen.",
+      "doneMpPending": "Su Mercado Pago NO se pudo desconectar todavía; se volverá a intentar solo. Si quieres cortarlo ya, el dueño lo desconecta en Configuración → Pagos en línea."
     }
   },
   "perms": {

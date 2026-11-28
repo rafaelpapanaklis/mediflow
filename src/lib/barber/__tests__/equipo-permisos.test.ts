@@ -97,6 +97,16 @@ const doble = {
       return [];
     },
   },
+  // ws6-t2 r1 m3: quitarle administrar el equipo a alguien va en una transacción con candado.
+  async $transaction<T>(fn: (tx: unknown) => Promise<T>): Promise<T> {
+    return fn(doble);
+  },
+  async $executeRaw() {
+    return 0;
+  },
+  async $queryRaw() {
+    return [];
+  },
   barberUser: {
     async findFirst({ where }: { where: { id?: string; barbershopId?: { in?: string[] } } }) {
       exigir(typeof where?.id === "string", "barberUser.findFirst sin id");
@@ -115,6 +125,18 @@ const doble = {
             x.id !== where.id?.not,
         )
         .map(fila);
+    },
+    // ws6-t2: Equipo escribe con updateMany (filtra cuentas eliminadas) y relee la fila.
+    async updateMany({ where, data }: { where: { id: string }; data: Partial<Usuario> }) {
+      const u = usuarios.find((x) => x.id === where.id);
+      if (!u) return { count: 0 };
+      Object.assign(u, data);
+      return { count: 1 };
+    },
+    async findUniqueOrThrow({ where }: { where: { id: string } }) {
+      const u = usuarios.find((x) => x.id === where.id);
+      exigir(u, `findUniqueOrThrow de un id que no existe (${where.id})`);
+      return fila(u!);
     },
     async update({ where, data }: { where: { id: string }; data: Partial<Usuario> }) {
       const u = usuarios.find((x) => x.id === where.id);
