@@ -13,7 +13,7 @@ import {
   loadBookingDurations,
   resolveBookingGate,
 } from "@/lib/barber/booking";
-import { isModoGrupo, leerPersonas } from "@/lib/barber/grupo-core";
+import { leerPersonas, leerPeticionSlots } from "@/lib/barber/grupo-core";
 import { gruposReady } from "@/lib/barber/grupo";
 
 /**
@@ -21,6 +21,11 @@ import { gruposReady } from "@/lib/barber/grupo";
  *
  *   ?modo=dias&desde=YYYY-MM-DD&dias=21 → qué días tienen algo libre
  *   ?modo=horas&fecha=YYYY-MM-DD        → los horarios de ese día
+ *   + &personas=2..4&grupo=juntos|seguidas → en grupo (idea 12)
+ *
+ * El modo del grupo va en `grupo`, no en `modo` (QA push10 F1: pisaba
+ * `modo=dias`). La forma vieja (`modo=juntos`) se sigue entendiendo: ver
+ * leerPeticionSlots.
  *
  * En ambos: `servicios` (ids separados por coma) define la duración real y
  * `barbero` acota a uno (o "any" = cualquiera disponible).
@@ -84,17 +89,18 @@ export async function GET(req: NextRequest, props: { params: Promise<{ slug: str
       barberId = b.id;
     }
 
-    // ── Grupo (idea 12): ?personas=2..4&modo=juntos|seguidas ─────────────
+    // ── Grupo (idea 12): ?personas=2..4&grupo=juntos|seguidas ────────────
+    const peticion = leerPeticionSlots(q);
     const personas = leerPersonas(q.get("personas"));
-    const modo = q.get("modo");
+    const modo = peticion.grupo;
     const group =
-      personas > 1 && isModoGrupo(modo) && (await gruposReady(prisma))
+      personas > 1 && modo && (await gruposReady(prisma))
         ? { personas, modo, pinnedBarberId: barberId }
         : null;
 
     const todayISO = barberTodayISO(shop.timezone);
 
-    if (q.get("modo") === "dias") {
+    if (peticion.pide === "dias") {
       const desdeRaw = q.get("desde");
       const desde = isValidIsoDate(desdeRaw) && desdeRaw >= todayISO ? desdeRaw : todayISO;
       if (isoDaysBetween(todayISO, desde) > BARBER_MAX_DAYS_AHEAD) {

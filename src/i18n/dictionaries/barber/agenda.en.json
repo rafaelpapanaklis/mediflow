@@ -506,7 +506,8 @@
       "deposit": "Deposit paid",
       "depositPending": "Deposit pending",
       "due": "To charge",
-      "paidBanner": "Already charged: {amount}."
+      "paidBanner": "Already charged: {amount}.",
+      "tip": "Tip"
     },
     "product": {
       "title": "Add a product to the bill",

@@ -69,7 +69,7 @@ interface AgendaPayload {
   schedules: BarberScheduleDTO[];
   timeOff: BarberTimeOffDTO[];
   appointments: BarberAppointmentDTO[];
-  charged: Record<string, { saleId: string; total: number }>;
+  charged: Record<string, CitaVenta>;
   /** Precio y minutos por barbero (idea 9). Ausente en respuestas viejas. */
   barberPrices?: AjusteBarbero[];
   can: {

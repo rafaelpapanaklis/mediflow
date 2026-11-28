@@ -59,7 +59,9 @@ export function EliminarBarberoDialog({
   const faltaPermiso = impacto !== null && impacto.requierePermisoComisiones && !impacto.puedeComisiones;
   // M1: con dinero y sin sql/barber_eliminar_barbero.sql, el servidor se niega (409): aquí tampoco.
   const faltaSql = impacto !== null && impacto.necesitaSql === true;
-  const listo = confirmaEliminar(texto) && impacto !== null && !faltaPermiso && !faltaSql && !saving;
+  // QA push10 f3: si no se puede, no se pide «escribe eliminar» ni se enseña el botón (como «Eliminar cuenta»).
+  const bloqueado = faltaPermiso || faltaSql;
+  const listo = confirmaEliminar(texto) && impacto !== null && !bloqueado && !saving;
 
   async function eliminar() {
     if (!listo || !impacto) return;
@@ -83,10 +85,12 @@ export function EliminarBarberoDialog({
           <Btn variant="ghost" onClick={onClose} disabled={saving}>
             {t("common.cancel")}
           </Btn>
-          <Btn variant="dangerSolid" onClick={() => void eliminar()} disabled={!listo} data-accion="eliminar-barbero-final">
-            <Trash2 size={15} aria-hidden />
-            {saving ? t("barbers.delete.deleting") : t("barbers.delete.confirm")}
-          </Btn>
+          {bloqueado ? null : (
+            <Btn variant="dangerSolid" onClick={() => void eliminar()} disabled={!listo} data-accion="eliminar-barbero-final">
+              <Trash2 size={15} aria-hidden />
+              {saving ? t("barbers.delete.deleting") : t("barbers.delete.confirm")}
+            </Btn>
+          )}
         </>
       }
     >
@@ -162,26 +166,28 @@ export function EliminarBarberoDialog({
             ) : null}
           </div>
 
-          <div className={s.deleteBlock}>
-            <Field label={t("barbers.delete.typeLabel")}>
-              {(id) => (
-                <TextInput
-                  id={id}
-                  value={texto}
-                  onChange={(e) => setTexto(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") void eliminar();
-                  }}
-                  placeholder={t("barbers.delete.typePlaceholder")}
-                  autoComplete="off"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  data-palabra={PALABRA_ELIMINAR}
-                  disabled={saving}
-                />
-              )}
-            </Field>
-          </div>
+          {bloqueado ? null : (
+            <div className={s.deleteBlock} data-prueba="escribe-eliminar">
+              <Field label={t("barbers.delete.typeLabel")}>
+                {(id) => (
+                  <TextInput
+                    id={id}
+                    value={texto}
+                    onChange={(e) => setTexto(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") void eliminar();
+                    }}
+                    placeholder={t("barbers.delete.typePlaceholder")}
+                    autoComplete="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    data-palabra={PALABRA_ELIMINAR}
+                    disabled={saving}
+                  />
+                )}
+              </Field>
+            </div>
+          )}
         </>
       ) : null}
     </Modal>

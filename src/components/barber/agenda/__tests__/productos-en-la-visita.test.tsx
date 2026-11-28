@@ -116,7 +116,7 @@ function cita(over: Record<string, unknown> = {}) {
   };
 }
 
-async function montar(appointment: Record<string, unknown>) {
+async function montar(appointment: Record<string, unknown>, sale: Record<string, unknown> | null = null) {
   const host = document.createElement("div");
   document.body.appendChild(host);
   const root = createRoot(host);
@@ -131,7 +131,7 @@ async function montar(appointment: Record<string, unknown>) {
         canCharge: true,
         canAcceptRequests: true,
         onAcceptRequest: () => undefined,
-        sale: null,
+        sale: sale as never,
         t,
         onClose: () => undefined,
         onEdit: () => undefined,
@@ -221,5 +221,43 @@ test("r1 m3 · sin existencias: la línea lo dice y el buscador no deja agregarl
   assert.equal(agotada!.disabled, true, "con 0 en existencia no se agrega");
   assert.equal(pomada!.disabled, false);
   assert.match(texto(agotada as unknown as Element), /product\.outOfStock/);
+  await React.act(async () => root.unmount());
+});
+
+// ── QA push10 f2: la visita YA cobrada enseña lo del ticket ─────────────
+test("QA push10 f2 · ya cobrada: las líneas y el total del ticket (con producto, descuento y propina), no los de la reserva", async () => {
+  llamadas = [];
+  borrador = [];
+  const venta = {
+    saleId: "t1",
+    total: 290,
+    tip: 20,
+    items: [
+      { description: "Corte", qty: 1, amount: 200, kind: "service" },
+      { description: "Cera", qty: 1, amount: 100, kind: "product" },
+      { description: "Descuento", qty: 1, amount: -30, kind: "other" },
+    ],
+  };
+  const { host, root } = await montar(cita({ status: "DONE" }), venta);
+  const lineas = Array.from(host.querySelectorAll("[data-linea-del-ticket]")).map((el) => texto(el).trim());
+  assert.equal(lineas.length, 4, lineas.join(" | "));
+  assert.match(lineas[0], /Corte.*\$200/);
+  assert.match(lineas[1], /Cera.*\$100/);
+  assert.match(lineas[2], /Descuento.*−\$30/);
+  assert.match(lineas[3], /barber\.agenda\.cita\.money\.tip.*\$20/);
+  const todo = texto(host);
+  assert.match(todo, /barber\.agenda\.detail\.total\s*\$290/, "el Total es lo cobrado");
+  assert.match(todo, /paidBanner \{"amount":"\$290(?:\.00)?"\}/, "y coincide con «Ya se cobró»");
+  assert.doesNotMatch(todo, /barber\.agenda\.detail\.total\s*\$200/);
+  assert.equal(llamadas.filter((l) => l.url.includes("/draft-items")).length, 0, "cobrada: ya no pide la nota");
+  await React.act(async () => root.unmount());
+});
+
+test("QA push10 f2 · respuesta vieja sin líneas: los servicios de siempre, con el total cobrado", async () => {
+  borrador = [];
+  const { host, root } = await montar(cita({ status: "DONE" }), { saleId: "t1", total: 270 });
+  assert.equal(host.querySelectorAll("[data-linea-del-ticket]").length, 0);
+  assert.match(texto(host), /Corte/);
+  assert.match(texto(host), /barber\.agenda\.detail\.total\s*\$270/);
   await React.act(async () => root.unmount());
 });

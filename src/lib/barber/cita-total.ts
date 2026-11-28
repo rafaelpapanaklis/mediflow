@@ -38,3 +38,25 @@ export function totalDeLaCita(
 ): number {
   return sumMoney([...services.map((s) => s.priceAtBooking), totalProductosCita(items)]);
 }
+
+// ── La visita YA cobrada (QA push10 f2) ────────────────────────────────
+// Después de cobrar, «Servicios y cobro» enseña lo que trae el ticket (con
+// productos, descuento, anticipo y propina), no los servicios de la reserva:
+// si no, decía «Total $200» con «Ya se cobró: $270» arriba.
+
+export interface CitaVentaLinea {
+  description: string;
+  qty: number;
+  /** qty × precio unitario, en pesos. Negativo = descuento o anticipo aplicado. */
+  amount: number;
+  kind: "service" | "product" | "other";
+}
+
+export interface CitaVenta {
+  saleId: string;
+  /** Lo cobrado (con propina), igual que el ticket. */
+  total: number;
+  /** Las líneas del ticket. Sin dato (respuesta vieja) = no se enseñan. */
+  items?: CitaVentaLinea[];
+  tip?: number;
+}

@@ -141,3 +141,39 @@ export function horariosSeguidas(
   }
   return out;
 }
+
+// ── La petición de horarios (ws6-t6, QA push10 F1) ─────────────────────
+// `modo` dice QUÉ se pide (días u horas) y `grupo` el modo del grupo. Antes
+// los dos iban en `modo`: la página mandaba `modo=dias` y el grupo lo pisaba
+// con `modo=juntos`, la ruta lo leía como horas sin fecha → 400 y «No hay
+// lugares libres» para toda reserva de 2 o más personas.
+
+/** Lo que la página suma a la petición de días u horas cuando reserva en grupo. */
+export function qsGrupo(enGrupo: boolean, personas: number, modo: ModoGrupo): Record<string, string> {
+  return enGrupo ? { personas: String(personas), grupo: modo } : {};
+}
+
+export interface PeticionSlots {
+  pide: "dias" | "horas";
+  /** null = sin grupo (o un modo que no se entiende: se calcula para una persona). */
+  grupo: ModoGrupo | null;
+}
+
+/**
+ * Lee `modo` y `grupo` de la petición. También entiende la forma vieja (una
+ * página o un caché de antes del arreglo): `modo=juntos|seguidas` es el modo
+ * del grupo, y lo que se pide se deduce: con `fecha` son horas; sin ella y con
+ * `dias` o `desde`, días. Sin nada de eso se piden horas, y la ruta contesta
+ * 400 «Fecha inválida», como siempre.
+ */
+export function leerPeticionSlots(q: { get(name: string): string | null }): PeticionSlots {
+  const modo = q.get("modo");
+  const grupoRaw = q.get("grupo");
+  const grupo = isModoGrupo(grupoRaw) ? grupoRaw : isModoGrupo(modo) ? modo : null;
+  if (modo === "dias") return { pide: "dias", grupo };
+  if (modo === "horas") return { pide: "horas", grupo };
+  if (q.get("fecha") === null && (q.get("dias") !== null || q.get("desde") !== null)) {
+    return { pide: "dias", grupo };
+  }
+  return { pide: "horas", grupo };
+}
