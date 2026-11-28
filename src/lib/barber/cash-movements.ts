@@ -14,7 +14,7 @@
 import { Prisma } from "@prisma/client";
 import type { BarberPayoutKind, CashMovementMethod, CashMovementType } from "@/lib/barber/caja-movimientos-core";
 import { isSchemaBehindError } from "@/lib/barber/db-errors";
-import { duenoSql } from "@/lib/barber/barberos-eliminados";
+import { cargarFotos, duenoSql } from "@/lib/barber/barberos-eliminados";
 
 /** Lo mínimo que se pide de prisma o de una transacción. */
 export type MovementsDb = {
@@ -98,6 +98,8 @@ export interface CashMovementRow {
    * de su foto (sql/barber_eliminar_barbero.sql). null/ausente = no lo es.
    */
   deletedBarberId?: string | null;
+  /** Su nombre (de su foto); lo llenan loadMovements/findMovement (r2 m2). */
+  deletedBarberName?: string | null;
   payoutKind: BarberPayoutKind | null;
   periodKey: string | null;
   /** Hay foto del comprobante (se ve por GET /api/barber/cash-movements/[id]/receipt). */
@@ -213,7 +215,19 @@ export async function loadMovements(db: MovementsDb, f: MovementFilter): Promise
     ORDER BY m."createdAt" ASC, m."id" ASC
     LIMIT ${limit}
   `;
-  return rows.map(toRow);
+  return nombrarEliminados(db, f.barbershopId, rows.map(toRow));
+}
+
+/**
+ * ws6-t1 r2 m2: a los movimientos de un barbero ELIMINADO les pone el nombre
+ * de su foto. Solo consulta si hay alguno (y la foto existe: sql de M1).
+ */
+async function nombrarEliminados<R extends CashMovementRow>(db: MovementsDb, barbershopId: string, rows: R[]): Promise<R[]> {
+  const ids = Array.from(new Set(rows.map((r) => r.deletedBarberId).filter((x): x is string => !!x)));
+  if (ids.length === 0) return rows;
+  const nombres = new Map((await cargarFotos(db, [barbershopId], ids)).map((f) => [f.id, f.nickname || f.name]));
+  for (const r of rows) if (r.deletedBarberId) r.deletedBarberName = nombres.get(r.deletedBarberId) ?? null;
+  return rows;
 }
 
 /** Un movimiento de ESTA barbería (null si no existe o es de otra). */
@@ -224,7 +238,9 @@ export async function findMovement(db: MovementsDb, barbershopId: string, id: st
     WHERE m."id" = ${id} AND m."barbershopId" = ${barbershopId}
   `;
   const r = rows[0];
-  return r ? { ...toRow(r), receiptPath: r.receiptUrl } : null;
+  if (!r) return null;
+  const [row] = await nombrarEliminados(db, barbershopId, [toRow(r)]);
+  return { ...row, receiptPath: r.receiptUrl };
 }
 
 // ── Columnas nuevas del turno ───────────────────────────────────────────

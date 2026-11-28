@@ -30,6 +30,13 @@ export type EliminadosDb = {
 };
 
 let visto = false;
+/**
+ * r2 M1: un «todavía no» también se recuerda 60 s, para no preguntarle al
+ * esquema en cada carga de Inicio/Reportes mientras el SQL no se pega. Un
+ * «no» viejo solo puede NEGAR un borrado un minuto de más: nunca al revés.
+ */
+let noHasta = 0;
+const NO_TTL_MS = 60_000;
 
 /**
  * ¿Ya se pegó sql/barber_eliminar_barbero.sql? La tabla de fotos, "barberId"
@@ -39,6 +46,7 @@ let visto = false;
  */
 export async function eliminadosListo(db: EliminadosDb): Promise<boolean> {
   if (visto) return true;
+  if (Date.now() < noHasta) return false;
   try {
     const rows = await db.$queryRaw<Array<{ foto: boolean; nulo: string | null; marcas: number; sueldos: boolean; sueldoNulo: string | null }>>`
       SELECT
@@ -60,6 +68,7 @@ export async function eliminadosListo(db: EliminadosDb): Promise<boolean> {
       Number(r.marcas) === (r.sueldos ? 3 : 2) &&
       (!r.sueldos || r.sueldoNulo === "YES");
     if (ok) visto = true;
+    else noHasta = Date.now() + NO_TTL_MS;
     return ok;
   } catch {
     return false;
@@ -69,6 +78,7 @@ export async function eliminadosListo(db: EliminadosDb): Promise<boolean> {
 /** Solo para las pruebas: olvida lo visto. */
 export function resetEliminadosListo(): void {
   visto = false;
+  noHasta = 0;
 }
 
 /** La foto de un barbero eliminado: lo que hace falta para sus números. */

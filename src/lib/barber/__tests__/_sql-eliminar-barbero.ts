@@ -71,6 +71,7 @@ export async function despegarSqlEliminar(db: Db): Promise<void> {
     `DO $$ BEGIN IF to_regclass('public.barber_salary_payments') IS NOT NULL THEN ALTER TABLE "barber_salary_payments" DROP COLUMN IF EXISTS "deletedBarberId"; END IF; END $$`,
     `ALTER TABLE "barber_cash_movements" DROP COLUMN IF EXISTS "deletedBarberId"`,
     `DROP TABLE IF EXISTS "barber_deleted_barbers"`,
+    `DROP INDEX IF EXISTS "barber_commission_entries_sale_idx"`,
     `ALTER TABLE "barber_commission_entries" ALTER COLUMN "barberId" SET NOT NULL`,
     `ALTER TABLE "barber_commission_entries" DROP CONSTRAINT IF EXISTS "barber_commission_entries_barberId_fkey"`,
     `ALTER TABLE "barber_commission_entries" DROP CONSTRAINT IF EXISTS "barber_commission_entries_one_owner_chk"`,

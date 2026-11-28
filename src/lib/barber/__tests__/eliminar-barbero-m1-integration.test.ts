@@ -265,7 +265,7 @@ test("SIN el SQL de M1: el diálogo lo dice y el servidor NO elimina a quien tie
   assert.equal(imp.comisionPendiente, 500, "el monto sin pagar, para el aviso rojo");
   const d = await como("dueno", "team/barbers/[id]", "DELETE", { params: { id: beto }, body: { confirmacion: "eliminar" }, sede: shopA });
   assert.equal(d.status, 409, JSON.stringify(d.body));
-  assert.match((d.body as { error: string }).error, /sql\/barber_eliminar_barbero\.sql/);
+  assert.match((d.body as { error: string }).error, /soporte de DaleControl/, "r2 m8: el dueño lee «soporte», no un archivo");
   assert.equal(await prisma.barber.count({ where: { id: beto } }), 1);
   assert.equal(await prisma.barberCommissionEntry.count({ where: { id: entradaBeto, barberId: beto } }), 1, "su comisión sigue con él");
   // Sueldo y renta (sin comisiones) también piden el SQL: si no, su costo se iría de meses pasados.

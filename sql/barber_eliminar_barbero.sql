@@ -43,6 +43,17 @@
 -- rama: el cliente de Prisma viejo cree que "barberId" de una comisión nunca
 -- es NULL y Comisiones/Reportes tronarían al leer la del eliminado.
 --
+-- ⚠️ CANDADOS (r2 m4): los ALTER toman candados fuertes sobre comisiones,
+-- caja, sueldos y barberos. Pégalo en HORA BAJA. Empieza con
+-- lock_timeout = 5 s: si alguna tabla está ocupada, FALLA en vez de formar
+-- en la cola a todas las pantallas de Caja y Comisiones. Si falla así, no
+-- pasó nada: vuelve a pegarlo en un minuto.
+--
+-- ⚠️ ROLLBACK (r2 m3): después del PRIMER barbero eliminado, ningún código
+-- anterior a esta rama debe correr contra esta base (ni rollback de Vercel,
+-- ni ramas viejas en panel.108 o previews con el .env de producción):
+-- Comisiones, Inicio y Reportes de esa barbería tronarían.
+--
 -- Plano e idempotente: se puede pegar dos veces. Supabase → SQL Editor.
 -- Requiere sql/barber.sql y sql/barber_caja_completa.sql (movimientos de
 -- caja); si no existe "barber_salary_payments" (sql/barber_sueldo.sql) esa
@@ -58,6 +69,16 @@
 --   ALTER TABLE "barber_salary_payments" ALTER COLUMN "barberId" SET NOT NULL;
 --   (y las dos llaves de vuelta: comisiones NO ACTION, sueldos CASCADE)
 -- ═══════════════════════════════════════════════════════════════════════
+
+SET lock_timeout = '5s';
+
+-- ── 0. Requisitos: si falta uno, se detiene aquí sin tocar nada ────────
+DO $$
+BEGIN
+  IF to_regclass('public.barber_cash_movements') IS NULL THEN
+    RAISE EXCEPTION 'Falta pegar antes sql/barber_caja_completa.sql (tabla barber_cash_movements). No se cambió nada.';
+  END IF;
+END $$;
 
 -- ── 1. La foto del barbero eliminado ───────────────────────────────────
 CREATE TABLE IF NOT EXISTS "barber_deleted_barbers" (
@@ -129,6 +150,10 @@ END $$;
 
 CREATE INDEX IF NOT EXISTS "barber_commission_entries_deleted_idx"
     ON "barber_commission_entries" ("deletedBarberId", "periodKey") WHERE "deletedBarberId" IS NOT NULL;
+-- De qué eliminado es un ticket (r2 M1). El código NO depende de este índice
+-- (busca en lote y por "deletedBarberId"), solo lo hace más barato.
+CREATE INDEX IF NOT EXISTS "barber_commission_entries_sale_idx"
+    ON "barber_commission_entries" ("saleId") WHERE "saleId" IS NOT NULL;
 
 -- ── 3. Sueldos pagados: sin barbero, con su monto ──────────────────────
 DO $$
@@ -186,6 +211,8 @@ END $$;
 
 CREATE INDEX IF NOT EXISTS "barber_cash_movements_deleted_idx"
     ON "barber_cash_movements" ("deletedBarberId", "periodKey") WHERE "deletedBarberId" IS NOT NULL;
+
+RESET lock_timeout;
 
 -- ── 5. Verificación: todo debe decir «ok» ──────────────────────────────
 SELECT 'foto de eliminados' AS "qué",

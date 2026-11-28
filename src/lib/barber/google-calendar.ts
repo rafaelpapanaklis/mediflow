@@ -781,39 +781,85 @@ export async function desconectarGoogle(barberId: string, over?: Partial<DepsGoo
 /** Tope de eventos que se quitan de su Google al eliminarlo (cada uno es una llamada). */
 export const BARBER_GOOGLE_RETIRAR_MAX = 100;
 
+/** Lo que hace falta para retirar a un barbero de Google DESPUÉS de borrarlo (r2 m5). */
+export interface RetiroGoogle {
+  fila: FilaCuentaGoogle;
+  /** Eventos de sus citas FUTURAS (las pasadas se quedan en su calendario). */
+  eventos: Array<{ googleEventId: string; calendarId: string }>;
+}
+
 /**
- * Al ELIMINAR a un barbero (ws6-t1, r1 m4): a diferencia de «Desconectar»,
- * sus citas FUTURAS se quitan de su Google Calendar (llevan nombre y teléfono
- * del cliente y él ya no está en la barbería) y luego se revoca el acceso.
- * Las pasadas se quedan. Nunca lanza: si Google falla, se sigue borrando.
- * Devuelve cuántos eventos se quitaron allá.
+ * Al ELIMINAR a un barbero, paso 1 (ws6-t1 r2 m5): SOLO lee de la base su
+ * conexión y los eventos de sus citas futuras, ANTES de la transacción (en ella
+ * se borran esas filas). No habla con Google: si el borrado falla después, el
+ * barbero se queda con su Google intacto. null = no tiene conexión. Nunca lanza.
  */
-export async function retirarBarberoDeGoogle(barberId: string, over?: Partial<DepsGoogle>): Promise<number> {
+export async function prepararRetiroDeGoogle(barberId: string, over?: Partial<DepsGoogle>): Promise<RetiroGoogle | null> {
   const d = deps(over);
-  if (!barberId) return 0;
-  let quitados = 0;
+  if (!barberId) return null;
   try {
     const fila = await d.puertos.leerCuenta(barberId);
-    if (fila && cuentaUtil(fila) && d.puertos.eventosFuturosDelBarbero) {
-      const eventos = await d.puertos.eventosFuturosDelBarbero(barberId, d.ahora(), BARBER_GOOGLE_RETIRAR_MAX);
-      for (const ev of eventos) {
-        try {
-          await llamarCalendar(d, fila, "DELETE", urlEvento(ev.calendarId, ev.googleEventId) + SIN_AVISOS);
-          quitados++;
-        } catch (e) {
-          if (esNoExiste(e)) continue; // ya no estaba: nada que quitar
-          if (e instanceof GoogleReconectarError) break; // sin permiso ya: no insistir
-          // Otro fallo de Google en uno: se intenta el siguiente.
-        }
+    if (!fila?.refresh_token) return null;
+    const eventos =
+      cuentaUtil(fila) && d.puertos.eventosFuturosDelBarbero
+        ? await d.puertos.eventosFuturosDelBarbero(barberId, d.ahora(), BARBER_GOOGLE_RETIRAR_MAX)
+        : [];
+    return { fila, eventos };
+  } catch (e) {
+    if (!faltaTabla(e)) console.warn("[barber/google] no se pudo leer su Google:", (e as Error)?.message ?? e);
+    return null;
+  }
+}
+
+/**
+ * Paso 2, DESPUÉS del commit: quita de su Google Calendar las citas futuras
+ * (llevan nombre y teléfono del cliente) y revoca el acceso (r1 m4). Nunca
+ * lanza: si Google falla, el barbero ya está eliminado. Devuelve cuántos
+ * eventos se quitaron allá.
+ */
+export async function ejecutarRetiroDeGoogle(prep: RetiroGoogle | null, over?: Partial<DepsGoogle>): Promise<number> {
+  if (!prep) return 0;
+  const d = deps(over);
+  let quitados = 0;
+  if (cuentaUtil(prep.fila)) {
+    for (const ev of prep.eventos) {
+      try {
+        await llamarCalendar(d, prep.fila, "DELETE", urlEvento(ev.calendarId, ev.googleEventId) + SIN_AVISOS);
+        quitados++;
+      } catch (e) {
+        if (esNoExiste(e)) continue; // ya no estaba: nada que quitar
+        if (e instanceof GoogleReconectarError) break; // sin permiso ya: no insistir
+        // Otro fallo de Google en uno: se intenta el siguiente.
       }
     }
-  } catch (e) {
-    if (!faltaTabla(e)) console.warn("[barber/google] no se pudieron quitar sus citas de Google:", (e as Error)?.message ?? e);
   }
+  const refresh = abrir(prep.fila.refresh_token, prep.fila.barber_id);
+  if (refresh) {
+    try {
+      await d.fetch(GOOGLE_REVOKE_URL, conTope(d, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ token: refresh }).toString(),
+      }));
+    } catch {
+      /* Google caído: sus filas ya se borraron con él */
+    }
+  }
+  return quitados;
+}
+
+/**
+ * Las dos cosas seguidas y luego «Desconectar» (limpia las filas). Para quien
+ * no tenga una transacción en medio; eliminarBarbero usa los dos pasos.
+ */
+export async function retirarBarberoDeGoogle(barberId: string, over?: Partial<DepsGoogle>): Promise<number> {
+  const quitados = await ejecutarRetiroDeGoogle(await prepararRetiroDeGoogle(barberId, over), over);
   try {
-    await desconectarGoogle(barberId, over);
+    const d = deps(over);
+    await d.puertos.desconectar(barberId, d.ahora());
+    await d.puertos.quitarEventosDelBarbero(barberId).catch(() => undefined);
   } catch (e) {
-    console.warn("[barber/google] no se pudo revocar su Google:", (e as Error)?.message ?? e);
+    if (!faltaTabla(e)) console.warn("[barber/google] no se pudo limpiar su Google:", (e as Error)?.message ?? e);
   }
   return quitados;
 }

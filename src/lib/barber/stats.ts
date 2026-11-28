@@ -1657,7 +1657,8 @@ export async function getReportsSummary(ctx: BarberContext, opts: ReportsOptions
         const tickets = intOf(r?.tickets ?? 0);
         const produced = money(D((r?.produced ?? 0) as never));
         const commission = D((r?.commission ?? 0) as never);
-        if (tickets === 0 && produced.isZero() && commission.isZero()) continue;
+        // Se quita al final, después de mezclar lo pagado (r2 m2): un eliminado con
+        // solo un pago en el periodo también tiene su renglón.
         byBarber.push({
           barberId: f.id,
           name: f.name,
@@ -1847,6 +1848,15 @@ export async function getReportsSummary(ctx: BarberContext, opts: ReportsOptions
       console.error("[barber/reportes] ingresos y gastos", e);
       cashFlow = null;
     }
+  }
+
+  // ws6-t1 r2 m2: fuera los eliminados SIN nada en el periodo (ni tickets, ni
+  // comisión, ni pagado, ni adelantos). Con algo, se quedan: la Σ cuadra.
+  for (let i = byBarber.length - 1; i >= 0; i--) {
+    const b = byBarber[i];
+    if (!b.deleted) continue;
+    const vacio = b.tickets === 0 && b.produced === 0 && !b.commission && !b.paidOut && !b.advances;
+    if (vacio) byBarber.splice(i, 1);
   }
 
   const revenue = money(tot.revenue);

@@ -59,7 +59,7 @@ import {
 } from "@/lib/barber/caja-resumen";
 import type { BarberPaymentMethod } from "@/lib/barber/types";
 import { activeSalary, chairRentForRange, dayKeyOf, rangeSince, salaryForRange, type BarberSalary } from "@/lib/barber/sueldo-core";
-import { cargarFotos, hastaDe } from "@/lib/barber/barberos-eliminados";
+import { cargarFotos, eliminadoDeTickets, hastaDe } from "@/lib/barber/barberos-eliminados";
 import { loadSalaries, salaryReady } from "@/lib/barber/sueldo";
 
 type Dec = Prisma.Decimal;
@@ -327,7 +327,8 @@ export function cambioPct(current: number, previous: number): number | null {
 
 // ── Con base ────────────────────────────────────────────────────────────
 
-interface TicketSql {
+export interface TicketSql {
+  id: string;
   paymentMethod: string;
   subtotal: Prisma.Decimal | string | number;
   tip: Prisma.Decimal | string | number;
@@ -335,7 +336,11 @@ interface TicketSql {
   notes: string | null;
   barberId: string | null;
   barber_name: string | null;
-  /** ws6-t1 M1: ticket de un barbero ELIMINADO (por su entrada de comisión); null si no. */
+  /**
+   * ws6-t1 M1: ticket de un barbero ELIMINADO (por su entrada de comisión); null si no.
+   * NO sale del SELECT (r2 M1: una subconsulta por ticket recorría las comisiones de
+   * todas las barberías): se llena después, en lote, con eliminadoDeTickets.
+   */
   deleted_barber_id?: string | null;
   /** Se llena al cargar, con el nombre de su foto. */
   deleted_barber_name?: string | null;
@@ -366,17 +371,47 @@ function utcTs(d: Date): Prisma.Sql {
 }
 
 const SELECT_TICKET = Prisma.sql`
-  SELECT s."paymentMethod"::text AS "paymentMethod", s."subtotal", s."tip", s."total", s."notes", s."barberId",
-         COALESCE(NULLIF(b."nickname", ''), b."name") AS barber_name, s."barbershopId", s."cashSessionId",
-         -- ws6-t1 M1: de qué eliminado es un ticket sin barbero (su entrada de comisión). La
-         -- columna puede no existir todavía: leída del JSON de la fila, sin ella sale NULL.
-         CASE WHEN s."barberId" IS NULL THEN (
-           SELECT to_jsonb(e) ->> 'deletedBarberId' FROM "barber_commission_entries" e
-           WHERE e."saleId" = s."id" ORDER BY e."createdAt" ASC LIMIT 1
-         ) END AS deleted_barber_id
+  SELECT s."id", s."paymentMethod"::text AS "paymentMethod", s."subtotal", s."tip", s."total", s."notes", s."barberId",
+         COALESCE(NULLIF(b."nickname", ''), b."name") AS barber_name, s."barbershopId", s."cashSessionId"
   FROM "barber_sales" s
   LEFT JOIN "barber_barbers" b ON b."id" = s."barberId"
 `;
+
+/**
+ * ws6-t1 M1 + r2 M1: de qué barbero ELIMINADO es cada ticket sin barbero. En
+ * UNA consulta para todos (eliminadoDeTickets, por "deletedBarberId" IS NOT
+ * NULL) y solo si hay tickets así y el SQL de M1 está pegado. Antes era una
+ * subconsulta POR TICKET que recorría las comisiones de todas las barberías
+ * (Inicio y Reportes en ~25 s). No depende de ningún índice en "saleId".
+ */
+async function resolverEliminados(tickets: TicketSql[], sedes: string[]): Promise<void> {
+  const sinBarbero = tickets.filter((t) => !t.barberId).map((t) => t.id);
+  if (sinBarbero.length === 0) return;
+  const dueno = await eliminadoDeTickets(prisma, sedes, sinBarbero);
+  if (dueno.size === 0) return;
+  const fotos = await cargarFotos(prisma, sedes, Array.from(new Set(dueno.values())));
+  const nombres = new Map(fotos.map((f) => [f.id, f.nickname || f.name]));
+  for (const t of tickets) {
+    const id = t.barberId ? undefined : dueno.get(t.id);
+    if (!id) continue;
+    t.deleted_barber_id = id;
+    t.deleted_barber_name = nombres.get(id) ?? null;
+  }
+}
+
+/**
+ * Los tickets de las sedes en [from, to) para Inicio y Reportes, con su
+ * eliminado ya resuelto. Exportada para la prueba de rendimiento (r2 M1).
+ */
+export async function ticketsDelRango(ids: string[], range: { from: Date; to: Date }): Promise<TicketSql[]> {
+  const tickets = await prisma.$queryRaw<TicketSql[]>`
+    ${SELECT_TICKET}
+    WHERE s."barbershopId" IN (${Prisma.join(ids)})
+      AND s."createdAt" >= ${utcTs(range.from)} AND s."createdAt" < ${utcTs(range.to)}
+  `;
+  await resolverEliminados(tickets, ids);
+  return tickets;
+}
 
 function assertCashView(ctx: BarberContext): void {
   if (!hasBarberPermission({ role: ctx.role, permissionsOverride: ctx.user.permissionsOverride }, "cash.view")) {
@@ -496,11 +531,7 @@ export async function cargarDineroDeSedes(
   const tz = opts.tz;
   const withProfit = opts.withProfit !== false;
   const [tickets, mov, apartTickets, apartMovements, entryGroups, barbers] = await Promise.all([
-    prisma.$queryRaw<TicketSql[]>`
-      ${SELECT_TICKET}
-      WHERE s."barbershopId" IN (${Prisma.join(ids)})
-        AND s."createdAt" >= ${utcTs(range.from)} AND s."createdAt" < ${utcTs(range.to)}
-    `,
+    ticketsDelRango(ids, range),
     movementsOf(ids, range),
     apart
       ? prisma.$queryRaw<TicketSql[]>`
@@ -529,11 +560,8 @@ export async function cargarDineroDeSedes(
       : Promise.resolve([] as Array<{ id: string; commissionType: string; isActive: boolean; chairRent: Prisma.Decimal | null; createdAt: Date }>),
   ]);
   const movements = mov.rows;
-  // ws6-t1 M1: el nombre de cada eliminado (su foto), para su renglón por barbero.
-  if (tickets.some((t) => t.deleted_barber_id) || apartTickets.some((t) => t.deleted_barber_id)) {
-    const nombres = new Map((await cargarFotos(prisma, ids)).map((f) => [f.id, f.nickname || f.name]));
-    for (const t of [...tickets, ...apartTickets]) if (t.deleted_barber_id) t.deleted_barber_name = nombres.get(t.deleted_barber_id) ?? null;
-  }
+  // Los del turno abierto de OTRA sede (ticketsDelRango ya resolvió los del rango).
+  if (apartTickets.length > 0) await resolverEliminados(apartTickets, [open!.barbershopId]);
 
   // Sueldo: solo si alguien cobra por Sueldo y sql/barber_sueldo.sql está pegado.
   const salaried = barbers.filter((b) => b.isActive && b.commissionType === "SALARY").map((b) => b.id);

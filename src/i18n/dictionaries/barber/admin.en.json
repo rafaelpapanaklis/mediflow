@@ -162,8 +162,8 @@
         "one": "{count} salary payment",
         "other": "{count} salary payments"
       },
-      "pendingCommission": "They have {amount} in unpaid commission. It isn’t lost: you’ll see it in Commissions as “Deleted barber ({name})” and can mark it paid later.",
-      "needsSql": "They have commissions, a salary, chair rent or payments on record. To delete them without changing past months’ numbers, sql/barber_eliminar_barbero.sql still has to be applied. In the meantime, turn off “Can take appointments”.",
+      "pendingCommission": "They have {amount} in unpaid commission (commission only: no tips, salary, rent or advances; the exact amount owed is “To pay” in Commissions). It isn’t lost: you’ll see it in Commissions as “Deleted barber ({name})” and can mark it paid later.",
+      "needsSql": "They have commissions, a salary, chair rent or payments on record, and deleting them without changing past months’ numbers needs a system update first. Ask DaleControl support for it. In the meantime, turn off “Can take appointments”.",
       "needsCommissions": "They have commissions or salary payments on record: to delete them you also need the “Manage commissions” permission. Ask the owner."
     }
   },

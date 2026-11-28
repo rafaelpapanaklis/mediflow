@@ -36,7 +36,7 @@ import { BARBER_NON_BLOCKING_STATUSES } from "@/lib/barber/agenda";
 import { carpetaFotoBarbero } from "@/lib/barber/barber-photo";
 import { BUCKETS } from "@/lib/storage-paths";
 import { canMarkCommissionsPaid } from "@/lib/barber/permissions";
-import { retirarBarberoDeGoogle } from "@/lib/barber/google-calendar";
+import { ejecutarRetiroDeGoogle, prepararRetiroDeGoogle } from "@/lib/barber/google-calendar";
 import { eliminadosListo } from "@/lib/barber/barberos-eliminados";
 import { loadSalaries, salaryReady } from "@/lib/barber/sueldo";
 import { activeSalary, type BarberSalary } from "@/lib/barber/sueldo-core";
@@ -117,8 +117,10 @@ function tieneCostoFijo(b: BarberoEncontrado, salary: BarberSalary | null): bool
 /** M1: sin el SQL, a un barbero con dinero no se le elimina (los números cambiarían). */
 function exigirSqlSiHaceFalta(listo: boolean, n: Dinero & { costoFijo: boolean }): void {
   if (!listo && pideSqlEliminar(n)) {
+    console.warn("[barber/eliminar-barbero] falta pegar sql/barber_eliminar_barbero.sql: se niega el borrado de un barbero con dinero");
     throw new BarberAdminError(
-      "Tiene comisiones, sueldo, renta de silla o pagos registrados: para eliminarlo sin cambiar los números de meses pasados falta pegar sql/barber_eliminar_barbero.sql. Mientras tanto puedes apagar «Puede recibir citas».",
+      // Lo lee el DUEÑO (r2 m8): nada de nombres de archivo; el log sí lo dice.
+      "Tiene comisiones, sueldo, renta de silla o pagos registrados, y para eliminarlo sin cambiar los números de los meses pasados falta una actualización del sistema. Pídesela a soporte de DaleControl. Mientras tanto, apaga «Puede recibir citas».",
       409,
     );
   }
@@ -344,22 +346,41 @@ export async function eliminarBarbero(
     exigirSqlSiHaceFalta(sqlListo, { ...dinero, costoFijo });
   }
 
-  // r1 m4: sus citas FUTURAS fuera de su Google Calendar y el acceso revocado.
-  // Antes de la transacción (después ya no quedan tokens). Nunca lanza.
-  const googleQuitados = await retirarBarberoDeGoogle(b.id);
+  // r1 m4 + r2 m5: su conexión con Google y sus citas FUTURAS se LEEN aquí (la
+  // transacción borra esas filas), pero a Google se le habla solo DESPUÉS del
+  // commit: si el borrado falla, el barbero se queda con su Google intacto.
+  const google = await prepararRetiroDeGoogle(b.id);
 
   const resultado = await prisma.$transaction(
     async (tx) => {
       // La fila del barbero, bloqueada: nada nuevo se le liga mientras se borra.
-      const bloqueada = await tx.$queryRaw<Array<{ id: string }>>`
-        SELECT "id" FROM "barber_barbers"
+      // r2 m6: y su esquema de cobro se RELEE ya bloqueado: un PATCH de la ficha
+      // entre la primera lectura y el candado no deja una foto vieja.
+      const bloqueada = await tx.$queryRaw<
+        Array<{
+          id: string;
+          name: string;
+          nickname: string | null;
+          isActive: boolean;
+          commissionType: BarberoEncontrado["commissionType"];
+          commissionPct: Prisma.Decimal | null;
+          chairRent: Prisma.Decimal | null;
+        }>
+      >`
+        SELECT "id", "name", "nickname", "isActive", "commissionType"::text AS "commissionType",
+               "commissionPct", "chairRent"
+        FROM "barber_barbers"
         WHERE "id" = ${b.id} AND "barbershopId" IN (${Prisma.join(sedes)})
         FOR UPDATE`;
       if (bloqueada.length === 0) throw new BarberAdminError("Barbero no encontrado.", 404);
+      // (El alta, createdAt, no la cambia nadie: se queda la de Prisma, que ya viene en UTC.)
+      const vivo: BarberoEncontrado = { ...b, ...bloqueada[0] };
+      const salarioVivo = await sueldoDe(tx, b.id);
+      const costoFijoVivo = tieneCostoFijo(vivo, salarioVivo);
       // Con la fila bloqueada ya no le llega dinero nuevo: el conteo es el final.
       const dinero = await contarDinero(tx, b.id, sedes);
       exigirPermisoDeDinero(ctx, dinero);
-      exigirSqlSiHaceFalta(sqlListo, { ...dinero, costoFijo });
+      exigirSqlSiHaceFalta(sqlListo, { ...dinero, costoFijo: costoFijoVivo });
 
       // M1: la FOTO de sus datos de cobro, ANTES de desenlazar (las marcas la
       // apuntan). Con ella su sueldo / renta de los meses en que trabajó sigue
@@ -369,11 +390,11 @@ export async function eliminarBarbero(
           INSERT INTO "barber_deleted_barbers"
             ("id", "barbershopId", "name", "nickname", "commissionType", "commissionPct", "chairRent",
              "salaryAmount", "salaryPeriod", "isActive", "hiredAt", "deletedAt", "deletedByUserId")
-          VALUES (${b.id}, ${b.barbershopId}, ${b.name}, ${b.nickname}, ${b.commissionType},
-                  ${b.commissionPct === null ? null : new Prisma.Decimal(b.commissionPct).toFixed(2)}::numeric,
-                  ${b.chairRent === null ? null : new Prisma.Decimal(b.chairRent).toFixed(2)}::numeric,
-                  ${salary ? new Prisma.Decimal(salary.amount).toFixed(2) : null}::numeric, ${salary ? salary.period : null},
-                  ${b.isActive}, ${b.createdAt}, now(), ${ctx.barberUserId ?? null})`;
+          VALUES (${vivo.id}, ${vivo.barbershopId}, ${vivo.name}, ${vivo.nickname}, ${vivo.commissionType},
+                  ${vivo.commissionPct === null ? null : new Prisma.Decimal(vivo.commissionPct).toFixed(2)}::numeric,
+                  ${vivo.chairRent === null ? null : new Prisma.Decimal(vivo.chairRent).toFixed(2)}::numeric,
+                  ${salarioVivo ? new Prisma.Decimal(salarioVivo.amount).toFixed(2) : null}::numeric, ${salarioVivo ? salarioVivo.period : null},
+                  ${vivo.isActive}, ${vivo.createdAt}, now(), ${ctx.barberUserId ?? null})`;
       }
 
       const { existe, conUpdatedAt } = await columnasPresentes(tx);
@@ -408,7 +429,8 @@ export async function eliminarBarbero(
     { maxWait: 5000, timeout: 20000 },
   );
 
-  // Fuera de la transacción y sin poder tumbarla: la foto del bucket.
+  // Fuera de la transacción y sin poder tumbarla: Google (r2 m5) y la foto del bucket.
+  const googleQuitados = await ejecutarRetiroDeGoogle(google);
   await borrarFotos(b.barbershopId, b.id);
 
   // Bitácora: el vertical no tiene tabla de auditoría para el panel (la de

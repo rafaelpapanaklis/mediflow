@@ -1045,6 +1045,16 @@ function ledgerRowFor(
   return { row, pendingEntryIds, salaryDue, pendingAdvanceIds };
 }
 
+/**
+ * "paidAt" de las comisiones es TIMESTAMP(3) SIN zona, guardado en UTC (como lo
+ * escribe Prisma). En SQL crudo un Date viaja como timestamptz y Postgres lo
+ * pasaría a la zona de la SESIÓN: un pago hecho con Prisma (en vida) y anulado
+ * con SQL crudo (ya eliminado) no se encontrarían (r2 m1). Así, siempre UTC.
+ */
+function utcSinZona(d: Date): Prisma.Sql {
+  return Prisma.sql`timezone('UTC', ${d.toISOString()}::timestamptz)`;
+}
+
 /** ¿El renglón tiene algo en el periodo? (para no pintar eliminados vacíos). */
 function tieneAlgo(r: CommissionSummaryRow): boolean {
   return (
@@ -1408,7 +1418,7 @@ export async function markCommissionsPaid(
           : eliminado
             ? {
                 count: await tx.$executeRaw`
-                  UPDATE "barber_commission_entries" SET "paidAt" = ${now}
+                  UPDATE "barber_commission_entries" SET "paidAt" = ${utcSinZona(now)}
                   WHERE "id" = ANY(${pendingEntryIds}::text[]) AND "barbershopId" = ${barbershopId}
                     AND ${duenoSql(params.barberId, true)} AND "paidAt" IS NULL`,
               }
@@ -1574,7 +1584,7 @@ export async function undoCommissionPaymentTx(
     ? await tx.$executeRaw`
         UPDATE "barber_commission_entries" SET "paidAt" = NULL
         WHERE "barbershopId" = ${barbershopId} AND ${duenoSql(p.barberId, true)}
-          AND "periodKey" = ${p.periodKey} AND "paidAt" = ${p.paidAt}`
+          AND "periodKey" = ${p.periodKey} AND "paidAt" = ${utcSinZona(p.paidAt)}`
     : (
         await tx.barberCommissionEntry.updateMany({
           where: { barbershopId, barberId: p.barberId, periodKey: p.periodKey, paidAt: p.paidAt },

@@ -162,8 +162,8 @@
         "one": "{count} sueldo pagado",
         "other": "{count} sueldos pagados"
       },
-      "pendingCommission": "Tiene {amount} de comisión sin pagar. No se pierde: la verás en Comisiones como «Barbero eliminado ({name})» y la puedes marcar pagada después.",
-      "needsSql": "Tiene comisiones, sueldo, renta de silla o pagos registrados. Para eliminarlo sin cambiar los números de los meses pasados falta pegar sql/barber_eliminar_barbero.sql. Mientras tanto, apaga «Puede recibir citas».",
+      "pendingCommission": "Tiene {amount} de comisión sin pagar (solo la comisión: sin propinas, sueldo, renta ni adelantos; lo que le toca exacto es el «A pagar» de Comisiones). No se pierde: la verás en Comisiones como «Barbero eliminado ({name})» y la puedes marcar pagada después.",
+      "needsSql": "Tiene comisiones, sueldo, renta de silla o pagos registrados, y para eliminarlo sin cambiar los números de los meses pasados falta una actualización del sistema. Pídesela a soporte de DaleControl. Mientras tanto, apaga «Puede recibir citas».",
       "needsCommissions": "Tiene comisiones o sueldos registrados: para eliminarlo también necesitas el permiso «Administrar comisiones». Pídeselo al dueño."
     }
   },
