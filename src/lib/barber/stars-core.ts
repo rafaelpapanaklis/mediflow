@@ -24,7 +24,7 @@
 // Node pelado—, el portal y la página pública de la tarjeta.
 // ═══════════════════════════════════════════════════════════════════════
 import { createHmac, timingSafeEqual } from "crypto";
-import { portalSecretOrThrow, portalVerifySecrets } from "@/lib/barber/portal-core";
+import { portalAbierto, portalSecretOrThrow, portalVerifySecrets } from "@/lib/barber/portal-core";
 import { BARBER_SALE_TAG_PREFIX } from "@/lib/barber/memberships-core";
 import {
   APPOINTMENT_GIVES_STAR,
@@ -753,8 +753,12 @@ export interface SaleStarsOutcome {
   reached: string[];
   /** Bono aplicado en este ticket (si hubo). */
   used: { name: string; stars: number } | null;
-  /** Ruta del enlace personal de su tarjeta (para el QR de «cobrado»). */
-  cardPath: string;
+  /**
+   * Ruta del enlace personal de su tarjeta (para el QR de «cobrado»). null =
+   * no hay llave del portal para firmarlo (m1 de la revisión r1, 28-nov): el
+   * resumen de estrellas sale igual, solo sin QR ni enlace.
+   */
+  cardPath: string | null;
 }
 
 /**
@@ -802,7 +806,9 @@ export async function saleStarsOutcome(
     next: next ? { name: next.bonus.name, cost: next.bonus.cost, remaining: next.remaining } : null,
     reached,
     used,
-    cardPath: cardPath(args.slug, signCardToken(barbershopId, sale.clientId, cardVersion(sale.client.preferences))),
+    cardPath: portalAbierto()
+      ? cardPath(args.slug, signCardToken(barbershopId, sale.clientId, cardVersion(sale.client.preferences)))
+      : null,
   };
 }
 

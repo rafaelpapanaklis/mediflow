@@ -31,7 +31,8 @@
     "phone": "Enter your full phone number (10 digits in Mexico).",
     "generic": "We couldn't process your request. Please try again.",
     "network": "No connection. Check your internet and try again.",
-    "tooMany": "Too many attempts. Wait a few minutes and try again."
+    "tooMany": "Too many attempts. Wait a few minutes and try again.",
+    "closed": "«My card» isn't available right now. Ask about your stars at the barbershop."
   },
   "install": {
     "title": "Save it to your home screen",

@@ -118,3 +118,29 @@ ${boton(entrar, "Entrar a mi cuenta")}
 <p style="font-size:13px;color:#6b5a4c">¿No fuiste tú? Ignora este correo: no se cambió nada en tu cuenta.</p>`);
   return { subject, html, text };
 }
+
+// ── El aviso de Suscripción (revisión r1 de seguridad, m4) ──────────────
+
+export type AvisoDeCorreo =
+  | { estado: "confirmado" }
+  | { estado: "pendiente"; email: string; ligaVencida: boolean }
+  | null;
+
+/**
+ * Qué aviso de correo enseña Suscripción. Manda la MARCA de la sesión, no el
+ * parámetro de la URL: `?correo=liga_vencida` con la marca ya quitada (un
+ * escáner de correo abrió la liga antes que la persona) es «confirmado».
+ * Sin parámetro y sin marca no hay aviso.
+ */
+export function avisoDeCorreo(args: {
+  param: string | string[] | undefined;
+  pendiente: boolean;
+  email: string | null;
+}): AvisoDeCorreo {
+  const param = Array.isArray(args.param) ? args.param[0] : args.param;
+  if (args.pendiente && args.email) {
+    return { estado: "pendiente", email: args.email, ligaVencida: param === "liga_vencida" };
+  }
+  if (param === "confirmado" || param === "liga_vencida") return { estado: "confirmado" };
+  return null;
+}

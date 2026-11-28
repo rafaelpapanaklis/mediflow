@@ -1320,7 +1320,7 @@ function planDelivery(
       },
     };
   }
-  if (kind === "starsCard" && stars) {
+  if (kind === "starsCard" && stars?.cardPath) {
     // Las estrellas se RECUENTAN al mandar (como la cita del recordatorio):
     // el mensaje dice lo que la tarjeta dice AHORA. El dominio sale del
     // enlace que se escribió al encolar (la petición de Caja lo conocía);
@@ -1487,7 +1487,7 @@ async function processOutboxRow(
           }
         : null;
     const stale =
-      kind === "starsCard" && !stars
+      kind === "starsCard" && !stars?.cardPath
         ? "la tarjeta de estrellas de ese ticket ya no aplica"
         : kind === "waitlistOffer" && !waitlist
         ? "el aviso de lista de espera ya no aplica (reservó, la quitaron o el hueco pasó)"

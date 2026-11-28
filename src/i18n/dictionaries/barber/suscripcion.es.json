@@ -31,6 +31,16 @@
     "notConfigured": "El cobro en línea todavía no está conectado. Escríbenos y activamos tu plan.",
     "onlyOwner": "Solo el dueño de la barbería puede contratar, cambiar o cancelar el plan."
   },
+  "correo": {
+    "confirmado": "Listo: tu correo quedó confirmado. Ya puedes elegir tu plan.",
+    "pendiente": "Falta un paso: confirma tu correo con la liga que te mandamos a {email}. Después eliges tu plan.",
+    "ligaVencida": "Esa liga ya no sirve (venció o ya se usó). Pide otra y ábrela desde tu correo.",
+    "reenviar": "Mandar otra liga",
+    "reenviando": "Mandando…",
+    "reenviada": "Te mandamos otra liga a {email}. Si no la ves, revisa la carpeta de spam.",
+    "espera": "Ya te mandamos varias ligas. Espera unos minutos y revisa tu correo (también spam).",
+    "sinRed": "No hay conexión. Revisa tu internet e intenta de nuevo."
+  },
   "alerts": {
     "pendingTitle": "Activa tu barbería",
     "pendingBody": "Tu cuenta está lista. Elige un plan y paga con tarjeta: el acceso al panel se abre en cuanto Stripe confirma el pago (sin periodo de prueba).",
@@ -213,7 +223,8 @@
     "notConfigured": "El cobro en línea todavía no está conectado. Escríbenos y activamos tu plan.",
     "cancelScheduled": "Tienes la cancelación programada: reanuda tu plan antes de cambiarlo.",
     "paymentPending": "Tienes un pago pendiente: paga la factura abierta y después cambia de plan.",
-    "subscriptionChanged": "Tu suscripción acaba de cambiar. Recarga la página para ver tu plan antes de cambiarlo otra vez."
+    "subscriptionChanged": "Tu suscripción acaba de cambiar. Recarga la página para ver tu plan antes de cambiarlo otra vez.",
+    "emailNotConfirmed": "Antes de pagar, confirma tu correo: te acabamos de mandar la liga. Ábrela y vuelve aquí a elegir tu plan."
   },
   "reactivar": {
     "title": "Tu barbería está suspendida",

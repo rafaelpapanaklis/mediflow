@@ -96,8 +96,9 @@ export function pickPortalShop(row: Record<string, unknown>): PortalShopDTO {
 // LA LLAVE (revisión de seguridad 28-nov-2026, m2). Antes caía a
 // SUPABASE_SERVICE_ROLE_KEY y, sin ella, a una llave FIJA escrita aquí: en un
 // despliegue sin secretos cualquiera fabricaba la cookie de cualquier cliente.
-// Ahora, como recuperacion-cookie.ts, SIN llave no se firma nada y el portal
-// (y el enlace de «Mi tarjeta», que usa la misma) queda CERRADO:
+// Ahora SIN llave no se firma nada y el portal (y el enlace de «Mi tarjeta»,
+// que usa la misma) queda CERRADO. (recuperacion-cookie.ts todavía cae a la
+// service-role: está fuera de esta rama, va en las notas del reporte.)
 //   · BARBER_PORTAL_SECRET — la propia del portal;
 //   · COOKIE_SECRET        — respaldo, la de las cookies firmadas de la casa;
 //   · nunca la service-role, nunca una fija.
@@ -119,12 +120,32 @@ export function portalSecret(env: PortalEnv = process.env): string | null {
   return llaveUtil(env.BARBER_PORTAL_SECRET) ?? llaveUtil(env.COOKIE_SECRET);
 }
 
-/** Las llaves que VERIFICAN: la actual y, si la hay, la anterior. Vacía = cerrado. */
+/**
+ * El valor TAL CUAL de la variable, si es útil y difiere del recortado.
+ * Lo emitido hasta el 28-nov se firmó con el valor crudo (sin `trim`): si en
+ * Vercel quedó con un salto de línea o un espacio al final (`echo … | vercel
+ * env add`), solo el crudo lo verifica (revisión r1 de seguridad, m2).
+ */
+function crudoUtil(v: string | undefined): string | null {
+  return llaveUtil(v) !== null && v !== llaveUtil(v) ? (v as string) : null;
+}
+
+/**
+ * Las llaves que VERIFICAN. Vacía = cerrado. En orden: la actual (recortada,
+ * la única que firma) y, para lo ya emitido, `COOKIE_SECRET` tal cual si es
+ * ella la que firma, y la anterior recortada y tal cual. Sin repetidas.
+ */
 export function portalVerifySecrets(env: PortalEnv = process.env): string[] {
   const actual = portalSecret(env);
   if (!actual) return [];
-  const anterior = llaveUtil(env.BARBER_PORTAL_SECRET_ANTERIOR);
-  return anterior && anterior !== actual ? [actual, anterior] : [actual];
+  const desdeCookie = llaveUtil(env.BARBER_PORTAL_SECRET) === null;
+  const todas = [
+    actual,
+    desdeCookie ? crudoUtil(env.COOKIE_SECRET) : null,
+    llaveUtil(env.BARBER_PORTAL_SECRET_ANTERIOR),
+    crudoUtil(env.BARBER_PORTAL_SECRET_ANTERIOR),
+  ];
+  return [...new Set(todas.filter((k): k is string => k !== null))];
 }
 
 /** ¿Hay con qué firmar? Sin llave, el portal no manda códigos ni abre sesiones. */

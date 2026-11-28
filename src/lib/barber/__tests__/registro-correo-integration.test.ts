@@ -333,3 +333,42 @@ test("tope por correo: el checkout no sirve para bombardear el buzón con ligas"
   const r = await pagar();
   assert.equal(r.body.code, "EMAIL_NOT_CONFIRMED", "sin liga nueva, igual no abre");
 });
+
+/* ═══════════════ Revisión r1 (m4): «Mandar otra liga» desde Suscripción ═══════════════ */
+
+test("🔴 «Mandar otra liga»: solo a la sesión de ahora y a SU correo; confirmado o sin sesión no manda nada", { skip }, async () => {
+  const { POST: reenviar } = await import("@/app/api/barber/auth/confirmar-correo/route");
+  const pedir = async (body: unknown = {}) => {
+    const res = await reenviar(post("http://localhost/api/barber/auth/confirmar-correo", body));
+    return { status: res.status, body: await res.json() };
+  };
+
+  assert.equal((await pedir()).status, 401, "sin sesión");
+  assert.equal(correos.length, 0);
+
+  const email = correoDe("reenvia");
+  await registra(email);
+  correos.length = 0;
+  sesion = porCorreo(email)!.id;
+  // Un correo en el cuerpo NO cambia a quién va: es el de la sesión.
+  const r = await pedir({ email: correoDe("victima") });
+  assert.deepEqual(r.body, { ok: true, sent: true, pending: true });
+  assert.deepEqual(correos.map((c) => c.to), [email]);
+  assert.ok(ligaDe(correos[0].html));
+
+  // Ya confirmado: no manda nada y lo dice.
+  await abrirLiga(ligaDe(correos[0].html)!);
+  correos.length = 0;
+  assert.deepEqual((await pedir()).body, { ok: true, sent: false, pending: false });
+  assert.equal(correos.length, 0);
+});
+
+test("«Mandar otra liga» respeta el tope por correo (3 cada 15 min, con la del alta)", { skip }, async () => {
+  const { POST: reenviar } = await import("@/app/api/barber/auth/confirmar-correo/route");
+  const email = correoDe("reenviatope");
+  await registra(email);
+  sesion = porCorreo(email)!.id;
+  const sent: boolean[] = [];
+  for (let i = 0; i < 3; i++) sent.push((await (await reenviar(post("http://localhost/api/barber/auth/confirmar-correo", {}))).json()).sent);
+  assert.deepEqual(sent, [true, true, false]);
+});

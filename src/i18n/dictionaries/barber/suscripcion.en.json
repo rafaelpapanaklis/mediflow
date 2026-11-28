@@ -31,6 +31,16 @@
     "notConfigured": "Online billing is not connected yet. Message us and we will activate your plan.",
     "onlyOwner": "Only the barbershop owner can contract, change or cancel the plan."
   },
+  "correo": {
+    "confirmado": "Done: your email is confirmed. You can choose your plan now.",
+    "pendiente": "One more step: confirm your email with the link we sent to {email}. Then choose your plan.",
+    "ligaVencida": "That link no longer works (it expired or was already used). Ask for a new one and open it from your email.",
+    "reenviar": "Send another link",
+    "reenviando": "Sending…",
+    "reenviada": "We sent another link to {email}. If you don't see it, check your spam folder.",
+    "espera": "We already sent you several links. Wait a few minutes and check your email (spam too).",
+    "sinRed": "No connection. Check your internet and try again."
+  },
   "alerts": {
     "pendingTitle": "Activate your barbershop",
     "pendingBody": "Your account is ready. Pick a plan and pay by card: access opens as soon as Stripe confirms the payment (no trial period).",
@@ -213,7 +223,8 @@
     "notConfigured": "Online billing is not connected yet. Message us and we will activate your plan.",
     "cancelScheduled": "Your cancellation is scheduled: resume your plan before changing it.",
     "paymentPending": "You have a pending payment: pay the open invoice and then change your plan.",
-    "subscriptionChanged": "Your subscription just changed. Reload the page to see your plan before changing it again."
+    "subscriptionChanged": "Your subscription just changed. Reload the page to see your plan before changing it again.",
+    "emailNotConfirmed": "Before paying, confirm your email: we just sent you the link. Open it and come back here to choose your plan."
   },
   "reactivar": {
     "title": "Your barbershop is suspended",

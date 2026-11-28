@@ -445,7 +445,7 @@ export function TicketModal({
 
   if (result) {
     const out = result.stars ?? null;
-    const cardUrl = out && typeof window !== "undefined" ? `${window.location.origin}${out.cardPath}` : null;
+    const cardUrl = out?.cardPath && typeof window !== "undefined" ? `${window.location.origin}${out.cardPath}` : null;
     // ws6-t1: ¿le llegó sola por WhatsApp, o queda el botón para mandarla a mano?
     const envio = result.starsCard ?? null;
     // La tarjeta dibujada con lo que dijo el servidor (sin otra llamada).

@@ -116,7 +116,8 @@
       "entrando": "Entrando…",
       "reenviar": "Mandar otro código",
       "cambiarNumero": "Usar otro número",
-      "invalido": "Ese código no es válido o ya venció. Pide uno nuevo."
+      "invalido": "Ese código no es válido o ya venció. Pide uno nuevo.",
+      "cerrado": "«Mi cuenta» no está disponible por ahora. Escríbele a la barbería para cualquier cambio en tu cita."
     },
     "nav": {
       "citas": "Mis citas",

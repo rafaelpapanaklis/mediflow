@@ -10,6 +10,8 @@ import { BillingModal } from "./modal";
 import { PlanCards } from "./plan-cards";
 import { SubscriptionPanel } from "./subscription-panel";
 import { InvoicesTable } from "./invoices-table";
+import { AvisoCorreo } from "./aviso-correo";
+import type { AvisoDeCorreo } from "@/lib/barber/correo-confirmacion-core";
 import {
   BARBER_IVA_PCT_UI,
   barberAhorroAnual,
@@ -102,6 +104,7 @@ export function BillingScreen({
   support,
   reactivacion = null,
   firstContract = true,
+  correo = null,
 }: {
   locale: string;
   dict: Dictionary;
@@ -119,6 +122,8 @@ export function BillingScreen({
   reactivacion?: BarberReactivacionUI | null;
   /** ¿Primera contratación? Solo ahí el servidor aplica el precio del primer mes. */
   firstContract?: boolean;
+  /** «Confirma tu correo» del alta (m4 de la revisión r1): qué aviso va arriba. */
+  correo?: AvisoDeCorreo;
 }) {
   const t = useMemo(() => makeBarberT(dict), [dict]);
   const router = useRouter();
@@ -217,6 +222,15 @@ export function BillingScreen({
   const failWith = useCallback(
     (data: any, fallbackKey = "barber.suscripcion.errors.generic") => {
       const code = data?.code;
+      // Le falta un paso, no es una falla: aviso informativo y sin «Escríbenos a
+      // soporte». El checkout ya le mandó otra liga.
+      if (code === "EMAIL_NOT_CONFIRMED") {
+        setNotice({
+          tone: "info",
+          text: t("barber.suscripcion.errors.emailNotConfirmed"),
+        });
+        return;
+      }
       if (code === "STRIPE_NOT_CONFIGURED") {
         setNotice({ tone: "warn", text: t("barber.suscripcion.errors.notConfigured"), actions: supportActions });
         return;
@@ -671,6 +685,8 @@ export function BillingScreen({
           </div>
         </div>
       )}
+
+      {correo && <AvisoCorreo aviso={correo} t={t} />}
 
       {stateAlert}
       {chosenAlert}

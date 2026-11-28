@@ -24,6 +24,8 @@ import {
 } from "@/lib/barber/marketing";
 import { getBarberDict, getBarberT, resolveBarberLocale } from "@/i18n/dictionaries/barber";
 import { hasBarberPaidAccess } from "@/lib/barber/paid-access";
+import { correoPendienteDeLaSesion } from "@/lib/barber/correo-confirmacion";
+import { avisoDeCorreo } from "@/lib/barber/correo-confirmacion-core";
 import { BarberDenied } from "@/components/barber/cash/denied";
 import { BillingScreen } from "@/components/barber/billing/billing-screen";
 import {
@@ -34,7 +36,14 @@ import {
 import "@/components/barber/billing/billing.css";
 
 interface PageProps {
-  searchParams?: Promise<{ checkout?: string; session_id?: string; plan?: string | string[]; ciclo?: string | string[] }>;
+  searchParams?: Promise<{
+    checkout?: string;
+    session_id?: string;
+    plan?: string | string[];
+    ciclo?: string | string[];
+    /** Vuelta de la liga «Confirma tu correo»: confirmado | liga_vencida. */
+    correo?: string | string[];
+  }>;
 }
 
 /**
@@ -74,10 +83,11 @@ export default async function BarberSuscripcionPage(props: PageProps) {
     );
   }
 
-  const [plans, gate, shop] = await Promise.all([
+  const [plans, gate, shop, correoSesion] = await Promise.all([
     getBarberPlans(),
     getBarberGate(ctx),
     getBarberBillingShop(ctx),
+    correoPendienteDeLaSesion(),
   ]);
 
   // Suspendida después de haber pagado: solo se reactiva con SU plan o uno
@@ -134,6 +144,8 @@ export default async function BarberSuscripcionPage(props: PageProps) {
       // Y su ciclo (?ciclo=anual del interruptor de la portada; lo demás = mensual).
       chosenInterval={barberCicloDeParam(searchParams?.ciclo)}
       reactivacion={reactivacion}
+      // «Confirma tu correo» (revisión r1 de seguridad, m4): qué aviso enseñar.
+      correo={avisoDeCorreo({ param: searchParams?.correo, ...correoSesion })}
       // El primer mes con precio especial solo aplica a la PRIMERA contratación
       // (misma regla que el checkout): el resumen con IVA tiene que cuadrar.
       // (= isFirstBarberContract: nunca tuvo suscripción; el id no se limpia al cancelar).
