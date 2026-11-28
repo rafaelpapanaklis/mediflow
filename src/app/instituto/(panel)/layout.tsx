@@ -18,6 +18,8 @@ import { getEduCampusScope } from "@/lib/edu/campus";
 import { eduPersonaLinksAllowed } from "@/lib/edu/persona-core";
 import { EduShell } from "@/components/edu/edu-shell";
 import { EduPersonaLinksProvider } from "@/components/edu/persona/persona-link";
+import { eduAvisosAlcanceDeSesion } from "@/lib/edu/avisos";
+import { eduAvisosHayAlgo, eduAvisosVacio } from "@/lib/edu/avisos-core";
 import "../edu-theme.css";
 // Diseño A: una hoja por lote de pantallas, DESPUÉS de la base y en este
 // orden fijo. Cada lote escribe solo en la suya (ver GUIA-DISENO-A.md).
@@ -143,6 +145,20 @@ export default async function InstitutoPanelLayout({
     hasEduPermission(permUser, k as EduPermissionKey),
   );
 
+  // ── AVISOS · la campana y los contadores del menú ─────────────────────
+  // Aquí solo se decide QUÉ le toca a esta persona (sin consultar nada: es
+  // su alcance y sus permisos). Los números los pide el armazón a
+  // GET /api/instituto/avisos, al cargar y cada minuto; así no corre una
+  // consulta más en cada pantalla. Caja no recibe nada: `null` y ni pregunta.
+  const avisosAlcance = eduAvisosAlcanceDeSesion(ctx, permUser);
+  const avisos = eduAvisosHayAlgo(avisosAlcance)
+    ? {
+        campana: avisosAlcance.campana,
+        clave: `${ctx.institutionId}:${ctx.eduUserId}`,
+        vacio: eduAvisosVacio(avisosAlcance),
+      }
+    : null;
+
   const nombre = eduUserDisplayName(ctx.user);
   const iniciales =
     [ctx.user.firstName, ctx.user.lastName]
@@ -166,6 +182,7 @@ export default async function InstitutoPanelLayout({
       items={items}
       sectionOrder={EDU_NAV_SECTION_ORDER}
       sectionLabels={EDU_NAV_SECTION_LABELS}
+      avisos={avisos}
     >
       {/* `children` sigue entrando como SLOT: el proveedor es un cliente, pero
           recibe el árbol ya construido por este Server Component, así que las

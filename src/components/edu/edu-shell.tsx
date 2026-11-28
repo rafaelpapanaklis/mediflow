@@ -36,6 +36,13 @@ import {
 import type { EduNavItem, EduNavSection } from "@/lib/edu/types";
 import type { EduCampusOption } from "@/lib/edu/campus-core";
 import { EduSedeSelector } from "@/components/edu/sedes/sede-selector";
+import {
+  EduAvisosHoja,
+  EduCampana,
+  useEduAvisos,
+  type EduAvisosConfig,
+} from "@/components/edu/avisos/edu-avisos";
+import { eduAvisosCifra } from "@/lib/edu/avisos-core";
 
 /**
  * Chrome del panel de DaleControl Institucional.
@@ -169,12 +176,17 @@ export interface EduShellProps {
   userInitials: string;
   roleLabel: string;
   /**
-   * `count` es OPCIONAL y hoy nadie lo manda: es el contador de un ítem
-   * («Autorizaciones 7»). El menú ya sabe pintarlo; ponerlo de verdad pide
-   * una consulta en el layout, que corre en CADA pantalla, y esa decisión
-   * no es de diseño.
+   * `count` (EduNavItem.count) es el contador de un ítem («Autorizaciones
+   * 7»). El layout NO lo calcula —correría en cada pantalla—: lo llena este
+   * armazón con lo que contesta GET /api/instituto/avisos (ver `avisos`).
    */
-  items: (EduNavItem & { count?: number })[];
+  items: EduNavItem[];
+  /**
+   * AVISOS: la campana y los contadores. `null` = esta persona no tiene
+   * nada que recibir (caja) y el armazón ni pregunta. Lo decide el layout
+   * (avisos.ts → eduAvisosAlcanceDeSesion).
+   */
+  avisos?: EduAvisosConfig | null;
   sectionOrder: EduNavSection[];
   sectionLabels: Record<string, string>;
   children: React.ReactNode;
@@ -194,9 +206,16 @@ export function EduShell({
   items,
   sectionOrder,
   sectionLabels,
+  avisos: avisosConfig = null,
   children,
 }: EduShellProps) {
   const pathname = usePathname();
+  const avisos = useEduAvisos(avisosConfig, pathname);
+  const contadores = avisos.datos?.contadores;
+  const itemsConCuenta: EduNavItem[] = contadores
+    ? items.map((i) => (contadores[i.key] ? { ...i, count: contadores[i.key] } : i))
+    : items;
+  const conCampana = avisosConfig?.campana === true;
   const [open, setOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
   // Lo que la persona eligió para cada grupo (y se recuerda).
@@ -281,7 +300,7 @@ export function EduShell({
   // le dice a un alumno que le falta algo que en realidad no existe.
   const sections = sectionOrder
     .map((section) => {
-      const suyos = items.filter((i) => i.section === section);
+      const suyos = itemsConCuenta.filter((i) => i.section === section);
       const tieneActivo = suyos.some((i) => i.key === activeKey);
       const porDefecto = !(GRUPOS_QUE_PLIEGAN.includes(section) && suyos.length >= PLEGADO_DESDE);
       // Con la pantalla abierta dentro, el grupo está abierto salvo que se
@@ -333,6 +352,14 @@ export function EduShell({
             <div className="edu-sidebar__brandname">{brandName}</div>
             <div className="edu-sidebar__brandsub">{brandSub}</div>
           </div>
+          {conCampana && (
+            <EduCampana
+              slot="lateral"
+              nuevos={avisos.nuevos}
+              abierta={avisos.abierta}
+              onClick={avisos.abrir}
+            />
+          )}
           <button
             type="button"
             onClick={() => setOpen(false)}
@@ -408,7 +435,14 @@ export function EduShell({
                         <Icon size={18} />
                         <span className="edu-nav__label">{item.label}</span>
                         {typeof item.count === "number" && item.count > 0 && (
-                          <span className="edu-nav__count">{item.count}</span>
+                          <>
+                            <span className="edu-nav__count" aria-hidden="true">
+                              {eduAvisosCifra(item.count)}
+                            </span>
+                            <span className="edu-sr-only">
+                              {item.count === 1 ? ", 1 pendiente" : `, ${item.count} pendientes`}
+                            </span>
+                          </>
                         )}
                       </Link>
                     );
@@ -484,12 +518,24 @@ export function EduShell({
               />
             </div>
           )}
+          {conCampana && (
+            <EduCampana
+              slot="barra"
+              nuevos={avisos.nuevos}
+              abierta={avisos.abierta}
+              onClick={avisos.abrir}
+            />
+          )}
         </header>
 
         <main id="main-content" tabIndex={-1} className="edu-main">
           {children}
         </main>
       </div>
+
+      {conCampana && avisos.abierta && avisosConfig && (
+        <EduAvisosHoja avisos={avisos} vacio={avisosConfig.vacio} onClose={avisos.cerrar} />
+      )}
     </div>
   );
 }
