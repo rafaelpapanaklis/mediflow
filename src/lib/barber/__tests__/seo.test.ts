@@ -17,8 +17,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  BARBER_COMPARAR_PATH,
-  BARBER_COMPARATIVA_SLUGS,
   BARBER_LANDING_PATH,
   BARBER_RUTAS_NO_INDEXADAS,
   barberComparativaLd,
@@ -28,7 +26,6 @@ import {
   type BarberShopSeoRow,
 } from "@/lib/barber/seo";
 import { serializeBarberJsonLd } from "@/lib/barber/marketing";
-import { COMPETIDOR_SLUGS } from "@/lib/barber/comparativas";
 
 const FECHA_SHOP = new Date("2026-01-10T00:00:00.000Z");
 const FECHA_PUB = new Date("2026-03-20T00:00:00.000Z");
@@ -133,23 +130,10 @@ test("las rutas estáticas incluyen la landing y NADA que sea privado", () => {
   }
 });
 
-test("las rutas estáticas son la landing, el índice y una por comparativa", () => {
+test("las rutas estáticas del sitemap son SOLO la landing: las comparativas se retiraron (28-nov-2026)", () => {
   const rutas = barberStaticSitemapPaths().map((r) => r.path);
-
-  assert.deepEqual(rutas, [
-    BARBER_LANDING_PATH,
-    BARBER_COMPARAR_PATH,
-    ...COMPETIDOR_SLUGS.map((s) => `${BARBER_COMPARAR_PATH}/${s}`),
-  ]);
-});
-
-test("el registro del sitemap ES la fuente de las páginas, no una copia", () => {
-  // Ésta es la prueba que impide el 404 silencioso: si alguien añade un
-  // competidor y el sitemap no se entera (o al revés), aquí se cae.
-  // `/barberias/comparar/[competidor]` saca su generateStaticParams de
-  // COMPETIDOR_SLUGS, así que las dos listas tienen que ser la MISMA.
-  assert.deepEqual(Array.from(BARBER_COMPARATIVA_SLUGS), Array.from(COMPETIDOR_SLUGS));
-  assert.ok(COMPETIDOR_SLUGS.length > 0, "sin competidores no hay comparativas que anunciar");
+  assert.deepEqual(rutas, [BARBER_LANDING_PATH]);
+  assert.ok(rutas.every((r) => !r.includes("/comparar")), "nada de /barberias/comparar en el sitemap");
 });
 
 test("cada prioridad del sitemap está en el rango legal 0–1", () => {
@@ -178,15 +162,15 @@ test("rutaSitemapBarberia arma /b/<slug>", () => {
 
 const MIGAS = [
   { name: "Barberías", path: BARBER_LANDING_PATH },
-  { name: "Comparar", path: BARBER_COMPARAR_PATH },
-  { name: "Booksy", path: `${BARBER_COMPARAR_PATH}/booksy` },
+  { name: "Sección", path: "/barberias/seccion" },
+  { name: "Ejemplo", path: "/barberias/ejemplo" },
 ];
 
 test("la comparativa es SoftwareApplication y JAMÁS un tipo de negocio", () => {
   const ld = barberComparativaLd({
     producto: "DaleControl Barber",
-    descripcion: "Alternativa a Booksy en México.",
-    path: `${BARBER_COMPARAR_PATH}/booksy`,
+    descripcion: "Página de producto de ejemplo.",
+    path: "/barberias/ejemplo",
     precios: [199, 329, 749],
     migas: MIGAS,
   }) as Record<string, any>;
@@ -212,7 +196,7 @@ test("la oferta trae el rango real de precios en MXN", () => {
   const ld = barberComparativaLd({
     producto: "x",
     descripcion: "y",
-    path: "/barberias/comparar/booksy",
+    path: "/barberias/ejemplo",
     precios: [199, 329, 749],
     migas: MIGAS,
   }) as Record<string, any>;
@@ -232,7 +216,7 @@ test("sin precios NO se inventa una oferta (un 0 se leería como gratis)", () =>
   const ld = barberComparativaLd({
     producto: "x",
     descripcion: "y",
-    path: "/barberias/comparar/booksy",
+    path: "/barberias/ejemplo",
     precios: [],
     migas: MIGAS,
   }) as Record<string, any>;
@@ -242,7 +226,7 @@ test("sin precios NO se inventa una oferta (un 0 se leería como gratis)", () =>
   const roto = barberComparativaLd({
     producto: "x",
     descripcion: "y",
-    path: "/barberias/comparar/booksy",
+    path: "/barberias/ejemplo",
     precios: [0, NaN, -5],
     migas: MIGAS,
   }) as Record<string, any>;
@@ -253,7 +237,7 @@ test("las rutas del JSON-LD salen absolutas", () => {
   const ld = barberComparativaLd({
     producto: "x",
     descripcion: "y",
-    path: "/barberias/comparar/booksy",
+    path: "/barberias/ejemplo",
     precios: [199],
     migas: MIGAS,
   }) as Record<string, any>;
@@ -269,7 +253,7 @@ test("las migas numeran desde 1 y en orden", () => {
   const ld = barberComparativaLd({
     producto: "x",
     descripcion: "y",
-    path: "/barberias/comparar/booksy",
+    path: "/barberias/ejemplo",
     precios: [199],
     migas: MIGAS,
   }) as Record<string, any>;
@@ -281,7 +265,7 @@ test("las migas numeran desde 1 y en orden", () => {
     [1, 2, 3],
   );
   assert.equal(migas.itemListElement[0].name, "Barberías");
-  assert.equal(migas.itemListElement[2].name, "Booksy");
+  assert.equal(migas.itemListElement[2].name, "Ejemplo");
 });
 
 /* ── El escape del <script> ──────────────────────────────────────────── */
@@ -293,11 +277,11 @@ test("serializar escapa el cierre de script (no se puede salir de la etiqueta)",
   // página pública y cacheada.
   const salida = serializeBarberJsonLd({
     "@type": "SoftwareApplication",
-    name: "Booksy </script><script>alert(1)</script>",
+    name: "Ejemplo </script><script>alert(1)</script>",
   });
 
   assert.ok(!salida.includes("</script>"), "quedó un cierre de etiqueta literal");
   assert.ok(!salida.includes("<"), "quedó un < sin escapar");
   // Y sigue siendo JSON válido: el parser lo desescapa solo.
-  assert.equal(JSON.parse(salida).name, "Booksy </script><script>alert(1)</script>");
+  assert.equal(JSON.parse(salida).name, "Ejemplo </script><script>alert(1)</script>");
 });

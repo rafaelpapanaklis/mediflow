@@ -11,7 +11,7 @@ import { EVENTO_ABRIR_WHATSAPP } from "@/components/public/landing/sales/v2/what
 import "./whatsapp-widget.css";
 
 /**
- * Botón flotante de WhatsApp de /barberias y /barberias/comparar: el MISMO
+ * Botón flotante de WhatsApp de /barberias: el MISMO
  * que la portada dental (src/components/public/landing/sales/v2/whatsapp-widget.tsx)
  * con los colores del vertical. Abre una tarjeta con dos caminos:
  *  · «Iniciar conversación» → wa.me al WhatsApp OFICIAL de DaleControl con
