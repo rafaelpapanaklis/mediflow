@@ -265,7 +265,12 @@ export type BarberWaKind =
   | "giftCard"
   | "waitlistOffer"
   | "autoReview"
-  | "autoRebook";
+  | "autoRebook"
+  /**
+   * «Reserva vencida» (ws6-t6 r1): lista pero FUERA del catálogo hasta que
+   * Rafael la decida (REQUEST_EXPIRED_WA_TEMPLATE, solicitudes-avisos-core.ts).
+   */
+  | "requestExpired";
 
 export interface BarberWaTemplate {
   kind: BarberWaKind;
@@ -832,7 +837,12 @@ export type BarberOutboxKind =
   | "waitlistOffer"
   /** Reseña en Google y demás automáticos (marca auto:msg:…, automaticos-core.ts). */
   | "autoMessage"
+  /** «No alcanzamos a confirmarte, elige otra hora» (marca auto:solicitud-vencida). */
+  | "requestExpired"
   | "other";
+
+/** El «elige otra hora» de una solicitud vencida caduca a las 6 h en la cola. */
+export const BARBER_REQUEST_EXPIRED_TTL_MS = 6 * 60 * 60 * 1000;
 
 /** La tarjeta de estrellas tras el cobro caduca a las 12 h (STARS_CARD_TTL_MS en tarjeta-cobro-core). */
 export const BARBER_STARS_CARD_TTL_MS = 12 * 60 * 60 * 1000;
@@ -870,6 +880,15 @@ export function barberOutboxStaleReason(args: {
   if (args.kind === "starsCard") {
     return args.now.getTime() - args.createdAt.getTime() > BARBER_STARS_CARD_TTL_MS
       ? "la tarjeta de estrellas del cobro caducó antes de poder enviarse"
+      : null;
+  }
+  if (args.kind === "requestExpired") {
+    // Se vuelve a mirar al mandar (revisión r1, m6): si mientras tanto la
+    // aceptaron, la rechazaron o el cliente llegó, ya no se le dice que elija otra.
+    if (!args.appointment) return "la visita ya no existe";
+    if (args.appointment.status !== "PENDING") return "la solicitud ya se resolvió (la aceptaron, la rechazaron o el cliente llegó)";
+    return args.now.getTime() - args.createdAt.getTime() > BARBER_REQUEST_EXPIRED_TTL_MS
+      ? "el aviso de solicitud vencida caducó antes de poder enviarse"
       : null;
   }
   if (args.kind === "reminder" || args.kind === "bookingConfirmed") {

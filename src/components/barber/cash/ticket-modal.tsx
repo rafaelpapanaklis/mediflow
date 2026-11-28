@@ -357,6 +357,9 @@ export function TicketModal({
         membershipItemIndex: membershipKey ? lines.findIndex((l) => l.key === membershipKey) : null,
         // La nota «Por cobrar» que este ticket salda (se marca en la misma transacción).
         draftId: draft?.id ?? appointment?.draft?.id ?? null,
+        // Versión de la nota de la visita que se cargó: si alguien la cambia
+        // mientras se cobra, el servidor no cobra lo viejo (ws6-t6 r1, m4).
+        draftVersion: draft?.id ? null : (appointment?.draft?.version ?? null),
         // El pedido de la tienda que este ticket entrega (ídem, una sola vez).
         productOrderId: productOrder?.id ?? null,
         // La parte que paga la tarjeta de regalo (el servidor la gasta con la tarjeta bloqueada).

@@ -57,7 +57,8 @@ function pinta(whatsappConnected: boolean | undefined, confirmation = pendiente)
 test("con WhatsApp conectado: igual que hoy (promete WhatsApp y ofrece «Ver mis citas»)", () => {
   for (const flag of [true, undefined]) {
     const html = pinta(flag);
-    assert.match(html, /La barbería te confirma en un momento por WhatsApp\./);
+    // ws6-t6 r1 (M1): ya no promete «en un momento»; si no le confirman antes de su hora, que escriba.
+    assert.match(html, /La barbería te confirma por WhatsApp\. Si no lo ha hecho antes de tu hora, escríbele\./);
     assert.match(html, /Ver mis citas/);
     assert.match(html, /\/b\/prueba\/mi-cuenta/);
   }

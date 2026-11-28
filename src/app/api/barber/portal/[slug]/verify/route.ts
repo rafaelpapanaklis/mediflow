@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { persistentRateLimit } from "@/lib/failban";
-import { normalizeBarberPhone } from "@/lib/barber/booking";
+import { portalLoginPhone } from "@/lib/barber/telefono-wa";
 import {
   BARBER_PORTAL_COOKIE,
   packPortalSession,
@@ -32,7 +32,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ slug: st
     if (limited) return limited;
 
     const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
-    const phone = normalizeBarberPhone(body?.phone);
+    const phone = portalLoginPhone(body?.phoneCountry, body?.phone);
     const code = typeof body?.code === "string" ? body.code.replace(/\D/g, "") : "";
 
     const shop = await resolvePortalShop(params.slug);

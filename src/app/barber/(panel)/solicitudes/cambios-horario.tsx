@@ -7,6 +7,7 @@ import { formatBarberPhone } from "@/lib/barber/phone-format";
 import { getBarberT } from "@/i18n/dictionaries/barber";
 import { upperFirst } from "@/components/barber/upper-first";
 import type { RescheduleRequestDTO } from "@/lib/barber/reagendar";
+import { barberTelHref } from "@/lib/barber/telefono-wa";
 
 /* ═══════════════════════════════════════════════════════════════════════
    «Cambios de horario» en Solicitudes (ws6-t4).
@@ -97,7 +98,7 @@ export function CambiosHorario({
       </div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
         {r.clientPhone ? (
-          <a href={`tel:+52${r.clientPhone}`} style={{ ...SMALL_BTN, ...GHOST_BTN }}>
+          <a href={barberTelHref(r.clientPhone) ?? undefined} style={{ ...SMALL_BTN, ...GHOST_BTN }}>
             <Phone size={14} /> {formatBarberPhone(r.clientPhone)}
           </a>
         ) : null}

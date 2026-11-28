@@ -108,6 +108,12 @@ export async function markSaleDraftChargedTx(
     userId: string;
     /** La cita del ticket (null en un cobro sin cita). Tiene que ser la de la nota. */
     appointmentId?: string | null;
+    /**
+     * La versión de la nota que el ticket cargó (md5 de su payload; ws6-t6
+     * r1, m4). Si alguien quitó o agregó un producto desde la visita mientras
+     * se cobraba, ya no coincide y la nota no se marca. null = no se compara.
+     */
+    version?: string | null;
   },
 ): Promise<boolean> {
   // La nota de una cita solo la salda el ticket de ESA cita; una nota suelta,
@@ -119,8 +125,20 @@ export async function markSaleDraftChargedTx(
     WHERE "id" = ${args.draftId} AND "barbershopId" = ${args.barbershopId}
       AND "status" = 'OPEN' AND "clientId" IS NOT DISTINCT FROM ${args.clientId}::text
       AND ("payload"->>'appointmentId') IS NOT DISTINCT FROM ${args.appointmentId ?? null}::text
+      AND (${args.version ?? null}::text IS NULL OR md5("payload"::text) = ${args.version ?? null}::text)
   `;
   return n === 1;
+}
+
+/** ¿La nota sigue abierta? (para distinguir «cambió» de «ya se cobró»). */
+export async function saleDraftStillOpenTx(
+  tx: Pick<Prisma.TransactionClient, "$queryRaw">,
+  args: { draftId: string; barbershopId: string },
+): Promise<boolean> {
+  const rows = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT "id" FROM "barber_sale_drafts"
+    WHERE "id" = ${args.draftId} AND "barbershopId" = ${args.barbershopId} AND "status" = 'OPEN'`;
+  return rows.length === 1;
 }
 
 /**
@@ -151,11 +169,11 @@ export async function loadAppointmentDraftLines(
   db: Pick<Prisma.TransactionClient, "$queryRaw">,
   barbershopId: string,
   appointmentIds: string[],
-): Promise<Map<string, { draftId: string; items: SaleDraftLine[] }>> {
-  const out = new Map<string, { draftId: string; items: SaleDraftLine[] }>();
+): Promise<Map<string, { draftId: string; version: string; items: SaleDraftLine[] }>> {
+  const out = new Map<string, { draftId: string; version: string; items: SaleDraftLine[] }>();
   if (!barbershopId || appointmentIds.length === 0 || !(await saleDraftsReady(db))) return out;
-  const rows = await db.$queryRaw<Array<{ id: string; payload: unknown }>>`
-    SELECT "id", "payload" FROM "barber_sale_drafts"
+  const rows = await db.$queryRaw<Array<{ id: string; payload: unknown; version: string }>>`
+    SELECT "id", "payload", md5("payload"::text) AS "version" FROM "barber_sale_drafts"
     WHERE "barbershopId" = ${barbershopId} AND "status" = 'OPEN'
       AND ("payload"->>'appointmentId') = ANY(${appointmentIds}::text[])
     ORDER BY "createdAt" ASC`;
@@ -167,7 +185,7 @@ export async function loadAppointmentDraftLines(
       .map((it) => (it && typeof it === "object" ? (it as Record<string, unknown>) : {}))
       .filter((o) => (o.kind === "product" || o.kind === "service") && typeof o.id === "string")
       .map((o) => ({ kind: o.kind as "service" | "product", id: o.id as string, qty: Math.max(1, Math.floor(Number(o.qty) || 1)) }));
-    out.set(appt, { draftId: r.id, items });
+    out.set(appt, { draftId: r.id, version: r.version, items });
   }
   return out;
 }

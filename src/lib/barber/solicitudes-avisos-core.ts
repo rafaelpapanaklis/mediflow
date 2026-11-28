@@ -11,6 +11,12 @@
  *     como «Venció sin respuesta» y ya no se puede aceptar (booking.ts).
  *   · Si la barbería tiene WhatsApp conectado, al cliente le llega «No
  *     alcanzamos a confirmarte, elige otra hora: <liga>».
+ *     ⚠️ HOY SOLO si el cliente le escribió a la barbería en las últimas
+ *     24 h (texto libre, gratis): quien reservó por la PÁGINA casi nunca
+ *     escribió, y para él haría falta una plantilla aprobada por Meta. La
+ *     plantilla está lista abajo (REQUEST_EXPIRED_WA_TEMPLATE) pero APAGADA
+ *     hasta que Rafael la decida (revisión r1, M1). Mientras, Solicitudes le
+ *     dice al dueño, por cada vencida, si al cliente le llegó aviso o no.
  *
  * Aquí solo las reglas (qué aviso toca y con qué palabras), sin base ni
  * red: las prueba __tests__/solicitudes-avisos-core.test.ts. El que lee la
@@ -19,6 +25,7 @@
  * ═══════════════════════════════════════════════════════════════════════
  */
 import { escapeHtml, noticeShopLabel } from "@/lib/barber/pedido-avisos-core";
+import type { BarberWaTemplate } from "@/lib/barber/whatsapp-core";
 
 /** Los avisos, uno por fila de barber_request_notices (con su canal). */
 export type RequestNoticeKind = "OWNER_15M" | "OWNER_2H" | "CLIENT_EXPIRED";
@@ -74,7 +81,10 @@ export function planOwnerNotice(args: {
   const start = args.startAt.getTime();
   const plan: OwnerNoticePlan = { send: null, skip: [] };
   if (start <= now) return plan; // ya venció: eso es otro aviso (al cliente)
-  if (now - args.createdAt.getTime() < REQUEST_UNANSWERED_MS) return plan;
+  // Entró con menos de 15 min para su hora (revisión r1, m5): esperar los
+  // 15 min sería no avisar nunca; sale ya el de «es pronto».
+  const urgent = start - args.createdAt.getTime() <= REQUEST_UNANSWERED_MS;
+  if (!urgent && now - args.createdAt.getTime() < REQUEST_UNANSWERED_MS) return plan;
 
   const has15 = args.done.has("OWNER_15M");
   const has2h = args.done.has("OWNER_2H");
@@ -102,6 +112,22 @@ export function shouldNotifyClientExpired(args: { startAt: Date; now: Date; done
 }
 
 // ── Palabras ────────────────────────────────────────────────────────────
+
+/**
+ * Cuánto falta, en palabras del asunto: «En 25 min», «En 1 h 40 min»,
+ * «En 2 horas» (revisión r1, m5: el aviso de 2 h también sale cuando faltan
+ * 25 min, y decía «En 2 horas»). Se redondea a 5 min.
+ */
+export function requestTimeLeft(startAt: Date, now: Date): string {
+  const min = Math.max(0, Math.round((startAt.getTime() - now.getTime()) / 60_000));
+  if (min < 5) return "Ya casi es la hora";
+  const r = Math.round(min / 5) * 5;
+  if (r < 60) return `En ${r} min`;
+  const h = Math.floor(r / 60);
+  const m = r % 60;
+  if (m === 0) return h === 1 ? "En 1 hora" : `En ${h} horas`;
+  return `En ${h} h ${m} min`;
+}
 
 /** «jueves 4 de diciembre, 5:00 p.m.» en la zona de la barbería. */
 export function requestWhen(startAt: Date, timezone: string): string {
@@ -134,6 +160,47 @@ export function clientExpiredText(args: { shopName: string; startAt: Date; timez
   return `${args.shopName}: no alcanzamos a confirmarte tu cita del ${when}. Elige otra hora: ${args.url}`;
 }
 
+// ── La plantilla «reserva vencida» (LISTA, APAGADA) ──────────────────────
+//
+// Revisión r1, M1. Fuera de la ventana de 24 h, WhatsApp solo deja mandar
+// una plantilla aprobada por Meta. Esta es la que haría que el «elige otra
+// hora» le llegue también a quien reservó por la página. NO está en el
+// catálogo (BARBER_WA_TEMPLATES): no se da de alta en Meta ni se manda.
+//
+// PARA ACTIVARLA (cuando Rafael diga):
+//   1. Pasar este objeto al catálogo de whatsapp-core.ts (con kind
+//      "requestExpired"): se da de alta con las demás al conectar el número
+//      (y en las ya conectadas, con «Volver a dar de alta» de Plantillas).
+//   2. REQUEST_EXPIRED_TEMPLATE_ON = true.
+// Con eso, solicitudes-avisos.ts la encola también fuera de la ventana y la
+// cola (whatsapp.ts, tipo "requestExpired") la manda como plantilla con las
+// variables de requestExpiredTemplateParams. Es de UTILIDAD: Meta la cobra
+// fuera de la ventana (dentro de ella sale como texto, gratis).
+
+/** Interruptor: false = el «elige otra hora» solo sale con la ventana de 24 h abierta. */
+export const REQUEST_EXPIRED_TEMPLATE_ON = false as boolean;
+
+/** Marca de la fila de la cola (barber_messages.templateName) de este aviso. */
+export const REQUEST_EXPIRED_ROW_MARK = "auto:solicitud-vencida";
+
+export const REQUEST_EXPIRED_WA_TEMPLATE: BarberWaTemplate = {
+  kind: "requestExpired",
+  name: "dc_barber_reserva_vencida",
+  category: "UTILITY",
+  lang: "es_MX",
+  body:
+    "Hola. En {{1}} no alcanzamos a confirmar tu cita del {{2}}, así que no quedó apartada. " +
+    "Puedes elegir otra hora aquí: {{3}}\n\nDisculpa la molestia.",
+  variables: ["Nombre de la barbería", "Fecha y hora de la cita", "Liga para reservar"],
+  sample: ["Barbería El Corte", "jueves 4 de diciembre, 5:00 p.m.", "https://dalecontrol.com/b/el-corte/reservar"],
+  optional: false,
+};
+
+/** Las tres variables de la plantilla, en su orden. */
+export function requestExpiredTemplateParams(args: { shopName: string; startAt: Date; timezone: string; url: string }): [string, string, string] {
+  return [args.shopName, requestWhen(args.startAt, args.timezone), args.url];
+}
+
 export interface OwnerRequestNotice {
   subject: string;
   html: string;
@@ -145,6 +212,8 @@ export interface OwnerRequestNotice {
 /** El aviso al dueño (correo + texto corto de WhatsApp). */
 export function buildOwnerRequestNotice(args: {
   kind: "OWNER_15M" | "OWNER_2H";
+  /** Para el asunto con el tiempo real que falta (si no, «En 2 horas»). */
+  now?: Date;
   clientName: string;
   services: string[];
   startAt: Date;
@@ -159,13 +228,14 @@ export function buildOwnerRequestNotice(args: {
   const what = args.services.filter(Boolean).join(" + ");
   const soon = args.kind === "OWNER_2H";
 
+  const left = args.now ? requestTimeLeft(args.startAt, args.now) : "En 2 horas";
   const subject = (soon
-    ? `En 2 horas: ${who} sigue esperando tu respuesta — ${shop}`
+    ? `${left}: ${who} sigue esperando tu respuesta — ${shop}`
     : `Solicitud sin contestar: ${who} — ${shop}`
   ).replace(/[\r\n]+/g, " ").slice(0, 180);
   const heading = soon ? "Una solicitud sigue sin respuesta y su cita es pronto" : "Tienes una solicitud de reserva sin contestar";
   const lead = soon
-    ? `${who} pidió cita para el ${when} y todavía no le contestas. Si no la aceptas antes de esa hora, vence sola y le avisamos que elija otra.`
+    ? `${who} pidió cita para el ${when} y todavía no le contestas. Si no la aceptas antes de esa hora, vence sola. Al cliente solo le podemos avisar por WhatsApp si te escribió en las últimas 24 h; si reservó por tu página, lo más seguro es que no le llegue nada.`
     : `${who} pidió cita para el ${when}. Acéptala o recházala en Solicitudes: mientras tanto el horario sigue apartado.`;
   const why =
     "Te llega porque tus reservas pasan por Solicitudes (Configuración → Reservas en línea → «Las apruebo yo»). Si eliges «Las reservas entran solas», ya no hace falta contestar.";

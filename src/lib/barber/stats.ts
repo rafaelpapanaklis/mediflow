@@ -840,21 +840,21 @@ export async function getInicioSummary(ctx: BarberContext, opts: InicioOptions =
   // (contarSolicitudesPorAtender: mismo where y sin los acompañantes de un
   // grupo). La de la sentencia de arriba queda de respaldo si ésta falla.
   let publicRequests = intOf(ar?.public_requests);
+  // Las dos cuentas van a la vez (revisión r1): eran 3–4 viajes en serie.
   if (canRequests) {
-    try {
-      const { contarSolicitudesPorAtender } = await import("@/lib/barber/booking");
-      publicRequests = await contarSolicitudesPorAtender(branchIds, now);
-    } catch (e) {
-      console.warn("[barber/stats] no se pudieron contar las solicitudes:", (e as Error)?.message ?? e);
-    }
-  }
-  if (canRequests) {
-    try {
-      const { countPendingReschedules } = await import("@/lib/barber/reagendar");
-      pendingReschedules = await countPendingReschedules(branchIds, now);
-    } catch {
-      pendingReschedules = 0;
-    }
+    const [solicitudes, cambios] = await Promise.all([
+      import("@/lib/barber/booking")
+        .then((m) => m.contarSolicitudesPorAtender(branchIds, now))
+        .catch((e) => {
+          console.warn("[barber/stats] no se pudieron contar las solicitudes:", (e as Error)?.message ?? e);
+          return null;
+        }),
+      import("@/lib/barber/reagendar")
+        .then((m) => m.countPendingReschedules(branchIds, now))
+        .catch(() => 0),
+    ]);
+    if (solicitudes !== null) publicRequests = solicitudes;
+    pendingReschedules = cambios;
   }
   const alerts: InicioAlerts = {
     barbersNoSchedule: canSchedule

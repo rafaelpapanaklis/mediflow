@@ -161,25 +161,25 @@ export function WaitlistJoin({
             required
           />
         </label>
-            <div className="dcb-field">
-              <label className="dcb-label" htmlFor="dcb-espera-telefono">{t("barber.reserva.datos.telefono")}</label>
-              {/* El mismo selector de país que el panel, la fila y «Mi tarjeta» (t1-m5). México por omisión. */}
-              <TelefonoConPais
-                iso={phoneIso}
-                onIsoChange={setPhoneIso}
-                value={phone}
-                onValueChange={setPhone}
-                selectClassName="dcb-input"
-                inputClassName="dcb-input"
-                inputId="dcb-espera-telefono"
-                countryLabel={t("barber.reserva.datos.telefonoPais")}
-                placeholderMx={t("barber.reserva.datos.telefonoPlaceholder")}
-                placeholderOther={t("barber.reserva.datos.telefonoPlaceholderOtro")}
-              />
+        <div className="dcb-field">
+          <label className="dcb-label" htmlFor="dcb-espera-telefono">{t("barber.reserva.datos.telefono")}</label>
+          {/* El mismo selector de país que el panel, la fila y «Mi tarjeta» (t1-m5). México por omisión. */}
+          <TelefonoConPais
+            iso={phoneIso}
+            onIsoChange={setPhoneIso}
+            value={phone}
+            onValueChange={setPhone}
+            selectClassName="dcb-input"
+            inputClassName="dcb-input"
+            inputId="dcb-espera-telefono"
+            countryLabel={t("barber.reserva.datos.telefonoPais")}
+            placeholderMx={t("barber.reserva.datos.telefonoPlaceholder")}
+            placeholderOther={t("barber.reserva.datos.telefonoPlaceholderOtro")}
+          />
           <span className="dcb-help">
             {whatsappConnected ? t("barber.espera.unirse.telefonoAyuda") : t("barber.espera.unirse.telefonoAyudaSinWa")}
           </span>
-            </div>
+        </div>
         <div className="dcb-honey" aria-hidden="true">
           <label>
             Sitio web

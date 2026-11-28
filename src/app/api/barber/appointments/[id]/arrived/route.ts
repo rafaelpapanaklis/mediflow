@@ -12,6 +12,12 @@
 // el botón grande pasa a «Iniciar servicio» y sentarlo son 2 pasos, no 3.
 // Quitar «Ya llegó» NO la regresa a pendiente. Responde `confirmed`.
 //
+// EN GRUPO (revisión r1, M2): si la visita es la de QUIEN RESERVÓ un grupo,
+// al confirmarla se confirman también los acompañantes que sigan pendientes,
+// igual que al aceptar la solicitud (resolveBookingRequest). Antes el
+// acompañante se quedaba como «solicitud por aceptar» que ya no se podía
+// aceptar. Marcar «Ya llegó» en un acompañante confirma solo a ese.
+//
 // QUIÉN: quien tiene agenda.edit, o el rol Barbero en SU visita (lo mismo que
 // avanzar sus visitas). La sede es la de la sesión (o la de la pantalla).
 // Sin sql/barber_cita_b.sql → 409 SQL_PENDING, sin tocar nada.
@@ -22,6 +28,7 @@ import { startOfDayInTz } from "@/lib/barber/commissions";
 import { saveArrivedAt } from "@/lib/barber/appointment-extras";
 import { sincronizarCitaGoogleEnSegundoPlano } from "@/lib/barber/google-calendar";
 import { statusAlLlegar } from "@/lib/barber/cita-llegada";
+import { gruposDeCitas } from "@/lib/barber/grupo";
 import { canActOnOwnVisit, jsonError, openAgendaGate } from "../../_server";
 
 export const dynamic = "force-dynamic";
@@ -63,6 +70,8 @@ async function handle(req: Request, id: string, arrived: boolean) {
   // Llegar confirma: solo si sigue PENDIENTE (el where lo vuelve a exigir:
   // dos clics a la vez no la mueven dos veces).
   let confirmed = false;
+  let groupConfirmed = 0;
+  const synced: string[] = [appt.id];
   const to = arrived ? statusAlLlegar(appt.status) : null;
   if (to) {
     const res = await prisma.barberAppointment.updateMany({
@@ -70,10 +79,31 @@ async function handle(req: Request, id: string, arrived: boolean) {
       data: { status: to },
     });
     confirmed = res.count === 1;
-    // Google Calendar: confirmada = se le quita «por confirmar» al título.
-    if (confirmed) await sincronizarCitaGoogleEnSegundoPlano(shopId, appt.id);
+    if (confirmed) {
+      // Quien reservó un grupo: sus acompañantes pendientes van detrás.
+      const grupo = Array.from((await gruposDeCitas(prisma, [shopId], [appt.id])).values())[0] ?? null;
+      const companions =
+        grupo && grupo.items[0]?.appointmentId === appt.id ? grupo.items.slice(1).map((p) => p.appointmentId) : [];
+      if (companions.length > 0) {
+        const moved = await prisma.barberAppointment.findMany({
+          where: { id: { in: companions }, barbershopId: shopId, status: "PENDING" },
+          select: { id: true },
+        });
+        if (moved.length > 0) {
+          const r = await prisma.barberAppointment.updateMany({
+            where: { id: { in: moved.map((m) => m.id) }, barbershopId: shopId, status: "PENDING" },
+            data: { status: to },
+          });
+          groupConfirmed = r.count;
+          synced.push(...moved.map((m) => m.id));
+        }
+      }
+      // Google Calendar: confirmada = se le quita «por confirmar» al título
+      // (los acompañantes, cada uno al calendario de su barbero).
+      await sincronizarCitaGoogleEnSegundoPlano(shopId, synced);
+    }
   }
-  return NextResponse.json({ arrivedAt: at ? at.toISOString() : null, confirmed });
+  return NextResponse.json({ arrivedAt: at ? at.toISOString() : null, confirmed, groupConfirmed });
 }
 
 export async function POST(req: Request, props: { params: Promise<{ id: string }> }) {

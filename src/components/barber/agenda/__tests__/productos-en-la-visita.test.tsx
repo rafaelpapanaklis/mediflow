@@ -59,7 +59,12 @@ function responder(url: string, init?: { method?: string; body?: string }) {
     }
   }
   if (url.startsWith("/api/barber/products")) {
-    return json({ products: [{ id: "p2", name: "Pomada", price: 150, stock: 3, isActive: true }] });
+    return json({
+      products: [
+        { id: "p2", name: "Pomada", price: 150, stock: 3, isActive: true },
+        { id: "p0", name: "Cera agotada", price: 90, stock: 0, isActive: true },
+      ],
+    });
   }
   return json({}, 404);
 }
@@ -196,4 +201,25 @@ test("solicitud web vencida: «Venció sin respuesta» y sin Aceptar", async () 
   assert.ok(futura.host.querySelector('[data-solicitud="pendiente"]'));
   assert.ok(futura.host.querySelector("[data-accept-request]"));
   await React.act(async () => futura.root.unmount());
+});
+
+test("r1 m3 · sin existencias: la línea lo dice y el buscador no deja agregarlo", async () => {
+  borrador = [{ productId: "p1", name: "Cera", qty: 2, unitPrice: 100, stock: 1, unavailable: false }];
+  const { host, root } = await montar(cita());
+  const linea = host.querySelector('[data-producto-de-la-visita="p1"]')!;
+  assert.ok(linea.querySelector("[data-sin-existencias]"), "avisa antes de cobrar");
+  assert.match(texto(linea), /shortStock \{"stock":1\}/);
+
+  const agregar = Array.from(host.querySelectorAll("button")).find((b) => texto(b).includes("barber.agenda.cita.money.addProduct"));
+  assert.ok(agregar);
+  await React.act(async () => { (agregar as unknown as { click: () => void }).click(); });
+  await esperar();
+  const botones = Array.from(host.querySelectorAll("button"));
+  const agotada = botones.find((b) => texto(b).includes("Cera agotada")) as unknown as { disabled: boolean } | undefined;
+  const pomada = botones.find((b) => texto(b).includes("Pomada")) as unknown as { disabled: boolean } | undefined;
+  assert.ok(agotada && pomada);
+  assert.equal(agotada!.disabled, true, "con 0 en existencia no se agrega");
+  assert.equal(pomada!.disabled, false);
+  assert.match(texto(agotada as unknown as Element), /product\.outOfStock/);
+  await React.act(async () => root.unmount());
 });

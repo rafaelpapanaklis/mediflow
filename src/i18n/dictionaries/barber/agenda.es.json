@@ -57,8 +57,8 @@
       "one": "{count} visita",
       "other": "{count} visitas"
     },
-    "dayTotal": "Total del día",
-    "weekTotal": "Total de la semana",
+    "dayTotal": "Servicios del día",
+    "weekTotal": "Servicios de la semana",
     "hours": "Horario"
   },
   "card": {
@@ -519,7 +519,9 @@
       "remove": "Quitar",
       "removeLabel": "Quitar {product} de esta visita",
       "removed": "Se quitó {product} de esta visita.",
-      "unavailable": "ya no está a la venta: no entra al cobro"
+      "unavailable": "ya no está a la venta: no entra al cobro",
+      "outOfStock": "Sin existencias",
+      "shortStock": "solo hay {stock} en existencia: así no se puede cobrar"
     },
     "note": {
       "title": "Nota de esta visita",
@@ -573,6 +575,7 @@
       "arrivedUndo": "Quitar «Ya llegó»",
       "arrivedSaved": "Marcado: ya está esperando.",
       "arrivedConfirmed": "Marcado: ya está esperando. La visita quedó confirmada.",
+      "arrivedConfirmedGroup": "Marcado: ya está esperando. Su visita y las de su grupo quedaron confirmadas.",
       "noShow": "No llegó",
       "deposit": "Registrar anticipo",
       "cancel": "Cancelar cita…",

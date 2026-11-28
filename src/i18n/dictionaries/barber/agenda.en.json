@@ -57,8 +57,8 @@
       "one": "{count} visit",
       "other": "{count} visits"
     },
-    "dayTotal": "Day total",
-    "weekTotal": "Week total",
+    "dayTotal": "Services today",
+    "weekTotal": "Services this week",
     "hours": "Hours"
   },
   "card": {
@@ -519,7 +519,9 @@
       "remove": "Remove",
       "removeLabel": "Remove {product} from this visit",
       "removed": "{product} was removed from this visit.",
-      "unavailable": "no longer for sale: not charged"
+      "unavailable": "no longer for sale: not charged",
+      "outOfStock": "Out of stock",
+      "shortStock": "only {stock} in stock: it can't be charged like this"
     },
     "note": {
       "title": "Note for this visit",
@@ -573,6 +575,7 @@
       "arrivedUndo": "Undo “Arrived”",
       "arrivedSaved": "Marked: they're waiting.",
       "arrivedConfirmed": "Marked: they're waiting. The visit is now confirmed.",
+      "arrivedConfirmedGroup": "Marked: they're waiting. Their visit and their group's are now confirmed.",
       "noShow": "No-show",
       "deposit": "Record deposit",
       "cancel": "Cancel visit…",

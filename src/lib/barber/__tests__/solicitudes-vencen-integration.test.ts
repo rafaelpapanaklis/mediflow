@@ -24,6 +24,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { contarSolicitudesPorAtender, listBookingRequests, resolveBookingRequest } from "../booking";
 import { resetRequestNoticesReadyCache, runRequestNotices } from "../solicitudes-avisos";
+import { REQUEST_EXPIRED_ROW_MARK } from "../solicitudes-avisos-core";
 
 const SQL = path.resolve(__dirname, "../../../../sql/barber_solicitudes_avisos.sql");
 const MIN = 60_000;
@@ -173,7 +174,8 @@ test("avisos al dueño: 15 min, 2 h, uno solo si tocan los dos, y nunca dos vece
   const mios = correos.filter((c) => /Ana Quince|Beto Ambos|Caro Dos/.test(c.subject));
   assert.equal(mios.length, 3, "un correo por aviso");
   assert.ok(mios.every((c) => c.to === "dueno@prueba.test"), "sin dueños con cuenta: al correo de la barbería");
-  assert.ok(mios.find((c) => /Beto Ambos/.test(c.subject))!.subject.startsWith("En 2 horas"));
+  // Con el tiempo real que falta (r1, m5): Beto tiene su cita en 1 h.
+  assert.ok(mios.find((c) => /Beto Ambos/.test(c.subject))!.subject.startsWith("En 1 hora"));
   assert.ok(mios.every((c) => (c.text ?? "").includes("https://dalecontrol.test/barber/solicitudes")));
 
   // Una pasada más: nada nuevo.
@@ -205,6 +207,7 @@ test("vencida: «elige otra hora» al cliente solo con WhatsApp y ventana abiert
   assert.equal(de(deFuera.id)?.status, "SENT", "también a un número de otro país");
   assert.equal(de(sinVentana.id)?.status, "SKIPPED");
   assert.match(de(sinVentana.id)!.detail ?? "", /24 h/);
+  assert.match(de(sinVentana.id)!.detail ?? "", /plantilla/);
   assert.equal(de(sinWa.id)?.status, "SKIPPED");
   assert.match(de(sinWa.id)!.detail ?? "", /WhatsApp conectado/);
   assert.equal(de(vieja.id), undefined, "una vencida de hace 8 h no recibe nada");
@@ -214,7 +217,8 @@ test("vencida: «elige otra hora» al cliente solo con WhatsApp y ventana abiert
     const cola = await prisma.barberMessage.findMany({ where: { barbershopId: A.id, phone: tel, direction: "OUTBOUND" } });
     assert.equal(cola.length, 1, `un mensaje en la cola para ${tel}`);
     assert.equal(cola[0].appointmentId, id);
-    assert.equal(cola[0].templateName, null, "texto libre dentro de la ventana");
+    // Texto libre dentro de la ventana, con la marca de su aviso (r1: la cola lo vuelve a mirar al mandar).
+    assert.equal(cola[0].templateName, REQUEST_EXPIRED_ROW_MARK);
     assert.match(cola[0].body ?? "", /no alcanzamos a confirmarte/);
     assert.ok((cola[0].body ?? "").includes(`https://dalecontrol.test/b/${slug}/reservar`));
   }

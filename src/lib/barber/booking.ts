@@ -1,4 +1,5 @@
 import "server-only";
+import type { ExpiredNoticeInfo } from "@/lib/barber/solicitudes-avisos";
 import { prisma } from "@/lib/prisma";
 import { isMissingColumnError } from "@/lib/barber/db-errors";
 import { normalizarConfigBarberWeb, normalizarTelefono } from "@/lib/barber/landing";
@@ -1449,6 +1450,12 @@ export interface BarberBookingRequestDTO {
    */
   expired: boolean;
   /**
+   * Solo en una vencida (revisión r1, M1): ¿al cliente le llegó el «elige
+   * otra hora»? Hoy solo sale si escribió por WhatsApp en las últimas 24 h;
+   * si no, la pantalla le dice al dueño que le escriba él.
+   */
+  expiredNotice?: ExpiredNoticeInfo | null;
+  /**
    * Reserva en grupo (idea 12): quién viene con quien reservó. Los
    * acompañantes NO salen como solicitudes sueltas: van aquí, y aceptar o
    * rechazar ésta mueve a todo el grupo.
@@ -1545,6 +1552,15 @@ export async function listBookingRequests(args: {
   };
   const heads = rows.filter((r) => !esAcompanante(r.id)).slice(0, limit);
 
+  // Vencidas: ¿al cliente le llegó aviso? (revisión r1, M1). Nunca lanza.
+  const vencidas = heads.filter((r) => r.status === "PENDING" && r.startAt.getTime() < now.getTime());
+  const avisos =
+    vencidas.length > 0
+      ? await import("@/lib/barber/solicitudes-avisos")
+          .then((m) => m.expiredNoticeStates(vencidas.map((r) => ({ id: r.id, startAt: r.startAt })), now))
+          .catch(() => new Map<string, ExpiredNoticeInfo>())
+      : new Map<string, ExpiredNoticeInfo>();
+
   return heads.map((r) => {
     const g = porCita.get(r.id);
     const services = r.services.map((s) => ({
@@ -1570,6 +1586,7 @@ export async function listBookingRequests(args: {
       notes: r.notes,
       isPast: r.startAt.getTime() < now.getTime(),
       expired: r.status === "PENDING" && r.startAt.getTime() < now.getTime(),
+      expiredNotice: avisos.get(r.id) ?? (r.status === "PENDING" && r.startAt.getTime() < now.getTime() ? { state: "not_sent", reason: "failed" } : null),
       group: g
         ? {
             companions: g.items.slice(1).map((p) => ({
@@ -1647,8 +1664,9 @@ export async function resolveBookingRequest(args: {
   });
   if (!current) return { ok: false, code: "notFound" };
   if (!canTransition(current.status, target)) return { ok: false, code: "badStatus" };
-  // Venció sin respuesta: su hora ya llegó y al cliente ya se le dijo (o se
-  // le dirá en la pasada del cron) que elija otra. Ni aceptar ni rechazar.
+  // Venció sin respuesta: su hora ya llegó. Al cliente se le pide que elija
+  // otra solo si escribió en las últimas 24 h (solicitudes-avisos.ts); si
+  // no, Solicitudes le dice al dueño que le escriba él. Ni aceptar ni rechazar.
   const now = args.now ?? new Date();
   if (current.startAt.getTime() < now.getTime()) return { ok: false, code: "expired" };
 

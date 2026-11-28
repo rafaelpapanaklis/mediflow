@@ -5,7 +5,6 @@ import { decryptField, encryptField } from "@/lib/crypto/envelope";
 import {
   getWhatsAppMediaMeta,
   markWhatsAppMessageRead,
-  normalizeMxWhatsAppPhone,
 } from "@/lib/whatsapp";
 import { parseWaError, WA_ERROR_CODE, WhatsAppApiError } from "@/lib/whatsapp/errors";
 // Del WhatsApp del dental se IMPORTA (no se edita) solo lo que es puro: el
@@ -31,7 +30,16 @@ import {
 import type { MotorChoice } from "@/lib/barber/bot-motor-core";
 import { mxTenDigits } from "@/lib/phone-mx";
 // Clientes de otros países (t1-m5): México sigue en 10 dígitos; el resto en «+E.164».
-import { barberWaPhone } from "@/lib/barber/telefono-wa";
+import { barberWaPhone, barberWaTo } from "@/lib/barber/telefono-wa";
+import { SITE_URL } from "@/lib/seo";
+import { readAppointmentExtras } from "@/lib/barber/appointment-extras";
+import {
+  REQUEST_EXPIRED_ROW_MARK,
+  REQUEST_EXPIRED_TEMPLATE_ON,
+  REQUEST_EXPIRED_WA_TEMPLATE,
+  rebookUrl,
+  requestExpiredTemplateParams,
+} from "@/lib/barber/solicitudes-avisos-core";
 import { saleStarsOutcome, type SaleStarsOutcome } from "@/lib/barber/stars-core";
 import {
   STARS_CARD_MARK_PREFIX,
@@ -788,7 +796,7 @@ async function postGraph(
 async function sendText(creds: BarberWaCredentials, to: string, body: string) {
   return postGraph(creds, {
     messaging_product: "whatsapp",
-    to: normalizeMxWhatsAppPhone(to),
+    to: barberWaTo(to),
     type: "text",
     text: { body },
   });
@@ -854,7 +862,7 @@ async function sendTemplate(
 
   return postGraph(creds, {
     messaging_product: "whatsapp",
-    to: normalizeMxWhatsAppPhone(to),
+    to: barberWaTo(to),
     type: "template",
     template: {
       name: tpl.name,
@@ -1252,6 +1260,8 @@ function outboxKindOf(templateName: string | null): BarberOutboxKind {
   if (isWaitlistOfferRow(templateName)) return "waitlistOffer";
   // Reseña en Google y demás automáticos (ws6-t4 automáticos): auto:msg:…
   if (isAutoMsgRow(templateName)) return "autoMessage";
+  // Solicitud que venció sin respuesta (solicitudes-avisos.ts).
+  if (templateName === REQUEST_EXPIRED_ROW_MARK) return "requestExpired";
   return "other";
 }
 
@@ -1366,6 +1376,26 @@ function planDelivery(
       template: { tpl: barberWaTemplate("bookingConfirmed"), params },
     };
   }
+  if (kind === "requestExpired" && appt) {
+    // Con la ventana abierta, el texto que se encoló. Fuera de ella, la
+    // plantilla «reserva vencida» SOLO si ya está encendida
+    // (REQUEST_EXPIRED_TEMPLATE_ON, solicitudes-avisos-core.ts); si no,
+    // caduca como cualquier texto fuera de la ventana.
+    return {
+      text: (row.body ?? "").trim() || null,
+      template: REQUEST_EXPIRED_TEMPLATE_ON
+        ? {
+            tpl: REQUEST_EXPIRED_WA_TEMPLATE,
+            params: requestExpiredTemplateParams({
+              shopName: shop.name,
+              startAt: appt.startAt,
+              timezone: shop.timezone,
+              url: rebookUrl(barberPublicOrigin() ?? SITE_URL, shop.slug),
+            }),
+          }
+        : null,
+    };
+  }
   if (kind === "ownerOrder") {
     // El cuerpo de la fila ES el texto libre (un dato por renglón); de él
     // salen los tres parámetros de la plantilla, en su orden. Si alguien
@@ -1436,7 +1466,7 @@ async function processOutboxRow(
     // ── ¿Todavía tiene sentido mandarla? ──────────────────────────────
     const kind = outboxKindOf(row.templateName);
     const appt =
-      (kind === "reminder" || kind === "bookingConfirmed") && row.appointmentId
+      (kind === "reminder" || kind === "bookingConfirmed" || kind === "requestExpired") && row.appointmentId
         ? await loadAppt(shop.id, row.appointmentId)
         : null;
     // La tarjeta de estrellas: el número fresco del ticket (null = el ticket
@@ -2199,6 +2229,15 @@ export async function scheduleBarberReminders(barbershopId: string): Promise<{ q
   });
   if (appointments.length === 0) return { queued: 0 };
 
+  // Ni a quien YA LLEGÓ (ws6-t6 r1, m8): «Ya llegó» confirma una solicitud
+  // web, y la pasada siguiente le mandaba la plantilla de recordatorio (la
+  // cobra Meta) a quien ya está en la sala. Sin la columna, como antes.
+  const extras = await readAppointmentExtras(prisma, barbershopId, appointments.map((a) => a.id)).catch(
+    () => new Map<string, { arrivedAt: string | null }>(),
+  );
+  const pending = appointments.filter((a) => !extras.get(a.id)?.arrivedAt);
+  if (pending.length === 0) return { queued: 0 };
+
   const template = barberWaTemplate("reminder");
 
   // 🔴 SIN DUPLICADOS AUNQUE EL CRON SE ENCIME. "¿Ya tiene recordatorio?" y
@@ -2218,7 +2257,7 @@ export async function scheduleBarberReminders(barbershopId: string): Promise<{ q
         where: {
           barbershopId,
           templateName: template.name,
-          appointmentId: { in: appointments.map((a) => a.id) },
+          appointmentId: { in: pending.map((a) => a.id) },
         },
         select: { appointmentId: true, status: true, errorMessage: true },
       });
@@ -2241,7 +2280,7 @@ export async function scheduleBarberReminders(barbershopId: string): Promise<{ q
       }
 
       const data: Prisma.BarberMessageCreateManyInput[] = [];
-      for (const appt of appointments) {
+      for (const appt of pending) {
         if (handled.has(appt.id)) continue;
         const phone = barberWaPhone(appt.client?.phone ?? appt.clientPhone ?? "");
         if (!phone) continue;
@@ -4025,7 +4064,7 @@ async function sendInteractive(
 ) {
   return postGraph(creds, {
     messaging_product: "whatsapp",
-    to: normalizeMxWhatsAppPhone(to),
+    to: barberWaTo(to),
     type: "interactive",
     interactive,
   });

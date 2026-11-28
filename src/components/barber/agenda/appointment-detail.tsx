@@ -82,6 +82,7 @@ import {
 import { AlcanceCancelar, RepetirPanel, SerieLinea, haySiguientes, useSerie } from "./serie-panel";
 import { AlcanceGrupo, GrupoLinea, hayOtrosVivos, useGrupo } from "./grupo-panel";
 import css from "./cita.module.css";
+import { barberWaPhone } from "@/lib/barber/telefono-wa";
 
 
 export interface AppointmentDetailProps {
@@ -116,6 +117,8 @@ export interface AppointmentDetailProps {
   onCreated?: (appointment: BarberAppointmentDTO, note: string) => void;
   /** Aviso flotante de la agenda. */
   onToast?: (message: string, tone?: "ok" | "bad") => void;
+  /** Volver a leer la agenda (p. ej. «Ya llegó» confirmó también al grupo). */
+  onReload?: () => void;
   /** Abre el puente de cobro para esta visita. */
   onCharge: () => void;
   /** requests.manage: puede aceptar solicitudes web/bot. */
@@ -284,12 +287,15 @@ export function AppointmentDetail(props: AppointmentDetailProps) {
   const servicesLabel = appt.services.map((s) => s.serviceName).join(" + ");
   const barberName = appt.barberName || t("barber.agenda.card.noBarber");
   const clientLabel = appt.clientName || t("barber.agenda.card.noClient");
-  const phoneDigits = (appt.clientPhone ?? "").replace(/\D/g, "").slice(-10);
+  // El teléfono como se guarda: 10 dígitos de México o «+lada» de otro país
+  // (revisión r1: antes se cortaba a los últimos 10 dígitos y un turista
+  // salía con un número mexicano en «Llamar» y en el chat).
+  const phoneDigits = barberWaPhone(appt.clientPhone ?? "") ?? "";
   const steps = citaSteps(appt.status);
 
   const preWait = appt.status === "PENDING" || appt.status === "CONFIRMED";
   const canMarkArrived = props.canEdit && routes.arrived && preWait;
-  const canRemind = props.canEdit && routes.remind && preWait && phoneDigits.length === 10;
+  const canRemind = props.canEdit && routes.remind && preWait && phoneDigits !== "";
   const canAddProduct = props.canCharge && routes.draftItems && !props.sale && !["CANCELLED", "NO_SHOW"].includes(appt.status);
   const canDeposit = props.canCharge && routes.deposit && !terminal && !props.sale && depositPaid === 0;
   const canNextVisit = props.canEdit && Boolean(appt.clientName || appt.clientId) && appt.status !== "CANCELLED";
@@ -461,11 +467,15 @@ export function AppointmentDetail(props: AppointmentDetailProps) {
     // «Ya llegó» confirma sola una visita pendiente (t1-m3): el servidor lo dice en `confirmed`.
     const note = appt.arrivedAt
       ? null
-      : data.confirmed === true
-        ? t("barber.agenda.cita.actions.arrivedConfirmed")
-        : t("barber.agenda.cita.actions.arrivedSaved");
+      : Number(data.groupConfirmed) > 0
+        ? t("barber.agenda.cita.actions.arrivedConfirmedGroup")
+        : data.confirmed === true
+          ? t("barber.agenda.cita.actions.arrivedConfirmed")
+          : t("barber.agenda.cita.actions.arrivedSaved");
     if (data.appointment) props.onChanged(data.appointment as BarberAppointmentDTO, note);
     else await refresh(note);
+    // En grupo (revisión r1, M2): los acompañantes también cambiaron.
+    if (Number(data.groupConfirmed) > 0) props.onReload?.();
   };
 
   const remind = async () => {
@@ -849,6 +859,10 @@ export function AppointmentDetail(props: AppointmentDetailProps) {
                       {p.qty > 1 ? `${p.qty} × ` : ""}
                       {p.name}
                       {p.unavailable ? <small> · {t("barber.agenda.cita.product.unavailable")}</small> : null}
+                      {/* Sin existencias suficientes: el cobro lo rechazaría (revisión r1, m3). */}
+                      {!p.unavailable && p.stock < p.qty ? (
+                        <small data-sin-existencias> · {t("barber.agenda.cita.product.shortStock", { stock: Math.max(0, p.stock) })}</small>
+                      ) : null}
                     </span>
                     <span className={css.lineP}>{p.unavailable ? "—" : formatMXN(p.unitPrice * p.qty)}</span>
                     {canAddProduct ? (

@@ -30,9 +30,12 @@
 //    Rafael): aviso al dueño a los 15 min y 2 h antes, y a las que vencieron
 //    sin respuesta, el «elige otra hora» al cliente (solicitudes-avisos.ts).
 //    Va antes de drenar la cola: ese mensaje sale en esta misma pasada.
+//    Con tope propio (REQUEST_NOTICES_BUDGET_MS, 45 s; revisión r1, m7), y
+//    lo que se lleve se le descuenta al despacho: entre los dos no pasan de
+//    los 240 s de siempre, lejos de maxDuration.
 // ═══════════════════════════════════════════════════════════════════════
 import { NextResponse } from "next/server";
-import { runBarberWaDispatch } from "@/lib/barber/whatsapp";
+import { DISPATCH_BUDGET_MS, runBarberWaDispatch } from "@/lib/barber/whatsapp";
 import { vencerSuscripcionesBarber } from "@/lib/barber/cobros";
 import { runRequestNotices } from "@/lib/barber/solicitudes-avisos";
 import { asString, cronAuthorized, jsonError, openWaGate, readJson } from "../_server";
@@ -40,10 +43,12 @@ import { asString, cronAuthorized, jsonError, openWaGate, readJson } from "../_s
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
+
 export async function GET(req: Request) {
   const denied = cronAuthorized(req);
   if (denied) return denied;
 
+  const started = Date.now();
   let suspendidas = 0;
   try {
     suspendidas = (await vencerSuscripcionesBarber()).suspendidas.length;
@@ -55,11 +60,18 @@ export async function GET(req: Request) {
   const solicitudes = await runRequestNotices();
 
   try {
-    const result = await runBarberWaDispatch();
+    // El despacho conserva sus 240 s menos lo que ya se fue (mínimo 60 s).
+    const budgetMs = Math.max(60_000, DISPATCH_BUDGET_MS - (Date.now() - started));
+    const result = await runBarberWaDispatch(undefined, { budgetMs });
     return NextResponse.json({
       ok: true,
       suspendidas,
-      solicitudes: { ran: solicitudes.ran, reason: solicitudes.reason ?? null, avisos: solicitudes.outcomes.length },
+      solicitudes: {
+        ran: solicitudes.ran,
+        reason: solicitudes.reason ?? null,
+        avisos: solicitudes.outcomes.length,
+        partial: solicitudes.partial === true,
+      },
       ...result,
     });
   } catch (err) {

@@ -86,6 +86,7 @@ import {
 import {
   loadAppointmentDraftLines,
   markSaleDraftChargedTx,
+  saleDraftStillOpenTx,
   reopenSaleDraftOfCancelledSaleTx,
   saleDraftsReady,
 } from "@/lib/barber/sale-drafts-core";
@@ -429,7 +430,12 @@ export interface PendingAppointment {
    * desde la cita. El ticket los trae y, al cobrar, la nota queda saldada.
    * Solo productos activos del catálogo de hoy (con su precio de hoy).
    */
-  draft?: { id: string; items: Array<{ productId: string; name: string; qty: number; unitPrice: number }> } | null;
+  draft?: {
+    id: string;
+    /** md5 del payload de la nota: el cobro la compara (r1, m4). */
+    version?: string;
+    items: Array<{ productId: string; name: string; qty: number; unitPrice: number }>;
+  } | null;
   /** Cupón que el cliente apartó al reservar (ws6-t1 regalo): se aplica solo al cobrar. */
   coupon?: CouponPublicRule | null;
 }
@@ -1244,7 +1250,7 @@ export async function getCheckoutContext(
     // Productos agregados desde la cita (nota «Por cobrar» ligada a ella).
     features.products === true
       ? loadAppointmentDraftLines(prisma, ctx.barbershopId, pendingIds)
-      : Promise.resolve(new Map<string, { draftId: string; items: Array<{ kind: "service" | "product"; id: string; qty: number }> }>()),
+      : Promise.resolve(new Map<string, { draftId: string; version: string; items: Array<{ kind: "service" | "product"; id: string; qty: number }> }>()),
     // Cupones apartados al reservar (ws6-t1 regalo): una sola lectura.
     (async () => {
       const ready = await couponsReady(prisma);
@@ -1268,7 +1274,7 @@ export async function getCheckoutContext(
         const p = productById.get(i.id)!;
         return { productId: p.id, name: p.name, qty: i.qty, unitPrice: p.price };
       });
-    return { id: d.draftId, items };
+    return { id: d.draftId, version: d.version, items };
   };
 
   const withCoupons = couponInfo.ready;
@@ -1489,6 +1495,12 @@ export interface CreateSaleInput {
    */
   draftId?: string | null;
   /**
+   * Versión de esa nota que cargó el ticket (md5 del payload). Si cambió
+   * mientras se cobraba (alguien quitó o agregó un producto desde la
+   * visita), el cobro se deshace con 409 DRAFT_CHANGED (ws6-t6 r1, m4).
+   */
+  draftVersion?: string | null;
+  /**
    * Pedido de la tienda que este cobro ENTREGA (ws6-t1). Sus productos van a
    * su precio CONGELADO al apartar; el pedido queda PICKED_UP con el id del
    * ticket en esta misma transacción, una sola vez. Si se pagó en línea, el
@@ -1626,6 +1638,8 @@ export async function createSale(
   let loyaltyIdx = optionalIndex(input.redeemLoyaltyItemIndex, "redeemLoyaltyItemIndex");
   const bonusId = optionalId(input.redeemBonusId, "redeemBonusId");
   const draftId = optionalId(input.draftId, "draftId");
+  const draftVersion =
+    typeof input.draftVersion === "string" && /^[0-9a-f]{32}$/.test(input.draftVersion) ? input.draftVersion : null;
   const membershipIdx = optionalIndex(input.membershipItemIndex, "membershipItemIndex");
   if (loyaltyIdx !== null && membershipIdx !== null && loyaltyIdx === membershipIdx) {
     throw new BarberCajaError(400, "INVALID_INPUT", "Una misma línea no puede canjearse por lealtad y membresía");
@@ -2115,8 +2129,19 @@ export async function createSale(
           saleId: created.id,
           userId: ctx.barberUserId,
           appointmentId,
+          version: draftVersion,
         });
-        if (!marked) throw new BarberCajaError(409, "DRAFT_NOT_OPEN", "Esa nota ya se cobró o se descartó");
+        if (!marked) {
+          // Sigue abierta pero ya no es la que se cargó: cambió mientras se cobraba.
+          if (draftVersion && (await saleDraftStillOpenTx(tx, { draftId, barbershopId }))) {
+            throw new BarberCajaError(
+              409,
+              "DRAFT_CHANGED",
+              "Mientras cobrabas cambiaron los productos de la visita. Cierra el cobro y vuelve a abrirlo.",
+            );
+          }
+          throw new BarberCajaError(409, "DRAFT_NOT_OPEN", "Esa nota ya se cobró o se descartó");
+        }
       }
 
       // 11c. Pedido de la tienda: entregado por ESTE ticket, en la misma

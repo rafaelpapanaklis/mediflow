@@ -225,7 +225,7 @@
       "auto": "Bookings come in on their own",
       "autoHint": "The appointment goes into the agenda already confirmed and the client knows right away. You don't have to answer anything.",
       "manual": "I approve them",
-      "manualHint": "The appointment waits in Requests for you to accept or decline it. We email you after 15 min and 2 h before; if you don't answer before its time, it expires and we ask the client to pick another.",
+      "manualHint": "The appointment waits in Requests for you to accept or decline it. We email you after 15 min and 2 h before; if you don't answer before its time, it expires. We can only ask the client on WhatsApp to pick another time if they messaged you in the last 24 h (usually true when they booked through the bot). If they booked on your page, they usually get nothing: Requests shows you who to message yourself.",
       "note": "Either way the slot is held from the moment the client books: nobody else can take it while you decide.",
       "planNote": "Your plan doesn't include online booking. The setting is saved and applies as soon as you turn it on.",
       "saved": "Saved"

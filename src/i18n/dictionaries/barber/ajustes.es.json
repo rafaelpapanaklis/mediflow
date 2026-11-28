@@ -225,7 +225,7 @@
       "auto": "Las reservas entran solas",
       "autoHint": "La cita entra a la agenda ya confirmada y el cliente lo sabe al instante. No tienes que contestar nada.",
       "manual": "Las apruebo yo",
-      "manualHint": "La cita espera en Solicitudes a que la aceptes o rechaces. Te avisamos por correo a los 15 min y 2 h antes; si no contestas antes de su hora, vence y al cliente le pedimos que elija otra.",
+      "manualHint": "La cita espera en Solicitudes a que la aceptes o rechaces. Te avisamos por correo a los 15 min y 2 h antes; si no contestas antes de su hora, vence sola. Al cliente solo le podemos pedir por WhatsApp que elija otra hora si te escribió en las últimas 24 h (casi siempre, si reservó por el bot). Si reservó por tu página, normalmente no le llega nada: en Solicitudes verás a quién avisarle tú.",
       "note": "En los dos casos el hueco queda apartado desde que el cliente reserva: nadie más puede tomarlo mientras decides.",
       "planNote": "Tu plan no incluye reservas en línea. El ajuste queda guardado y aplica en cuanto las actives.",
       "saved": "Guardado"

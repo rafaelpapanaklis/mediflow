@@ -6,6 +6,11 @@
  * de la MISMA lista: las visitas que no se cancelaron ni quedaron en «no
  * llegó». La cabecera de cada día en Semana usa la misma regla.
  *
+ * El dinero es el de los SERVICIOS (revisión r1, m9): los productos que se
+ * agregan a una visita viven en su nota «Por cobrar», que la agenda no lee.
+ * Por eso la línea dice «Servicios del día», no «Total del día»: el detalle
+ * de la visita y Caja sí suman los productos.
+ *
  * Client-safe (sin base): lo importan componentes "use client".
  */
 import { sumMoney } from "@/lib/barber/money";

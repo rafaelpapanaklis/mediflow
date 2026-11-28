@@ -904,6 +904,7 @@ export function AgendaClient(props: AgendaClientProps) {
             void load(true);
           }}
           onToast={(message, tone) => setToast({ message, tone })}
+          onReload={() => void load(true)}
           onCharge={() => openCharge(detail)}
           canAcceptRequests={data?.can.requests ?? false}
           onAcceptRequest={() => void acceptRequest(detail)}
