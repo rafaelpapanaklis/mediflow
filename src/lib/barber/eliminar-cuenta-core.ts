@@ -211,6 +211,12 @@ export interface ImpactoEliminarCuenta {
    * personal): se desconectan al eliminarla. Nombres de las fichas.
    */
   google: string[];
+  /**
+   * r2 (decisión de Rafael): la cuenta de Mercado Pago de la cadena, si la
+   * conectó ESTA cuenta: se desconecta al eliminarla. `cobro` = hoy es con la
+   * que la barbería cobra en línea (el diálogo lo destaca). null = no la conectó.
+   */
+  mercadoPago: { cobro: boolean } | null;
   /** ¿La sesión puede eliminarla? Si no, por qué (el servidor lo vuelve a revisar). */
   bloqueo: BloqueoEliminarCuenta | null;
 }
@@ -242,6 +248,19 @@ export function puedeEliminarRol(rolObjetivo: string, rolSesion: string): boolea
 }
 
 export const MENSAJE_SOLO_DUENO_ENCARGADO = "Solo el dueño puede eliminar la cuenta de un Encargado.";
+
+/**
+ * Decisión de Rafael (28-nov, r2, M1-r2 de t5): CAMBIARLE EL ROL a un
+ * Encargado también es solo del dueño. Sin esto la regla de arriba se brinca
+ * en dos clics (bajarlo a Recepción y luego eliminarlo). Apagar «Activo»
+ * sigue abierto: es reversible. Los permisos personales no la brincan porque
+ * eliminar mira el ROL, no los permisos.
+ */
+export function puedeCambiarRolDe(rolActual: string, rolSesion: string): boolean {
+  return rolActual !== "MANAGER" || rolSesion === "OWNER";
+}
+
+export const MENSAJE_SOLO_DUENO_ROL_ENCARGADO = "Solo el dueño puede cambiarle el rol a un Encargado.";
 
 export const MENSAJE_BLOQUEO: Record<BloqueoEliminarCuenta, string> = {
   OWNER: "A un dueño no se le puede eliminar. Si ya no debe ser dueño, cámbiale el rol primero.",

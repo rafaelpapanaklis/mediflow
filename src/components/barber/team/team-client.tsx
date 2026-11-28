@@ -9,7 +9,7 @@ import type { AdminBranchOption } from "./admin-nav";
 import { opcionesDeFicha } from "@/lib/barber/team-fichas";
 import { PermissionMatrix } from "./permission-matrix";
 import { EliminarCuentaDialog, type CuentaEliminada } from "./eliminar-cuenta-dialog";
-import { puedeEliminarRol } from "@/lib/barber/eliminar-cuenta-core";
+import { puedeCambiarRolDe, puedeEliminarRol } from "@/lib/barber/eliminar-cuenta-core";
 import {
   adminStyles as s,
   apiCall,
@@ -115,6 +115,8 @@ export function TeamClient({
     const partes = [t("team.delete.done", { name: hecho.name })];
     if (hecho.barbero) partes.push(t("team.delete.doneBarber", { barber: hecho.barbero.name }));
     if (hecho.google > 0) partes.push(t("team.delete.doneGoogle", { count: hecho.google }));
+    if (hecho.mercadoPago === "desconectado") partes.push(t("team.delete.doneMp"));
+    if (hecho.mercadoPago === "pendiente") partes.push(t("team.delete.doneMpPending"));
     partes.push(
       hecho.acceso === "borrado"
         ? t("team.delete.doneEmailFree")
@@ -161,6 +163,12 @@ export function TeamClient({
   const rolesForEdit = (id: string) => {
     const actual = members.find((m) => m.id === id)?.role;
     return ROLES.filter((r) => assignableRoles.includes(r) || r === actual);
+  };
+
+  /** r2 (decisión de Rafael): el rol de un Encargado lo cambia solo el dueño; el selector no se ofrece. */
+  const rolBloqueado = (id: string) => {
+    const actual = members.find((m) => m.id === id)?.role;
+    return Boolean(actual) && !puedeCambiarRolDe(actual!, team.selfRole);
   };
 
   /** Fila de un dueño vista por alguien que no lo es: solo se mira. */
@@ -581,14 +589,17 @@ export function TeamClient({
               hint={
                 edit.id === team.selfUserId
                   ? t("perms.selfWarning")
-                  : t("team.roleChangeResetsOverrides")
+                  : rolBloqueado(edit.id)
+                    ? t("team.roleOwnerOnlyManager")
+                    : t("team.roleChangeResetsOverrides")
               }
             >
               {(id) => (
                 <Select
                   id={id}
                   value={edit.role}
-                  disabled={edit.id === team.selfUserId}
+                  disabled={edit.id === team.selfUserId || rolBloqueado(edit.id)}
+                  data-prueba="rol-editar"
                   onChange={(e) => setEdit({ ...edit, role: e.target.value as BarberRole })}
                 >
                   {rolesForEdit(edit.id).map((r) => (

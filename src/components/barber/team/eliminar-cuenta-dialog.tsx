@@ -29,6 +29,8 @@ export interface CuentaEliminada {
   acceso: DestinoAcceso;
   /** r1 M1: Google Calendar desconectados. */
   google: number;
+  /** r2: su Mercado Pago (si lo había conectado). */
+  mercadoPago: "desconectado" | "pendiente" | null;
 }
 
 export function EliminarCuentaDialog({
@@ -70,11 +72,23 @@ export function EliminarCuentaDialog({
   async function eliminar() {
     if (!listo || !impacto) return;
     await run(async () => {
-      const r = await apiCall<{ acceso: DestinoAcceso; barbero: { id: string; name: string } | null; google?: number }>(
+      const r = await apiCall<{
+        acceso: DestinoAcceso;
+        barbero: { id: string; name: string } | null;
+        google?: number;
+        mercadoPago?: "desconectado" | "pendiente" | null;
+      }>(
         `/api/barber/team/members/${encodeURIComponent(memberId)}`,
         { method: "DELETE", json: { confirmacion: texto } },
       );
-      onDeleted({ id: memberId, name, barbero: r.barbero ?? impacto.barbero, acceso: r.acceso, google: r.google ?? 0 });
+      onDeleted({
+        id: memberId,
+        name,
+        barbero: r.barbero ?? impacto.barbero,
+        acceso: r.acceso,
+        google: r.google ?? 0,
+        mercadoPago: r.mercadoPago ?? null,
+      });
     });
   }
 
@@ -139,6 +153,20 @@ export function EliminarCuentaDialog({
               <p className={s.hint} data-prueba="google-se-desconecta">
                 <strong>{t("team.delete.goneGoogle", { count: impacto.google.length, barbers: impacto.google.join(", ") })}</strong>
               </p>
+            ) : null}
+            {/* r2 (decisión de Rafael): su Mercado Pago; si es con el que la barbería cobra hoy, destacado. */}
+            {impacto.mercadoPago ? (
+              impacto.mercadoPago.cobro ? (
+                <div data-prueba="mp-se-desconecta" data-cobro="si">
+                  <Banner tone="danger" icon={<AlertTriangle size={16} aria-hidden />}>
+                    <strong>{t("team.delete.goneMpCobro")}</strong> {t("team.delete.goneMp")}
+                  </Banner>
+                </div>
+              ) : (
+                <p className={s.hint} data-prueba="mp-se-desconecta" data-cobro="no">
+                  <strong>{t("team.delete.goneMp")}</strong>
+                </p>
+              )
             ) : null}
           </div>
 

@@ -273,6 +273,7 @@
     "confirmDeactivate": "¿Dar de baja a {name}? Deja de entrar al panel, pero se conserva todo lo que registró.",
     "onlyOwnerAssignsOwner": "Solo el dueño puede nombrar a otro dueño.",
     "roleChangeResetsOverrides": "Al cambiar de rol, sus permisos vuelven a los de fábrica del rol nuevo.",
+    "roleOwnerOnlyManager": "Solo el dueño puede cambiarle el rol a un Encargado.",
     "branchAccessTitle": "Sedes de {name}",
     "branchAccessBody": "Marca a qué sedes puede entrar además de la suya.",
     "branchAccessHome": "Su sede (siempre incluida)",
@@ -359,7 +360,11 @@
       "doneGoogle": {
         "one": "Se desconectó el Google Calendar que había conectado.",
         "other": "Se desconectaron los {count} Google Calendar que había conectado."
-      }
+      },
+      "goneMp": "Su Mercado Pago se desconecta: la barbería deja de cobrar en línea con Mercado Pago (los pedidos de la tienda) hasta que alguien lo vuelva a conectar en Configuración → Pagos en línea.",
+      "goneMpCobro": "Es la cuenta de cobro de la barbería.",
+      "doneMp": "Se desconectó su Mercado Pago: la tienda ya no ofrece pagar en línea hasta que el dueño lo vuelva a conectar.",
+      "doneMpPending": "Su Mercado Pago NO se pudo desconectar todavía; se volverá a intentar solo. Si quieres cortarlo ya, el dueño lo desconecta en Configuración → Pagos en línea."
     }
   },
   "perms": {

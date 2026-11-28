@@ -21,8 +21,13 @@ import {
   cleanMultiline,
   cleanText,
 } from "@/lib/barber/branches";
-import { MARCA_CUENTA_ELIMINADA, SIN_LAPIDAS } from "@/lib/barber/eliminar-cuenta-core";
-import { reintentarAuthPendientes } from "@/lib/barber/eliminar-cuenta";
+import {
+  MARCA_CUENTA_ELIMINADA,
+  MENSAJE_SOLO_DUENO_ROL_ENCARGADO,
+  puedeCambiarRolDe,
+  SIN_LAPIDAS,
+} from "@/lib/barber/eliminar-cuenta-core";
+import { reintentarAuthPendientes, reintentarDesconexionesPendientes } from "@/lib/barber/eliminar-cuenta";
 import { normalizarConfigBarberWeb, turnosDesdeHorarioDelLocal } from "@/lib/barber/landing";
 import { BARBER_NON_BLOCKING_STATUSES } from "@/lib/barber/agenda";
 import { getBarberPlan } from "@/lib/barber/plans";
@@ -810,12 +815,18 @@ export async function listMembers(
 ): Promise<BarberMemberRow[]> {
   assertBarberPermission(ctx, "team.manage");
   if (branchIds.length === 0) return [];
-  const rows = await prisma.barberUser.findMany({
-    // Las cuentas ELIMINADAS (lápidas, ws6-t2) ya no son del equipo.
-    where: { barbershopId: { in: branchIds }, ...SIN_LAPIDAS },
-    select: MEMBER_SELECT,
-    orderBy: [{ isActive: "desc" }, { role: "asc" }, { firstName: "asc" }],
-  });
+  const [rows] = await Promise.all([
+    prisma.barberUser.findMany({
+      // Las cuentas ELIMINADAS (lápidas, ws6-t2) ya no son del equipo.
+      where: { barbershopId: { in: branchIds }, ...SIN_LAPIDAS },
+      select: MEMBER_SELECT,
+      orderBy: [{ isActive: "desc" }, { role: "asc" }, { firstName: "asc" }],
+    }),
+    // r2 m2-r2: si al eliminar una cuenta su Google o su Mercado Pago no se
+    // pudo desconectar (Google caído, el proceso murió tras el commit), se
+    // reintenta cada vez que alguien abre Equipo. En paralelo: no suma espera.
+    reintentarDesconexionesPendientes(branchIds),
+  ]);
   return rows.map((r) => toMemberRow(r as MemberRowRaw, ctx));
 }
 
@@ -842,9 +853,19 @@ async function actualizarCuenta(
   memberId: string,
   data: Prisma.BarberUserUncheckedUpdateManyInput,
   freno?: { barbershopId: string; reason: string },
+  /**
+   * r2: el rol que se LEYÓ, cuando el cambio de rol lo hace alguien que no es
+   * dueño. Si mientras tanto lo subieron a Encargado, no se escribe (409): la
+   * regla «el rol de un Encargado lo cambia solo el dueño» vale también en la carrera.
+   */
+  rolLeido?: BarberRole,
 ): Promise<MemberRowRaw> {
   const escribir = async (db: Pick<Prisma.TransactionClient, "barberUser">): Promise<MemberRowRaw> => {
-    const n = await db.barberUser.updateMany({ where: { id: memberId, ...SIN_LAPIDAS }, data });
+    const where: Prisma.BarberUserWhereInput = { id: memberId, ...SIN_LAPIDAS, ...(rolLeido ? { role: rolLeido } : {}) };
+    const n = await db.barberUser.updateMany({ where, data });
+    if (n.count !== 1 && rolLeido && (await db.barberUser.count({ where: { id: memberId, ...SIN_LAPIDAS } })) === 1) {
+      throw new BarberAdminError("Su rol cambió mientras lo editabas. Vuelve a abrir la cuenta.", 409);
+    }
     if (n.count !== 1) throw new BarberAdminError("Usuario no encontrado.", 404);
     return (await db.barberUser.findUniqueOrThrow({ where: { id: memberId }, select: MEMBER_SELECT })) as MemberRowRaw;
   };
@@ -888,7 +909,9 @@ async function loadMemberInScope(ctx: BarberContext, memberId: string) {
  * Solo un dueño reparte el rol de dueño (freno a la escalada de privilegios),
  * y desde el 16-nov (D1, auditoría de permisos) también el de Encargado: un
  * Encargado ya no da de alta ni sube a otro Encargado, aunque tenga todos sus
- * permisos. Bajarlo de rol sí puede (quitar no es repartir).
+ * permisos. Desde el 28-nov (r2 de «Eliminar cuenta», decisión de Rafael)
+ * tampoco lo BAJA: el rol de un Encargado lo cambia solo el dueño
+ * (puedeCambiarRolDe, en updateMember). Darlo de baja sí sigue abierto.
  */
 function assertCanAssignRole(ctx: BarberContext, role: BarberRole): void {
   if (role === "OWNER" && ctx.role !== "OWNER") {
@@ -1167,6 +1190,8 @@ export async function updateMember(
   if (input.role !== undefined && input.role !== member.role) {
     if (!isRole(input.role)) throw new BarberAdminError("Rol inválido.");
     if (isSelf) throw new BarberAdminError("No puedes cambiarte el rol a ti mismo.", 409);
+    // r2 (decisión de Rafael, M1-r2): el rol de un Encargado lo cambia solo el dueño.
+    if (!puedeCambiarRolDe(member.role, ctx.role)) throw new BarberAdminError(MENSAJE_SOLO_DUENO_ROL_ENCARGADO, 403);
     assertCanAssignRole(ctx, input.role);
     if (member.role === "OWNER") assertCanAssignRole(ctx, "OWNER");
     // Cambiar de rol con override guardado dejaría el override viejo mandando
@@ -1211,7 +1236,13 @@ export async function updateMember(
   const reactiva = data.isActive === true && !member.isActive;
   if (fichaFinal && activoFinal && (cambiaFicha || reactiva)) await assertFichaLibre(fichaFinal, member.id);
 
-  const updated = await actualizarCuenta(memberId, data as Prisma.BarberUserUncheckedUpdateManyInput, freno);
+  const cambiaRol = data.role !== undefined;
+  const updated = await actualizarCuenta(
+    memberId,
+    data as Prisma.BarberUserUncheckedUpdateManyInput,
+    freno,
+    cambiaRol && ctx.role !== "OWNER" ? member.role : undefined,
+  );
   return toMemberRow(updated, ctx);
 }
 

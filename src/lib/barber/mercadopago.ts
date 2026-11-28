@@ -273,6 +273,35 @@ export async function desconectarCuenta(rootId: string, db: Db = prisma, ahora: 
   }
 }
 
+/**
+ * ws6-t2 r2 (decisión de Rafael): al ELIMINAR una cuenta de Equipo, su Mercado
+ * Pago se desconecta solo, pero ÚNICAMENTE si la conexión sigue siendo la que
+ * hizo esa cuenta (connected_by_id): si alguien reconectó con la suya, no se
+ * toca. Mismo efecto que «Desconectar». Devuelve si había algo que desconectar.
+ * LANZA si falla la base (quien llama reintenta); sin la tabla, false.
+ */
+export async function desconectarSiLaConecto(
+  barberUserId: string,
+  sedes: string[],
+  db: Db = prisma,
+  ahora: Date = new Date(),
+): Promise<boolean> {
+  if (!barberUserId || sedes.length === 0) return false;
+  try {
+    const n = await db.$executeRaw(Prisma.sql`
+      UPDATE barber_mercadopago_accounts
+         SET access_token = NULL, refresh_token = NULL, token_expires_at = NULL,
+             disconnected_at = ${ahora}, updated_at = ${ahora}
+       WHERE barbershop_id IN (${Prisma.join(sedes)}) AND connected_by_id = ${barberUserId}
+         AND access_token IS NOT NULL
+    `);
+    return n > 0;
+  } catch (e) {
+    if (faltaTabla(e)) return false;
+    throw e;
+  }
+}
+
 export interface CredencialDeCobro {
   accessToken: string;
   /** user_id de MP de la cuenta conectada: el collector de los pagos. */

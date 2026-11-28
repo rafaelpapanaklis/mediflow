@@ -273,6 +273,7 @@
     "confirmDeactivate": "Deactivate {name}? They lose access, but everything they recorded stays.",
     "onlyOwnerAssignsOwner": "Only the owner can name another owner.",
     "roleChangeResetsOverrides": "Changing the role resets their permissions to the new role defaults.",
+    "roleOwnerOnlyManager": "Only the owner can change a Manager’s role.",
     "branchAccessTitle": "Locations for {name}",
     "branchAccessBody": "Check which locations they can enter besides their own.",
     "branchAccessHome": "Their location (always included)",
@@ -359,7 +360,11 @@
       "doneGoogle": {
         "one": "The Google Calendar they had connected was disconnected.",
         "other": "The {count} Google Calendars they had connected were disconnected."
-      }
+      },
+      "goneMp": "Their Mercado Pago is disconnected: the barbershop stops charging online with Mercado Pago (shop orders) until someone connects it again in Settings → Online payments.",
+      "goneMpCobro": "It is the account the barbershop charges with.",
+      "doneMp": "Their Mercado Pago was disconnected: the shop no longer offers online payment until the owner connects it again.",
+      "doneMpPending": "Their Mercado Pago could NOT be disconnected yet; it will be retried automatically. To cut it now, the owner can disconnect it in Settings → Online payments."
     }
   },
   "perms": {

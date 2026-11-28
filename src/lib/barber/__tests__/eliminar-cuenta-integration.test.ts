@@ -23,6 +23,8 @@ import { readFileSync } from "node:fs";
 import { Prisma } from "@prisma/client";
 import { BASE_LOCAL as HAS_DB, skip } from "./_base-local";
 import {
+  MENSAJE_SOLO_DUENO_ROL_ENCARGADO,
+  puedeCambiarRolDe,
   puedeEliminarRol,
   authPendienteDe,
   marcaLapida,
@@ -636,6 +638,217 @@ test("la baja (Activo apagado) sigue siendo por PATCH y reversible", { skip }, a
   assert.equal((await como("nadie", "sales", "GET")).status, 401);
   assert.equal((await como("dueno", "team/members/[id]", "PATCH", { params: { id: uid.nadie }, body: { isActive: true } })).status, 200);
   assert.equal((await como("nadie", "sales", "GET")).status, 200);
+});
+
+// ── r2 (revisión de ws6-t5 + decisiones de Rafael) ───────────────────────
+
+test("r2 M1: el rol de un Encargado lo cambia solo el dueño: la secuencia de t5 (403 → bajarlo → eliminar) se corta en el paso 2", { skip }, async () => {
+  assert.equal(puedeCambiarRolDe("MANAGER", "MANAGER"), false);
+  assert.equal(puedeCambiarRolDe("MANAGER", "OWNER"), true);
+  assert.equal(puedeCambiarRolDe("RECEPTION", "MANAGER"), true);
+  await persona(shopA, "enc3", "MANAGER");
+  const vivo = () => prisma.barberUser.count({ where: { id: uid.enc3, supabaseId: sb.enc3, role: "MANAGER" } });
+  // Paso 1: eliminarlo, 403.
+  assert.equal((await borrar("enc3", "eliminar", "encargado")).status, 403);
+  // Paso 2: bajarle el rol, 403 con el mensaje claro (a cualquier rol).
+  for (const role of ["RECEPTION", "BARBER", "OWNER"]) {
+    const p = await como("encargado", "team/members/[id]", "PATCH", { params: { id: uid.enc3 }, body: { role } });
+    assert.equal(p.status, 403, `${role}: ${JSON.stringify(p.body)}`);
+    assert.equal((p.body as { error: string }).error, MENSAJE_SOLO_DUENO_ROL_ENCARGADO);
+  }
+  // Paso 3: sigue sin poder eliminarlo.
+  assert.equal((await borrar("enc3", "eliminar", "encargado")).status, 403);
+  assert.equal(await vivo(), 1, "sigue siendo Encargado, con su acceso");
+
+  // Permisos personales: aunque le quite TODO (también administrar el equipo), el rol sigue y eliminar sigue en 403.
+  const sinNada = await como("encargado", "team/members/[id]/permissions", "PUT", { params: { id: uid.enc3 }, body: { permissions: [] } });
+  assert.equal(sinNada.status, 200, JSON.stringify(sinNada.body));
+  assert.equal((await borrar("enc3", "eliminar", "encargado")).status, 403, "sin permisos sigue siendo Encargado");
+  await prisma.barberUser.update({ where: { id: uid.enc3 }, data: { permissionsOverride: [] } });
+
+  // La baja (Activo apagado) sigue abierta: es reversible. Y de baja tampoco se elimina.
+  assert.equal((await como("encargado", "team/members/[id]", "PATCH", { params: { id: uid.enc3 }, body: { isActive: false } })).status, 200);
+  assert.equal((await borrar("enc3", "eliminar", "encargado")).status, 403, "de baja tampoco");
+  assert.equal((await como("encargado", "team/members/[id]", "PATCH", { params: { id: uid.enc3 }, body: { isActive: true } })).status, 200);
+  // Cambiarle el nombre sí (no es el rol).
+  assert.equal((await como("encargado", "team/members/[id]", "PATCH", { params: { id: uid.enc3 }, body: { firstName: "enc3b" } })).status, 200);
+
+  // Multi-sede: el Encargado de la matriz, entrando a la sucursal, tampoco le baja el rol al Encargado de ahí.
+  const acc = await prisma.barberUserBranchAccess.create({ data: { userId: uid.encargado, barbershopId: sucA } });
+  sesion.cookieSede = sucA; // entró a la sucursal con el selector de sede
+  try {
+    const p = await como("encargado", "team/members/[id]", "PATCH", { params: { id: uid.gerenteNorte }, body: { role: "RECEPTION" }, sede: sucA });
+    assert.equal(p.status, 403, JSON.stringify(p.body));
+    assert.equal((p.body as { error: string }).error, MENSAJE_SOLO_DUENO_ROL_ENCARGADO);
+    const d = await como("encargado", "team/members/[id]", "DELETE", { params: { id: uid.gerenteNorte }, body: { confirmacion: "eliminar" }, sede: sucA });
+    assert.equal(d.status, 403, JSON.stringify(d.body));
+  } finally {
+    sesion.cookieSede = null;
+    await prisma.barberUserBranchAccess.delete({ where: { id: acc.id } });
+  }
+  assert.equal(await prisma.barberUser.count({ where: { id: uid.gerenteNorte, role: "MANAGER", isActive: true } }), 1);
+
+  // El dueño sí.
+  assert.equal((await como("dueno", "team/members/[id]", "PATCH", { params: { id: uid.enc3 }, body: { role: "RECEPTION" } })).status, 200);
+  assert.equal((await como("dueno", "team/members/[id]", "PATCH", { params: { id: uid.enc3 }, body: { role: "MANAGER" } })).status, 200);
+  assert.equal(await vivo(), 1);
+
+  // La pantalla no ofrece el selector (misma regla).
+  const ui = readFileSync(path.resolve(__dirname, "../../../components/barber/team/team-client.tsx"), "utf8");
+  assert.ok(ui.includes("disabled={edit.id === team.selfUserId || rolBloqueado(edit.id)}"));
+  assert.ok(ui.includes("!puedeCambiarRolDe(actual!, team.selfRole)"));
+});
+
+test("r2 M1: carrera: si el dueño lo sube a Encargado mientras un Encargado le cambia el rol, lo del Encargado NO se escribe (409)", { skip }, async () => {
+  await persona(shopA, "rec3", "RECEPTION");
+  const t = tenerFila(uid.rec3);
+  const subir = como("dueno", "team/members/[id]", "PATCH", { params: { id: uid.rec3 }, body: { role: "MANAGER" } });
+  await espera(400);
+  const cambiar = como("encargado", "team/members/[id]", "PATCH", { params: { id: uid.rec3 }, body: { role: "BARBER" } });
+  await espera(400);
+  t.soltar();
+  await t.listo;
+  const [s, c] = await Promise.all([subir, cambiar]);
+  assert.equal(s.status, 200, JSON.stringify(s.body));
+  assert.equal(c.status, 409, JSON.stringify(c.body));
+  assert.equal((await prisma.barberUser.findUniqueOrThrow({ where: { id: uid.rec3 } })).role, "MANAGER");
+});
+
+const ENV_MP = {
+  MERCADOPAGO_CLIENT_ID: "cliente-de-prueba",
+  MERCADOPAGO_CLIENT_SECRET: "secreto-de-prueba",
+  MERCADOPAGO_WEBHOOK_SECRET: "webhook-de-prueba",
+  DATA_ENCRYPTION_KEY: "ab".repeat(32),
+  NEXT_PUBLIC_APP_URL: "https://app.test",
+};
+async function conEnvMp<T>(fn: () => Promise<T>): Promise<T> {
+  const antes = Object.fromEntries(Object.keys(ENV_MP).map((k) => [k, process.env[k]]));
+  Object.assign(process.env, ENV_MP);
+  try {
+    return await fn();
+  } finally {
+    for (const [k, v] of Object.entries(antes)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+}
+const filaMp = async () =>
+  ((await prisma.$queryRawUnsafe(
+    `SELECT mp_user_id, access_token, refresh_token, disconnected_at, connected_by_id FROM barber_mercadopago_accounts WHERE barbershop_id = $1`,
+    shopA,
+  )) as Array<{ mp_user_id: string; access_token: string | null; refresh_token: string | null; disconnected_at: Date | null; connected_by_id: string }>)[0];
+async function conectarMp(por: string, token: string | null = null) {
+  const { encryptField } = await import("@/lib/crypto/envelope");
+  const acc = token ?? encryptField("APP_USR-prueba");
+  const ref = token ?? encryptField("TG-prueba");
+  await ex(
+    `INSERT INTO barber_mercadopago_accounts (barbershop_id, mp_user_id, mp_nickname, live_mode, access_token, refresh_token, token_expires_at, connected_at, connected_by_id)
+     VALUES ($1,'777','TIENDA',true,$2,$3,now() + interval '30 days',now(),$4)
+     ON CONFLICT (barbershop_id) DO UPDATE SET access_token = EXCLUDED.access_token, refresh_token = EXCLUDED.refresh_token,
+       token_expires_at = EXCLUDED.token_expires_at, connected_by_id = EXCLUDED.connected_by_id, disconnected_at = NULL`,
+    shopA, acc, ref, por,
+  );
+}
+
+test("r2 Mercado Pago: si la cuenta eliminada lo conectó, se DESCONECTA solo; el diálogo lo cuenta y lo destaca si es la cuenta de cobro", { skip }, async () => {
+  await conEnvMp(async () => {
+    // Un ex dueño (solo el dueño conecta Mercado Pago) al que ya le bajaron el rol.
+    await persona(shopA, "exdueno", "MANAGER");
+    await conectarMp(uid.exdueno);
+    const { estadoCuentaMp, desconectarSiLaConecto } = await import("../mercadopago");
+    assert.equal((await estadoCuentaMp(shopA)).connected, true, "la barbería cobra con ella");
+
+    const g = await como("dueno", "team/members/[id]", "GET", { params: { id: uid.exdueno } });
+    assert.equal(g.status, 200, JSON.stringify(g.body));
+    assert.deepEqual((g.body as { impacto: { mercadoPago: unknown } }).impacto.mercadoPago, { cobro: true });
+    // Quien no lo conectó: nada de Mercado Pago en su diálogo.
+    const otro = await como("dueno", "team/members/[id]", "GET", { params: { id: uid.nadie } });
+    assert.equal((otro.body as { impacto: { mercadoPago: unknown } }).impacto.mercadoPago, null);
+    // Condicionado a connected_by_id: con OTRA cuenta no se toca.
+    assert.equal(await desconectarSiLaConecto(uid.nadie, [shopA]), false);
+    assert.ok((await filaMp()).access_token, "sigue conectada");
+
+    const r = await borrar("exdueno");
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal((r.body as { mercadoPago: string }).mercadoPago, "desconectado");
+    const f = await filaMp();
+    assert.equal(f.access_token, null);
+    assert.equal(f.refresh_token, null);
+    assert.ok(f.disconnected_at, "con fecha de desconexión");
+    assert.equal(f.mp_user_id, "777", "la fila dice con qué cuenta estuvo conectada");
+    assert.equal((await estadoCuentaMp(shopA)).connected, false, "la tienda ya no ofrece pagar en línea");
+
+    // Guardada pero hoy SIN cobrar (token ilegible: «vuelve a conectar»): se cuenta, sin destacar.
+    await persona(shopA, "exdueno2", "MANAGER");
+    await conectarMp(uid.exdueno2, "v1:roto");
+    const g2 = await como("dueno", "team/members/[id]", "GET", { params: { id: uid.exdueno2 } });
+    assert.deepEqual((g2.body as { impacto: { mercadoPago: unknown } }).impacto.mercadoPago, { cobro: false });
+  });
+  // El diálogo: destacado (Banner de peligro) solo si es la cuenta de cobro.
+  const dlg = readFileSync(path.resolve(__dirname, "../../../components/barber/team/eliminar-cuenta-dialog.tsx"), "utf8");
+  assert.ok(dlg.includes(`impacto.mercadoPago.cobro ? (`) && dlg.includes(`t("team.delete.goneMpCobro")`));
+});
+
+test("r2 Mercado Pago: si la base falla al desconectarlo: 3 intentos, el aviso dice «pendiente» y se reintenta solo al abrir Equipo", { skip }, async () => {
+  const seq = `${RUN}_mp_intentos`;
+  const fn = `${RUN}_mp_falla`;
+  await conEnvMp(() => conectarMp(uid.exdueno2));
+  await ex(`CREATE SEQUENCE ${seq}`);
+  await ex(`CREATE FUNCTION ${fn}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('${seq}'); RAISE EXCEPTION 'falla simulada'; END $$`);
+  await ex(`CREATE TRIGGER ${fn} BEFORE UPDATE ON barber_mercadopago_accounts FOR EACH ROW WHEN (OLD.connected_by_id = '${uid.exdueno2}') EXECUTE FUNCTION ${fn}()`);
+  try {
+    const r = await borrar("exdueno2");
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal((r.body as { mercadoPago: string }).mercadoPago, "pendiente");
+    assert.equal(await n(`SELECT last_value::int AS n FROM ${seq}`), 3, "3 intentos");
+    assert.ok((await filaMp()).access_token, "todavía conectada");
+    assert.ok(esCuentaEliminada((await prisma.barberUser.findUniqueOrThrow({ where: { id: uid.exdueno2 } })).supabaseId), "la cuenta igual quedó eliminada");
+  } finally {
+    await ex(`DROP TRIGGER IF EXISTS ${fn} ON barber_mercadopago_accounts`);
+    await ex(`DROP FUNCTION IF EXISTS ${fn}()`);
+    await ex(`DROP SEQUENCE IF EXISTS ${seq}`);
+  }
+  // Alguien abre Equipo: se reintenta.
+  const lista = await como("dueno", "team/members", "GET");
+  assert.equal(lista.status, 200, JSON.stringify(lista.body));
+  assert.equal((await filaMp()).access_token, null, "ya desconectada");
+  const es = JSON.parse(readFileSync(path.resolve(__dirname, "../../../i18n/dictionaries/barber/admin.es.json"), "utf8"));
+  assert.match(es.team.delete.doneMpPending, /NO se pudo desconectar/);
+});
+
+test("r2 m2: el Google que una lápida dejó conectado (el proceso murió tras el commit) se desconecta al abrir Equipo; el de otra persona no", { skip }, async () => {
+  const fichaPepe = (await prisma.barber.create({ data: { barbershopId: shopA, name: "Pepe", commissionType: "COMMISSION", commissionPct: new Prisma.Decimal(50) } })).id;
+  // Beto ya es lápida (prueba «ELIMINAR a Beto»).
+  assert.ok(esCuentaEliminada((await prisma.barberUser.findUniqueOrThrow({ where: { id: uid.beto } })).supabaseId));
+  await ex(`INSERT INTO "barber_google_calendar_accounts" ("barber_id","barbershop_id","connected_by_id","google_email","access_token","refresh_token","token_expires_at") VALUES ($1,$2,$3,'beto2@gmail.test','acceso-pepe','refresco-pepe',now() + interval '1 hour')`, fichaPepe, shopA, uid.beto);
+  const lista = await como("dueno", "team/members", "GET");
+  assert.equal(lista.status, 200);
+  const g = (id: string) => n(`SELECT COUNT(*)::int AS n FROM barber_google_calendar_accounts WHERE barber_id = $1 AND refresh_token IS NOT NULL`, id);
+  assert.equal(await g(fichaPepe), 0, "la de la lápida se desconectó");
+  assert.equal(await g(fichaLalo), 1, "la que conectó el dueño sigue");
+});
+
+test("r2 m1: si otra persona reconecta ese Google entre la lectura y el UPDATE, no se le desconecta", { skip }, async () => {
+  const { desconectarGoogle, puertosPrisma } = await import("../google-calendar");
+  const ficha = (await prisma.barber.create({ data: { barbershopId: shopA, name: "Quique", commissionType: "COMMISSION", commissionPct: new Prisma.Decimal(50) } })).id;
+  await ex(`INSERT INTO "barber_google_calendar_accounts" ("barber_id","barbershop_id","connected_by_id","google_email","access_token","refresh_token","token_expires_at") VALUES ($1,$2,$3,'viejo@gmail.test','acceso-viejo','refresco-viejo',now() + interval '1 hour')`, ficha, shopA, uid.nadie);
+  const reales = puertosPrisma(prisma);
+  const puertos = {
+    ...reales,
+    async leerCuenta(id: string) {
+      const f = await reales.leerCuenta(id);
+      // Justo después de leer, el dueño la reconecta con SU Google.
+      await ex(`UPDATE barber_google_calendar_accounts SET connected_by_id = $2, refresh_token = 'refresco-nuevo', google_email = 'dueno@gmail.test' WHERE barber_id = $1`, id, uid.dueno);
+      return f;
+    },
+  };
+  const hizo = await desconectarGoogle(ficha, { puertos, fetch: async () => new Response("{}") }, uid.nadie);
+  assert.equal(hizo, false);
+  const [f] = (await prisma.$queryRawUnsafe(`SELECT refresh_token, connected_by_id FROM barber_google_calendar_accounts WHERE barber_id = $1`, ficha)) as Array<{ refresh_token: string; connected_by_id: string }>;
+  assert.deepEqual(f, { refresh_token: "refresco-nuevo", connected_by_id: uid.dueno }, "la conexión nueva sigue");
+  // Y si ya al leer era de otra persona, ni se intenta.
+  assert.equal(await desconectarGoogle(ficha, { fetch: async () => { throw new Error("no debía llamar"); } }, uid.nadie), false);
 });
 
 test("a la red solo se intentó revocar el Google de Beto (y el arnés lo cortó)", () => {

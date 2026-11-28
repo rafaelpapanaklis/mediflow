@@ -64,6 +64,7 @@ export async function DELETE(req: NextRequest, props: { params: Promise<{ id: st
       registros: hecho.registros,
       acceso: hecho.acceso,
       google: hecho.google,
+      mercadoPago: hecho.mercadoPago,
     });
   } catch (err) {
     return barberApiError(err, "team/members/[id]:DELETE");

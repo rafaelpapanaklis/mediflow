@@ -37,6 +37,7 @@ import { BarberAdminError } from "@/lib/barber/branches";
 import { resolveBarberPermissions } from "@/lib/barber/permissions";
 import { getBarberT } from "@/i18n/dictionaries/barber";
 import { desconectarGoogle } from "@/lib/barber/google-calendar";
+import { desconectarSiLaConecto, estadoCuentaMp } from "@/lib/barber/mercadopago";
 import {
   authPendienteDe,
   bloqueoFijo,
@@ -193,12 +194,33 @@ async function googleConectadoPor(db: Db, userId: string, sedes: string[]): Prom
     ORDER BY b."name"`;
 }
 
+/**
+ * r2 (decisión de Rafael): la cuenta de Mercado Pago de la cadena (una fila
+ * por matriz) si la conectó ESTA cuenta y sigue conectada. Solo el dueño
+ * conecta, así que esto pasa con un ex dueño al que le bajaron el rol.
+ * Sin sql/barber_mercadopago.sql, [].
+ */
+async function mpConectadoPor(db: Db, userId: string, sedes: string[]): Promise<string[]> {
+  if (sedes.length === 0) return [];
+  const [hay] = await db.$queryRaw<Array<{ ok: boolean }>>`
+    SELECT to_regclass('public.barber_mercadopago_accounts') IS NOT NULL AS "ok"`;
+  if (!hay?.ok) return [];
+  const filas = await db.$queryRaw<Array<{ rootId: string }>>`
+    SELECT barbershop_id AS "rootId" FROM barber_mercadopago_accounts
+    WHERE connected_by_id = ${userId} AND access_token IS NOT NULL
+      AND barbershop_id IN (${Prisma.join(sedes)})`;
+  return filas.map((f) => f.rootId);
+}
+
 /** Conteos reales para el diálogo. Exige team.manage (como Equipo). */
 export async function impactoEliminarCuenta(ctx: BarberContext, memberId: string): Promise<ImpactoEliminarCuenta> {
   const u = await cuentaDeLaSesion(ctx, memberId);
   const sedes = await sedesDeLaCadena(u);
   const registros = await contarRegistros(prisma, u.id, sedes);
   const google = await googleConectadoPor(prisma, u.id, sedes);
+  const mp = await mpConectadoPor(prisma, u.id, sedes);
+  // «Cuenta de cobro» = hoy la barbería cobra en línea con ella (token legible y plataforma lista).
+  const mercadoPago = mp.length > 0 ? { cobro: (await estadoCuentaMp(mp[0])).connected } : null;
   let bloqueo = bloqueoFijo(u, { barberUserId: ctx.barberUserId, supabaseId: ctx.user?.supabaseId });
   if (!bloqueo && u.isActive && puedeAdministrarEquipo(u) && !(await hayOtroAdministrador(prisma, u.barbershopId, u.id))) {
     bloqueo = "LAST_ADMIN";
@@ -210,6 +232,7 @@ export async function impactoEliminarCuenta(ctx: BarberContext, memberId: string
     total: GRUPOS_REGISTRO.reduce((s, g) => s + registros[g], 0),
     sedesExtra: u._count.branchAccess,
     google: google.map((g) => g.name),
+    mercadoPago,
     bloqueo,
   };
 }
@@ -227,6 +250,11 @@ export interface ResultadoEliminarCuenta {
   acceso: DestinoAcceso;
   /** r1 M1: Google Calendar de fichas que ESTA cuenta había conectado y se desconectaron. */
   google: number;
+  /**
+   * r2: su Mercado Pago (si lo conectó ella). «pendiente» = no se pudo tras 3
+   * intentos; se reintenta solo al abrir Equipo. null = no tenía.
+   */
+  mercadoPago: "desconectado" | "pendiente" | null;
 }
 
 /** «Usuario eliminado» en el idioma de la barbería (es / en). */
@@ -325,6 +353,8 @@ export async function eliminarCuenta(
   // …y el Google Calendar que ESTA cuenta conectó para una ficha (r1 M1): la
   // ficha se queda, pero su Google personal ya no recibe citas de la barbería.
   const google = await desconectarSuGoogle(u.id, sedes);
+  // …y su Mercado Pago (r2, decisión de Rafael), igual: después del commit, fuera del candado.
+  const mercadoPago = await desconectarSuMercadoPago(u.id, sedes);
 
   // Bitácora: el vertical no tiene tabla de auditoría del panel. Queda en el
   // log del servidor (sin correos ni nombres: ids y conteos).
@@ -342,6 +372,7 @@ export async function eliminarCuenta(
       sedesBorradas: hecho.sedesBorradas,
       acceso,
       google,
+      mercadoPago,
       // r1 m1: solo si NO se pudo borrar, para que soporte lo encuentre (también queda en la marca de la lápida).
       authPendiente: acceso === "borrado" || acceso === "compartido" ? null : hecho.supabaseId,
       at: new Date().toISOString(),
@@ -356,21 +387,38 @@ export async function eliminarCuenta(
     sedesBorradas: hecho.sedesBorradas,
     acceso,
     google,
+    mercadoPago,
   };
+}
+
+/** Hasta 3 intentos (250 ms, 500 ms entre ellos); lanza el último error. */
+async function conReintentos<T>(fn: () => Promise<T>): Promise<T> {
+  let ultimo: unknown = null;
+  for (let intento = 0; intento < 3; intento++) {
+    if (intento > 0) await new Promise((r) => setTimeout(r, 250 * intento));
+    try {
+      return await fn();
+    } catch (e) {
+      ultimo = e;
+    }
+  }
+  throw ultimo;
 }
 
 /**
  * r1 M1: desconecta (como «Desconectar»: revoca en Google, tokens en NULL,
  * disconnected_at) cada Google Calendar de ficha que conectó ESTA cuenta.
- * Después del commit y fuera del candado. Se relee `connected_by_id` justo
- * antes, para no tocar una conexión que otra persona rehízo. Nunca lanza.
+ * Después del commit y fuera del candado. r2 m1: el UPDATE va condicionado a
+ * que la conexión siga siendo la suya (connected_by_id y el refresh token
+ * leído): si otra persona la rehízo en medio, no se toca. r2 m2: 3 intentos;
+ * si aun así falla, la reintenta reintentarDesconexionesPendientes. Nunca lanza.
  */
 async function desconectarSuGoogle(userId: string, sedes: string[]): Promise<number> {
   let n = 0;
   try {
     for (const g of await googleConectadoPor(prisma, userId, sedes)) {
       try {
-        if (await desconectarGoogle(g.barberId)) n++;
+        if (await conReintentos(() => desconectarGoogle(g.barberId, undefined, userId))) n++;
       } catch (e) {
         console.warn("[barber/eliminar-cuenta] no se pudo desconectar Google de una ficha:", (e as Error)?.message ?? e);
       }
@@ -379,6 +427,81 @@ async function desconectarSuGoogle(userId: string, sedes: string[]): Promise<num
     console.warn("[barber/eliminar-cuenta] no se pudo revisar su Google Calendar:", (e as Error)?.message ?? e);
   }
   return n;
+}
+
+/**
+ * r2 (decisión de Rafael): su Mercado Pago, si lo conectó ella. Condicionado a
+ * connected_by_id (si alguien reconectó con la suya, no se toca), 3 intentos.
+ * Nunca lanza.
+ */
+async function desconectarSuMercadoPago(userId: string, sedes: string[]): Promise<"desconectado" | "pendiente" | null> {
+  try {
+    if ((await mpConectadoPor(prisma, userId, sedes)).length === 0) return null;
+  } catch (e) {
+    console.warn("[barber/eliminar-cuenta] no se pudo revisar su Mercado Pago:", (e as Error)?.message ?? e);
+    return "pendiente";
+  }
+  try {
+    await conReintentos(() => desconectarSiLaConecto(userId, sedes));
+    return "desconectado";
+  } catch (e) {
+    console.warn("[barber/eliminar-cuenta] no se pudo desconectar su Mercado Pago:", (e as Error)?.message ?? e);
+    return "pendiente";
+  }
+}
+
+/** ¿Ya se sabe que las dos tablas existen? (no desaparecen: se recuerda por proceso) */
+let tablasConexion: { google: boolean; mp: boolean } | null = null;
+
+/**
+ * r2 m2: REINTENTO de lo que una cuenta eliminada dejó conectado (su Google
+ * Calendar de una ficha, su Mercado Pago): si Google o la base fallaron, o el
+ * proceso murió después del commit. Busca conexiones vivas cuyo
+ * connected_by_id es una LÁPIDA de esas sedes y las desconecta con la misma
+ * condición. Se llama al abrir Equipo (en paralelo con la lista). Un viaje a
+ * la base cuando no hay nada pendiente. Nunca lanza.
+ */
+export async function reintentarDesconexionesPendientes(sedes: string[]): Promise<number> {
+  if (!Array.isArray(sedes) || sedes.length === 0) return 0;
+  try {
+    if (!tablasConexion?.google || !tablasConexion?.mp) {
+      const [t] = await prisma.$queryRaw<Array<{ google: boolean; mp: boolean }>>`
+        SELECT to_regclass('public.barber_google_calendar_accounts') IS NOT NULL AS "google",
+               to_regclass('public.barber_mercadopago_accounts') IS NOT NULL AS "mp"`;
+      tablasConexion = { google: t?.google === true, mp: t?.mp === true };
+    }
+    const partes: Prisma.Sql[] = [];
+    const lapida = `${MARCA_CUENTA_ELIMINADA}%`;
+    if (tablasConexion.google) {
+      partes.push(Prisma.sql`
+        SELECT 'g' AS "k", g.barber_id AS "id", g.connected_by_id AS "por"
+        FROM barber_google_calendar_accounts g JOIN "barber_users" u ON u."id" = g.connected_by_id
+        WHERE g.refresh_token IS NOT NULL AND u."barbershopId" IN (${Prisma.join(sedes)}) AND u."supabaseId" LIKE ${lapida}`);
+    }
+    if (tablasConexion.mp) {
+      partes.push(Prisma.sql`
+        SELECT 'm' AS "k", a.barbershop_id AS "id", a.connected_by_id AS "por"
+        FROM barber_mercadopago_accounts a JOIN "barber_users" u ON u."id" = a.connected_by_id
+        WHERE a.access_token IS NOT NULL AND u."barbershopId" IN (${Prisma.join(sedes)}) AND u."supabaseId" LIKE ${lapida}`);
+    }
+    if (partes.length === 0) return 0;
+    const pendientes = await prisma.$queryRaw<Array<{ k: string; id: string; por: string }>>`${Prisma.join(partes, " UNION ALL ")} LIMIT 50`;
+    if (!Array.isArray(pendientes)) return 0;
+    let n = 0;
+    for (const p of pendientes) {
+      try {
+        const hecho = p.k === "g" ? await desconectarGoogle(p.id, undefined, p.por) : await desconectarSiLaConecto(p.por, [p.id]);
+        if (hecho) n++;
+      } catch (e) {
+        console.warn("[barber/eliminar-cuenta] reintento de desconexión falló:", (e as Error)?.message ?? e);
+      }
+    }
+    if (n > 0) console.info("[barber/eliminar-cuenta]", JSON.stringify({ reintentoDesconexiones: n, at: new Date().toISOString() }));
+    return n;
+  } catch (e) {
+    console.warn("[barber/eliminar-cuenta] reintento de desconexiones falló:", (e as Error)?.message ?? e);
+    return 0;
+  }
 }
 
 /**
