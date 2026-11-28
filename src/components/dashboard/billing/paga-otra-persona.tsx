@@ -10,7 +10,7 @@
 // Sin el SQL la sección lo dice y el selector no se pinta: el cobro es el de siempre.
 // Estilo con tokens del tema (claro/oscuro), nada de hex.
 
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import toast from "react-hot-toast";
 import { Plus, Pencil, Trash2, Users } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -62,8 +62,12 @@ const SIN_PAGADORES: PagadoresDeFactura = { activo: false, patientId: null, pers
 export function usePagadoresDeFactura(invoiceId: string | null | undefined, activo: boolean, clave: number | string = 0) {
   const [datos, setDatos] = useState<PagadoresDeFactura>(SIN_PAGADORES);
   const [vuelta, setVuelta] = useState(0);
+  // rev1 (hallazgo 6): al RECARGAR (misma factura) se conservan los datos de antes hasta que
+  // llegue la respuesta; si la recarga falla, se quedan. Solo se vacía al cambiar de factura o cerrar.
+  const deQuien = useRef<string | null>(null);
   useEffect(() => {
-    setDatos(SIN_PAGADORES);
+    const clave = activo && invoiceId ? invoiceId : null;
+    if (deQuien.current !== clave) { setDatos(SIN_PAGADORES); deQuien.current = clave; }
     if (!activo || !invoiceId) return;
     const ctrl = new AbortController();
     fetch(`/api/invoices/${encodeURIComponent(invoiceId)}/pagadores`, { cache: "no-store", signal: ctrl.signal })
@@ -72,7 +76,12 @@ export function usePagadoresDeFactura(invoiceId: string | null | undefined, acti
       .catch(() => {});
     return () => ctrl.abort();
   }, [invoiceId, activo, vuelta, clave]);
-  return { ...datos, recargar: useCallback(() => setVuelta((n) => n + 1), []) };
+  return {
+    ...datos,
+    recargar: useCallback(() => setVuelta((n) => n + 1), []),
+    /** Una persona recién dada de alta entra YA en la lista (antes de que vuelva el GET). */
+    agregarLocal: useCallback((p: PersonaQuePaga) => setDatos((d) => (d.personas.some((x) => x.id === p.id) ? d : { ...d, personas: [...d.personas, p] })), []),
+  };
 }
 
 // ── Formulario ─────────────────────────────────────────────────────────────
@@ -82,7 +91,8 @@ interface Campos {
   conFactura: boolean; rfc: string; razonSocial: string; regimen: string; cp: string;
 }
 
-const VACIO: Campos = { nombre: "", parentesco: "madre", relacion: "", telefono: "", correo: "", conFactura: false, rfc: "", razonSocial: "", regimen: "", cp: "" };
+// rev1 (hallazgo 8): sin parentesco por defecto («Elige…», obligatorio): nunca «Madre» a una empresa.
+const VACIO: Campos = { nombre: "", parentesco: "", relacion: "", telefono: "", correo: "", conFactura: false, rfc: "", razonSocial: "", regimen: "", cp: "" };
 
 function camposDe(p: PersonaQuePaga | null | undefined): Campos {
   if (!p) return VACIO;
@@ -108,18 +118,21 @@ export function FormularioPersonaQuePaga({ abierto, patientId, persona, alCerrar
   const [error, setError] = useState<{ campo: string; texto: string } | null>(null);
   const [guardando, setGuardando] = useState(false);
   useEffect(() => { if (abierto) { setC(camposDe(persona)); setError(null); } }, [abierto, persona]);
+  const soloLecturaContacto = persona?.tutorPrincipal === true;
   const poner = (k: keyof Campos) => (e: { target: { value: string } }) => setC((x) => ({ ...x, [k]: e.target.value }));
 
   async function guardar() {
     if (guardando) return;
     if (c.nombre.trim().length < 2) { setError({ campo: "nombre", texto: t("pagaOtraPersona.nombre") }); return; }
+    if (!c.parentesco) { setError({ campo: "parentesco", texto: t("pagaOtraPersona.eligeParentesco") }); return; }
     setGuardando(true);
     setError(null);
     try {
       const cuerpo = {
         patientId,
         nombre: c.nombre, parentesco: c.parentesco, relacion: c.parentesco === "otro" ? c.relacion : "",
-        telefono: c.telefono, correo: c.correo,
+        // rev1 (MAYOR 1): del tutor principal no se mandan teléfono ni correo (se cambian en su ficha).
+        ...(soloLecturaContacto ? {} : { telefono: c.telefono, correo: c.correo }),
         rfc: c.conFactura ? c.rfc : "", razonSocial: c.conFactura ? c.razonSocial : "", regimen: c.conFactura ? c.regimen : "", cp: c.conFactura ? c.cp : "",
       };
       const res = await fetch(persona ? `/api/payments/pagadores/${encodeURIComponent(persona.id)}` : "/api/payments/pagadores", {
@@ -158,9 +171,11 @@ export function FormularioPersonaQuePaga({ abierto, patientId, persona, alCerrar
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label htmlFor={`${id}-par`}>{t("pagaOtraPersona.parentesco")}</Label>
-              <select id={`${id}-par`} className="input-new" value={c.parentesco} onChange={poner("parentesco")}>
+              <select id={`${id}-par`} className="input-new" value={c.parentesco} onChange={poner("parentesco")} required aria-invalid={!c.parentesco}>
+                <option value="" disabled>{t("pagaOtraPersona.eligeOpcion")}</option>
                 {PARENTESCOS.map((p) => <option key={p} value={p}>{t(`pagaOtraPersona.par_${p}`)}</option>)}
               </select>
+              {errorDe("parentesco")}
             </div>
             {c.parentesco === "otro" && (
               <div className="space-y-1.5">
@@ -172,15 +187,18 @@ export function FormularioPersonaQuePaga({ abierto, patientId, persona, alCerrar
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label htmlFor={`${id}-tel`}>{t("pagaOtraPersona.telefono")}</Label>
-              <Input id={`${id}-tel`} type="tel" inputMode="tel" value={c.telefono} onChange={poner("telefono")} placeholder={t("pagaOtraPersona.opcional")} />
+              <Input id={`${id}-tel`} type="tel" inputMode="tel" value={c.telefono} onChange={poner("telefono")} placeholder={t("pagaOtraPersona.opcional")} readOnly={soloLecturaContacto} aria-readonly={soloLecturaContacto} style={soloLecturaContacto ? { opacity: 0.6, cursor: "not-allowed" } : undefined} />
               {errorDe("telefono")}
             </div>
             <div className="space-y-1.5">
               <Label htmlFor={`${id}-correo`}>{t("pagaOtraPersona.correo")}</Label>
-              <Input id={`${id}-correo`} type="email" inputMode="email" value={c.correo} onChange={poner("correo")} placeholder={t("pagaOtraPersona.opcional")} />
+              <Input id={`${id}-correo`} type="email" inputMode="email" value={c.correo} onChange={poner("correo")} placeholder={t("pagaOtraPersona.opcional")} readOnly={soloLecturaContacto} aria-readonly={soloLecturaContacto} style={soloLecturaContacto ? { opacity: 0.6, cursor: "not-allowed" } : undefined} />
               {errorDe("correo")}
             </div>
           </div>
+          {soloLecturaContacto && (
+            <p className="text-[11px] m-0" style={{ color: "var(--text-3)" }} data-tutor-solo-lectura>{t("pagaOtraPersona.tutorSoloLectura")}</p>
+          )}
           <label className="flex items-center gap-2 text-sm text-foreground cursor-pointer select-none">
             <input type="checkbox" checked={c.conFactura} onChange={(e) => setC((x) => ({ ...x, conFactura: e.target.checked }))} />
             {t("pagaOtraPersona.quiereFactura")}
@@ -214,7 +232,7 @@ export function FormularioPersonaQuePaga({ abierto, patientId, persona, alCerrar
         </div>
         <DialogFooter>
           <ButtonNew variant="ghost" onClick={alCerrar} disabled={guardando}>{t("pagaOtraPersona.cancelar")}</ButtonNew>
-          <ButtonNew variant="primary" onClick={guardar} disabled={guardando || c.nombre.trim().length < 2}>
+          <ButtonNew variant="primary" onClick={guardar} disabled={guardando || c.nombre.trim().length < 2 || !c.parentesco}>
             {guardando ? t("pagaOtraPersona.guardando") : t("pagaOtraPersona.guardar")}
           </ButtonNew>
         </DialogFooter>
@@ -273,6 +291,9 @@ export function SeccionPagaOtraPersona({ patientId, puedeEditar }: { patientId: 
               {p.responsableOrtodoncia && (
                 <span className="text-[11px] rounded-full px-2 py-0.5" style={{ background: "var(--bg-elev)", color: "var(--text-2)" }}>{t("pagaOtraPersona.responsableOrto")}</span>
               )}
+              {p.tutorPrincipal && !p.responsableOrtodoncia && (
+                <span className="text-[11px] rounded-full px-2 py-0.5" style={{ background: "var(--bg-elev)", color: "var(--text-2)" }} data-tutor-principal>{t("pagaOtraPersona.tutorPrincipal")}</span>
+              )}
               {(p.telefono || p.correo) && (
                 <span className="text-xs truncate" style={{ color: "var(--text-3)" }}>{[p.telefono, p.correo].filter(Boolean).join(" · ")}</span>
               )}
@@ -283,7 +304,8 @@ export function SeccionPagaOtraPersona({ patientId, puedeEditar }: { patientId: 
                   <button type="button" className="inline-flex items-center gap-1 text-xs rounded-md px-2 py-1 hover:bg-muted/50" style={{ color: "var(--text-2)" }} onClick={() => setEditando(p)} aria-label={`${t("pagaOtraPersona.editar")} ${p.nombre}`}>
                     <Pencil size={12} aria-hidden /> {t("pagaOtraPersona.editar")}
                   </button>
-                  {p.delPaciente && (
+                  {/* rev1 (MAYOR 1): al tutor principal / responsable legal no se le ofrece «Quitar». */}
+                  {p.delPaciente && !p.tutorPrincipal && (
                     <button type="button" className="inline-flex items-center gap-1 text-xs rounded-md px-2 py-1 hover:bg-muted/50" style={{ color: "var(--danger)" }} onClick={() => quitar(p)} aria-label={`${t("pagaOtraPersona.quitar")} ${p.nombre}`}>
                       <Trash2 size={12} aria-hidden /> {t("pagaOtraPersona.quitar")}
                     </button>
@@ -314,7 +336,7 @@ const AGREGAR = "__agregar__";
  * paciente) no pinta nada: el cobro es el de siempre.
  */
 export function SelectorQuienPaga({ datos, valor, alCambiar, bloqueado, puedeAgregar = true, alAgregar }: {
-  datos: PagadoresDeFactura & { recargar: () => void };
+  datos: PagadoresDeFactura & { recargar: () => void; agregarLocal?: (p: PersonaQuePaga) => void };
   valor: string;
   alCambiar: (guardianId: string) => void;
   bloqueado?: boolean;
@@ -325,7 +347,13 @@ export function SelectorQuienPaga({ datos, valor, alCambiar, bloqueado, puedeAgr
   const t = useT();
   const id = useId();
   const [formAbierto, setFormAbierto] = useState(false);
-  if (!datos.activo || !datos.patientId) return null;
+  // rev1 (hallazgo 6): el valor elegido SIEMPRE es uno que se ve. Si la persona ya no está en
+  // la lista (o el selector no se pinta), se vuelve a «El paciente»: nunca se cobra a nombre
+  // de alguien que la pantalla no enseña.
+  const visible = datos.activo && !!datos.patientId;
+  const enLista = !valor || (visible && datos.personas.some((p) => p.id === valor));
+  useEffect(() => { if (!enLista) alCambiar(""); }, [enLista, alCambiar]);
+  if (!visible) return null;
   const elegida = datos.personas.find((p) => p.id === valor) ?? null;
   const aviso = avisoReceptorYaTimbrado({ receptorTimbrado: datos.receptorTimbrado, pagador: elegida });
   return (
@@ -353,7 +381,7 @@ export function SelectorQuienPaga({ datos, valor, alCambiar, bloqueado, puedeAgr
         abierto={formAbierto}
         patientId={datos.patientId}
         alCerrar={() => setFormAbierto(false)}
-        alGuardar={(p) => { setFormAbierto(false); datos.recargar(); alCambiar(p.id); alAgregar?.(p); }}
+        alGuardar={(p) => { setFormAbierto(false); datos.agregarLocal?.(p); alCambiar(p.id); datos.recargar(); alAgregar?.(p); }}
       />
     </div>
   );

@@ -12076,6 +12076,10 @@
     "par_tia": "Aunt",
     "par_hermano": "Brother",
     "par_hermana": "Sister",
-    "par_otro": "Other (partner, company…)"
+    "par_otro": "Other (partner, company…)",
+    "eligeOpcion": "Choose…",
+    "eligeParentesco": "Choose the relationship (or «Other»).",
+    "tutorSoloLectura": "This is the patient’s main guardian: their phone and email decide who gets the reminders and are changed in their record. Here you can fix their name and tax data.",
+    "tutorPrincipal": "Main guardian"
   }
 }

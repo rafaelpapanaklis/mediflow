@@ -12076,6 +12076,10 @@
     "par_tia": "Tía",
     "par_hermano": "Hermano",
     "par_hermana": "Hermana",
-    "par_otro": "Otra relación (pareja, empresa…)"
+    "par_otro": "Otra relación (pareja, empresa…)",
+    "eligeOpcion": "Elige…",
+    "eligeParentesco": "Elige el parentesco (o «Otra relación»).",
+    "tutorSoloLectura": "Es el tutor principal del paciente: su teléfono y correo deciden a quién llegan los avisos y se cambian en su ficha. Aquí puedes corregir su nombre y sus datos fiscales.",
+    "tutorPrincipal": "Tutor principal"
   }
 }

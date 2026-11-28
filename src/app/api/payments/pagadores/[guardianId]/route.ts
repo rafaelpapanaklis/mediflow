@@ -24,7 +24,9 @@ export async function PATCH(req: NextRequest, props: { params: Promise<{ guardia
   if (!esIdDePersona(guardianId)) return NextResponse.json({ error: "Persona inválida" }, { status: 400 });
   const v = validarPersonaQuePaga(body ?? {});
   if ("error" in v) return NextResponse.json({ error: v.error, campo: v.campo }, { status: 400 });
-  const r = await editarPersonaQuePaga({ clinicId: c.ctx.clinicId, patientId: c.patientId, guardianId, datos: v.datos });
+  // rev1 (MAYOR 1): el formulario del tutor principal no manda teléfono ni correo (se quedan como están).
+  const contactoEnviado = body?.telefono !== undefined || body?.correo !== undefined;
+  const r = await editarPersonaQuePaga({ clinicId: c.ctx.clinicId, patientId: c.patientId, guardianId, datos: v.datos, contactoEnviado });
   if ("error" in r) return NextResponse.json({ error: r.error }, { status: r.status });
   await logMutation({
     req, clinicId: c.ctx.clinicId, userId: c.ctx.userId,

@@ -13,7 +13,7 @@ import { lugarDeLaClinica } from "@/lib/clinica/lugar-de-la-clinica";
 import { leerCondicionesDeFacturas } from "@/lib/invoices/condiciones-pago-db";
 // ws1-t10 «Paga otra persona»: quién pagó cada cobro (sin el SQL o sin pagador: el comprobante de siempre).
 import { pagadoresDePagos } from "@/lib/invoices/pagadores-db";
-import { nombreYParentesco, type PagadorDePago } from "@/lib/invoices/pagadores";
+import { fraseRecibimosPagosDe, nombreYParentesco, type PagadorDePago } from "@/lib/invoices/pagadores";
 import {
   ZONA_POR_DEFECTO,
   diaEnZona,
@@ -230,23 +230,22 @@ function FilaDePago({ pay, plan, zona }: { pay: ComprobanteProps["payments"][num
 }
 
 /**
- * ws1-t10 — «Recibimos de María Pérez (madre) $1,500.00 y de Juan Pérez (padre)
- * $500.00 por el tratamiento de Luis Pérez.» Suma por persona los cobros con
+ * ws1-t10 — «Recibimos pagos de María Pérez (madre) por $1,500.00 y de Juan Pérez
+ * (padre) por $500.00, por el tratamiento de Luis Pérez.» Suma por persona los cobros con
  * dinero que NO pagó el paciente. null = todo lo pagó el paciente (no se pinta).
  */
 export function fraseRecibimosDe(p: Pick<ComprobanteProps, "payments" | "patient">): string | null {
-  const porPersona = new Map<string, { quien: string; monto: number }>();
+  // rev1 (hallazgo 4): suma lo COBRADO a cada persona (los reembolsos no se restan: van
+  // en su renglón), por eso la frase dice «pagos» y no se lee como un neto.
+  const porPersona = new Map<string, { pagador: PagadorDePago; monto: number }>();
   for (const pay of p.payments) {
     if (!pay.pagadoPor || pay.method === "refund") continue;
     const clave = pay.pagadoPor.guardianId ?? `n:${pay.pagadoPor.nombre}`;
-    const x = porPersona.get(clave) ?? { quien: nombreYParentesco(pay.pagadoPor.nombre, pay.pagadoPor.parentesco), monto: 0 };
+    const x = porPersona.get(clave) ?? { pagador: pay.pagadoPor, monto: 0 };
     x.monto = round2(x.monto + pay.amount);
     porPersona.set(clave, x);
   }
-  if (porPersona.size === 0) return null;
-  const partes = Array.from(porPersona.values()).map((x, i) => `${i === 0 ? "" : "de "}${x.quien} ${fmtMXN(x.monto)}`);
-  const lista = partes.length === 1 ? partes[0] : `${partes.slice(0, -1).join(", ")} y ${partes[partes.length - 1]}`;
-  return `Recibimos de ${lista} por el tratamiento de ${p.patient.name}.`;
+  return fraseRecibimosPagosDe(Array.from(porPersona.values()).map((x) => ({ pagador: x.pagador, monto: fmtMXN(x.monto) })), p.patient.name);
 }
 
 function ComprobanteDocument(p: ComprobanteProps) {

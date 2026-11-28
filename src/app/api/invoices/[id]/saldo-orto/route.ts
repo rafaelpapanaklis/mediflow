@@ -187,7 +187,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
             ? `Registró un pago de ${montoParaTexto(amount)} en la factura ${f.invoiceNumber}` +
               (r.reparto.excedente > 0 ? ` (${montoParaTexto(r.reparto.excedente)} de adelanto)` : "") +
               textoPagadorEnMovimiento(pagador)
-            : `Abonó ${montoParaTexto(f.monto)} de adelanto a la factura ${f.invoiceNumber}`,
+            : `Abonó ${montoParaTexto(f.monto)} de adelanto a la factura ${f.invoiceNumber}${textoPagadorEnMovimiento(pagador)}`,
         req,
         clinicId,
         userId,
@@ -195,7 +195,8 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
         entityId: f.invoiceId,
         action: "update",
         before: f.antes,
-        after: { ...f.despues, payment: { amount: f.monto, method }, ...(avisoDeCaja ? { cashWarning: avisoDeCaja } : {}) },
+        // rev1 (hallazgo 7): quién pagó, también en el after (como el cobro normal y abonar).
+        after: { ...f.despues, payment: { amount: f.monto, method, ...(pagador ? { pagadoPor: pagador.nombre, pagadorId: pagador.guardianId } : {}) }, ...(avisoDeCaja ? { cashWarning: avisoDeCaja } : {}) },
       });
     }
     if (r.aFavor > 0) {

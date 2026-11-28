@@ -17,7 +17,7 @@ import { denyIfMissingPermission } from "@/lib/auth/require-permission";
 import { assertPatientVisible } from "@/lib/patient-visibility";
 import { prisma } from "@/lib/prisma";
 import { isUsableWhereId } from "@/lib/validations";
-import { esIdDePersona, pagadorDeLaFactura } from "@/lib/invoices/pagadores";
+import { esIdDePersona, guardarFiscalesEnPersona, pagadorDeLaFactura } from "@/lib/invoices/pagadores";
 import {
   estadoPagadores, guardarFiscalesDePersona, pagadoresDePagosObjeto, personasQuePaganDelPaciente, receptorTimbradoDeFactura,
 } from "@/lib/invoices/pagadores-db";
@@ -73,6 +73,11 @@ export async function PUT(req: NextRequest, props: { params: Promise<{ id: strin
   const body = await req.json().catch(() => ({}));
   if (!esIdDePersona(body?.guardianId)) return NextResponse.json({ error: "Persona inválida" }, { status: 400 });
   if (!c.inv.patientId) return NextResponse.json({ error: "La factura no tiene paciente" }, { status: 400 });
+  // rev1 (hallazgo 3): el RFC del PACIENTE (o uno genérico) nunca se guarda en la persona que pagó.
+  const pac = await prisma.patient.findFirst({ where: { id: c.inv.patientId, clinicId: c.clinicId }, select: { rfcPaciente: true } });
+  if (!guardarFiscalesEnPersona({ arrancoConLaPersona: true, rfcTimbrado: String(body?.rfc ?? ""), rfcPaciente: pac?.rfcPaciente })) {
+    return NextResponse.json({ error: "Ese RFC es el del paciente (o uno genérico): no se guarda en la persona que pagó.", code: "RFC_DEL_PACIENTE" }, { status: 409 });
+  }
   const r = await guardarFiscalesDePersona({
     clinicId: c.clinicId, patientId: c.inv.patientId, guardianId: body.guardianId,
     datos: { rfc: body?.rfc, nombre: body?.nombre, regimen: body?.regimen, cp: body?.cp },

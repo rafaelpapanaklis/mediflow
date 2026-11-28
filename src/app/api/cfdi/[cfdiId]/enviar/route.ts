@@ -27,6 +27,7 @@ import {
 import { rutaDescargaCfdi, caducidadDesde, origenPublico } from "@/lib/cfdi/enlace-descarga.server";
 import { contactoDelResponsableDeLaFactura } from "@/lib/orthodontics/responsable-telefono-db";
 import { contactoDelPagador } from "@/lib/invoices/pagadores-db";
+import { contactoConCanal } from "@/lib/invoices/pagadores";
 import { destinatariosDeEnvio } from "@/lib/invoices/destinatarios";
 import { lastInboundAtForPhone } from "@/lib/whatsapp/inbox-log";
 import { isWithin24hWindow } from "@/lib/inbox/send-core";
@@ -91,10 +92,14 @@ export async function GET(req: NextRequest, props: Params) {
   const clinic = invoice.clinic;
   const en = (clinic.locale ?? "").startsWith("en");
 
-  // ws1-t10 («Paga otra persona»): el CFDI de un cobro que pagó otra persona se le ofrece a ella.
-  const responsable = (await contactoDelPagador(ctx.clinicId, { invoiceId: invoice.id, cfdiId: record.id })) ?? (await contactoDelResponsableDeLaFactura(ctx.clinicId, invoice.id).catch(() => null));
+  // ws1-t10 («Paga otra persona»): el CFDI de un cobro que pagó otra persona se le ofrece a ella,
+  // pero solo por el canal que tenga; si no, el responsable de ortodoncia y luego el paciente (rev1, hallazgo 2).
+  const pagadorContacto = await contactoDelPagador(ctx.clinicId, { invoiceId: invoice.id, cfdiId: record.id });
+  const respaldo = await contactoDelResponsableDeLaFactura(ctx.clinicId, invoice.id).catch(() => null);
+  const responsable = contactoConCanal(pagadorContacto, respaldo, "telefono");
+  const responsableCorreo = contactoConCanal(pagadorContacto, respaldo, "correo");
   const nombrePaciente = `${invoice.patient?.firstName ?? ""} ${invoice.patient?.lastName ?? ""}`.trim();
-  const correo = correoDelReceptor(record.receptor) ?? responsable?.correo?.trim() ?? invoice.patient?.email?.trim() ?? null;
+  const correo = correoDelReceptor(record.receptor) ?? responsableCorreo?.correo?.trim() ?? invoice.patient?.email?.trim() ?? null;
 
   let whatsapp: { modo: "text" | "blocked"; motivo: string | null; destino: string | null };
   if (!cfdiSePuedeEnviar(record.status)) {
@@ -202,8 +207,12 @@ export async function POST(req: NextRequest, props: Params) {
     console.error("[cfdi/enviar] falta NEXT_PUBLIC_APP_URL para el enlace de descarga");
     return NextResponse.json({ error: textoEnlaceNoDisponible(en ? "en" : "es") }, { status: 500 });
   }
-  // ws1-t10 («Paga otra persona»): el CFDI de un cobro que pagó otra persona se le ofrece a ella.
-  const responsable = (await contactoDelPagador(ctx.clinicId, { invoiceId: invoice.id, cfdiId: record.id })) ?? (await contactoDelResponsableDeLaFactura(ctx.clinicId, invoice.id).catch(() => null));
+  // ws1-t10: a quien pagó si tiene teléfono; si no, el responsable de ortodoncia y luego el paciente (rev1, hallazgo 2).
+  const responsable = contactoConCanal(
+    await contactoDelPagador(ctx.clinicId, { invoiceId: invoice.id, cfdiId: record.id }),
+    await contactoDelResponsableDeLaFactura(ctx.clinicId, invoice.id).catch(() => null),
+    "telefono",
+  );
   const { destinatarios, sinContacto, motivo } = destinatariosDeEnvio({
     paciente: { nombre: nombrePaciente || "Paciente", telefono: invoice.patient?.phone ?? null },
     responsable: responsable ? { nombre: responsable.nombre, parentesco: responsable.parentesco, telefono: responsable.telefono } : null,

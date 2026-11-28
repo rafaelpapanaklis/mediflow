@@ -21,7 +21,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { ACTIVE_PLAN_STATUSES } from "@/lib/orthodontics/specialty-kpis";
 import { normalizarFiscales, type DatosFiscales } from "@/lib/orthodontics/receptor-responsable";
-import { parentescoLegible, type PagadorDePago, type Parentesco, type PersonaQuePagaDatos } from "./pagadores";
+import { parentescoLegible, parentescoParaFrase, type PagadorDePago, type Parentesco, type PersonaQuePagaDatos } from "./pagadores";
 
 type Tx = Prisma.TransactionClient;
 type Db = typeof prisma | Tx;
@@ -76,10 +76,23 @@ export interface PersonaQuePaga {
   responsableOrtodoncia: boolean;
   /** Se capturó en ESTE paciente (no en un hermano): solo así se puede dar de baja desde aquí. */
   delPaciente: boolean;
+  /**
+   * rev1 (hallazgo MAYOR 1): tutor principal o responsable legal. De él dependen los
+   * destinatarios del aviso de saldo, la factura por correo y el cobro automático
+   * (`contactosDeResponsablesDeFacturas`), así que desde Facturación NO se da de baja ni se
+   * le cambia teléfono/correo (se hace en su ficha). Nombre, parentesco y fiscales, sí.
+   */
+  tutorPrincipal: boolean;
 }
 
+/** El aviso cuando se intenta tocar lo que no se toca desde aquí. */
+export const TEXTO_TUTOR_PRINCIPAL = "Es el tutor principal (o responsable legal) del paciente: su teléfono y correo deciden a quién llegan los avisos. Cámbialo en su ficha, no desde Facturación.";
+
+const soloDigitos = (v: string | null | undefined) => String(v ?? "").replace(/[^\d+]/g, "");
+const correoIgual = (a: string | null | undefined, b: string | null | undefined) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
+
 const SIN_FISCALES: DatosFiscales = { rfc: "", nombre: "", regimen: "", cp: "" };
-const SELECT_GUARDIAN = { id: true, clinicId: true, patientId: true, fullName: true, parentesco: true, phone: true, email: true, principal: true, deletedAt: true } as const;
+const SELECT_GUARDIAN = { id: true, clinicId: true, patientId: true, fullName: true, parentesco: true, phone: true, email: true, principal: true, esResponsableLegal: true, deletedAt: true } as const;
 
 async function extrasDe(clinicId: string, ids: string[], db: Db): Promise<Map<string, { fiscales: DatosFiscales; relacion: string }>> {
   const salida = new Map<string, { fiscales: DatosFiscales; relacion: string }>();
@@ -137,6 +150,7 @@ export async function personasQuePaganDelPaciente(clinicId: string, patientId: s
       fiscales: x?.fiscales ?? SIN_FISCALES,
       responsableOrtodoncia: deOrto.has(id),
       delPaciente: g.patientId === patientId,
+      tutorPrincipal: g.principal === true || g.esResponsableLegal === true,
       principal: g.principal === true,
     };
   });
@@ -203,14 +217,25 @@ export async function crearPersonaQuePaga(a: { clinicId: string; patientId: stri
 }
 
 /** Edita a una persona de la lista del paciente. No toca `principal` ni `esResponsableLegal`. */
-export async function editarPersonaQuePaga(a: { clinicId: string; patientId: string; guardianId: string; datos: PersonaQuePagaDatos }): Promise<ResultadoPersona & { antes?: PersonaQuePaga }> {
+export async function editarPersonaQuePaga(a: {
+  clinicId: string; patientId: string; guardianId: string; datos: PersonaQuePagaDatos;
+  /** false = el cuerpo no trajo teléfono ni correo (el formulario del tutor principal no los manda): se quedan como están. */
+  contactoEnviado?: boolean;
+}): Promise<ResultadoPersona & { antes?: PersonaQuePaga }> {
   if (!(await estadoPagadores()).activo) return SIN_SQL;
   const antes = await personaDelPaciente(a.clinicId, a.patientId, a.guardianId);
   if (!antes) return { ok: false, error: "Esta persona no está en la lista de este paciente", status: 404 };
+  // rev1 (MAYOR 1): al tutor principal no se le cambian teléfono ni correo desde aquí.
+  const enviado = a.contactoEnviado !== false;
+  const cambiaContacto = enviado && (soloDigitos(antes.telefono) !== a.datos.telefono || !correoIgual(antes.correo, a.datos.correo));
+  if (antes.tutorPrincipal && cambiaContacto) return { ok: false, error: TEXTO_TUTOR_PRINCIPAL, status: 409 };
   await prisma.$transaction(async (tx) => {
     await tx.guardian.updateMany({
       where: { id: a.guardianId, clinicId: a.clinicId, deletedAt: null },
-      data: { fullName: a.datos.nombre, parentesco: a.datos.parentesco as any, phone: a.datos.telefono, email: a.datos.correo },
+      // Del tutor principal se deja su teléfono y correo TAL CUAL (ni el formato se reescribe).
+      data: antes.tutorPrincipal || !enviado
+        ? { fullName: a.datos.nombre, parentesco: a.datos.parentesco as any }
+        : { fullName: a.datos.nombre, parentesco: a.datos.parentesco as any, phone: a.datos.telefono, email: a.datos.correo },
     });
     await escribirExtras(tx, a.clinicId, a.guardianId, a.datos);
   });
@@ -228,6 +253,7 @@ export async function bajaPersonaQuePaga(a: { clinicId: string; patientId: strin
   if (!(await estadoPagadores()).activo) return SIN_SQL;
   const persona = await personaDelPaciente(a.clinicId, a.patientId, a.guardianId);
   if (!persona) return { ok: false, error: "Esta persona no está en la lista de este paciente", status: 404 };
+  if (persona.tutorPrincipal) return { ok: false, error: TEXTO_TUTOR_PRINCIPAL, status: 409 };
   if (!persona.delPaciente) {
     return { ok: false, error: "Esta persona se registró en otro paciente (un hermano): quítala desde ahí o desde el caso de ortodoncia.", status: 409 };
   }
@@ -255,7 +281,7 @@ export async function pagadorParaCobro(a: { clinicId: string; patientId: string 
   if (!a.patientId) return { ok: false, error: "Esta factura no tiene paciente: no se puede elegir quién paga.", status: 400 };
   const p = await personaDelPaciente(a.clinicId, a.patientId, a.guardianId);
   if (!p) return { ok: false, error: "La persona que paga no es de este paciente (o ya se dio de baja). Vuelve a elegir «¿Quién paga?».", status: 400 };
-  return { ok: true, pagador: { guardianId: p.id, nombre: p.nombre, parentesco: p.parentescoTexto.toLowerCase() } };
+  return { ok: true, pagador: { guardianId: p.id, nombre: p.nombre, parentesco: parentescoParaFrase(p.parentescoTexto) } };
 }
 
 /** Guarda quién pagó estos cobros, DENTRO de la transacción del cobro. Sin pagador no escribe nada. */

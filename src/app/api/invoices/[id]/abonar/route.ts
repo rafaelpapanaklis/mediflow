@@ -173,7 +173,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
         ? `Registró un pago de ${montoParaTexto(f.monto)} en la factura ${f.invoiceNumber}` +
           (r.reparto.excedente > 0 ? ` (cobro de ${montoParaTexto(amount)}; lo de más, abonado o a favor)` : "") +
           textoPagadorEnMovimiento(pagador)
-        : `Abonó ${montoParaTexto(f.monto)} a la factura ${f.invoiceNumber} (parte del cobro de ${montoParaTexto(amount)} en la factura ${r.folioCobrada})`,
+        : `Abonó ${montoParaTexto(f.monto)} a la factura ${f.invoiceNumber} (parte del cobro de ${montoParaTexto(amount)} en la factura ${r.folioCobrada})${textoPagadorEnMovimiento(pagador)}`,
       req, clinicId, userId,
       entityType: "invoice", entityId: f.invoiceId, action: "update",
       before: f.antes,

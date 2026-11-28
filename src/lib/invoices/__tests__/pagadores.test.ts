@@ -10,6 +10,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   avisoReceptorYaTimbrado, esIdDePersona, leerPagadorDelCuerpo, nombreYParentesco, pagadorDeLaFactura,
+  contactoConCanal, fraseRecibimosPagosDe, guardarFiscalesEnPersona, parentescoParaFrase,
   parentescoLegible, responsableDesdePagador, textoPagadorEnMovimiento, textoPagoDe, textoRecibimosDe,
   validarPersonaQuePaga,
 } from "../pagadores";
@@ -83,7 +84,7 @@ test("recibo: con el paciente pagando NO hay línea nueva; con otra persona, «R
   assert.equal(textoPagadorEnMovimiento(null), "");
   assert.equal(
     textoRecibimosDe({ pagador: MAMA, paciente: "Luis Pérez", monto: "$1,500.00" }),
-    "Recibimos de María Pérez (madre) $1,500.00 por el tratamiento de Luis Pérez.",
+    "Recibimos pagos de María Pérez (madre) por $1,500.00, por el tratamiento de Luis Pérez.",
   );
   assert.equal(textoPagoDe(MAMA), "Pagó: María Pérez (madre)");
   assert.equal(textoPagadorEnMovimiento(MAMA), " (pagó María Pérez, madre)");
@@ -129,4 +130,58 @@ test("factura ya timbrada a X + abono de Y: se avisa en una línea y no se cambi
   assert.equal(avisoReceptorYaTimbrado({ receptorTimbrado: null, pagador: { nombre: "María" } }), null, "sin CFDI: nada");
   assert.equal(avisoReceptorYaTimbrado({ receptorTimbrado: timbrada, pagador: null }), null, "paga el paciente: nada");
   assert.equal(avisoReceptorYaTimbrado({ receptorTimbrado: { nombre: "María Pérez", rfc: "" }, pagador: { nombre: "maría pérez" } }), null, "misma persona");
+});
+
+// ═══════════════════════════════ rev1 (ws1-t11) ═══════════════════════════════
+
+test("rev1 #2: quien pagó sin el canal NO tapa al responsable de ortodoncia (y sin él, al paciente)", () => {
+  const abuela = { nombre: "Rosa", parentesco: "abuela", telefono: null, correo: "rosa@x.mx" };
+  const papa = { nombre: "Juan", parentesco: "padre", telefono: "5511111111", correo: null };
+  assert.equal(contactoConCanal(abuela, papa, "telefono"), papa, "WhatsApp: la abuela no tiene teléfono → el papá (como hoy)");
+  assert.equal(contactoConCanal(abuela, papa, "correo"), abuela, "correo: la abuela sí tiene");
+  assert.equal(contactoConCanal(abuela, null, "telefono"), null, "sin responsable: quien llama cae al paciente");
+  assert.equal(contactoConCanal({ ...abuela, telefono: "  " }, papa, "telefono"), papa, "un teléfono en blanco no cuenta");
+  assert.equal(contactoConCanal(null, papa, "telefono"), papa);
+});
+
+test("rev1 #3: tras timbrar, el RFC del PACIENTE nunca se guarda en la persona que pagó", () => {
+  const rfcPaciente = "PELU100101XY1";
+  assert.equal(guardarFiscalesEnPersona({ arrancoConLaPersona: true, rfcTimbrado: "PEMM800101AB1", rfcPaciente }), true, "lo precargado de ella");
+  assert.equal(guardarFiscalesEnPersona({ arrancoConLaPersona: true, rfcTimbrado: "PEMM800101AB2", rfcPaciente }), true, "lo cambió partiendo de ella");
+  assert.equal(guardarFiscalesEnPersona({ arrancoConLaPersona: true, rfcTimbrado: " pelu100101xy1 ", rfcPaciente }), false, "cambiaron el receptor al paciente");
+  assert.equal(guardarFiscalesEnPersona({ arrancoConLaPersona: true, rfcTimbrado: "XAXX010101000", rfcPaciente }), false, "público en general");
+  assert.equal(guardarFiscalesEnPersona({ arrancoConLaPersona: true, rfcTimbrado: "XEXX010101000", rfcPaciente }), false, "extranjero");
+  assert.equal(guardarFiscalesEnPersona({ arrancoConLaPersona: false, rfcTimbrado: "PEMM800101AB1", rfcPaciente }), false, "el formulario no arrancó con ella");
+  assert.equal(guardarFiscalesEnPersona({ arrancoConLaPersona: true, rfcTimbrado: "", rfcPaciente }), false);
+});
+
+test("rev1 #4: la frase dice «pagos … por $X» (lo cobrado, no un neto)", () => {
+  const PAPA = { guardianId: "ckpapa0000000000000000000", nombre: "Juan Pérez", parentesco: "padre" };
+  assert.equal(
+    fraseRecibimosPagosDe([{ pagador: MAMA, monto: "$1,500.00" }, { pagador: PAPA, monto: "$200.00" }], "Luis Pérez"),
+    "Recibimos pagos de María Pérez (madre) por $1,500.00 y de Juan Pérez (padre) por $200.00, por el tratamiento de Luis Pérez.",
+  );
+  assert.equal(fraseRecibimosPagosDe([], "Luis Pérez"), null, "todo lo pagó el paciente: no hay línea");
+});
+
+test("rev1 #5: el detalle libre del parentesco se queda como se tecleó; el catálogo, en minúsculas", () => {
+  const acme = { guardianId: null, nombre: "Juan López", parentesco: "Empresa ACME S.A. de C.V." };
+  assert.equal(nombreYParentesco(acme.nombre, acme.parentesco), "Juan López (Empresa ACME S.A. de C.V.)");
+  assert.equal(textoPagoDe(acme), "Pagó: Juan López (Empresa ACME S.A. de C.V.)");
+  assert.equal(textoPagadorEnMovimiento(acme), " (pagó Juan López, Empresa ACME S.A. de C.V.)");
+  assert.equal(textoRecibimosDe({ pagador: acme, paciente: "Luis" }), "Recibimos pagos de Juan López (Empresa ACME S.A. de C.V.), por el tratamiento de Luis.");
+  assert.equal(parentescoParaFrase("Madre"), "madre");
+  assert.equal(parentescoParaFrase("Tutor legal"), "tutor legal");
+  assert.equal(parentescoParaFrase("Mother"), "mother");
+  assert.equal(nombreYParentesco("Ana", "Pareja"), "Ana (Pareja)");
+  // Lo que se teclea se guarda tal cual (sin pasar a minúsculas).
+  const v = validarPersonaQuePaga({ nombre: "Juan López", parentesco: "otro", relacion: "  Empresa ACME S.A. de C.V. " });
+  assert.ok(v.ok && v.datos.relacion === "Empresa ACME S.A. de C.V.");
+});
+
+test("rev1 #8: sin parentesco elegido el servidor guarda «otro» (nunca «madre»)", () => {
+  const v = validarPersonaQuePaga({ nombre: "Acme SA", parentesco: "" });
+  assert.ok(v.ok && v.datos.parentesco === "otro");
+  const w = validarPersonaQuePaga({ nombre: "Acme SA" });
+  assert.ok(w.ok && w.datos.parentesco === "otro");
 });

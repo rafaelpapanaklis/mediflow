@@ -215,7 +215,7 @@ if (CON_SQL) {
     assert.equal(ed.status, 200, JSON.stringify(ed.body));
     assert.equal(ed.body.persona.parentescoTexto, "Pareja de la mamá");
     assert.ok(movimientos.some((x) => x.entityType === "ped-guardian" && x.action === "create" && x.categoria === "dinero" && /Agregó a María Pérez \(madre\)/.test(x.texto ?? "")));
-    assert.ok(movimientos.some((x) => x.action === "update" && /Actualizó a Juan Pérez L\. \(pareja de la mamá\)/.test(x.texto ?? "")));
+    assert.ok(movimientos.some((x) => x.action === "update" && /Actualizó a Juan Pérez L\. \(Pareja de la mamá\)/.test(x.texto ?? "")));
   });
 
   test("otra clínica no ve ni usa a la persona", { skip: SALTAR }, async () => {
@@ -262,7 +262,8 @@ if (CON_SQL) {
     const out = await pdf.buildInvoicePrintPdf(factura1, A.clinic);
     const texto = textoPdf(out!.buffer).join("\n").replace(/\s+/g, " ");
     assert.match(texto, /PACIENTE ?Luis Pérez/i);
-    assert.match(texto, /Recibimos de María Pérez \(madre\) \$1,500\.00 y de Juan Pérez L\. \(pareja de la mamá\) \$200\.00 por el tratamiento de Luis Pérez\./);
+    // rev1: «pagos» (lo cobrado, no un neto) y el detalle libre tal como se tecleó.
+    assert.match(texto, /Recibimos pagos de María Pérez \(madre\) por \$1,500\.00 y de Juan Pérez L\. \(Pareja de la mamá\) por \$200\.00, por el tratamiento de Luis Pérez\./);
     assert.match(texto, /Recibimos de María Pérez \(madre\)/);
     // Caja lee el mismo mapa: solo los cobros que no pagó el paciente, y solo de SU clínica.
     const todos = await prisma.payment.findMany({ where: { invoiceId: factura1 }, select: { id: true } });
@@ -332,6 +333,101 @@ if (CON_SQL) {
     assert.equal(c?.nombre, "María Pérez");
     assert.equal(c?.telefono, "5512345678");
     assert.equal(c?.correo, "maria@ejemplo.mx");
+  });
+
+  // ═══════════════════════════════ rev1 (ws1-t11) ═══════════════════════════════
+
+  test("rev1 MAYOR 1: el tutor principal no se quita ni se le cambia teléfono/correo; nombre y fiscales sí", { skip: SALTAR }, async () => {
+    sesion = sesionDe(A, "RECEPTIONIST");
+    const ana = await prisma.guardian.create({ data: { clinicId: A.clinic, patientId: A.patient, fullName: "Ana Ruiz", parentesco: "tutor_legal" as any, phone: "55 4444 3333", email: "ana@x.mx", principal: true, esResponsableLegal: true, createdBy: A.user } });
+    const lista = await json(await R.personasGet(pedir(`/api/payments/pagadores?patientId=${A.patient}`, "GET")));
+    assert.equal(lista.body.personas.find((p: any) => p.id === ana.id)?.tutorPrincipal, true);
+    assert.equal(lista.body.personas.find((p: any) => p.id === mama)?.tutorPrincipal, false, "las de «Paga otra persona» no lo son");
+    // Baja: 409.
+    const baja = await json(await R.personaDelete(pedir(`/api/payments/pagadores/${ana.id}?patientId=${A.patient}`, "DELETE"), params({ guardianId: ana.id })));
+    assert.equal(baja.status, 409);
+    assert.match(baja.body.error, /tutor principal/);
+    // Cambiar el teléfono (o el correo): 409 y no se toca nada.
+    const tel = await R.personaPatch(pedir(`/api/payments/pagadores/${ana.id}`, "PATCH", { patientId: A.patient, nombre: "Ana Ruiz", parentesco: "tutor_legal", telefono: "5599999999", correo: "ana@x.mx" }), params({ guardianId: ana.id }));
+    assert.equal(tel.status, 409);
+    const correo = await R.personaPatch(pedir(`/api/payments/pagadores/${ana.id}`, "PATCH", { patientId: A.patient, nombre: "Ana Ruiz", parentesco: "tutor_legal", telefono: "5544443333", correo: "otra@x.mx" }), params({ guardianId: ana.id }));
+    assert.equal(correo.status, 409);
+    // Nombre y fiscales (el formulario del tutor no manda teléfono ni correo): 200, y su contacto queda TAL CUAL.
+    const ok = await json(await R.personaPatch(pedir(`/api/payments/pagadores/${ana.id}`, "PATCH", { patientId: A.patient, nombre: "Ana Ruiz Gómez", parentesco: "tutor_legal", rfc: "RUGA800101AB1", razonSocial: "ANA RUIZ GOMEZ", regimen: "605", cp: "06600" }), params({ guardianId: ana.id })));
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    const g = await prisma.guardian.findUnique({ where: { id: ana.id } });
+    assert.equal(g?.fullName, "Ana Ruiz Gómez");
+    assert.equal(g?.phone, "55 4444 3333", "ni el formato se reescribe");
+    assert.equal(g?.email, "ana@x.mx");
+    assert.equal(g?.principal, true);
+    assert.equal(g?.esResponsableLegal, true);
+    assert.equal(g?.deletedAt, null);
+    assert.equal((await db.fiscalesDePersona(A.clinic, ana.id)).rfc, "RUGA800101AB1");
+    // Mandar el MISMO teléfono con otro formato no es cambiarlo.
+    const igual = await R.personaPatch(pedir(`/api/payments/pagadores/${ana.id}`, "PATCH", { patientId: A.patient, nombre: "Ana Ruiz Gómez", parentesco: "tutor_legal", telefono: "5544443333", correo: "ANA@x.mx" }), params({ guardianId: ana.id }));
+    assert.equal(igual.status, 200);
+    // Una persona de «Paga otra persona» (no tutora) sí cambia su teléfono.
+    const papaTel = await R.personaPatch(pedir(`/api/payments/pagadores/${papa}`, "PATCH", { patientId: A.patient, nombre: "Juan Pérez L.", parentesco: "otro", relacion: "Pareja de la mamá", telefono: "", correo: "" }), params({ guardianId: papa }));
+    assert.equal(papaTel.status, 200);
+  });
+
+  test("rev1 #2: quien pagó SIN teléfono no tapa al responsable de ortodoncia", { skip: SALTAR }, async () => {
+    sesion = sesionDe(A);
+    const sinTel = await nuevaFactura(A.clinic, A.patient, `F-${sufijo}-5`, 400);
+    await R.cobrar(pedir(`/api/invoices/${sinTel}`, "POST", { amount: 400, method: "cash", pagadorId: papa }), params({ id: sinTel }));
+    const pag = await db.contactoDelPagador(A.clinic, { invoiceId: sinTel });
+    assert.equal(pag?.nombre, "Juan Pérez L.");
+    assert.equal(pag?.telefono, null);
+    const { contactoDelResponsableDeLaFactura } = await import("@/lib/orthodontics/responsable-telefono-db");
+    const { contactoConCanal } = await import("../pagadores");
+    const orto = await contactoDelResponsableDeLaFactura(A.clinic, sinTel);
+    const elegido = contactoConCanal(pag, orto, "telefono");
+    assert.equal(elegido?.nombre, "Rosa Gómez", "el WhatsApp va al responsable de ortodoncia, como hoy");
+    assert.equal(elegido?.telefono, "5599999999");
+  });
+
+  test("rev1 #3: guardar fiscales con el RFC del paciente → 409 y la persona queda igual", { skip: SALTAR }, async () => {
+    sesion = sesionDe(A);
+    const antes = await db.fiscalesDePersona(A.clinic, mama);
+    const r = await json(await R.facturaPut(pedir(`/api/invoices/${factura1}/pagadores`, "PUT", { guardianId: mama, rfc: "pelu100101xy1", nombre: "LUIS PEREZ", regimen: "605", cp: "01000" }), params({ id: factura1 })));
+    assert.equal(r.status, 409);
+    assert.equal(r.body.code, "RFC_DEL_PACIENTE");
+    assert.deepEqual(await db.fiscalesDePersona(A.clinic, mama), antes);
+    const generico = await R.facturaPut(pedir(`/api/invoices/${factura1}/pagadores`, "PUT", { guardianId: mama, rfc: "XAXX010101000", nombre: "PUBLICO EN GENERAL", regimen: "616", cp: "01000" }), params({ id: factura1 }));
+    assert.equal(generico.status, 409);
+  });
+
+  test("rev1 #4: un reembolso NO se resta de la frase, que dice «pagos» (lo cobrado)", { skip: SALTAR }, async () => {
+    const f = await nuevaFactura(A.clinic, A.patient, `F-${sufijo}-6`, 1500);
+    sesion = sesionDe(A);
+    await R.cobrar(pedir(`/api/invoices/${f}`, "POST", { amount: 1500, method: "transfer", reference: "SPEI-9", pagadorId: mama }), params({ id: f }));
+    await prisma.payment.create({ data: { invoiceId: f, amount: 1000, method: "refund", refundMethod: "transfer", notes: "Reembolso" } });
+    const out = await pdf.buildInvoicePrintPdf(f, A.clinic);
+    const texto = textoPdf(out!.buffer).join("\n").replace(/\s+/g, " ");
+    assert.match(texto, /Recibimos pagos de María Pérez \(madre\) por \$1,500\.00, por el tratamiento de Luis Pérez\./);
+    assert.match(texto, /Reembolso \(por transferencia\)/, "el reembolso sale en su propio renglón");
+  });
+
+  test("rev1 #7: pagadoPor/pagadorId en el after del adelanto de ortodoncia y en las líneas «Abonó…»", { skip: SALTAR }, async () => {
+    sesion = sesionDe(A);
+    // «Abonó …» de la factura destino al abonar (el cobro con abono de arriba lo hizo María).
+    const abono = movimientos.find((x) => /^Abonó .* a la factura .*parte del cobro/.test(x.texto ?? ""));
+    assert.ok(abono, "hay línea «Abonó …»");
+    assert.match(abono!.texto ?? "", /\(pagó María Pérez, madre\)$/);
+    assert.equal(abono!.after.payment.pagadorId, mama);
+    // Adelanto de ortodoncia: la factura principal del caso.
+    const principal = await nuevaFactura(A.clinic, A.patient, `F-${sufijo}-7`, 1000);
+    await prisma.$executeRaw`UPDATE "orthodontic_treatment_plans" SET "invoiceId" = ${principal} WHERE "id" = ${`pl_${sufijo}`}`;
+    const saldoOrto = (await import("@/app/api/invoices/[id]/saldo-orto/route")).POST;
+    const r = await json(await saldoOrto(pedir(`/api/invoices/${principal}/saldo-orto`, "POST", { accion: "adelanto", amount: 600, method: "cash", pagadorId: mama }), params({ id: principal })));
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const mov = movimientos.filter((x) => x.entityType === "invoice" && /Registró un pago de \$600/.test(x.texto ?? "")).at(-1);
+    assert.ok(mov, "hay movimiento del adelanto");
+    assert.match(mov!.texto ?? "", /\(pagó María Pérez, madre\)$/);
+    assert.equal(mov!.after.payment.pagadoPor, "María Pérez");
+    assert.equal(mov!.after.payment.pagadorId, mama);
+    const pago = await prisma.payment.findFirst({ where: { invoiceId: principal }, select: { id: true } });
+    assert.equal((await db.pagadoresDePagos(A.clinic, [pago!.id])).get(pago!.id)?.guardianId, mama);
   });
 
   test("baja lógica: no se borra; recibos viejos siguen con su nombre; ya no se puede elegir", { skip: SALTAR }, async () => {

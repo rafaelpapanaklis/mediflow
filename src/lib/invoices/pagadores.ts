@@ -52,10 +52,53 @@ export function parentescoLegible(parentesco: string | null | undefined, detalle
   return labelParentesco(p);
 }
 
-/** «María Pérez (madre)», o solo el nombre. */
-export function nombreYParentesco(nombre: string, parentesco?: string | null): string {
+/** Las palabras del catálogo (es y en), en minúsculas: solo ESAS se escriben en minúsculas en las frases. */
+const PALABRAS_DEL_CATALOGO = new Set(
+  PARENTESCOS.flatMap((p) => [labelParentesco(p), PARENTESCO_EN[p]]).map((x) => x.toLowerCase()),
+);
+
+/**
+ * El parentesco para una frase («María (madre)»): las palabras del catálogo en
+ * minúsculas; el detalle libre de «otro» TAL COMO SE TECLEÓ («Empresa ACME
+ * S.A. de C.V.», no «empresa acme s.a. de c.v.») — rev1, hallazgo 5.
+ */
+export function parentescoParaFrase(parentesco?: string | null): string {
   const par = (parentesco ?? "").trim();
-  return par ? `${nombre} (${par.toLowerCase()})` : nombre;
+  return PALABRAS_DEL_CATALOGO.has(par.toLowerCase()) ? par.toLowerCase() : par;
+}
+
+/** «María Pérez (madre)», «Acme (Empresa ACME S.A.)», o solo el nombre. */
+export function nombreYParentesco(nombre: string, parentesco?: string | null): string {
+  const par = parentescoParaFrase(parentesco);
+  return par ? `${nombre} (${par})` : nombre;
+}
+
+/**
+ * ¿Con quién sale un envío por `canal`? Con quien pagó SOLO si tiene ese canal;
+ * si no, el respaldo de siempre (el responsable de ortodoncia; sin él, quien
+ * llama cae al paciente) — rev1, hallazgo 2.
+ */
+export function contactoConCanal<T extends { telefono?: string | null; correo?: string | null }>(
+  pagador: T | null | undefined,
+  respaldo: T | null | undefined,
+  canal: "telefono" | "correo",
+): T | null {
+  const tiene = (x: T | null | undefined) => !!(canal === "telefono" ? x?.telefono : x?.correo)?.trim();
+  if (pagador && tiene(pagador)) return pagador;
+  return respaldo ?? null;
+}
+
+/**
+ * Tras timbrar, ¿los fiscales se guardan en la persona que pagó? Solo si el
+ * formulario arrancó con SUS datos y lo timbrado no es el RFC del paciente (ni
+ * un genérico): si la recepcionista cambió el receptor al paciente, el RFC del
+ * paciente NUNCA se copia a la persona — rev1, hallazgo 3.
+ */
+export function guardarFiscalesEnPersona(a: { arrancoConLaPersona: boolean; rfcTimbrado: string; rfcPaciente?: string | null }): boolean {
+  if (!a.arrancoConLaPersona) return false;
+  const rfc = normalizarRfc(a.rfcTimbrado);
+  if (!rfc || rfc === "XAXX010101000" || rfc === "XEXX010101000") return false;
+  return rfc !== normalizarRfc(a.rfcPaciente ?? "");
 }
 
 // ── Ids ────────────────────────────────────────────────────────────────────
@@ -156,15 +199,25 @@ export interface PagadorDePago {
 }
 
 /**
- * «Recibimos de María Pérez (madre) $1,500.00 por el tratamiento de Juan
- * Pérez.» Sin pagador (el paciente pagó) devuelve null: el recibo sale
- * EXACTAMENTE como hoy, sin esta línea.
+ * La frase del comprobante: «Recibimos pagos de María Pérez (madre) por
+ * $1,500.00 y de Juan Pérez (padre) por $200.00, por el tratamiento de Luis
+ * Pérez.» Dice «pagos» porque suma lo COBRADO a cada persona (no es un neto:
+ * los reembolsos van en su propio renglón y no se restan aquí — rev1, hallazgo 4).
+ * Sin nadie (todo lo pagó el paciente) devuelve null: el recibo sale EXACTAMENTE
+ * como hoy, sin esta línea.
  */
+export function fraseRecibimosPagosDe(personas: ReadonlyArray<{ pagador: PagadorDePago; monto?: string | null }>, paciente: string): string | null {
+  const partes = personas
+    .filter((x) => x.pagador?.nombre?.trim())
+    .map((x, i) => `${i === 0 ? "" : "de "}${nombreYParentesco(x.pagador.nombre.trim(), x.pagador.parentesco)}${x.monto ? ` por ${x.monto}` : ""}`);
+  if (partes.length === 0) return null;
+  const lista = partes.length === 1 ? partes[0] : `${partes.slice(0, -1).join(", ")} y ${partes[partes.length - 1]}`;
+  return `Recibimos pagos de ${lista}, por el tratamiento de ${paciente}.`;
+}
+
+/** Una sola persona (atajo de la de arriba). */
 export function textoRecibimosDe(a: { pagador: PagadorDePago | null | undefined; paciente: string; monto?: string | null }): string | null {
-  if (!a.pagador || !a.pagador.nombre.trim()) return null;
-  const quien = nombreYParentesco(a.pagador.nombre.trim(), a.pagador.parentesco);
-  const cuanto = a.monto ? ` ${a.monto}` : "";
-  return `Recibimos de ${quien}${cuanto} por el tratamiento de ${a.paciente}.`;
+  return a.pagador ? fraseRecibimosPagosDe([{ pagador: a.pagador, monto: a.monto }], a.paciente) : null;
 }
 
 /** Lo que se ve junto a un pago en la ficha, en Caja y en el comprobante: «Pagó: María Pérez (madre)». */
@@ -176,7 +229,7 @@ export function textoPagoDe(p: PagadorDePago | null | undefined): string | null 
 /** Lo que se añade a la frase de Movimientos de un cobro: « (pagó María Pérez, madre)», o "" si pagó el paciente. */
 export function textoPagadorEnMovimiento(p: PagadorDePago | null | undefined): string {
   if (!p || !p.nombre.trim()) return "";
-  const par = (p.parentesco ?? "").trim().toLowerCase();
+  const par = parentescoParaFrase(p.parentesco);
   return ` (pagó ${p.nombre.trim()}${par ? `, ${par}` : ""})`;
 }
 

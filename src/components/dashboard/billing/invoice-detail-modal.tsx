@@ -53,7 +53,7 @@ import { usePagosConCfdi } from "@/components/dashboard/plan-de-pagos/use-pagos-
 import { PaymentCfdiButton } from "./payment-cfdi-button";
 // ws1-t10 «Paga otra persona»: quién paga cada cobro.
 import { LineaPagoDe, SelectorQuienPaga, usePagadoresDeFactura } from "./paga-otra-persona";
-import { nombreYParentesco, responsableDesdePagador } from "@/lib/invoices/pagadores";
+import { guardarFiscalesEnPersona, nombreYParentesco, responsableDesdePagador } from "@/lib/invoices/pagadores";
 // QA de Rafael #2: «credit_card», «CASH»… con su nombre de siempre.
 import { metodoCanonico } from "@/lib/dinero/metodo-pago";
 // Decisión de Rafael (4-oct-2026): «Abonar a otra factura».
@@ -709,7 +709,8 @@ export function InvoiceDetailModal({ open, invoice: invoiceProp, patientName, on
         // nada
       } else if (fiscalOrigen === "pagador") {
         // ws1-t10: lo pagó otra persona; sus fiscales son SUYOS (el paciente no se toca).
-        if (fiscalPagadorId) {
+        // rev1 (hallazgo 3): si se timbró con el RFC del PACIENTE, no se copia a la persona.
+        if (fiscalPagadorId && guardarFiscalesEnPersona({ arrancoConLaPersona: true, rfcTimbrado: rfc, rfcPaciente: invoice.patient?.rfcPaciente })) {
           fetch(`/api/invoices/${invoice.id}/pagadores`, {
             method:  "PUT",
             headers: { "Content-Type": "application/json" },
@@ -1272,6 +1273,8 @@ export function InvoiceDetailModal({ open, invoice: invoiceProp, patientName, on
                               pagadores.porPago[p.id] ? responsableDesdePagador(pagadores.porPago[p.id], pagadores.personas) : responsableDePago,
                             ).datos}
                             alTimbrarConReceptor={pagadores.porPago[p.id]?.guardianId ? (r) => {
+                              // rev1 (hallazgo 3): el RFC del paciente nunca se copia a la persona.
+                              if (!guardarFiscalesEnPersona({ arrancoConLaPersona: true, rfcTimbrado: r.rfc, rfcPaciente: invoice.patient?.rfcPaciente })) return;
                               fetch(`/api/invoices/${invoice.id}/pagadores`, {
                                 method: "PUT",
                                 headers: { "Content-Type": "application/json" },
