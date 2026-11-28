@@ -30,6 +30,8 @@ import {
 } from "@/lib/barber/bot-core";
 import type { MotorChoice } from "@/lib/barber/bot-motor-core";
 import { mxTenDigits } from "@/lib/phone-mx";
+// Clientes de otros países (t1-m5): México sigue en 10 dígitos; el resto en «+E.164».
+import { barberWaPhone } from "@/lib/barber/telefono-wa";
 import { saleStarsOutcome, type SaleStarsOutcome } from "@/lib/barber/stars-core";
 import {
   STARS_CARD_MARK_PREFIX,
@@ -1188,7 +1190,7 @@ export interface EnqueueInput {
 
 /** Mete una fila OUTBOUND / PENDING. El drenaje la manda. */
 export async function enqueueBarberMessage(input: EnqueueInput): Promise<string | null> {
-  const phone = mxTenDigits(input.phone);
+  const phone = barberWaPhone(input.phone);
   if (!phone) return null;
   const row = await prisma.barberMessage.create({
     data: {
@@ -1852,7 +1854,7 @@ export async function notifyBarberWalkIn(args: {
   /** El aviso ya redactado por walkInNotifyBody() (agenda.ts). */
   body: string;
 }): Promise<WalkInNotifyResult> {
-  const phone = mxTenDigits(args.phone);
+  const phone = barberWaPhone(args.phone);
   if (!phone) {
     return {
       outcome: "failed",
@@ -2241,7 +2243,7 @@ export async function scheduleBarberReminders(barbershopId: string): Promise<{ q
       const data: Prisma.BarberMessageCreateManyInput[] = [];
       for (const appt of appointments) {
         if (handled.has(appt.id)) continue;
-        const phone = mxTenDigits(appt.client?.phone ?? appt.clientPhone ?? "");
+        const phone = barberWaPhone(appt.client?.phone ?? appt.clientPhone ?? "");
         if (!phone) continue;
         data.push({
           barbershopId,
@@ -2366,8 +2368,8 @@ export async function sendBarberReminderNow(args: {
     if (appt.startAt.getTime() > now.getTime() + REMINDER_MAX_LEAD_MS) {
       return skipped("TOO_EARLY", "Falta más de un día: el recordatorio se manda dentro de las 24 h antes de la visita.");
     }
-    const phone = mxTenDigits(appt.client?.phone ?? appt.clientPhone ?? "");
-    if (!phone) return skipped("NO_PHONE", "Esta visita no tiene un WhatsApp a 10 dígitos.");
+    const phone = barberWaPhone(appt.client?.phone ?? appt.clientPhone ?? "");
+    if (!phone) return skipped("NO_PHONE", "Esta visita no tiene un WhatsApp válido.");
 
     const template = barberWaTemplate("reminder");
     const [lockA, lockB] = advisoryLockKey(`barber:wa:reminders:${shop.id}`);
@@ -2583,7 +2585,7 @@ export async function sendBarberPortalCode(args: {
   phone: string;
   code: string;
 }): Promise<boolean> {
-  const phone = mxTenDigits(args.phone);
+  const phone = barberWaPhone(args.phone);
   if (!phone) return false;
   const shop = await loadShop(args.barbershopId);
   if (!shop) return false;
@@ -2675,7 +2677,7 @@ export async function queueBarberBookingConfirmation(args: {
   if (isBarberUnacceptedRequest(appt)) return null;
   if (appt.status !== "PENDING" && appt.status !== "CONFIRMED") return null;
 
-  const phone = mxTenDigits(appt.clientPhone ?? "");
+  const phone = barberWaPhone(appt.clientPhone ?? "");
   if (!phone) return null;
 
   const tpl = barberWaTemplate("bookingConfirmed");
@@ -2811,7 +2813,7 @@ export async function notifyBarberBookingRejected(args: {
     // Solo se avisa de un rechazo que YA ocurrió.
     if (appt.status !== "CANCELLED") return { sent: false, reason: "not_applicable" };
 
-    const phone = mxTenDigits(appt.clientPhone ?? appt.client?.phone ?? "");
+    const phone = barberWaPhone(appt.clientPhone ?? appt.client?.phone ?? "");
     if (!phone) return { sent: false, reason: "no_phone" };
 
     if (!barberWaWindowOpen(await lastInboundAt(shop.id, phone))) {
@@ -2888,7 +2890,7 @@ export async function sendBarberCampaign(args: {
   let stop: "quota" | null = null;
 
   for (const client of clients) {
-    const phone = mxTenDigits(client.phone);
+    const phone = barberWaPhone(client.phone);
     if (!phone) continue;
     // 🔴 LA BAJA SE RESPETA AQUÍ, EN EL EMISOR. La pantalla nueva de campañas
     // ya filtra a los que pidieron no recibir promociones, pero la de
@@ -3073,7 +3075,7 @@ export async function ingestBarberInbound(value: any, msg: any): Promise<boolean
   if (!shop) return false;
 
   const from = typeof msg?.from === "string" ? msg.from : "";
-  const phone = mxTenDigits(from);
+  const phone = barberWaPhone(from);
   if (!phone) return true;
 
   const wamid = typeof msg?.id === "string" && msg.id ? msg.id : null;
@@ -4183,7 +4185,7 @@ export async function ingestBarberEchoes(value: any): Promise<boolean> {
 
   for (const echo of echoes) {
     try {
-      const phone = mxTenDigits(typeof echo?.to === "string" ? echo.to : "");
+      const phone = barberWaPhone(typeof echo?.to === "string" ? echo.to : "");
       if (!phone) continue;
       const wamid = typeof echo?.id === "string" && echo.id ? echo.id : null;
       const text = typeof echo?.text?.body === "string" ? echo.text.body.trim() : "";
@@ -4511,7 +4513,7 @@ export async function listBarberThreadMessages(
   phone: string,
   limit = 200,
 ): Promise<{ messages: BarberWaMessageDTO[]; windowOpen: boolean; clientId: string | null; clientName: string | null }> {
-  const clean = mxTenDigits(phone);
+  const clean = barberWaPhone(phone);
   if (!clean) return { messages: [], windowOpen: false, clientId: null, clientName: null };
 
   const rows = await prisma.barberMessage.findMany({
@@ -4552,7 +4554,7 @@ export async function setBarberThreadArchived(
   phone: string,
   archived: boolean,
 ): Promise<boolean> {
-  const clean = mxTenDigits(phone);
+  const clean = barberWaPhone(phone);
   if (!clean) return false;
   const exists = await prisma.barberMessage.findFirst({
     where: { barbershopId, phone: clean },
@@ -4606,8 +4608,8 @@ export async function sendBarberManualMessage(args: {
   phone: string;
   body: string;
 }): Promise<ManualSendResult> {
-  const phone = mxTenDigits(args.phone);
-  if (!phone) return { ok: false, error: "El número debe tener 10 dígitos." };
+  const phone = barberWaPhone(args.phone);
+  if (!phone) return { ok: false, error: "El número debe tener 10 dígitos (o su lada de país)." };
   const body = args.body.trim();
   if (!body) return { ok: false, error: "Escribe un mensaje." };
   if (body.length > 4000) return { ok: false, error: "El mensaje es demasiado largo." };

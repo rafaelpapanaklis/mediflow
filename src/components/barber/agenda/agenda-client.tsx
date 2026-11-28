@@ -21,7 +21,7 @@ import Link from "next/link";
 import { CalendarClock, CalendarDays, ChevronLeft, ChevronRight, Plus, RefreshCw } from "lucide-react";
 import { type Dictionary } from "@/i18n/t";
 import { makeBarberT } from "@/lib/barber/i18n";
-import { sumMoney } from "@/lib/barber/money";
+import { resumenDelDia } from "@/lib/barber/agenda-resumen";
 import type { SaleRow } from "@/lib/barber/cash";
 import {
   BARBER_APPOINTMENT_STATUS_UI,
@@ -474,15 +474,9 @@ export function AgendaClient(props: AgendaClientProps) {
     if (chair && !activeBarbers.some((b) => b.id === chair)) setChair(null);
   }, [chair, activeBarbers]);
 
-  const dayTotal = useMemo(
-    () =>
-      sumMoney(
-        visibleAppointments
-          .filter((a) => a.status !== "CANCELLED" && a.status !== "NO_SHOW")
-          .reduce<number[]>((acc, a) => acc.concat(a.services.map((x) => x.priceAtBooking)), []),
-      ),
-    [visibleAppointments],
-  );
+  // Número y dinero de la MISMA lista: sin canceladas ni «no llegó» (t1-m10).
+  const daySummary = useMemo(() => resumenDelDia(visibleAppointments), [visibleAppointments]);
+  const dayTotal = daySummary.total;
 
   const step = (delta: number) => setDateISO((prev) => addDaysISO(prev, delta * days));
   const canEdit = data?.can.edit ?? false;
@@ -692,7 +686,7 @@ export function AgendaClient(props: AgendaClientProps) {
             <div className={css.dateBlock}>
               <h1 className={css.dateTitle}>{title}</h1>
               <p className={css.dateSub}>
-                {t("barber.agenda.summary.appointments", { count: visibleAppointments.length })}
+                {t("barber.agenda.summary.appointments", { count: daySummary.visitas })}
                 {dayTotal > 0
                   ? // En Semana suma los 7 días: decía «Total del día» (QA A, 15-nov).
                     ` · ${t(days > 1 ? "barber.agenda.summary.weekTotal" : "barber.agenda.summary.dayTotal")} ${formatMXN(dayTotal)}`

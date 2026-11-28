@@ -308,6 +308,20 @@ test("2 · «Ya llegó»: solo pendiente/confirmada de hoy; se quita; Barbero so
   assert.equal((await arrived.DELETE(req("/x", "DELETE"), params(hoy.id))).status, 200);
   assert.equal(await readArrived(hoy.id), null, "se quita");
 
+  // LLEGAR CONFIRMA (Rafael, 28-nov; t1-m3): una visita PENDIENTE pasa a
+  // CONFIRMADA en el mismo paso; quitar «Ya llegó» no la regresa.
+  const pendiente = await appt(A, leo, "PENDING", todayMs + 2 * HOUR);
+  const llego = await arrived.POST(req("/x", "POST"), params(pendiente.id));
+  assert.equal(llego.status, 200);
+  assert.equal(((await llego.json()) as { confirmed: boolean }).confirmed, true);
+  assert.equal((await prisma.barberAppointment.findUniqueOrThrow({ where: { id: pendiente.id } })).status, "CONFIRMED", "llegar confirma");
+  assert.equal((await arrived.DELETE(req("/x", "DELETE"), params(pendiente.id))).status, 200);
+  assert.equal((await prisma.barberAppointment.findUniqueOrThrow({ where: { id: pendiente.id } })).status, "CONFIRMED", "quitarlo no la regresa");
+  // Una confirmada no cambia y lo dice.
+  const otraVez = await arrived.POST(req("/x", "POST"), params(hoy.id));
+  assert.equal(((await otraVez.json()) as { confirmed: boolean }).confirmed, false);
+  assert.equal((await arrived.DELETE(req("/x", "DELETE"), params(hoy.id))).status, 200);
+
   const manana = await appt(A, leo, "CONFIRMED", 2 * DAY + 2 * HOUR);
   assert.equal(((await (await arrived.POST(req("/x", "POST"), params(manana.id))).json()) as { code: string }).code, "NOT_TODAY");
   const enSilla = await appt(A, leo, "IN_PROGRESS", todayMs + HOUR); // misma mañana/noche, otra hora

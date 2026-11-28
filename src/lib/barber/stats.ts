@@ -836,6 +836,18 @@ export async function getInicioSummary(ctx: BarberContext, opts: InicioOptions =
   // suman al aviso de solicitudes, que lleva a la misma pantalla. Tabla
   // opcional (sql/barber_reagendar.sql): sin ella, 0 y sin consulta fallida.
   let pendingReschedules = 0;
+  // Solicitudes por atender: la MISMA cuenta que la pestaña Pendientes
+  // (contarSolicitudesPorAtender: mismo where y sin los acompañantes de un
+  // grupo). La de la sentencia de arriba queda de respaldo si ésta falla.
+  let publicRequests = intOf(ar?.public_requests);
+  if (canRequests) {
+    try {
+      const { contarSolicitudesPorAtender } = await import("@/lib/barber/booking");
+      publicRequests = await contarSolicitudesPorAtender(branchIds, now);
+    } catch (e) {
+      console.warn("[barber/stats] no se pudieron contar las solicitudes:", (e as Error)?.message ?? e);
+    }
+  }
   if (canRequests) {
     try {
       const { countPendingReschedules } = await import("@/lib/barber/reagendar");
@@ -854,7 +866,7 @@ export async function getInicioSummary(ctx: BarberContext, opts: InicioOptions =
     membershipsSoon: canMemberships ? intOf(ar?.memberships_soon) : null,
     tomorrowPending: canAgenda ? intOf(ar?.tomorrow_pending) : null,
     tomorrowTotal: canAgenda ? intOf(ar?.tomorrow_total) : null,
-    publicRequests: canRequests ? intOf(ar?.public_requests) + pendingReschedules : null,
+    publicRequests: canRequests ? publicRequests + pendingReschedules : null,
   };
 
   const setup: InicioSetup = {

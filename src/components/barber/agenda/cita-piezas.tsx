@@ -58,6 +58,7 @@ import {
 } from "./cita-core";
 import { OtraFechaCalendario } from "./otra-fecha";
 import css from "./cita.module.css";
+import { visitaPuedeGanarEstrellas } from "@/lib/barber/agenda-resumen";
 
 export type T = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -175,7 +176,13 @@ export function ClientColumn(props: {
       {info.loading ? <p className={css.small}>{t("barber.agenda.cita.client.loading")}</p> : null}
       {info.error ? <p className={css.small}>{t("barber.agenda.cita.client.loadError")}</p> : null}
 
-      <StarsBlock info={info} starsFromDto={appt.client?.stars ?? null} isNew={isNew} t={t} />
+      <StarsBlock
+        info={info}
+        starsFromDto={appt.client?.stars ?? null}
+        isNew={isNew}
+        canEarn={visitaPuedeGanarEstrellas(appt.status)}
+        t={t}
+      />
 
       {appt.clientId && props.canViewClients && !info.loading && !info.error ? (
         <section className={css.blk}>
@@ -247,7 +254,14 @@ function hasPrefs(p: BarberClientDetail["preferences"]): boolean {
   return PREF_ROWS.some((r) => Boolean(p[r.key]));
 }
 
-function StarsBlock(props: { info: ClientInfo; starsFromDto: number | null; isNew: boolean; t: T }) {
+function StarsBlock(props: {
+  info: ClientInfo;
+  starsFromDto: number | null;
+  isNew: boolean;
+  /** false en una visita cancelada o «no llegó»: esa visita no da estrellas (t1-m10). */
+  canEarn: boolean;
+  t: T;
+}) {
   const { info, t } = props;
   const sv = info.stars;
   if (sv && sv.enabled) {
@@ -268,7 +282,7 @@ function StarsBlock(props: { info: ClientInfo; starsFromDto: number | null; isNe
         <p className={css.muted}>
           {sv.available.length > 0
             ? t("barber.agenda.cita.stars.ready", { bonus: sv.available[0].name })
-            : sv.stars === 0 && props.isNew
+            : sv.stars === 0 && props.isNew && props.canEarn
               ? t("barber.agenda.cita.stars.first")
               : sv.next
                 ? t("barber.agenda.cita.stars.next", { remaining: sv.next.remaining, bonus: sv.next.bonus.name })

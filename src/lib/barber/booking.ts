@@ -5,6 +5,7 @@ import { normalizarConfigBarberWeb, normalizarTelefono } from "@/lib/barber/land
 import { sumMoneyBy } from "@/lib/barber/money";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { mxTenDigits } from "@/lib/phone-mx";
+import { barberWaPhone, publicBookingPhone } from "@/lib/barber/telefono-wa";
 import { barberiaAlCorriente } from "@/lib/barber/cobros";
 import { getBarberPlan } from "@/lib/barber/plans";
 import { canTransition } from "@/lib/barber/types";
@@ -129,7 +130,9 @@ type Db = PrismaClient | Prisma.TransactionClient;
  * dejaría de servir y nacerían clientes duplicados.
  */
 export function normalizeBarberPhone(raw: unknown): string | null {
-  return mxTenDigits(typeof raw === "string" ? raw : "");
+  // México: 10 dígitos, como siempre. Otro país: «+E.164» (telefono-wa.ts),
+  // el mismo formato que ya guarda el panel para el turista (t1-m5).
+  return barberWaPhone(raw);
 }
 
 // ── La barbería, resuelta por slug (SOLO campos públicos) ───────────────
@@ -856,6 +859,8 @@ export interface CreateBookingInput {
   time: string;
   clientName: string;
   phone: string;
+  /** País del teléfono en la reserva pública (ISO-2; vacío = México). */
+  phoneCountry?: string | null;
   notes: string | null;
   now?: Date;
   /**
@@ -924,7 +929,7 @@ export async function createPublicBooking(
   const fromWeb = source === "PUBLIC";
 
   // La página pública es de cualquiera: nombre solo con letras y teléfono
-  // mexicano real. El bot ya trae el teléfono de quien escribe (Meta lo
+  // real (México por omisión; otro país con su lada, t1-m5). El bot ya trae el teléfono de quien escribe (Meta lo
   // garantiza) y el nombre lo saca de la conversación: ahí sigue la regla
   // de antes, para no tumbar una cita por un emoji en el perfil.
   const name = fromWeb
@@ -935,7 +940,7 @@ export async function createPublicBooking(
       })();
   if (!name) return { ok: false, code: fromWeb ? "badName" : "badRequest" };
 
-  const phone = fromWeb ? realMxPhone(input.phone) : normalizeBarberPhone(input.phone);
+  const phone = fromWeb ? publicBookingPhone(input.phoneCountry, input.phone) : normalizeBarberPhone(input.phone);
   // Cupón: si viene, tiene que ser un código (la validación de fondo va en la transacción).
   const couponCode = input.couponCode ? normalizeCouponCode(input.couponCode) : null;
   if (input.couponCode && !couponCode) return { ok: false, code: "couponInvalid", message: COUPON_MESSAGES.COUPON_NOT_FOUND };
@@ -1435,8 +1440,14 @@ export interface BarberBookingRequestDTO {
   services: { name: string; price: number }[];
   total: number;
   notes: string | null;
-  /** El horario pedido ya pasó y nadie la atendió. */
+  /** El horario pedido ya pasó. */
   isPast: boolean;
+  /**
+   * «Venció sin respuesta» (Rafael, 28-nov): seguía PENDIENTE cuando llegó su
+   * hora. Sale de Pendientes, se enseña en Resueltas y ya no se puede aceptar
+   * (resolveBookingRequest la rechaza con code "expired").
+   */
+  expired: boolean;
   /**
    * Reserva en grupo (idea 12): quién viene con quien reservó. Los
    * acompañantes NO salen como solicitudes sueltas: van aquí, y aceptar o
@@ -1452,6 +1463,49 @@ export interface BarberBookingRequestDTO {
  * request. Una lista vacía devuelve vacío en vez de "todas": en Prisma un
  * filtro que se evapora es una fuga entre inquilinos.
  */
+/**
+ * EL criterio de «solicitud por atender», uno solo para la pestaña
+ * Pendientes, el aviso de Inicio y los avisos al dueño: web o bot, PENDIENTE
+ * y con su hora todavía por llegar. La que ya pasó «venció sin respuesta»
+ * (Rafael, 28-nov) y cuenta como resuelta.
+ */
+export function solicitudesPorAtenderWhere(barbershopIds: string[], now: Date): Prisma.BarberAppointmentWhereInput {
+  return {
+    barbershopId: { in: barbershopIds },
+    source: { in: [...BARBER_REQUEST_SOURCES] },
+    status: "PENDING",
+    startAt: { gte: now },
+  };
+}
+
+/** Resueltas: aceptadas, rechazadas, etc. y las que vencieron sin respuesta. */
+function solicitudesResueltasWhere(barbershopIds: string[], now: Date): Prisma.BarberAppointmentWhereInput {
+  return {
+    barbershopId: { in: barbershopIds },
+    source: { in: [...BARBER_REQUEST_SOURCES] },
+    OR: [{ status: { not: "PENDING" } }, { status: "PENDING", startAt: { lt: now } }],
+  };
+}
+
+/**
+ * Cuántas solicitudes hay por atender, contadas IGUAL que la pestaña
+ * Pendientes (mismo where, sin acompañantes de un grupo). Lo usa Inicio.
+ */
+export async function contarSolicitudesPorAtender(barbershopIds: string[], now: Date = new Date()): Promise<number> {
+  if (barbershopIds.length === 0) return 0;
+  const rows = await prisma.barberAppointment.findMany({
+    where: solicitudesPorAtenderWhere(barbershopIds, now),
+    select: { id: true },
+    take: 1000,
+  });
+  if (rows.length === 0) return 0;
+  const porCita = indicePorCita(await gruposDeCitas(prisma, barbershopIds, rows.map((r) => r.id)));
+  return rows.filter((r) => {
+    const g = porCita.get(r.id);
+    return !g || g.items[0]?.appointmentId === r.id;
+  }).length;
+}
+
 export async function listBookingRequests(args: {
   barbershopIds: string[];
   scope: "pendientes" | "resueltas";
@@ -1464,13 +1518,10 @@ export async function listBookingRequests(args: {
   const limit = Math.min(200, Math.max(1, args.limit ?? 100));
 
   const rows = await prisma.barberAppointment.findMany({
-    where: {
-      barbershopId: { in: barbershopIds },
-      source: { in: [...BARBER_REQUEST_SOURCES] },
-      ...(scope === "pendientes"
-        ? { status: "PENDING" }
-        : { status: { not: "PENDING" } }),
-    },
+    where:
+      scope === "pendientes"
+        ? solicitudesPorAtenderWhere(barbershopIds, now)
+        : solicitudesResueltasWhere(barbershopIds, now),
     select: {
       id: true, barbershopId: true, clientName: true, clientPhone: true,
       barberId: true, startAt: true, endAt: true, status: true,
@@ -1518,6 +1569,7 @@ export async function listBookingRequests(args: {
       total: sumMoneyBy(services, (s) => s.price),
       notes: r.notes,
       isPast: r.startAt.getTime() < now.getTime(),
+      expired: r.status === "PENDING" && r.startAt.getTime() < now.getTime(),
       group: g
         ? {
             companions: g.items.slice(1).map((p) => ({
@@ -1543,7 +1595,8 @@ export interface RequestActionOk {
 }
 export interface RequestActionErr {
   ok: false;
-  code: "notFound" | "badStatus";
+  /** expired = seguía pendiente cuando llegó su hora: venció sin respuesta. */
+  code: "notFound" | "badStatus" | "expired";
 }
 export type RequestActionResult = RequestActionOk | RequestActionErr;
 
@@ -1567,6 +1620,7 @@ export async function resolveBookingRequest(args: {
   barbershopIds: string[];
   appointmentId: string;
   action: "aceptar" | "rechazar";
+  now?: Date;
 }): Promise<RequestActionResult> {
   const { barbershopIds, action } = args;
   if (barbershopIds.length === 0) return { ok: false, code: "notFound" };
@@ -1593,6 +1647,10 @@ export async function resolveBookingRequest(args: {
   });
   if (!current) return { ok: false, code: "notFound" };
   if (!canTransition(current.status, target)) return { ok: false, code: "badStatus" };
+  // Venció sin respuesta: su hora ya llegó y al cliente ya se le dijo (o se
+  // le dirá en la pasada del cron) que elija otra. Ni aceptar ni rechazar.
+  const now = args.now ?? new Date();
+  if (current.startAt.getTime() < now.getTime()) return { ok: false, code: "expired" };
 
   const res = await prisma.barberAppointment.updateMany({
     where: {
@@ -1600,6 +1658,8 @@ export async function resolveBookingRequest(args: {
       barbershopId: { in: barbershopIds },
       source: { in: [...BARBER_REQUEST_SOURCES] },
       status: "PENDING",
+      // Mismo corte en la escritura: entre leer y escribir pudo dar la hora.
+      startAt: { gte: now },
     },
     data: { status: target },
   });

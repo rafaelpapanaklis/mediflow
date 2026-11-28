@@ -1197,7 +1197,9 @@ export async function getCheckoutContext(
   const windowStart = new Date(todayStart.getTime() - PENDING_LOOKBACK_DAYS * 24 * 60 * 60 * 1000);
   const windowEnd = new Date(todayStart.getTime() + 2 * 24 * 60 * 60 * 1000);
 
-  const [services, products, barbers, appointments] = await Promise.all([
+  // Primera tanda: los catálogos, las citas por cobrar, y lo que no depende de
+  // ellas (precio por barbero y las dos comprobaciones de SQL). Ver abajo.
+  const [services, products, barbers, appointments, barberPrices, readyFlags] = await Promise.all([
     prisma.barberService.findMany({
       where: { barbershopId: ctx.barbershopId, isActive: true },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
@@ -1223,20 +1225,39 @@ export async function getCheckoutContext(
         sales: { select: { notes: true } },
       },
     }),
+    listarAjustes(prisma, ctx.barbershopId),
+    // Las dos comprobaciones de SQL, una tras otra: así la tanda no pasa de 6.
+    (async () => [await saleDraftsReady(prisma), await giftCardsReady(prisma)] as const)(),
   ]);
 
   const pendingRows = appointments.filter((a) => a.sales.every((s) => isSaleCancelled(s)));
-  const [catalog, fresh] = await Promise.all([
-    loadBonusCatalog(prisma, ctx.barbershopId),
-    refreshLoyalty(prisma, ctx.barbershopId, pendingRows.map((a) => a.clientId)),
+  const pendingIds = pendingRows.map((a) => a.id);
+  // Segunda tanda: lo que sí depende de las citas por cobrar, junto. Antes
+  // todo iba una lectura tras otra: medido el 28-nov (ws6-t6, t1-m13) eran 9
+  // viajes en serie en caliente al abrir el ticket tras «Completar y cobrar»
+  // (1.7 s con 190 ms por viaje); así son 4.
+  const [[catalog, fresh], apptDrafts, couponInfo] = await Promise.all([
+    Promise.all([
+      loadBonusCatalog(prisma, ctx.barbershopId),
+      refreshLoyalty(prisma, ctx.barbershopId, pendingRows.map((a) => a.clientId)),
+    ]),
+    // Productos agregados desde la cita (nota «Por cobrar» ligada a ella).
+    features.products === true
+      ? loadAppointmentDraftLines(prisma, ctx.barbershopId, pendingIds)
+      : Promise.resolve(new Map<string, { draftId: string; items: Array<{ kind: "service" | "product"; id: string; qty: number }> }>()),
+    // Cupones apartados al reservar (ws6-t1 regalo): una sola lectura.
+    (async () => {
+      const ready = await couponsReady(prisma);
+      return {
+        ready,
+        byAppt: ready
+          ? await reservedCouponsOfAppointments(prisma, ctx.barbershopId, pendingIds)
+          : new Map<string, CouponPublicRule>(),
+      };
+    })(),
   ]);
   const rule = catalog.rule;
   const bonuses = activeBonuses(catalog.bonuses);
-
-  // Productos agregados desde la cita (nota «Por cobrar» ligada a ella).
-  const apptDrafts = features.products === true
-    ? await loadAppointmentDraftLines(prisma, ctx.barbershopId, pendingRows.map((a) => a.id))
-    : new Map<string, { draftId: string; items: Array<{ kind: "service" | "product"; id: string; qty: number }> }>();
   const productById = new Map(products.map((p) => [p.id, p]));
   const draftOf = (appointmentId: string): PendingAppointment["draft"] => {
     const d = apptDrafts.get(appointmentId);
@@ -1250,12 +1271,8 @@ export async function getCheckoutContext(
     return { id: d.draftId, items };
   };
 
-  // Cupones apartados al reservar (ws6-t1 regalo): una sola lectura.
-  const withCoupons = await couponsReady(prisma);
-  const couponCodes = withCoupons
-    ? await reservedCouponsOfAppointments(prisma, ctx.barbershopId, pendingRows.map((a) => a.id))
-    : new Map<string, CouponPublicRule>();
-  const couponOfAppt = couponCodes;
+  const withCoupons = couponInfo.ready;
+  const couponOfAppt = couponInfo.byAppt;
 
   const pending: PendingAppointment[] = pendingRows
     .map((a) => ({
@@ -1295,10 +1312,10 @@ export async function getCheckoutContext(
     loyaltyEnabled: rule.enabled,
     loyaltyReward: rule.reward,
     bonuses,
-    draftsReady: await saleDraftsReady(prisma),
-    giftCardsReady: await giftCardsReady(prisma),
+    draftsReady: readyFlags[0],
+    giftCardsReady: readyFlags[1],
     couponsReady: withCoupons,
-    barberPrices: await listarAjustes(prisma, ctx.barbershopId),
+    barberPrices,
     features: {
       products: features.products === true,
       tips: features.tips === true,

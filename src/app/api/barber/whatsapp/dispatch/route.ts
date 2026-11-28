@@ -26,10 +26,15 @@
 //    y así la reserva, la fila, el bot y los recordatorios de ESTA misma
 //    pasada ya la ven cerrada. Se aprovecha este cron porque ya corre cada
 //    5 min: vercel.json no se toca. Si el corte falla, el despacho sigue.
+// 0b. Luego, las SOLICITUDES sin contestar (ws6-t6, 28-nov, decisión de
+//    Rafael): aviso al dueño a los 15 min y 2 h antes, y a las que vencieron
+//    sin respuesta, el «elige otra hora» al cliente (solicitudes-avisos.ts).
+//    Va antes de drenar la cola: ese mensaje sale en esta misma pasada.
 // ═══════════════════════════════════════════════════════════════════════
 import { NextResponse } from "next/server";
 import { runBarberWaDispatch } from "@/lib/barber/whatsapp";
 import { vencerSuscripcionesBarber } from "@/lib/barber/cobros";
+import { runRequestNotices } from "@/lib/barber/solicitudes-avisos";
 import { asString, cronAuthorized, jsonError, openWaGate, readJson } from "../_server";
 
 export const dynamic = "force-dynamic";
@@ -46,9 +51,17 @@ export async function GET(req: Request) {
     console.error("[GET barber/whatsapp/dispatch] corte de vencidas", err);
   }
 
+  // Nunca lanza; sin sql/barber_solicitudes_avisos.sql no hace nada.
+  const solicitudes = await runRequestNotices();
+
   try {
     const result = await runBarberWaDispatch();
-    return NextResponse.json({ ok: true, suspendidas, ...result });
+    return NextResponse.json({
+      ok: true,
+      suspendidas,
+      solicitudes: { ran: solicitudes.ran, reason: solicitudes.reason ?? null, avisos: solicitudes.outcomes.length },
+      ...result,
+    });
   } catch (err) {
     console.error("[GET barber/whatsapp/dispatch]", err);
     return jsonError("El despacho falló.", 500);

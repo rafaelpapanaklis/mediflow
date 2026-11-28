@@ -57,6 +57,7 @@ import {
 } from "./rejilla";
 import { ClosedBands, DragGhost, GridLines, NowLine, TimeOffBand } from "./rejilla-piezas";
 import { useCardDrag } from "./use-card-drag";
+import { cuentaEnElDia } from "@/lib/barber/agenda-resumen";
 import { AppointmentCard, type CardQuickAction } from "./appointment-card";
 import { agendaCss as css } from "./agenda-ui";
 
@@ -321,7 +322,8 @@ export function WeekBoard(props: WeekBoardProps) {
           <div className={css.headCorner} />
           {perDay.map(({ day, items }) => {
             const isToday = day === todayISO;
-            const count = items.filter((i) => i.appointment.status !== "CANCELLED").length;
+            // Misma regla que «N visitas · Total» del día: sin canceladas ni «no llegó».
+            const count = items.filter((i) => cuentaEnElDia(i.appointment)).length;
             return (
               <div key={`h-${day}`} className={`${css.headCell} ${isToday ? css.weekToday : ""}`}>
                 <button

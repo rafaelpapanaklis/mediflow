@@ -221,11 +221,11 @@
     },
     "booking": {
       "title": "Reservas en línea",
-      "sub": "Qué pasa cuando un cliente reserva desde tu página.",
-      "auto": "Se confirman solas",
-      "autoHint": "La cita nace confirmada y el cliente lo sabe al instante. Tú solo la ves aparecer en la agenda.",
-      "manual": "Pasan por Solicitudes",
-      "manualHint": "La cita nace pendiente; la aceptas o rechazas en Solicitudes y el cliente recibe tu respuesta.",
+      "sub": "Qué pasa cuando un cliente reserva desde tu página o por el bot de WhatsApp.",
+      "auto": "Las reservas entran solas",
+      "autoHint": "La cita entra a la agenda ya confirmada y el cliente lo sabe al instante. No tienes que contestar nada.",
+      "manual": "Las apruebo yo",
+      "manualHint": "La cita espera en Solicitudes a que la aceptes o rechaces. Te avisamos por correo a los 15 min y 2 h antes; si no contestas antes de su hora, vence y al cliente le pedimos que elija otra.",
       "note": "En los dos casos el hueco queda apartado desde que el cliente reserva: nadie más puede tomarlo mientras decides.",
       "planNote": "Tu plan no incluye reservas en línea. El ajuste queda guardado y aplica en cuanto las actives.",
       "saved": "Guardado"
@@ -248,6 +248,7 @@
       "whatsappConnect": "Conectar WhatsApp",
       "whatsappTemplate": "Fuera de las 24 h el aviso sale con la plantilla «Aviso para ti: pedido nuevo en tu tienda». Tiene que estar aprobada por Meta; si no lo está, no se manda y te avisamos solo por correo.",
       "whatsappTemplateLink": "Ver mis plantillas",
+      "requests": "Solicitudes de reserva sin contestar: si las apruebas tú, te llega un correo a estos mismos dueños a los 15 min y otro 2 h antes de la cita (siempre, aunque apagues el de pedidos). Por WhatsApp, solo con el interruptor de arriba encendido y si le escribiste al número de tu barbería en las últimas 24 h.",
       "saved": "Guardado"
     },
     "password": {

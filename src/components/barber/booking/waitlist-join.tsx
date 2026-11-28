@@ -3,7 +3,8 @@
 import { useMemo, useRef, useState } from "react";
 import { Check, ListPlus } from "lucide-react";
 import { getBarberT } from "@/i18n/dictionaries/barber";
-import { soloDigitosTelefono } from "@/lib/barber/phone-format";
+import { TelefonoConPais } from "@/components/barber/telefono-con-pais";
+import { publicBookingPhone } from "@/lib/barber/telefono-wa";
 import { BarberCaptcha, type BarberCaptchaHandle } from "@/components/barber/captcha/barber-captcha";
 import { BARBER_CAPTCHA_ACTIONS } from "@/lib/barber/captcha-core";
 
@@ -54,6 +55,7 @@ export function WaitlistJoin({
   const [date, setDate] = useState(initialDate && initialDate >= today ? initialDate : today);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
+  const [phoneIso, setPhoneIso] = useState("MX");
   const [website, setWebsite] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -71,7 +73,7 @@ export function WaitlistJoin({
     setError(null);
     if (!date) return setError(t("barber.espera.unirse.sinDia"));
     if (name.trim().length < 2) return setError(t("barber.reserva.errores.nombreCorto"));
-    if (phone.replace(/\D/g, "").length < 10) return setError(t("barber.reserva.errores.telefonoInvalido"));
+    if (!publicBookingPhone(phoneIso, phone)) return setError(t("barber.reserva.errores.telefonoInvalido"));
     setSending(true);
     let sentToken = false;
     try {
@@ -82,7 +84,7 @@ export function WaitlistJoin({
       const res = await fetch(`/api/barber/public/espera/${encodeURIComponent(slug)}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ date, barberId, serviceIds, name: name.trim(), phone, website, captchaToken }),
+        body: JSON.stringify({ date, barberId, serviceIds, name: name.trim(), phone, phoneCountry: phoneIso, website, captchaToken }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.ok) {
@@ -159,24 +161,25 @@ export function WaitlistJoin({
             required
           />
         </label>
-        <label className="dcb-field">
-          <span className="dcb-label">{t("barber.reserva.datos.telefono")}</span>
-          <input
-            className="dcb-input"
-            type="tel"
-            name="phone"
-            inputMode="numeric"
-            autoComplete="tel"
-            maxLength={20}
-            placeholder={t("barber.reserva.datos.telefonoPlaceholder")}
-            value={phone}
-            onChange={(e) => setPhone(soloDigitosTelefono(e.target.value))}
-            required
-          />
+            <div className="dcb-field">
+              <label className="dcb-label" htmlFor="dcb-espera-telefono">{t("barber.reserva.datos.telefono")}</label>
+              {/* El mismo selector de país que el panel, la fila y «Mi tarjeta» (t1-m5). México por omisión. */}
+              <TelefonoConPais
+                iso={phoneIso}
+                onIsoChange={setPhoneIso}
+                value={phone}
+                onValueChange={setPhone}
+                selectClassName="dcb-input"
+                inputClassName="dcb-input"
+                inputId="dcb-espera-telefono"
+                countryLabel={t("barber.reserva.datos.telefonoPais")}
+                placeholderMx={t("barber.reserva.datos.telefonoPlaceholder")}
+                placeholderOther={t("barber.reserva.datos.telefonoPlaceholderOtro")}
+              />
           <span className="dcb-help">
             {whatsappConnected ? t("barber.espera.unirse.telefonoAyuda") : t("barber.espera.unirse.telefonoAyudaSinWa")}
           </span>
-        </label>
+            </div>
         <div className="dcb-honey" aria-hidden="true">
           <label>
             Sitio web

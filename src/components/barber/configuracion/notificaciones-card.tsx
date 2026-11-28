@@ -94,6 +94,9 @@ export function NotificacionesCard({
         <p className={s.hint} data-avisos-correos>
           {value.recipients.length > 0 ? k("emailTo", { emails: value.recipients.join(", ") }) : k("emailNoOne")}
         </p>
+        <p className={s.hint} data-avisos-solicitudes>
+          {k("requests")}
+        </p>
 
         <SwitchRow
           title={k("whatsapp")}

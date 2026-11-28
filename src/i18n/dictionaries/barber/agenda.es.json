@@ -422,6 +422,7 @@
     "accept": "Aceptar solicitud",
     "view": "Ver en Solicitudes",
     "pending": "Solicitud por aceptar (llegó por la web o por WhatsApp)",
+    "expired": "Venció sin respuesta: su hora pasó y ya no se puede aceptar.",
     "accepted": "Aceptaste la solicitud de {client}.",
     "notified": "Le avisamos que quedó agendada.",
     "notNotified": "Avísale tú: a este cliente no le llegó mensaje."
@@ -514,7 +515,11 @@
       "added": "{product} quedó en la nota por cobrar de esta visita.",
       "empty": "No hay productos a la venta.",
       "noMatch": "Ningún producto se llama así.",
-      "stock": "{stock} en existencia"
+      "stock": "{stock} en existencia",
+      "remove": "Quitar",
+      "removeLabel": "Quitar {product} de esta visita",
+      "removed": "Se quitó {product} de esta visita.",
+      "unavailable": "ya no está a la venta: no entra al cobro"
     },
     "note": {
       "title": "Nota de esta visita",
@@ -567,6 +572,7 @@
       "arrived": "Ya llegó",
       "arrivedUndo": "Quitar «Ya llegó»",
       "arrivedSaved": "Marcado: ya está esperando.",
+      "arrivedConfirmed": "Marcado: ya está esperando. La visita quedó confirmada.",
       "noShow": "No llegó",
       "deposit": "Registrar anticipo",
       "cancel": "Cancelar cita…",

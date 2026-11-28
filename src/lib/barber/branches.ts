@@ -426,6 +426,7 @@ export async function createBranch(
       subscriptionStatus: true,
       logoUrl: true,
       email: true,
+      bookingPolicy: true,
     },
   });
   if (!root) throw new BarberAdminError("No encontramos la barbería principal.", 404);
@@ -455,6 +456,9 @@ export async function createBranch(
         // matriz y NO copia los ids de Stripe (los conserva la matriz).
         plan: root.plan,
         subscriptionStatus: root.subscriptionStatus,
+        // La sede nueva reserva como su matriz: si el dueño eligió aprobar a
+        // mano (o dejar que entren solas), no se le cambia al abrir otra sede.
+        bookingPolicy: root.bookingPolicy === "auto" ? "auto" : "manual",
       },
       select: BRANCH_SELECT,
     });

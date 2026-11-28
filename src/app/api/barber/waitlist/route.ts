@@ -89,6 +89,7 @@ export async function POST(req: NextRequest) {
         : [],
       clientName: typeof body?.name === "string" ? body.name : "",
       phone: typeof body?.phone === "string" ? body.phone : "",
+      phoneCountry: typeof body?.phoneCountry === "string" ? body.phoneCountry : null,
       notes: typeof body?.notes === "string" ? body.notes : null,
       source: "PANEL",
       createdByUserId: ctx.barberUserId,

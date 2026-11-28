@@ -32,7 +32,6 @@ import { createClient as createAdminClient } from "@supabase/supabase-js";
 import { prisma } from "@/lib/prisma";
 import { assertBarberPermission, getAccessibleBranchIds, type BarberContext } from "@/lib/barber-auth";
 import { BarberAdminError } from "@/lib/barber/branches";
-import { BARBER_NON_BLOCKING_STATUSES } from "@/lib/barber/agenda";
 import { carpetaFotoBarbero } from "@/lib/barber/barber-photo";
 import { BUCKETS } from "@/lib/storage-paths";
 import { canMarkCommissionsPaid } from "@/lib/barber/permissions";
@@ -189,6 +188,15 @@ async function sedesDeLaCadena(b: BarberoEncontrado): Promise<string[]> {
   return ids.includes(b.barbershopId) ? ids : [...ids, b.barbershopId];
 }
 
+/**
+ * Qué cuenta como «cita próxima» al eliminar un barbero: solo lo que todavía
+ * va a pasar (pendiente, confirmada o en la silla). Una visita COMPLETADA o
+ * «no llegó» cuya hora agendada aún no llega (el cliente vino antes) ya
+ * ocurrió: no queda «sin barbero» (revisión 28-nov, t1-m4). Canceladas,
+ * tampoco.
+ */
+export const ESTADOS_CITA_PROXIMA = ["PENDING", "CONFIRMED", "IN_PROGRESS"] as const;
+
 /** Conteos reales para el diálogo. Exige barbers.manage (como editar). */
 export async function impactoEliminarBarbero(
   ctx: BarberContext,
@@ -201,7 +209,7 @@ export async function impactoEliminarBarbero(
   // Dos tandas (< 7 consultas por Promise.all, regla del pooler).
   const [citasProximas, citasPasadas, ventas, dinero] = await Promise.all([
     prisma.barberAppointment.count({
-      where: { ...enCadena, startAt: { gte: ahora }, status: { notIn: BARBER_NON_BLOCKING_STATUSES } },
+      where: { ...enCadena, startAt: { gte: ahora }, status: { in: [...ESTADOS_CITA_PROXIMA] } },
     }),
     prisma.barberAppointment.count({ where: { ...enCadena, startAt: { lt: ahora } } }),
     prisma.barberSale.count({ where: enCadena }),

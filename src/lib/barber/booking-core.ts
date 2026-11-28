@@ -14,6 +14,15 @@
 // Puro también (sin servidor): la regla de 10 dígitos del dental.
 import { mxTenDigits } from "@/lib/phone-mx";
 
+/**
+ * Con qué política de reserva NACE una barbería que se registra hoy
+ * (Rafael, 28-nov-2026): «auto» = la web y el bot meten la cita directo a la
+ * agenda, como en dental. Solo aplica al alta (api/barber/auth/register); las
+ * que ya existen se quedan como están y una sede nueva hereda la de su matriz
+ * (branches.ts). La columna conserva DEFAULT 'manual' en la base.
+ */
+export const BARBER_NEW_SHOP_BOOKING_POLICY = "auto" as const;
+
 // ── Parámetros del embudo ───────────────────────────────────────────────
 
 /** Rejilla de horarios que se le ofrece al cliente (minutos). */
