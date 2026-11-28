@@ -918,7 +918,7 @@ export const EDU_NAV_ITEMS: EduNavItemDef[] = [
     // La ficha de un estudiante es padrón aunque su ruta no lo parezca.
     // /instituto/docentes/{id} no necesita nada de esto: ya cuelga del href
     // de su propio item.
-    matchPrefixes: ["/instituto/estudiantes"],
+    matchPrefixes: ["/instituto/estudiantes", "/instituto/portafolio"],
   },
   {
     key: "estructura",
@@ -983,6 +983,17 @@ export const EDU_NAV_ITEMS: EduNavItemDef[] = [
     key: "evaluacion",
     href: "/instituto/evaluacion",
     icon: "gauge",
+    section: "academico",
+    permission: "evaluacion.view",
+  },
+  {
+    // «Mi portafolio» (función Portafolio del estudiante). El permiso es el
+    // de la bitácora académica, pero el armazón solo lo pinta a quien tiene
+    // alcance «own» sobre los casos (el estudiante): dirección y docente
+    // abren el de cada estudiante desde su ficha, no desde el menú.
+    key: "portafolio",
+    href: "/instituto/portafolio",
+    icon: "book-image",
     section: "academico",
     permission: "evaluacion.view",
   },
@@ -1178,6 +1189,7 @@ export const EDU_NAV_LABELS: Record<string, string> = {
   procedimientos: "Procedimientos",
   equipo: "Equipo",
   evaluacion: "Evaluación",
+  portafolio: "Mi portafolio",
   rubricas: "Rúbricas",
   requisitos: "Requisitos",
   sedes: "Sedes",

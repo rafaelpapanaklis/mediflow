@@ -24,6 +24,7 @@ import {
   Receipt,
   Ruler,
   ScrollText,
+  BookImage,
   Sparkles,
   Stamp,
   Sun,
@@ -147,6 +148,7 @@ const ICONS: Record<string, React.ComponentType<{ size?: number | string }>> = {
   // Ola C·2 — la bitácora del instituto (NOM-024). Un rollo escrito, que
   // es lo que es: el libro de quién hizo qué.
   "scroll-text": ScrollText,
+  "book-image": BookImage,
 };
 
 export interface EduShellProps {
