@@ -71,6 +71,7 @@
     "perMonthNoTax": "/ mes",
     "perYearNoTax": "/ año",
     "yearlyEquivalent": "≈ {amount} al mes + IVA",
+    "yearlyEquivalentNoTax": "≈ {amount} al mes",
     "firstMonth": "Primer mes {amount} + IVA",
     "current": "Plan actual",
     "yourPlan": "Tu plan",

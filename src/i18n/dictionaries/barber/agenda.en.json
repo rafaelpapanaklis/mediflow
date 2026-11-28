@@ -239,6 +239,7 @@
       "other": "{count} people in the queue"
     },
     "eta": "Approx. wait",
+    "noWait": "no wait",
     "position": "Spot",
     "joinedAt": "Arrived at {time}",
     "waitingSince": "Waiting for {wait}",

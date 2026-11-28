@@ -202,6 +202,32 @@ function weekdayOf(v: Ymd): number {
   return new Date(Date.UTC(v.y, v.m - 1, v.d)).getUTCDay();
 }
 
+/**
+ * Horas muertas «solo hasta ahora» (m7 de ws6-t1). Para cada día de la semana
+ * del periodo, hasta qué hora (exclusiva) ya se pudo atender:
+ *   · si ese día de la semana ya ocurrió completo en el periodo → 24;
+ *   · si su única aparición pasada es HOY → la hora en curso (cuentan las
+ *     horas ya cerradas: a las 13:40 cuentan de las 0 a las 12);
+ *   · si todavía no llega → no aparece en el mapa.
+ * Fechas en días UTC desde epoch (ymdToUtcDays).
+ */
+export function horasYaPasadasPorDia(args: {
+  fromDays: number;
+  days: number;
+  todayDays: number;
+  nowHour: number;
+}): Map<number, number> {
+  const out = new Map<number, number>();
+  for (let i = 0; i < args.days; i++) {
+    const day = args.fromDays + i;
+    if (day > args.todayDays) break;
+    const dow = new Date(day * 86_400_000).getUTCDay();
+    const hasta = day < args.todayDays ? 24 : Math.max(0, Math.min(24, Math.floor(args.nowHour)));
+    out.set(dow, Math.max(out.get(dow) ?? 0, hasta));
+  }
+  return out;
+}
+
 // ── Fragmentos SQL ──────────────────────────────────────────────────────
 
 /** Instante UTC como timestamp naive (la forma de las columnas), sin depender del TimeZone de la sesión. */
@@ -291,8 +317,13 @@ function intOf(v: unknown): number {
   return Number.isFinite(n) ? n : 0;
 }
 
-function pctChange(current: Money, reference: Money): number | null {
-  if (reference.isZero()) return null;
+/**
+ * Cambio % contra una base. Sin base POSITIVA no hay porcentaje (m7 de
+ * ws6-t1): «+493.3 % vs. periodo anterior» contra −$150 no le dice nada al
+ * dueño. Con base 0 o negativa, la tarjeta enseña el monto sin flecha.
+ */
+export function pctChange(current: Money, reference: Money): number | null {
+  if (reference.lte(0)) return null;
   return current.minus(reference).div(reference).times(100).toDecimalPlaces(1).toNumber();
 }
 
@@ -1756,14 +1787,23 @@ export async function getReportsSummary(ctx: BarberContext, opts: ReportsOptions
   let openSlots = 0;
   // Solo los días de la semana que caen dentro del periodo cuentan como
   // "abiertos": con "hoy" no hay horas muertas en los otros seis días.
-  const dowsInPeriod = new Set<number>();
-  for (let i = 0; i < Math.min(period.days, 7); i++) dowsInPeriod.add(weekdayOf(ymdFromUtcDays(fromDays + i)));
+  // Y solo las horas que YA pasaron (m7 de ws6-t1): a la 1:40 a. m. de «hoy»
+  // no hay 12 horas muertas, hay cero; un día del periodo que no llega todavía
+  // tampoco cuenta.
+  const nowP = zonedParts(now, tz);
+  const horasPasadas = horasYaPasadasPorDia({
+    fromDays,
+    days: period.days,
+    todayDays: ymdToUtcDays({ y: nowP.y, m: nowP.m, d: nowP.d }),
+    nowHour: nowP.h,
+  });
+  const dowsInPeriod = new Set<number>(horasPasadas.keys());
   for (let dow = 0; dow < 7; dow++) {
     for (let hour = hourFrom; hour < hourTo; hour++) {
       const visits = cellMap.get(`${dow}:${hour}`) ?? 0;
       cells.push({ dow, hour, visits });
       const open = openHours[dow];
-      if (open && dowsInPeriod.has(dow) && hour >= open.from && hour < open.to) {
+      if (open && dowsInPeriod.has(dow) && hour >= open.from && hour < open.to && hour < (horasPasadas.get(dow) ?? 0)) {
         openSlots += 1;
         if (visits === 0) deadSlots.push({ dow, hour });
       }
@@ -1830,7 +1870,8 @@ export async function getReportsSummary(ctx: BarberContext, opts: ReportsOptions
         cashFlow = {
           current: c,
           previous: { income: p.income, expenses: p.expenses.total, payouts: p.payouts.total, profit: p.profit },
-          vsPrevProfitPct: c.profit === null || p.profit === null ? null : cambioPct(c.profit, p.profit),
+          // m7 (ws6-t1): contra una ganancia anterior ≤ 0 no hay porcentaje que leer.
+          vsPrevProfitPct: c.profit === null || p.profit === null || p.profit <= 0 ? null : cambioPct(c.profit, p.profit),
           vsPrevExpensesPct: cambioPct(c.expenses.total, p.expenses.total),
           barberFiltered: barberIds !== null,
         };

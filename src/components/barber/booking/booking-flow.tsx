@@ -1,5 +1,6 @@
 "use client";
 
+import { horaCliente, NBSP } from "@/lib/barber/hora-cliente";
 import { soloDigitosTelefono } from "@/lib/barber/phone-format";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CalendarOff, Check, ChevronLeft, MapPin, MessageCircle, Phone, Scissors } from "lucide-react";
@@ -789,7 +790,9 @@ export function BookingFlow({
                       className={"dcb-time" + (time === s.time ? " dcb-time--on" : "")}
                       onClick={() => setTime(s.time)}
                     >
-                      {s.time}
+                      {/* m16: la forma del panel. En el botón SÍ puede bajar «p. m.» al segundo
+                          renglón (a 320 px no cabe en uno); dentro de «p. m.» nunca. */}
+                      {horaCliente(s.time, shop.locale).replace(NBSP, " ")}
                       {s.available === 1 && barberId === ANY ? (
                         <span className="dcb-time__tag">{t("barber.reserva.fecha.ultimo")}</span>
                       ) : null}
@@ -1136,5 +1139,5 @@ function whenLabel(dateISO: string | null, time: string | null, locale: string):
     month: "long",
     timeZone: "UTC",
   }).format(dateAtNoonUtc(dateISO));
-  return `${day} · ${time}`;
+  return `${day} · ${horaCliente(time, locale)}`;
 }

@@ -249,7 +249,7 @@ export function ChecadorClient({
                       <span className="bchk-name">{name}</span>
                       <span className="bcaja-hint" style={{ fontSize: 13 }}>
                         <Clock size={13} style={{ verticalAlign: "-2px" }} /> {fmtDuration(w.minutes)}
-                        {w.lateCount > 0 ? ` · ${t("checador.lateCount", { n: w.lateCount, min: w.lateMinutes })}` : ""}
+                        {w.lateCount > 0 ? ` · ${t("checador.lateCount", { count: w.lateCount, min: w.lateMinutes })}` : ""}
                         {w.incomplete > 0 ? ` · ${t("checador.incompleteCount", { n: w.incomplete })}` : ""}
                       </span>
                     </div>

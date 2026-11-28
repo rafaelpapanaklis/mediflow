@@ -1,5 +1,6 @@
 "use client";
 
+import { formatoPesos } from "@/lib/barber/pesos";
 import { createContext, useContext, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import Link from "next/link";
@@ -220,8 +221,8 @@ function Screen({ locale, timezone, initial, connected, canEdit, canAttend, sald
           </Field>
           <Meter
             label={t("spend.today", {
-              spent: `$${initial.spend.spentMxn.toFixed(2)}`,
-              cap: `$${initial.spend.capMxn}`,
+              spent: formatoPesos(initial.spend.spentMxn),
+              cap: formatoPesos(initial.spend.capMxn),
             })}
             ratio={initial.spend.capMxn > 0 ? initial.spend.spentMxn / initial.spend.capMxn : 1}
           />

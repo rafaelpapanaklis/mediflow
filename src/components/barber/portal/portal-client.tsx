@@ -1,5 +1,6 @@
 "use client";
 
+import { fechaHoraCliente } from "@/lib/barber/hora-cliente";
 import { useCallback, useMemo, useState } from "react";
 import { CalendarPlus, LogOut, MessageCircle } from "lucide-react";
 import { getBarberDict, getBarberT } from "@/i18n/dictionaries/barber";
@@ -59,18 +60,10 @@ export function PortalClient({
     [locale],
   );
 
+  // m16 (ws6-t1): la hora con la forma del panel.
   const fmtWhen = useCallback(
-    (iso: string) =>
-      new Intl.DateTimeFormat(locale, {
-        weekday: "long",
-        day: "numeric",
-        month: "long",
-        hour: "2-digit",
-        minute: "2-digit",
-        hour12: true,
-        timeZone: shop.timezone,
-      }).format(new Date(iso)),
-    [locale, shop.timezone],
+    (iso: string) => fechaHoraCliente(iso, shop.timezone, shop.locale),
+    [shop.locale, shop.timezone],
   );
 
   const fmtDay = useCallback(
@@ -211,7 +204,7 @@ export function PortalClient({
             <span>
               {data.membership.cutsLeft === null
                 ? t("barber.reserva.portal.membresia.cortesIlimitados")
-                : t("barber.reserva.portal.membresia.cortes", { n: data.membership.cutsLeft })}
+                : t("barber.reserva.portal.membresia.cortes", { count: data.membership.cutsLeft })}
             </span>
             <b>{data.membership.status === "ACTIVE" ? "✓" : "—"}</b>
           </div>

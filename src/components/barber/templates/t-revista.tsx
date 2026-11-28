@@ -280,7 +280,7 @@ export function PlantillaRevista({ data }: { data: BarberWebData }) {
                         <div>
                           <dt>{copia(data, "contacto", "contacto.etiquetaHorario")}</dt>
                           {abiertos.slice(0, 2).map((l) => {
-                            // «Mar – Vie: 10:00 am – 8:00 pm» → días y horas en
+                            // «Mar – Vie: 10:00 a. m. – 8:00 p. m.» → días y horas en
                             // renglones propios: el rango nunca se parte a la mitad.
                             const corte = l.indexOf(": ");
                             return (

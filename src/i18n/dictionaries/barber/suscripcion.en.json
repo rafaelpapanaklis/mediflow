@@ -71,6 +71,7 @@
     "perMonthNoTax": "/ month",
     "perYearNoTax": "/ year",
     "yearlyEquivalent": "≈ {amount} per month + VAT",
+    "yearlyEquivalentNoTax": "≈ {amount} per month",
     "firstMonth": "First month {amount} + VAT",
     "current": "Current plan",
     "yourPlan": "Your plan",

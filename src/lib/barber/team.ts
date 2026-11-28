@@ -245,6 +245,12 @@ export interface BarberProfileRow {
    * no le dan comisión, como hoy (o el SQL no está pegado).
    */
   productCommissionPct?: number | null;
+  /**
+   * Solo en la respuesta del alta (m1 de ws6-t1): de dónde salió el horario que
+   * se le copió al nacer. «local» = el de Mi web; «barber» = el del barbero más
+   * antiguo de la sede; null/ausente = no heredó nada.
+   */
+  inheritedSchedule?: "local" | "barber" | null;
 }
 
 export interface BarberProfileInput {
@@ -539,18 +545,30 @@ export async function createBarberProfile(
     },
     select: BARBER_SELECT,
   });
-  await heredarHorarioDelLocal(barbershopId, created.id, created.isActive === true);
-  return saveAndReturn(toBarberRow(created as BarberRowRaw), salary, productPct);
+  const heredado = await heredarHorarioDelLocal(barbershopId, created.id, created.isActive === true);
+  // La fila se lee DESPUÉS de heredar: si no, «noSchedule» sale en true para un
+  // barbero que ya aparece en la reserva (m1 de ws6-t1).
+  const fila = heredado
+    ? (await prisma.barber.findUnique({ where: { id: created.id }, select: BARBER_SELECT })) ?? created
+    : created;
+  const row = await saveAndReturn(toBarberRow(fila as BarberRowRaw), salary, productPct);
+  return { ...row, inheritedSchedule: heredado };
 }
 
 /**
  * Un barbero nuevo sin horario no aparece para reservar y el dueño no se entera.
  * Hereda el horario del local de SU sede (el de Mi web), editable después en Horarios.
  * Si la sede no publicó horario, o la tabla no existe, no pasa nada.
+ * Devuelve de dónde lo copió («local» o «barber»), o null si no copió nada.
  */
-async function heredarHorarioDelLocal(barbershopId: string, barberId: string, activo: boolean): Promise<void> {
-  if (!activo) return;
+async function heredarHorarioDelLocal(
+  barbershopId: string,
+  barberId: string,
+  activo: boolean,
+): Promise<"local" | "barber" | null> {
+  if (!activo) return null;
   try {
+    let origen: "local" | "barber" = "local";
     const fila = await prisma.barberLandingConfig.findUnique({ where: { barbershopId }, select: { config: true } });
     let turnos = turnosDesdeHorarioDelLocal(normalizarConfigBarberWeb(fila?.config));
     if (turnos.length === 0) {
@@ -566,14 +584,17 @@ async function heredarHorarioDelLocal(barbershopId: string, barberId: string, ac
           select: { dayOfWeek: true, startMinute: true, endMinute: true },
         });
         turnos = filas;
+        origen = "barber";
       }
     }
-    if (turnos.length === 0) return;
+    if (turnos.length === 0) return null;
     await prisma.barberSchedule.createMany({
       data: turnos.map((t) => ({ barbershopId, barberId, ...t, isActive: true })),
     });
+    return origen;
   } catch (e) {
     console.warn("[barber team] no se pudo heredar el horario del local:", (e as Error)?.message ?? e);
+    return null;
   }
 }
 

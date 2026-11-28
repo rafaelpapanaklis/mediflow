@@ -30,6 +30,7 @@ import type {
   BarberWalkInStatus,
 } from "@/lib/barber/types";
 import { sumMoneyBy } from "@/lib/barber/money";
+import { formatoPesos } from "@/lib/barber/pesos";
 
 // ── Constantes de rejilla ──────────────────────────────────────────────
 
@@ -992,13 +993,7 @@ export function toTimeOffDTO(row: {
 }
 
 // ── Formato de dinero (es-MX) ──────────────────────────────────────────
-const MXN = new Intl.NumberFormat("es-MX", {
-  style: "currency",
-  currency: "MXN",
-  minimumFractionDigits: 0,
-  maximumFractionDigits: 2,
-});
-
+/** Precio en la agenda: el formateador único de barber (m9 de ws6-t1: antes salía «$199.5»). */
 export function formatMXN(value: number): string {
-  return MXN.format(Number.isFinite(value) ? value : 0);
+  return formatoPesos(value);
 }

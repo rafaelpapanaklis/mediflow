@@ -50,9 +50,9 @@
     "close": "Cerrar",
     "rename": "Cambiar nombre",
     "delete": "Borrar etiqueta",
-    "confirmDelete": "¿Borrar? Se quita de {count} clientes",
+    "confirmDelete": { "one": "¿Borrar? Se quita de 1 cliente", "other": "¿Borrar? Se quita de {count} clientes" },
     "color": "Color",
-    "clients": "{count} clientes",
+    "clients": { "one": "1 cliente", "other": "{count} clientes" },
     "error": "No se pudo guardar. Intenta de nuevo."
   },
   "badges": {

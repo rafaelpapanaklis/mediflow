@@ -14,6 +14,7 @@ import { ComisionesClient } from "@/components/barber/commissions/comisiones-cli
 import { prisma } from "@/lib/prisma";
 import { getOpenCashSession } from "@/lib/barber/cash";
 import { cashMovementsReady } from "@/lib/barber/cash-movements";
+import { basesDeProductos } from "@/lib/barber/comisiones-bases";
 
 /**
  * /barber/comisiones?period=YYYY-MM — nómina por barbero. Gate en SERVIDOR:
@@ -41,6 +42,12 @@ export default async function Page(props: { searchParams: Promise<{ period?: str
   const current = currentPeriodKey(tz);
   const period = isValidPeriodKey(searchParams.period) ? searchParams.period : current;
   const summary = await getCommissionSummary(ctx, period);
+  // m11 (ws6-t1): la base de productos aparte de la de servicios. Solo se enseña.
+  const productBases = await basesDeProductos({
+    barbershopId: ctx.barbershopId,
+    periodKey: summary.periodKey,
+    barberIds: summary.rows.filter((r) => r.commissionType === "COMMISSION" && r.productCommissionPct != null).map((r) => r.barberId),
+  });
   // Caja completa (ws6-t1): «sale de la caja en efectivo» al marcar pagado.
   const canPay = canMarkCommissionsPaid(permUser);
   const movementsReady = canPay && (await cashMovementsReady(prisma));
@@ -54,6 +61,7 @@ export default async function Page(props: { searchParams: Promise<{ period?: str
       dict={dict}
       locale={ctx.barbershop.locale}
       summary={summary}
+      productBases={productBases}
       maxPeriod={current}
       // «Marcar pagado»: commissions.manage y nunca el rol Barbero (D2).
       canManage={canPay}

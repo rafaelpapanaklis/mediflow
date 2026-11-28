@@ -173,10 +173,10 @@ test("sucursal con dirección larga y horario: mapa, cómo llegar y horario agru
   // texto de horarioAgrupado partido a mano.
   assert.ok(html.includes('<ul class="dcbw-horario bw-horario">'));
   assert.ok(html.includes('<li class="dcbw-cerrado"><span class="dcbw-horario-dia">Lunes</span><span class="dcbw-horario-rango">Cerrado</span></li>'));
-  assert.ok(html.includes('<span class="dcbw-horario-dia">Domingo</span><span class="dcbw-horario-rango">11:00 am – 9:00 pm</span>'));
+  assert.ok(html.includes('<span class="dcbw-horario-dia">Domingo</span><span class="dcbw-horario-rango">11:00\u00a0a.\u00a0m. – 9:00\u00a0p.\u00a0m.</span>'));
   assert.ok(!html.includes("<table"), "queda la tabla rearmada");
   // La píldora de la portada: el tramo seguido más largo, de las filas.
-  assert.ok(html.includes("Mar – Dom: 11:00 am – 9:00 pm"));
+  assert.ok(html.includes("Mar – Dom: 11:00\u00a0a.\u00a0m. – 9:00\u00a0p.\u00a0m."));
   assert.ok(html.includes('href="tel:33 1111 2222"') && html.includes("wa.me/523311112222"));
   // El renglón de la portada no dice «hoy» (ISR: el HTML no sabe qué día es).
   assert.ok(!/\bHoy\b/.test(html));
@@ -211,14 +211,14 @@ test("B2 · tramoMasLargo sale de las filas del horario, no del texto", () => {
   const c = (h: ReturnType<typeof dia>[]) => normalizarConfigBarberWeb({ horario: h });
   assert.equal(tramoMasLargo(c([])), null);
   assert.equal(tramoMasLargo(c([0, 1, 2, 3, 4, 5, 6].map((d) => dia(d, false)))), null);
-  assert.equal(tramoMasLargo(c([dia(6, true)])), "Dom: 11:00 am – 9:00 pm");
+  assert.equal(tramoMasLargo(c([dia(6, true)])), "Dom: 11:00\u00a0a.\u00a0m. – 9:00\u00a0p.\u00a0m.");
   // Lun–Mié a las 9, Jue–Sáb a las 8: dos tramos de tres, gana el primero.
   assert.equal(
     tramoMasLargo(c([0, 1, 2, 3, 4, 5].map((d) => dia(d, true, d < 3 ? "21:00" : "20:00")))),
-    "Lun – Mié: 11:00 am – 9:00 pm",
+    "Lun – Mié: 11:00\u00a0a.\u00a0m. – 9:00\u00a0p.\u00a0m.",
   );
   // Salteados: el lunes solo pierde contra Mié–Vie.
-  assert.equal(tramoMasLargo(c([dia(0, true), dia(2, true), dia(3, true), dia(4, true)])), "Mié – Vie: 11:00 am – 9:00 pm");
+  assert.equal(tramoMasLargo(c([dia(0, true), dia(2, true), dia(3, true), dia(4, true)])), "Mié – Vie: 11:00\u00a0a.\u00a0m. – 9:00\u00a0p.\u00a0m.");
 });
 
 test("U4 · la pegatina usa claves propias: el sello de año de Vintage no se vuelve un botón de reservar", () => {

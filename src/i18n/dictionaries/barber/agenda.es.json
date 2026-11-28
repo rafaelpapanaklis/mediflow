@@ -239,6 +239,7 @@
       "other": "{count} personas en la fila"
     },
     "eta": "Espera aprox.",
+    "noWait": "sin espera",
     "position": "Lugar",
     "joinedAt": "Llegó a las {time}",
     "waitingSince": "Lleva {wait} esperando",

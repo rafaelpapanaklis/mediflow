@@ -102,6 +102,11 @@
       "title": "My account at {shop}",
       "description": "Your appointments, visits and payments at {shop}."
     },
+    "sinPortal": {
+      "title": "This barbershop doesn't have a customer portal yet",
+      "sub": "For now you can't see your appointments here. To save your spot, book online.",
+      "reservar": "Book an appointment"
+    },
     "login": {
       "title": "Sign in with your WhatsApp",
       "sub": "No passwords: we'll text you a 6-digit code.",
@@ -159,7 +164,7 @@
     "membresia": {
       "title": "Your membership",
       "vigencia": "Valid until {fecha}",
-      "cortes": "{n} cuts left",
+      "cortes": { "one": "{count} cut left", "other": "{count} cuts left" },
       "cortesIlimitados": "Unlimited cuts",
       "sinMembresia": "You have no active membership."
     },

@@ -11,6 +11,7 @@ import { prepararFoto } from "@/components/barber/landing/imagen";
 import type { BarberProfileRow, BarberSeatLimit } from "@/lib/barber/team";
 import { BARBER_SALARY_PERIODS, parseSalaryInput, type BarberSalaryPeriod } from "@/lib/barber/sueldo-core";
 import { salaryLabel } from "@/lib/barber/sueldo-texto";
+import { formatoPesos } from "@/lib/barber/pesos";
 import { parseProductPctInput } from "@/lib/barber/comision-productos-core";
 import type { AdminBranchOption } from "./admin-nav";
 import {
@@ -124,7 +125,7 @@ export function BarbersClient({
   const [listError, setListError] = useState<string | null>(null);
   // «Eliminar barbero» (ws6-t1): a quién se está por borrar y el aviso de después.
   const [borrando, setBorrando] = useState<{ id: string; name: string } | null>(null);
-  const [aviso, setAviso] = useState<{ text: string; agenda: boolean } | null>(null);
+  const [aviso, setAviso] = useState<{ text: string; agenda: boolean; horarioDe?: string } | null>(null);
   const { saving, error, setError, run } = useSaving();
 
   const branchLabelById = useMemo(
@@ -256,6 +257,17 @@ export function BarbersClient({
         );
         saved = barber;
         setBarbers((list) => [...list, barber]);
+        // m1 (ws6-t1): heredó un horario al nacer; que el dueño sepa cuál y lo revise.
+        if (barber.inheritedSchedule) {
+          setAviso({
+            text: t(
+              barber.inheritedSchedule === "local" ? "barbers.inheritedSchedule.local" : "barbers.inheritedSchedule.barber",
+              { name: barber.name },
+            ),
+            agenda: false,
+            horarioDe: barber.id,
+          });
+        }
         // Ya existe: si la foto falla, reintentar NO debe crear otro barbero.
         patch({ id: barber.id });
       }
@@ -313,7 +325,7 @@ export function BarbersClient({
       return b.productCommissionPct != null ? `${base} · ${t("barbers.payChipProducts", { pct: b.productCommissionPct })}` : base;
     }
     if (b.commissionType === "CHAIR_RENT") {
-      return `${t("barbers.payChairRent")} · $${b.chairRent ?? 0} ${t("barbers.perMonth")}`;
+      return `${t("barbers.payChairRent")} · ${formatoPesos(b.chairRent ?? 0)} ${t("barbers.perMonth")}`;
     }
     // «Sueldo · $3,000 semanal» si lo tiene capturado.
     if (b.salaryAmount != null && b.salaryPeriod) {
@@ -369,6 +381,10 @@ export function BarbersClient({
             aviso.agenda ? (
               <Link href="/barber/agenda" className={s.btn}>
                 {t("barbers.delete.goAgenda")}
+              </Link>
+            ) : aviso.horarioDe ? (
+              <Link href={`/barber/agenda/horarios?barbero=${encodeURIComponent(aviso.horarioDe)}`} className={s.btn}>
+                {t("barbers.inheritedSchedule.review")}
               </Link>
             ) : undefined
           }

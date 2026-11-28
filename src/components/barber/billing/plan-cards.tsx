@@ -242,7 +242,8 @@ export function PlanCards({
               )}
               {yearly && hasPrice && (
                 <div className="dcbb-plan__sub">
-                  {t("barber.suscripcion.plans.yearlyEquivalent", {
+                  {/* m16 (ws6-t1): la misma regla de IVA que la línea de arriba (sin IVA en las dos, o con IVA en las dos). */}
+                  {t(sinIva ? "barber.suscripcion.plans.yearlyEquivalentNoTax" : "barber.suscripcion.plans.yearlyEquivalent", {
                     amount: formatBarberCents(yearlyToMonthlyCents(cents as number), "MXN", locale),
                   })}
                 </div>

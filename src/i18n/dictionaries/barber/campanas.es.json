@@ -45,7 +45,7 @@
     "empty": "Nadie entra en esta lista ahora mismo. Es una buena noticia.",
     "loading": "Calculando la lista…",
     "eligible": "{count} a quienes se les puede escribir",
-    "selected": "{count} seleccionados",
+    "selected": { "one": "1 seleccionado", "other": "{count} seleccionados" },
     "selectAll": "Seleccionar todos",
     "clear": "Quitar selección",
     "batchNote": "Se manda de {max} en {max}. Selecciona los que quieras de esta tanda.",
@@ -62,9 +62,9 @@
       "birthday": "Cumple el día {day}",
       "membershipExpiring": "{name} vence el {date}",
       "membershipExpired": "{name} venció el {date}",
-      "loyaltyReward": "{count} visitas juntadas",
-      "noShow": "{count} faltas",
-      "visits": "{count} visitas"
+      "loyaltyReward": { "one": "1 visita juntada", "other": "{count} visitas juntadas" },
+      "noShow": { "one": "1 falta", "other": "{count} faltas" },
+      "visits": { "one": "1 visita", "other": "{count} visitas" }
     },
     "skip": {
       "optOut": "Pidió que no le escriban",
@@ -78,7 +78,7 @@
   },
   "cost": {
     "heading": "Lo que va a costar",
-    "messages": "{count} mensajes",
+    "messages": { "one": "1 mensaje", "other": "{count} mensajes" },
     "oneMessage": "1 mensaje",
     "total": "{amount} USD",
     "unit": "{amount} USD por mensaje",
@@ -107,9 +107,9 @@
   "send": {
     "cta": "Revisar y enviar",
     "confirmTitle": "Confirma el envío",
-    "confirmLead": "Vas a escribirle a {count} clientes. Esto le cuesta a tu cuenta de WhatsApp:",
+    "confirmLead": { "one": "Vas a escribirle a 1 cliente. Esto le cuesta a tu cuenta de WhatsApp:", "other": "Vas a escribirle a {count} clientes. Esto le cuesta a tu cuenta de WhatsApp:" },
     "confirmCheck": "Entiendo que es un mensaje de marketing y que mis clientes lo aceptaron.",
-    "confirmCta": "Sí, mandar {count} mensajes",
+    "confirmCta": { "one": "Sí, mandar 1 mensaje", "other": "Sí, mandar {count} mensajes" },
     "cancel": "Cancelar",
     "sending": "Mandando…",
     "done": "Salieron {sent} mensajes.",
