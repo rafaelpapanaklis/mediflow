@@ -13,10 +13,16 @@
 //
 // Es un camino nuevo AL LADO de la nota de siempre (pestaña «Nueva consulta»,
 // sobre medical_records). No la sustituye ni la lee.
+//
+// EL DOCTOR DE LA NOTA ES EL QUE ATENDIÓ (28-nov-2026, caso White Smile): la
+// hoja trae el doctor de la cita (la de la dirección o la de hoy) y un selector
+// compacto en la cabecera para cambiarlo. Si quien escribe no es ese doctor, la
+// nota se guarda PENDIENTE de su firma: solo él la firma (lo ve en «Pendientes
+// de mi firma»). Una nota firmada se aclara con una nota aclaratoria aparte.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import toast from "react-hot-toast";
-import { ArrowLeft, Bold, FileText, Heading2, Italic, List, ListOrdered, Loader2, PenLine, Plus, Underline } from "lucide-react";
+import { ArrowLeft, Bold, FileText, Heading2, Italic, List, ListOrdered, Loader2, MessageSquarePlus, PenLine, Plus, Underline } from "lucide-react";
 import { useT } from "@/i18n/i18n-provider";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { CardNew } from "@/components/ui/design-system/card-new";
@@ -32,19 +38,36 @@ import { textoParaInsertar } from "./dictado";
 import { combinarConPlantilla } from "@/lib/patient-documents/combinar-plantilla";
 import { NotaVisor } from "./nota-documento";
 import estilos from "./editor.module.css";
-import type { NotaCompleta, NotaResumen, PlantillaNota, PreviewNota } from "./tipos";
+import type {
+  DoctoresDeLaNota, EncabezadoNota, FuenteDelDoctor, NotaCompleta, NotaResumen, PlantillaNota, PreviewNota,
+} from "./tipos";
 import { mensajeDeError } from "@/lib/errores/mensaje-de-error";
 
 type Vista =
   | { tipo: "lista" }
-  | { tipo: "editar"; hoja: PreviewNota; notaId: string | null }
+  | {
+      tipo: "editar";
+      hoja: PreviewNota;
+      notaId: string | null;
+      /** El doctor de la nota (el que atendió). `null` = falta elegirlo. */
+      doctorId: string | null;
+      fuente: FuenteDelDoctor;
+      /** Borrador guardado: quién lo capturó (si no fue su doctor). */
+      capturoNombre: string | null;
+    }
   | { tipo: "leer"; nota: NotaCompleta };
 
 interface Props {
   patientId: string;
   currentUserId: string;
+  /** El rol de la sesión: el dueño (SUPER_ADMIN) cambia el doctor de una nota pendiente. */
+  currentUserRole?: string;
   /** Permiso "medicalRecord.edit", resuelto en el server. La API lo revalida. */
   canWrite: boolean;
+  /** La cita de la dirección (?appointment=): la nota es de SU doctor. */
+  appointmentId?: string | null;
+  /** «Abrir» desde «Pendientes de mi firma»: la nota que se abre al entrar. */
+  notaInicialId?: string | null;
 }
 
 /** El 403 se distingue para decirlo con palabras y no con la clave del permiso. */
@@ -64,7 +87,11 @@ const conJson = (method: string, body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 });
 
-export function NotaEvolucionPanel({ patientId, currentUserId, canWrite }: Props) {
+const esAdmin = (rol: string | undefined) => rol === "ADMIN" || rol === "SUPER_ADMIN";
+
+export function NotaEvolucionPanel({
+  patientId, currentUserId, currentUserRole = "", canWrite, appointmentId = null, notaInicialId = null,
+}: Props) {
   const t = useT();
   const [notas, setNotas] = useState<NotaResumen[] | null>(null);
   const [errorLista, setErrorLista] = useState<string | null>(null);
@@ -88,15 +115,21 @@ export function NotaEvolucionPanel({ patientId, currentUserId, canWrite }: Props
 
   const volver = useCallback(() => setVista({ tipo: "lista" }), []);
 
-  async function abrir(n: NotaResumen) {
+  const abrirPorId = useCallback(async (id: string) => {
     setOcupado(true);
     try {
-      const nota = await pedir<NotaCompleta>(`/api/patient-documents/${n.id}`);
-      // Un borrador propio se sigue escribiendo; todo lo demás se lee.
-      if (nota.status === "DRAFT" && canWrite && nota.doctorId === currentUserId) {
+      const nota = await pedir<NotaCompleta>(`/api/patient-documents/${encodeURIComponent(id)}`);
+      // Un borrador se sigue escribiendo si quien lo abre es su doctor, quien lo
+      // capturó o el administrador; todo lo demás se lee.
+      const editable = nota.status === "DRAFT" && canWrite &&
+        (nota.doctorId === currentUserId || nota.capturoId === currentUserId || esAdmin(currentUserRole));
+      if (editable) {
         setVista({
           tipo: "editar",
           notaId: nota.id,
+          doctorId: nota.doctorId,
+          fuente: "elegido",
+          capturoNombre: nota.capturoNombre,
           hoja: {
             templateId: null, title: nota.title, tituloPorDefecto: nota.title,
             body: nota.body, encabezado: nota.encabezado, faltantes: nota.faltantes,
@@ -110,14 +143,29 @@ export function NotaEvolucionPanel({ patientId, currentUserId, canWrite }: Props
     } finally {
       setOcupado(false);
     }
-  }
+  }, [canWrite, currentUserId, currentUserRole, t]);
 
-  // La hoja en blanco: solo la cabecera de hoy. No pasa por ninguna plantilla.
+  // «Abrir» desde la bandeja: la nota de la dirección se abre una sola vez.
+  const abiertaInicial = useRef(false);
+  useEffect(() => {
+    if (!notaInicialId || abiertaInicial.current || notas === null) return;
+    abiertaInicial.current = true;
+    void abrirPorId(notaInicialId);
+  }, [notaInicialId, notas, abrirPorId]);
+
+  // La hoja en blanco: la cabecera de hoy con el doctor de la cita. No pasa por ninguna plantilla.
   async function nueva() {
     setOcupado(true);
     try {
-      const hoja = await pedir<PreviewNota>(`/api/patient-documents/preview?patientId=${encodeURIComponent(patientId)}`);
-      setVista({ tipo: "editar", hoja, notaId: null });
+      const qs = new URLSearchParams({ patientId });
+      if (appointmentId) qs.set("appointmentId", appointmentId);
+      const hoja = await pedir<PreviewNota>(`/api/patient-documents/preview?${qs.toString()}`);
+      setVista({
+        tipo: "editar", hoja, notaId: null,
+        doctorId: hoja.doctor?.doctorId ?? null,
+        fuente: hoja.doctor?.fuente ?? "ninguno",
+        capturoNombre: null,
+      });
     } catch (err) {
       toast.error(mensajeDeError(err, t, { porDefecto: String(err) }));
     } finally {
@@ -125,7 +173,11 @@ export function NotaEvolucionPanel({ patientId, currentUserId, canWrite }: Props
     }
   }
 
-  async function guardar(notaId: string | null, { body, title, templateId }: Escrito, firmar: boolean) {
+  async function guardar(notaId: string | null, { body, title, templateId }: Escrito, firmar: boolean, doctorId: string | null) {
+    if (!doctorId) {
+      toast.error(t("notaEvolucionDoc.editor.doctorRequired"));
+      return;
+    }
     setOcupado(true);
     try {
       const nota = notaId
@@ -135,11 +187,15 @@ export function NotaEvolucionPanel({ patientId, currentUserId, canWrite }: Props
         : await pedir<NotaCompleta>(
             "/api/patient-documents",
             // `templateId` solo viaja si el doctor usó una plantilla; sin ella la nota es libre.
-            conJson("POST", { patientId, ...(templateId ? { templateId } : {}), title, body, sign: firmar }),
+            conJson("POST", {
+              patientId, ...(templateId ? { templateId } : {}), title, body, sign: firmar,
+              doctorId, ...(appointmentId ? { appointmentId } : {}),
+            }),
           );
-      toast.success(t(firmar ? "notaEvolucionDoc.toast.signed" : "notaEvolucionDoc.toast.draftSaved"));
+      if (nota.pendiente) toast.success(t("notaEvolucionDoc.toast.savedPending", { doctor: nota.doctorNombre }));
+      else toast.success(t(nota.status === "SIGNED" ? "notaEvolucionDoc.toast.signed" : "notaEvolucionDoc.toast.draftSaved"));
       await cargar();
-      setVista(firmar ? { tipo: "leer", nota } : { tipo: "lista" });
+      setVista(nota.status === "SIGNED" ? { tipo: "leer", nota } : { tipo: "lista" });
     } catch (err) {
       toast.error(mensajeDeError(err, t, { porDefecto: String(err) }));
     } finally {
@@ -153,17 +209,50 @@ export function NotaEvolucionPanel({ patientId, currentUserId, canWrite }: Props
         key={vista.notaId ?? "nueva"}
         hoja={vista.hoja}
         esNueva={vista.notaId === null}
+        notaId={vista.notaId}
         patientId={patientId}
+        appointmentId={appointmentId}
+        doctorInicial={vista.doctorId}
+        fuente={vista.fuente}
+        capturoNombre={vista.capturoNombre}
+        currentUserId={currentUserId}
+        currentUserRole={currentUserRole}
         ocupado={ocupado}
         onVolver={volver}
-        onGuardar={(escrito, firmar) => guardar(vista.notaId, escrito, firmar)}
+        onGuardar={(escrito, firmar, doctorId) => guardar(vista.notaId, escrito, firmar, doctorId)}
       />
     );
   }
 
   if (vista.tipo === "leer") {
-    return <NotaVisor nota={vista.nota} canWrite={canWrite} inicio={<Volver onClick={volver} />} />;
+    const aclaraciones = (notas ?? []).filter((n) => n.aclaraA === vista.nota.id);
+    return (
+      <div className="space-y-3">
+        <NotaVisor nota={vista.nota} canWrite={canWrite} inicio={<Volver onClick={volver} />} />
+        {aclaraciones.length > 0 ? (
+          <CardNew title={t("notaEvolucionDoc.read.clarificationsOf")}>
+            <ul className="divide-y divide-border">
+              {aclaraciones.map((a) => (
+                <FilaNota key={a.id} n={a} ocupado={ocupado} onAbrir={() => void abrirPorId(a.id)} />
+              ))}
+            </ul>
+          </CardNew>
+        ) : null}
+        {canWrite && vista.nota.status === "SIGNED" && !vista.nota.aclaraA ? (
+          <Aclaracion
+            notaId={vista.nota.id}
+            onGuardada={async () => {
+              await cargar();
+            }}
+          />
+        ) : null}
+      </div>
+    );
   }
+
+  // Las aclaraciones se enseñan debajo de su nota, no como una nota suelta más.
+  const principales = (notas ?? []).filter((n) => !n.aclaraA);
+  const cuantasAclaran = (id: string) => (notas ?? []).filter((n) => n.aclaraA === id).length;
 
   return (
     <CardNew
@@ -188,38 +277,126 @@ export function NotaEvolucionPanel({ patientId, currentUserId, canWrite }: Props
         </div>
       ) : notas === null ? (
         <Cargando />
-      ) : notas.length === 0 ? (
+      ) : principales.length === 0 ? (
         <p className="py-6 text-center text-sm" style={{ color: "var(--text-3)" }}>
           {t(canWrite ? "notaEvolucionDoc.list.empty" : "notaEvolucionDoc.list.emptyReadOnly")}
         </p>
       ) : (
         <ul className="divide-y divide-border">
-          {notas.map((n) => (
-            <li key={n.id}>
-              <button
-                type="button"
-                disabled={ocupado}
-                onClick={() => void abrir(n)}
-                className="flex w-full items-center gap-3 py-3 text-left hover:opacity-80 disabled:opacity-60"
-              >
-                <FileText size={16} aria-hidden style={{ color: "var(--text-3)" }} className="flex-shrink-0" />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium text-foreground">{n.title}</span>
-                  <span className="block truncate text-xs" style={{ color: "var(--text-3)" }}>
-                    {n.fecha}
-                    {n.doctorNombre ? ` · ${n.doctorNombre}` : ""}
-                  </span>
-                </span>
-                <BadgeNew tone={n.status === "SIGNED" ? "success" : "warning"}>
-                  {t(n.status === "SIGNED" ? "notaEvolucionDoc.status.signed" : "notaEvolucionDoc.status.draft")}
-                </BadgeNew>
-              </button>
-            </li>
+          {principales.map((n) => (
+            <FilaNota key={n.id} n={n} aclaraciones={cuantasAclaran(n.id)} ocupado={ocupado} onAbrir={() => void abrirPorId(n.id)} />
           ))}
         </ul>
       )}
     </CardNew>
   );
+}
+
+function FilaNota({
+  n, ocupado, onAbrir, aclaraciones = 0,
+}: { n: NotaResumen; ocupado: boolean; onAbrir: () => void; aclaraciones?: number }) {
+  const t = useT();
+  const estado = n.status === "SIGNED" ? "signed" : n.pendiente ? "pending" : "draft";
+  return (
+    <li>
+      <button
+        type="button"
+        disabled={ocupado}
+        onClick={onAbrir}
+        className="flex w-full items-center gap-3 py-3 text-left hover:opacity-80 disabled:opacity-60"
+      >
+        <FileText size={16} aria-hidden style={{ color: "var(--text-3)" }} className="flex-shrink-0" />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium text-foreground">{n.title}</span>
+          <span className="block truncate text-xs" style={{ color: "var(--text-3)" }}>
+            {n.fecha}
+            {n.doctorNombre ? ` · ${n.doctorNombre}` : ""}
+            {n.capturoNombre ? ` · ${t("notaEvolucionDoc.read.capturedBy", { name: n.capturoNombre })}` : ""}
+            {aclaraciones > 0 ? ` · ${t("notaEvolucionDoc.read.clarificationsOf")}: ${aclaraciones}` : ""}
+          </span>
+        </span>
+        <BadgeNew tone={estado === "signed" ? "success" : "warning"}>
+          {t(`notaEvolucionDoc.status.${estado}`)}
+        </BadgeNew>
+      </button>
+    </li>
+  );
+}
+
+/**
+ * NOTA ACLARATORIA de una nota firmada: la original no se toca; la aclaración
+ * se firma aparte, a nombre de quien la escribe y con la fecha de hoy.
+ */
+function Aclaracion({ notaId, onGuardada }: { notaId: string; onGuardada: () => Promise<void> }) {
+  const t = useT();
+  const [abierta, setAbierta] = useState(false);
+  const [texto, setTexto] = useState("");
+  const [guardando, setGuardando] = useState(false);
+
+  if (!abierta) {
+    return (
+      <div>
+        <ButtonNew size="sm" onClick={() => setAbierta(true)}>
+          <MessageSquarePlus size={14} aria-hidden /> {t("notaEvolucionDoc.read.addClarification")}
+        </ButtonNew>
+      </div>
+    );
+  }
+  const firmar = async () => {
+    if (!texto.trim()) {
+      toast.error(t("notaEvolucionDoc.editor.empty"));
+      return;
+    }
+    setGuardando(true);
+    try {
+      // Texto plano → párrafos: el servidor sanea igual que el editor.
+      const html = texto.trim().split(/\n{2,}/).map((p) => `<p>${escaparHtml(p).replace(/\n/g, "<br>")}</p>`).join("");
+      await pedir<NotaCompleta>(`/api/patient-documents/${encodeURIComponent(notaId)}/aclaracion`, conJson("POST", { body: html }));
+      toast.success(t("notaEvolucionDoc.toast.clarificationSaved"));
+      setTexto("");
+      setAbierta(false);
+      await onGuardada();
+    } catch (err) {
+      toast.error(mensajeDeError(err, t, { porDefecto: String(err) }));
+    } finally {
+      setGuardando(false);
+    }
+  };
+  return (
+    <DocumentoRaiz>
+      <section className={estilos.aclaracion} aria-label={t("notaEvolucionDoc.read.clarificationTitle")}>
+        <strong>{t("notaEvolucionDoc.read.clarificationTitle")}</strong>
+        <p className={estilos.aclaracionPista}>{t("notaEvolucionDoc.read.clarificationHint")}</p>
+        <textarea
+          className={estilos.aclaracionTexto}
+          value={texto}
+          disabled={guardando}
+          maxLength={20000}
+          onChange={(e) => setTexto(e.target.value)}
+          placeholder={t("notaEvolucionDoc.read.clarificationPlaceholder")}
+          aria-label={t("notaEvolucionDoc.read.clarificationTitle")}
+        />
+        <div className={estilos.aclaracionPie}>
+          <DictationMic
+            // Lo dictado va AL FINAL, con el espacio que haga falta; nunca reescribe lo escrito.
+            onText={(d) => setTexto((prev) => prev + textoParaInsertar(prev, d))}
+            disabled={guardando}
+          />
+          <ButtonNew variant="ghost" size="sm" disabled={guardando} onClick={() => setAbierta(false)}>
+            {t("notaEvolucionDoc.back")}
+          </ButtonNew>
+          <ButtonNew variant="primary" size="sm" disabled={guardando} onClick={() => void firmar()}>
+            {guardando ? <Loader2 size={13} className="animate-spin" aria-hidden /> : <PenLine size={13} aria-hidden />}{" "}
+            {t("notaEvolucionDoc.read.clarificationSave")}
+          </ButtonNew>
+        </div>
+      </section>
+    </DocumentoRaiz>
+  );
+}
+
+function escaparHtml(s: string): string {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
 function Volver({ onClick }: { onClick: () => void }) {
@@ -248,15 +425,23 @@ interface Escrito {
 }
 
 function Editor({
-  hoja, esNueva, patientId, ocupado, onVolver, onGuardar,
+  hoja, esNueva, notaId, patientId, appointmentId, doctorInicial, fuente, capturoNombre,
+  currentUserId, currentUserRole, ocupado, onVolver, onGuardar,
 }: {
   hoja: PreviewNota;
   /** Una nota nueva se titula aquí; la de un borrador ya guardado es la que tiene. */
   esNueva: boolean;
+  notaId: string | null;
   patientId: string;
+  appointmentId: string | null;
+  doctorInicial: string | null;
+  fuente: FuenteDelDoctor;
+  capturoNombre: string | null;
+  currentUserId: string;
+  currentUserRole: string;
   ocupado: boolean;
   onVolver: () => void;
-  onGuardar: (escrito: Escrito, firmar: boolean) => void;
+  onGuardar: (escrito: Escrito, firmar: boolean, doctorId: string | null) => void;
 }) {
   const t = useT();
   const confirm = useConfirm();
@@ -271,6 +456,56 @@ function Editor({
   // Por texto y no por `:empty`: al borrar todo, el navegador deja un <br> fantasma.
   const [vacio, setVacio] = useState(!hoja.body);
   const medirVacio = () => setVacio(!(caja.current?.textContent ?? "").trim());
+
+  // EL DOCTOR (28-nov-2026): el de la cita, y se cambia en la cabecera.
+  const [doctorId, setDoctorId] = useState<string | null>(doctorInicial);
+  const [fuenteActual, setFuenteActual] = useState<FuenteDelDoctor>(fuente);
+  const [encabezado, setEncabezado] = useState<EncabezadoNota>(hoja.encabezado);
+  const [faltantes, setFaltantes] = useState(hoja.faltantes);
+  const [doctores, setDoctores] = useState<DoctoresDeLaNota["doctores"] | null>(null);
+  const [cambiandoDoctor, setCambiandoDoctor] = useState(false);
+  const esElDoctor = Boolean(doctorId) && doctorId === currentUserId;
+  // Una nota nueva elige doctor libremente; una guardada, solo el dueño (y nunca firmada: aquí solo hay borradores).
+  const puedeCambiarDoctor = esNueva || currentUserRole === "SUPER_ADMIN";
+  const nombreDelDoctor = (doctores ?? []).find((d) => d.id === doctorId)?.nombre || encabezado.doctorNombre;
+
+  useEffect(() => {
+    let vivo = true;
+    const qs = new URLSearchParams({ patientId });
+    if (appointmentId) qs.set("appointmentId", appointmentId);
+    pedir<DoctoresDeLaNota>(`/api/patient-documents/doctores?${qs.toString()}`)
+      .then((r) => vivo && setDoctores(r.doctores))
+      .catch(() => vivo && setDoctores([]));
+    return () => {
+      vivo = false;
+    };
+  }, [patientId, appointmentId]);
+
+  const cambiarDoctor = async (nuevo: string) => {
+    if (!nuevo || nuevo === doctorId) return;
+    setCambiandoDoctor(true);
+    try {
+      if (esNueva) {
+        // La cabecera (nombre, cédula, especialidad) es la del doctor ELEGIDO: se vuelve a pedir.
+        const qs = new URLSearchParams({ patientId, doctorId: nuevo });
+        if (appointmentId) qs.set("appointmentId", appointmentId);
+        const p = await pedir<PreviewNota>(`/api/patient-documents/preview?${qs.toString()}`);
+        setEncabezado(p.encabezado);
+        setFaltantes(p.faltantes);
+      } else if (notaId) {
+        const n = await pedir<NotaCompleta>(`/api/patient-documents/${notaId}`, conJson("PATCH", { doctorId: nuevo }));
+        setEncabezado(n.encabezado);
+        setFaltantes(n.faltantes);
+        toast.success(t("notaEvolucionDoc.toast.doctorChanged"));
+      }
+      setDoctorId(nuevo);
+      setFuenteActual("elegido");
+    } catch (err) {
+      toast.error(mensajeDeError(err, t, { porDefecto: String(err) }));
+    } finally {
+      setCambiandoDoctor(false);
+    }
+  };
 
   // Dónde estaba el cursor DENTRO de la hoja la última vez: pulsar el micrófono
   // (y los 60 s de grabación) lo sacan de ahí, y el dictado debe caer donde se
@@ -329,18 +564,22 @@ function Editor({
       toast.error(t("notaEvolucionDoc.editor.empty"));
       return;
     }
+    if (!doctorId) {
+      toast.error(t("notaEvolucionDoc.editor.doctorRequired"));
+      return;
+    }
     // Se manda EXACTAMENTE el título que la hoja está enseñando: lo que se firma
     // es lo que se vio. (Vacío, el servidor pondría el nombre de la plantilla.)
-    onGuardar({ body, title: titulo.trim() || hoja.tituloPorDefecto, templateId: plantillaUsada.current }, firmar);
+    onGuardar({ body, title: titulo.trim() || hoja.tituloPorDefecto, templateId: plantillaUsada.current }, firmar, doctorId);
   };
 
   // Lo ya escrito NO se pisa: con texto, la plantilla se añade debajo y se dice.
   const usarPlantilla = async (p: PlantillaNota) => {
     setTrayendo(true);
     try {
-      const rellena = await pedir<PreviewNota>(
-        `/api/patient-documents/preview?patientId=${encodeURIComponent(patientId)}&templateId=${encodeURIComponent(p.id)}`,
-      );
+      const qs = new URLSearchParams({ patientId, templateId: p.id });
+      if (doctorId) qs.set("doctorId", doctorId);
+      const rellena = await pedir<PreviewNota>(`/api/patient-documents/preview?${qs.toString()}`);
       if (!caja.current) return;
       // `rellena.body` viene saneado del servidor, igual que `hoja.body`.
       const r = combinarConPlantilla(caja.current.innerHTML, caja.current.textContent ?? "", rellena.body);
@@ -426,28 +665,86 @@ function Editor({
     { clave: "numbered", icono: ListOrdered, comando: "insertOrderedList" },
   ];
 
+  // El selector compacto «Doctor» en el lugar del nombre de la cabecera.
+  const opciones = doctores ?? [];
+  const doctorEnLista = !doctorId || opciones.some((d) => d.id === doctorId);
+  const selectorDoctor = (
+    <div>
+      <select
+        className={`${estilos.selectorDoctor} ${doctorId ? "" : estilos.selectorDoctorVacio}`}
+        value={doctorId ?? ""}
+        disabled={quieto || cambiandoDoctor || !puedeCambiarDoctor || doctores === null}
+        onChange={(e) => void cambiarDoctor(e.target.value)}
+        aria-label={t("notaEvolucionDoc.editor.doctorLabel")}
+        title={puedeCambiarDoctor ? undefined : t("notaEvolucionDoc.editor.onlyOwnerChanges")}
+        data-selector-doctor=""
+      >
+        {!doctorId ? <option value="">{t("notaEvolucionDoc.editor.doctorPick")}</option> : null}
+        {/* El doctor de una nota guardada puede ya no recibir citas: se enseña igual. */}
+        {!doctorEnLista && doctorId ? <option value={doctorId}>{encabezado.doctorNombre || "—"}</option> : null}
+        {opciones.map((d) => (
+          <option key={d.id} value={d.id}>
+            {d.nombre}
+            {d.id === currentUserId ? ` (${t("notaEvolucionDoc.editor.doctorIsYou")})` : ""}
+            {d.tieneCedula ? "" : ` · ${t("notaEvolucionDoc.editor.noLicense")}`}
+          </option>
+        ))}
+      </select>
+      {fuenteActual === "cita" || fuenteActual === "cita-de-hoy" ? (
+        <p className={estilos.fuenteDoctor}>
+          {t(fuenteActual === "cita" ? "notaEvolucionDoc.editor.doctorFromAppointment" : "notaEvolucionDoc.editor.doctorFromToday")}
+        </p>
+      ) : null}
+    </div>
+  );
+
+  // La hoja que se ve: la cabecera del doctor ELEGIDO y, si la escribe otra persona, «Capturó».
+  const capturoVisible = !esNueva ? capturoNombre : null;
+  const encabezadoVisible: EncabezadoNota = {
+    ...encabezado,
+    capturoNombre: capturoVisible ?? encabezado.capturoNombre ?? null,
+  };
+
   return (
     <DocumentoRaiz className="space-y-3">
       {/* El aviso va ARRIBA y fuera de la hoja: se lee antes de escribir, no al firmar. */}
-      <AvisoDatosFaltantes faltantes={hoja.faltantes} patientId={patientId} documento="nota" />
+      <AvisoDatosFaltantes faltantes={faltantes} patientId={patientId} documento="nota" />
+      {!esNueva && encabezadoVisible.capturoNombre ? (
+        <p className={estilos.avisoPendiente} role="status" data-aviso-pendiente="">
+          {esElDoctor
+            ? t("notaEvolucionDoc.editor.pendingYours", { capturo: encabezadoVisible.capturoNombre })
+            : t("notaEvolucionDoc.editor.pendingBanner", { doctor: nombreDelDoctor || "—", capturo: encabezadoVisible.capturoNombre })}
+        </p>
+      ) : null}
       <DocumentoMesa>
         <div className={clasesDocumento.barra}>
           <Volver onClick={() => void salir()} />
           <div className={clasesDocumento.barraAcciones}>
-            <ButtonNew size="sm" disabled={ocupado} onClick={() => enviar(false)}>
-              {t("notaEvolucionDoc.editor.saveDraft")}
-            </ButtonNew>
-            <ButtonNew variant="primary" size="sm" disabled={ocupado} onClick={() => enviar(true)}>
-              {ocupado ? <Loader2 size={13} className="animate-spin" aria-hidden /> : <PenLine size={13} aria-hidden />}{" "}
-              {t("notaEvolucionDoc.editor.sign")}
-            </ButtonNew>
+            {esElDoctor ? (
+              <>
+                <ButtonNew size="sm" disabled={ocupado} onClick={() => enviar(false)}>
+                  {t("notaEvolucionDoc.editor.saveDraft")}
+                </ButtonNew>
+                <ButtonNew variant="primary" size="sm" disabled={ocupado} onClick={() => enviar(true)} data-firmar="">
+                  {ocupado ? <Loader2 size={13} className="animate-spin" aria-hidden /> : <PenLine size={13} aria-hidden />}{" "}
+                  {t(esNueva ? "notaEvolucionDoc.editor.sign" : "notaEvolucionDoc.editor.reviewAndSign")}
+                </ButtonNew>
+              </>
+            ) : (
+              // Quien no es el doctor GUARDA: la nota queda pendiente de la firma del doctor.
+              <ButtonNew variant="primary" size="sm" disabled={ocupado || !doctorId} onClick={() => enviar(false)} data-guardar-pendiente="">
+                {ocupado ? <Loader2 size={13} className="animate-spin" aria-hidden /> : null}
+                {t("notaEvolucionDoc.editor.savePending")}
+              </ButtonNew>
+            )}
           </div>
         </div>
         <DocumentoHoja
-          encabezado={hoja.encabezado}
+          encabezado={encabezadoVisible}
           titulo={titulo.trim() || hoja.tituloPorDefecto}
           tipo={t("notaEvolucionDoc.kind")}
           firmado={null}
+          doctor={selectorDoctor}
         >
           {esNueva ? (
             <input
@@ -513,7 +810,15 @@ function Editor({
             <p className={clasesDocumento.pista}>{t("notaEvolucionDoc.pick.empty")}</p>
           ) : null}
           <p className={clasesDocumento.pista}>{t("notaEvolucionDoc.editor.headerHint")}</p>
-          <p className={clasesDocumento.pista}>{t("notaEvolucionDoc.editor.signHint")}</p>
+          {!esElDoctor && doctorId ? (
+            <p className={clasesDocumento.pista} data-pista-pendiente="">
+              {t("notaEvolucionDoc.editor.pendingHint", { doctor: nombreDelDoctor || "—" })}
+            </p>
+          ) : !doctorId ? (
+            <p className={clasesDocumento.pista}>{t("notaEvolucionDoc.editor.doctorRequired")}</p>
+          ) : (
+            <p className={clasesDocumento.pista}>{t("notaEvolucionDoc.editor.signHint")}</p>
+          )}
         </DocumentoHoja>
       </DocumentoMesa>
     </DocumentoRaiz>

@@ -43,9 +43,14 @@ function Detalle({ etiqueta, valor }: { etiqueta: string; valor: string | null }
 }
 
 export function DocumentoHoja({
-  encabezado, titulo, tipo, firmado, children,
+  encabezado, titulo, tipo, firmado, children, doctor,
 }: {
   encabezado: EncabezadoDocumento;
+  /**
+   * Lo que va en el lugar del NOMBRE del doctor mientras se escribe (el selector
+   * «Doctor» de la nota de evolución). Ausente = el nombre de la foto, como siempre.
+   */
+  doctor?: ReactNode;
   titulo: string;
   /** "Nota de evolución", "Consentimiento informado"… va en pequeño sobre el título. */
   tipo: string;
@@ -85,13 +90,18 @@ export function DocumentoHoja({
         </div>
         <div>
           <span className={s.etiqueta}>{t("documentosPaciente.hoja.doctor")}</span>
-          <span className={s.valor}>{e.doctorNombre}</span>
+          {doctor ?? <span className={s.valor}>{e.doctorNombre}</span>}
           <Detalle etiqueta={t("documentosPaciente.hoja.license")} valor={e.cedula} />
           {/* La de especialidad solo la tiene quien cursó una: sin ella no hay renglón. */}
           {e.doctorCedulaEspecialidad ? (
             <Detalle etiqueta={t("documentosPaciente.hoja.specialtyLicense")} valor={e.doctorCedulaEspecialidad} />
           ) : null}
           <Detalle etiqueta={t("documentosPaciente.hoja.specialty")} valor={e.doctorEspecialidad} />
+          {e.capturoNombre ? (
+            <p className={s.detalle} data-capturo="">
+              {t("documentosPaciente.hoja.capturedBy")} <b>{e.capturoNombre}</b>
+            </p>
+          ) : null}
         </div>
       </div>
 
@@ -104,12 +114,21 @@ export function DocumentoHoja({
         <footer className={s.firma}>
           <p className={s.firmaNombre}>{e.doctorNombre}</p>
           <Detalle etiqueta={t("documentosPaciente.hoja.license")} valor={e.cedula} />
+          {e.capturoNombre ? (
+            <p className={s.detalle}>
+              {t("documentosPaciente.hoja.madeByCapturedBy", { doctor: e.doctorNombre, capturo: e.capturoNombre })}
+            </p>
+          ) : null}
           {firmado ? (
             <p className={s.firmaSello}>
               <BadgeCheck size={14} aria-hidden /> {t("documentosPaciente.hoja.signed", { date: e.fecha })}
             </p>
           ) : (
-            <p className={[s.firmaSello, s.firmaBorrador].join(" ")}>{t("documentosPaciente.hoja.draft")}</p>
+            <p className={[s.firmaSello, s.firmaBorrador].join(" ")}>
+              {e.capturoNombre
+                ? t("documentosPaciente.hoja.pendingSignature", { doctor: e.doctorNombre })
+                : t("documentosPaciente.hoja.draft")}
+            </p>
           )}
         </footer>
       )}

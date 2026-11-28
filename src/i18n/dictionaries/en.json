@@ -3409,6 +3409,9 @@
       "emptyNoMatch": "No events match the selected filters."
     },
     "noteDetailModal": {
+      "capturedBy": "Captured by: {name}",
+      "pendingYourSignature": "Someone else captured it in your name: review and sign it.",
+      "pendingSignatureOf": "Pending {name}'s signature: only they can sign it.",
       "title": "Consultation",
       "statusSigned": "Signed",
       "statusDraft": "Draft",
@@ -11578,6 +11581,9 @@
   },
   "documentosPaciente": {
     "hoja": {
+      "capturedBy": "Captured by:",
+      "madeByCapturedBy": "Prepared by: {doctor} · Captured by: {capturo}",
+      "pendingSignature": "Pending signature of {doctor}",
       "date": "Date",
       "patient": "Patient",
       "record": "Record no.",
@@ -11630,6 +11636,7 @@
     "new": "New progress note",
     "back": "Back to notes",
     "status": {
+      "pending": "Pending signature",
       "signed": "Signed",
       "draft": "Draft"
     },
@@ -11651,6 +11658,19 @@
       "license": "Professional license"
     },
     "editor": {
+      "doctorLabel": "Attending doctor",
+      "doctorPick": "Choose the doctor…",
+      "doctorRequired": "Choose the doctor who saw the patient",
+      "doctorFromAppointment": "From the appointment",
+      "doctorFromToday": "From today's appointment",
+      "doctorIsYou": "You",
+      "noLicense": "no license",
+      "savePending": "Save · pending signature",
+      "pendingHint": "You are writing it, so it waits for {doctor}'s signature: it shows up in their «Awaiting my signature».",
+      "pendingBanner": "Awaiting {doctor}'s signature · captured by {capturo}",
+      "pendingYours": "{capturo} captured this note in your name. Review it, fix it if needed and sign it.",
+      "reviewAndSign": "Sign",
+      "onlyOwnerChanges": "Only the clinic owner can change the doctor of a saved note",
       "toolbar": "Text formatting",
       "format": {
         "bold": "Bold",
@@ -11684,10 +11704,20 @@
       "canContinue": "You can sign it like this: that data simply won't appear. A note that is already signed does not change if you add it later."
     },
     "read": {
+      "addClarification": "Add clarifying note",
+      "clarificationTitle": "Clarifying note",
+      "clarificationHint": "The original note is not changed: the clarification is signed separately, in your name and with today's date.",
+      "clarificationPlaceholder": "Write the clarification…",
+      "clarificationSave": "Sign clarification",
+      "clarificationsOf": "Clarifications",
+      "capturedBy": "Captured by: {name}",
       "signedBy": "Signed by {doctor} on {date}.",
       "draftOf": "Draft by {doctor}. Not signed yet."
     },
     "toast": {
+      "savedPending": "Saved · pending {doctor}'s signature",
+      "clarificationSaved": "Clarifying note added",
+      "doctorChanged": "Note doctor changed",
       "signed": "Note signed",
       "draftSaved": "Draft saved"
     }
@@ -12028,5 +12058,19 @@
       "cambiadaToast": "Location passcode changed",
       "desactivadaToast": "Location passcode turned off"
     }
+  },
+  "pendientesFirma": {
+    "title": "Awaiting my signature",
+    "subtitle": "Notes someone else captured in your name. Open, review and sign them.",
+    "empty": "You have no notes awaiting signature.",
+    "kindNote": "Progress note",
+    "kindConsult": "Visit note",
+    "capturedBy": "Captured by {name}",
+    "open": "Open",
+    "error": "Could not load the pending notes.",
+    "retry": "Retry",
+    "banner": "You have {count} notes awaiting your signature",
+    "bannerOne": "You have 1 note awaiting your signature",
+    "bannerCta": "Review and sign"
   }
 }

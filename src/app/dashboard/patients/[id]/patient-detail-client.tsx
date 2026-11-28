@@ -1161,6 +1161,16 @@ export function PatientDetailClient({
   // ws1-t10: la cita que se acaba de terminar aquí (para ofrecer sus indicaciones de cuidado).
   const [citaTerminada, setCitaTerminada] = useState<string | null>(null);
   const [records, setRecords] = useState(initialRecords);
+  // «Abrir» desde «Pendientes de mi firma» (28-nov-2026): ?tab=historial-consultas&nota=<id> abre esa consulta.
+  const notaDeLaDireccion = searchParams.get("tab") === "historial-consultas" ? searchParams.get("nota") : null;
+  const notaAbiertaPorDireccion = useRef<string | null>(null);
+  useEffect(() => {
+    if (!notaDeLaDireccion || notaAbiertaPorDireccion.current === notaDeLaDireccion) return;
+    const record = (records as any[]).find((r) => r.id === notaDeLaDireccion);
+    if (!record) return;
+    notaAbiertaPorDireccion.current = notaDeLaDireccion;
+    setNoteDetailOpen(record as ClinicalNote);
+  }, [notaDeLaDireccion, records]);
   // Sincroniza con props frescas tras router.refresh()/navegación (mismo patrón
   // que `invoices` arriba). Sin esto el historial de Consultas queda en un
   // "snapshot" del primer render. Las escrituras optimistas (add/update/delete
@@ -2880,7 +2890,12 @@ export function PatientDetailClient({
             <NotaEvolucionPanel
               patientId={patient.id}
               currentUserId={currentUser.id}
+              currentUserRole={currentUser.role ?? ""}
               canWrite={canEditRecords}
+              // 28-nov-2026: la nota es del doctor de ESTA cita (la de la dirección), no de la sesión.
+              appointmentId={searchParams.get("appointment")}
+              // «Abrir» desde la bandeja «Pendientes de mi firma».
+              notaInicialId={searchParams.get("nota")}
             />
           )}
 
@@ -4278,6 +4293,7 @@ export function PatientDetailClient({
         open={noteDetailOpen !== null}
         note={noteDetailOpen}
         onClose={() => setNoteDetailOpen(null)}
+        currentUserId={currentUser.id}
         onUpdated={(updated) => {
           setRecords((prev) => prev.map((r) => (r.id === updated.id ? { ...r, ...updated } : r)));
           setNoteDetailOpen(null);
