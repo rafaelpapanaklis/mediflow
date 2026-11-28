@@ -1,5 +1,6 @@
 import "server-only";
 import { randomBytes, randomUUID } from "crypto";
+import { publicBookingPhone } from "@/lib/barber/telefono-wa";
 import { prisma } from "@/lib/prisma";
 import { isMissingColumnError } from "@/lib/barber/db-errors";
 import {
@@ -15,7 +16,6 @@ import {
   isValidIsoDate,
   isoDaysBetween,
   minutesToHhMm,
-  realMxPhone,
   type BarbershopBookingRow,
   type BookingErrorCode,
 } from "@/lib/barber/booking";
@@ -241,6 +241,8 @@ export async function joinWaitlist(input: {
   serviceIds: string[];
   clientName: string;
   phone: string;
+  /** País del teléfono (ISO-2; vacío = México). Otro país va con su lada (t1-m5). */
+  phoneCountry?: string | null;
   notes?: string | null;
   source: WaitlistSource;
   /**
@@ -268,7 +270,7 @@ export async function joinWaitlist(input: {
 
   const name = cleanBarberClientName(input.clientName);
   if (!name) return { ok: false, error: "badName" };
-  const phone = realMxPhone(input.phone);
+  const phone = publicBookingPhone(input.phoneCountry, input.phone);
   if (!phone) return { ok: false, error: "badPhone" };
 
   const serviceIds = Array.from(

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { openWaGate, jsonError, readJson, asString } from "../../whatsapp/_server";
-import { mxTenDigits } from "@/lib/phone-mx";
+import { barberWaPhone } from "@/lib/barber/telefono-wa";
 import {
   listBarberBotPauses,
   pauseBarberBotThread,
@@ -32,7 +32,7 @@ export async function POST(req: Request) {
   const body = await readJson(req);
   if (!body) return jsonError("Cuerpo inválido", 400);
 
-  const phone = mxTenDigits(asString(body.phone));
+  const phone = barberWaPhone(asString(body.phone));
   if (!phone) return jsonError("Ese teléfono no es válido.", 400);
 
   const action = asString(body.action);

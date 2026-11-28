@@ -26,25 +26,36 @@
 //    y así la reserva, la fila, el bot y los recordatorios de ESTA misma
 //    pasada ya la ven cerrada. Se aprovecha este cron porque ya corre cada
 //    5 min: vercel.json no se toca. Si el corte falla, el despacho sigue.
+// 0b. Luego, las SOLICITUDES sin contestar (ws6-t6, 28-nov, decisión de
+//    Rafael): aviso al dueño a los 15 min y 2 h antes, y a las que vencieron
+//    sin respuesta, el «elige otra hora» al cliente (solicitudes-avisos.ts).
+//    Va antes de drenar la cola: ese mensaje sale en esta misma pasada.
+//    Con tope propio (REQUEST_NOTICES_BUDGET_MS, 45 s; revisión r1, m7), y
+//    lo que se lleve se le descuenta al despacho: entre los dos no pasan de
+//    los 240 s de siempre, lejos de maxDuration.
 //
 // Fallos (ws6-t5 · m1): el corte de vencidas que truena, una barbería que no
 // se despacha o el despacho entero que falla ya no se quedan solo en el log:
 // van en la respuesta (fallosCorte, tiendasConError) y salen en UN correo a
-// DaleControl, como mucho uno por hora (cron-avisos.ts).
+// DaleControl: cada tipo de fallo una vez por hora y cada barbería una vez al
+// día (cron-avisos.ts).
 // ═══════════════════════════════════════════════════════════════════════
 import { NextResponse } from "next/server";
-import { runBarberWaDispatch } from "@/lib/barber/whatsapp";
+import { DISPATCH_BUDGET_MS, runBarberWaDispatch } from "@/lib/barber/whatsapp";
 import { vencerSuscripcionesBarber } from "@/lib/barber/cobros";
 import { avisarFalloCron, avisoDeDispatch, mensajeDeError } from "@/lib/barber/cron-avisos";
+import { runRequestNotices } from "@/lib/barber/solicitudes-avisos";
 import { asString, cronAuthorized, jsonError, openWaGate, readJson } from "../_server";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
+
 export async function GET(req: Request) {
   const denied = cronAuthorized(req);
   if (denied) return denied;
 
+  const started = Date.now();
   let suspendidas = 0;
   let corteFallo: string | null = null;
   try {
@@ -54,13 +65,24 @@ export async function GET(req: Request) {
     corteFallo = mensajeDeError(err);
   }
 
+  // Nunca lanza; sin sql/barber_solicitudes_avisos.sql no hace nada.
+  const solicitudes = await runRequestNotices();
+
   try {
-    const result = await runBarberWaDispatch();
+    // El despacho conserva sus 240 s menos lo que ya se fue (mínimo 60 s).
+    const budgetMs = Math.max(60_000, DISPATCH_BUDGET_MS - (Date.now() - started));
+    const result = await runBarberWaDispatch(undefined, { budgetMs });
     await avisarFalloCron(avisoDeDispatch({ corteFallo, tiendasConError: result.tiendasConError, despachoFallo: null }));
     return NextResponse.json({
       ok: corteFallo === null && result.tiendasConError.length === 0,
       suspendidas,
       fallosCorte: corteFallo ? 1 : 0,
+      solicitudes: {
+        ran: solicitudes.ran,
+        reason: solicitudes.reason ?? null,
+        avisos: solicitudes.outcomes.length,
+        partial: solicitudes.partial === true,
+      },
       ...result,
     });
   } catch (err) {

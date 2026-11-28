@@ -3,7 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { isMissingTableError } from "@/lib/barber/db-errors";
 import { sumMoneyBy } from "@/lib/barber/money";
-import { mxTenDigits } from "@/lib/phone-mx";
+import { barberWaPhone } from "@/lib/barber/telefono-wa";
 import { getBarberPlan } from "@/lib/barber/plans";
 import { barberPlanHasFeature, isBarbershopSubscriptionActive } from "@/lib/barber/plan-shared";
 import { getBarberWaQuota } from "@/lib/barber/whatsapp";
@@ -310,7 +310,7 @@ export async function pauseBarberBotThread(args: {
   by?: "staff" | "bot";
 }): Promise<void> {
   const shopId = requireShop(args.barbershopId);
-  const phone = mxTenDigits(args.phone);
+  const phone = barberWaPhone(args.phone);
   if (!phone) return;
   try {
     if (args.by === "bot") {
@@ -371,7 +371,7 @@ export async function resumeBarberBotThread(args: {
   phone: string;
 }): Promise<void> {
   const shopId = requireShop(args.barbershopId);
-  const phone = mxTenDigits(args.phone);
+  const phone = barberWaPhone(args.phone);
   if (!phone) return;
   try {
     await prisma.barberBotPause.deleteMany({ where: { barbershopId: shopId, phone } });
@@ -1394,7 +1394,7 @@ export async function barberBotGate(
   now: Date = new Date(),
 ): Promise<{ open: boolean; reason: BarberBotSkipReason | null }> {
   try {
-    const phone = mxTenDigits(rawPhone);
+    const phone = barberWaPhone(rawPhone);
     if (!phone) return { open: false, reason: "error" };
     const gate = await evaluateGate(requireShop(barbershopId), phone, now);
     if (gate.blocked) return { open: false, reason: gate.blocked };
@@ -1431,7 +1431,7 @@ export async function barberBotVoiceFallback(
 ): Promise<BarberBotTurnResult | null> {
   try {
     const shopId = requireShop(barbershopId);
-    const phone = mxTenDigits(rawPhone);
+    const phone = barberWaPhone(rawPhone);
     if (!phone) return null;
     const gate = await evaluateGate(shopId, phone, now);
     if (gate.stalePause) await resumeBarberBotThread({ barbershopId: shopId, phone });
@@ -1560,7 +1560,7 @@ async function offHoursNoticeSentToday(
 
 async function runTurnInner(input: BarberBotTurnInput): Promise<BarberBotTurnResult> {
   const shopId = requireShop(input.barbershopId);
-  const phone = mxTenDigits(input.phone);
+  const phone = barberWaPhone(input.phone);
   const text = (input.text ?? "").trim();
   if (!phone || !text) return NO_REPLY(null);
 

@@ -221,11 +221,11 @@
     },
     "booking": {
       "title": "Online booking",
-      "sub": "What happens when a client books from your page.",
-      "auto": "Confirmed automatically",
-      "autoHint": "The appointment is born confirmed and the client knows right away. You just see it appear in the agenda.",
-      "manual": "Go through Requests",
-      "manualHint": "The appointment is born pending; you accept or decline it in Requests and the client gets your answer.",
+      "sub": "What happens when a client books from your page or through the WhatsApp bot.",
+      "auto": "Bookings come in on their own",
+      "autoHint": "The appointment goes into the agenda already confirmed and the client knows right away. You don't have to answer anything.",
+      "manual": "I approve them",
+      "manualHint": "The appointment waits in Requests for you to accept or decline it. We email you after 15 min and 2 h before; if you don't answer before its time, it expires. We can only ask the client on WhatsApp to pick another time if they messaged you in the last 24 h (usually true when they booked through the bot). If they booked on your page, they usually get nothing: Requests shows you who to message yourself.",
       "note": "Either way the slot is held from the moment the client books: nobody else can take it while you decide.",
       "planNote": "Your plan doesn't include online booking. The setting is saved and applies as soon as you turn it on.",
       "saved": "Saved"
@@ -248,6 +248,7 @@
       "whatsappConnect": "Connect WhatsApp",
       "whatsappTemplate": "Outside the 24 h window the notice uses the “Notice for you: new order in your shop” template. Meta has to approve it; if it isn't approved, nothing is sent and you only get the email.",
       "whatsappTemplateLink": "See my templates",
+      "requests": "Unanswered booking requests: if you approve them yourself, these same owners get an email after 15 min and another 2 h before the visit (always, even if order emails are off). By WhatsApp only with the switch above on and if you wrote to your shop number in the last 24 h.",
       "saved": "Saved"
     },
     "password": {

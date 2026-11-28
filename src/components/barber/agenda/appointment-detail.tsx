@@ -59,7 +59,8 @@ import {
   minuteToLabel,
   shopMinuteOfDay,
 } from "@/lib/barber/agenda";
-import { sumMoneyBy } from "@/lib/barber/money";
+import { totalDeLaCita } from "@/lib/barber/cita-total";
+import type { AppointmentDraftItem } from "@/lib/barber/appointment-draft";
 import { isOwnVisitStatus } from "@/lib/barber/own-visits";
 import { isBarberUnacceptedRequest } from "@/lib/barber/whatsapp-core";
 import { barberColor, initials } from "./agenda-ui";
@@ -81,6 +82,7 @@ import {
 import { AlcanceCancelar, RepetirPanel, SerieLinea, haySiguientes, useSerie } from "./serie-panel";
 import { AlcanceGrupo, GrupoLinea, hayOtrosVivos, useGrupo } from "./grupo-panel";
 import css from "./cita.module.css";
+import { barberWaPhone } from "@/lib/barber/telefono-wa";
 
 
 export interface AppointmentDetailProps {
@@ -115,6 +117,8 @@ export interface AppointmentDetailProps {
   onCreated?: (appointment: BarberAppointmentDTO, note: string) => void;
   /** Aviso flotante de la agenda. */
   onToast?: (message: string, tone?: "ok" | "bad") => void;
+  /** Volver a leer la agenda (p. ej. «Ya llegó» confirmó también al grupo). */
+  onReload?: () => void;
   /** Abre el puente de cobro para esta visita. */
   onCharge: () => void;
   /** requests.manage: puede aceptar solicitudes web/bot. */
@@ -188,6 +192,33 @@ function useServerRoutes(appointmentId: string): Routes {
   return routes;
 }
 
+/**
+ * Los productos que se agregaron a ESTA visita (la nota «Por cobrar» ligada a
+ * ella; GET /draft-items). Revisión 28-nov (t1-M2): antes el detalle no los
+ * leía y el total, «Por cobrar» y «Completar y cobrar» seguían con el precio
+ * viejo. Sin la ruta, sin el plan de productos o con la visita ya cobrada: [].
+ */
+function useDraftItems(appointmentId: string, branchId: string, enabled: boolean) {
+  const [items, setItems] = useState<AppointmentDraftItem[]>([]);
+  useEffect(() => {
+    if (!enabled) {
+      setItems([]);
+      return;
+    }
+    const controller = new AbortController();
+    void fetch(`/api/barber/appointments/${appointmentId}/draft-items?branchId=${encodeURIComponent(branchId)}`, {
+      signal: controller.signal,
+    })
+      .then((r) => (r.ok ? (r.json() as Promise<{ items?: AppointmentDraftItem[] }>) : null))
+      .then((d) => {
+        if (!controller.signal.aborted) setItems(Array.isArray(d?.items) ? d!.items : []);
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [appointmentId, branchId, enabled]);
+  return { items, setItems };
+}
+
 
 // ═══════════════════════════════════════════════════════════════════════
 export function AppointmentDetail(props: AppointmentDetailProps) {
@@ -222,6 +253,9 @@ export function AppointmentDetail(props: AppointmentDetailProps) {
   const isOwnVisit = Boolean(props.ownBarberId) && appt.barberId === props.ownBarberId;
   const canAdvance = (s: BarberAppointmentStatus) => props.canEdit || (isOwnVisit && isOwnVisitStatus(s));
   const isRequest = isBarberUnacceptedRequest(appt);
+  // Solicitud que venció sin respuesta (su hora llegó y seguía pendiente): ya
+  // no se acepta (el servidor la rechaza con 409 EXPIRED). Se lee al pintar.
+  const requestExpired = isRequest && new Date(appt.startAt).getTime() < Date.now();
   const primary = isRequest
     ? null
     : (options.find((s) => FORWARD.includes(s) && canAdvance(s)) ?? null);
@@ -230,7 +264,10 @@ export function AppointmentDetail(props: AppointmentDetailProps) {
   const canNoShow = props.canEdit && options.includes("NO_SHOW");
 
   const minutes = appointmentMinutes(appt);
-  const total = sumMoneyBy(appt.services, (s) => s.priceAtBooking);
+  // Productos agregados desde la visita: se listan, se pueden quitar y suman.
+  const draft = useDraftItems(appt.id, props.branchId, routes.draftItems && !props.sale);
+  const draftItems = props.sale ? [] : draft.items;
+  const total = totalDeLaCita(appt.services, draftItems);
   const deposit = appt.deposit ?? (appt.depositStatus ? { status: appt.depositStatus, amount: appt.depositAmount } : null);
   const depositPaid = deposit && deposit.status === "PAID" && deposit.amount ? deposit.amount : 0;
   const depositPending = deposit && deposit.status === "PENDING" && deposit.amount ? deposit.amount : 0;
@@ -250,12 +287,15 @@ export function AppointmentDetail(props: AppointmentDetailProps) {
   const servicesLabel = appt.services.map((s) => s.serviceName).join(" + ");
   const barberName = appt.barberName || t("barber.agenda.card.noBarber");
   const clientLabel = appt.clientName || t("barber.agenda.card.noClient");
-  const phoneDigits = (appt.clientPhone ?? "").replace(/\D/g, "").slice(-10);
+  // El teléfono como se guarda: 10 dígitos de México o «+lada» de otro país
+  // (revisión r1: antes se cortaba a los últimos 10 dígitos y un turista
+  // salía con un número mexicano en «Llamar» y en el chat).
+  const phoneDigits = barberWaPhone(appt.clientPhone ?? "") ?? "";
   const steps = citaSteps(appt.status);
 
   const preWait = appt.status === "PENDING" || appt.status === "CONFIRMED";
   const canMarkArrived = props.canEdit && routes.arrived && preWait;
-  const canRemind = props.canEdit && routes.remind && preWait && phoneDigits.length === 10;
+  const canRemind = props.canEdit && routes.remind && preWait && phoneDigits !== "";
   const canAddProduct = props.canCharge && routes.draftItems && !props.sale && !["CANCELLED", "NO_SHOW"].includes(appt.status);
   const canDeposit = props.canCharge && routes.deposit && !terminal && !props.sale && depositPaid === 0;
   const canNextVisit = props.canEdit && Boolean(appt.clientName || appt.clientId) && appt.status !== "CANCELLED";
@@ -424,9 +464,18 @@ export function AppointmentDetail(props: AppointmentDetailProps) {
     setMenuOpen(false);
     const data = await postAction("arrived", appt.arrivedAt ? "DELETE" : "POST");
     if (!data) return;
-    const note = appt.arrivedAt ? null : t("barber.agenda.cita.actions.arrivedSaved");
+    // «Ya llegó» confirma sola una visita pendiente (t1-m3): el servidor lo dice en `confirmed`.
+    const note = appt.arrivedAt
+      ? null
+      : Number(data.groupConfirmed) > 0
+        ? t("barber.agenda.cita.actions.arrivedConfirmedGroup")
+        : data.confirmed === true
+          ? t("barber.agenda.cita.actions.arrivedConfirmed")
+          : t("barber.agenda.cita.actions.arrivedSaved");
     if (data.appointment) props.onChanged(data.appointment as BarberAppointmentDTO, note);
     else await refresh(note);
+    // En grupo (revisión r1, M2): los acompañantes también cambiaron.
+    if (Number(data.groupConfirmed) > 0) props.onReload?.();
   };
 
   const remind = async () => {
@@ -436,6 +485,14 @@ export function AppointmentDetail(props: AppointmentDetailProps) {
     if (data.sent) toast(t("barber.agenda.cita.actions.remindSent"));
     else if (data.queued) toast(t("barber.agenda.cita.actions.remindQueued"));
     else toast(t("barber.agenda.cita.actions.remindNot", { reason: String(data.reason ?? "—") }), "bad");
+  };
+
+  /** Quita un producto de la nota de la visita (DELETE /draft-items). */
+  const removeProduct = async (productId: string, name: string) => {
+    const data = await postAction("draftItems", "DELETE", { productId });
+    if (!data) return;
+    draft.setItems(Array.isArray(data.items) ? (data.items as AppointmentDraftItem[]) : []);
+    toast(t("barber.agenda.cita.product.removed", { product: name }));
   };
 
   const openNext = () => {
@@ -495,7 +552,9 @@ export function AppointmentDetail(props: AppointmentDetailProps) {
 
   // ── Pie: la acción que sigue ──────────────────────────────────────────
   let go: React.ReactNode = null;
-  if (isRequest && props.canEdit) {
+  if (isRequest && requestExpired) {
+    go = null; // venció sin respuesta: ni aceptar ni confirmar (ver el aviso de arriba)
+  } else if (isRequest && props.canEdit) {
     go =
       props.canAcceptRequests && props.onAcceptRequest ? (
         <button
@@ -666,8 +725,8 @@ export function AppointmentDetail(props: AppointmentDetailProps) {
           )}
 
           {isRequest ? (
-            <div className={`${css.banner} ${css.bannerWait}`}>
-              <Hourglass size={16} /> {t("barber.agenda.request.pending")}
+            <div className={`${css.banner} ${css.bannerWait}`} data-solicitud={requestExpired ? "vencida" : "pendiente"}>
+              <Hourglass size={16} /> {requestExpired ? t("barber.agenda.request.expired") : t("barber.agenda.request.pending")}
             </div>
           ) : null}
           {appt.arrivedAt && preWait ? (
@@ -792,6 +851,33 @@ export function AppointmentDetail(props: AppointmentDetailProps) {
                     </div>
                   ))
                 )}
+                {/* Productos agregados desde la visita (nota «Por cobrar»): entran al ticket. */}
+                {draftItems.map((p) => (
+                  <div key={p.productId} className={css.line} data-producto-de-la-visita={p.productId}>
+                    <Package size={16} />
+                    <span className={css.lineN}>
+                      {p.qty > 1 ? `${p.qty} × ` : ""}
+                      {p.name}
+                      {p.unavailable ? <small> · {t("barber.agenda.cita.product.unavailable")}</small> : null}
+                      {/* Sin existencias suficientes: el cobro lo rechazaría (revisión r1, m3). */}
+                      {!p.unavailable && p.stock < p.qty ? (
+                        <small data-sin-existencias> · {t("barber.agenda.cita.product.shortStock", { stock: Math.max(0, p.stock) })}</small>
+                      ) : null}
+                    </span>
+                    <span className={css.lineP}>{p.unavailable ? "—" : formatMXN(p.unitPrice * p.qty)}</span>
+                    {canAddProduct ? (
+                      <button
+                        type="button"
+                        className={css.lnk}
+                        onClick={() => void removeProduct(p.productId, p.name)}
+                        disabled={busy !== null}
+                        aria-label={t("barber.agenda.cita.product.removeLabel", { product: p.name })}
+                      >
+                        {t("barber.agenda.cita.product.remove")}
+                      </button>
+                    ) : null}
+                  </div>
+                ))}
               </div>
               {(props.canEdit && !terminal) || canAddProduct ? (
                 <div className={css.lineAdd}>
@@ -1014,6 +1100,8 @@ export function AppointmentDetail(props: AppointmentDetailProps) {
             onConfirm={async (product, qty) => {
               const data = await postAction("draftItems", "POST", { productId: product.id, qty });
               if (!data) return;
+              // La respuesta trae la nota ya con el producto: se ve y suma al instante.
+              if (Array.isArray(data.items)) draft.setItems(data.items as AppointmentDraftItem[]);
               setSub(null);
               toast(t("barber.agenda.cita.product.added", { product: product.name }));
             }}

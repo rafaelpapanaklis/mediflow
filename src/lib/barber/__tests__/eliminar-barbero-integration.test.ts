@@ -271,6 +271,29 @@ test("GET de los conteos: lo que tiene Beto, tal cual", { skip }, async () => {
   assert.deepEqual(imp.accesos.map((a) => a.email), [`${RUN}-beto@test.local`]);
 });
 
+test("t1-m4 (28-nov): una visita COMPLETADA o «no llegó» con hora futura NO cuenta como próxima", { skip }, async () => {
+  const pepe = (await prisma.barber.create({ data: { barbershopId: shopA, name: "Pepe", commissionType: "COMMISSION", commissionPct: new Prisma.Decimal(50) } })).id;
+  const base = barberTzLocalToUtc(MANANA, 15, 0, TZ).getTime();
+  const cita = (status: string, h: number) =>
+    prisma.barberAppointment.create({
+      data: {
+        barbershopId: shopA, barberId: pepe, clientName: "Llegó antes", clientPhone: "5511110007",
+        startAt: new Date(base + h * 3_600_000), endAt: new Date(base + h * 3_600_000 + 30 * 60_000),
+        status: status as never, source: "PANEL",
+      },
+    });
+  await cita("DONE", 0); // cobrada: el cliente llegó antes de su hora
+  await cita("NO_SHOW", 1);
+  await cita("CANCELLED", 2);
+  await cita("IN_PROGRESS", 3);
+  await cita("PENDING", 4);
+  const r = await como("dueno", "team/barbers/[id]", "GET", { params: { id: pepe } });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal((r.body as { impacto: { citasProximas: number } }).impacto.citasProximas, 2, "solo la que está en la silla y la pendiente");
+  await prisma.barberAppointment.deleteMany({ where: { barberId: pepe } });
+  await prisma.barber.delete({ where: { id: pepe } });
+});
+
 test("un rol SIN permiso de barberos (Recepción, el propio Barbero) da 403 y no toca nada", { skip }, async () => {
   for (const tag of ["recepcion", "beto"]) {
     const g = await como(tag, "team/barbers/[id]", "GET", { params: { id: beto } });

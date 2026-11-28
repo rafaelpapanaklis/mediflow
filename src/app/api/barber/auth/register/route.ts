@@ -7,6 +7,7 @@ import { BARBER_DEFAULT_SERVICES, makeBarberSlug } from "@/lib/barber/types";
 import { normalizeBarberPhone } from "@/lib/barber/phone-countries";
 import { BARBER_PASSWORD_WEAK_MESSAGE, problemaContrasenaNueva } from "@/lib/barber/contrasena";
 import { checkBarberCaptcha } from "@/lib/barber/captcha";
+import { BARBER_NEW_SHOP_BOOKING_POLICY } from "@/lib/barber/booking-core";
 import { BARBER_CAPTCHA_ACTIONS } from "@/lib/barber/captcha-core";
 
 // Alta pública de barbería (DaleControl Barber) — espejo de
@@ -176,6 +177,12 @@ export async function POST(req: NextRequest) {
           // plan usa el default BASICO del schema. Sin trial, igual que el
           // registro dental de hoy: la cuenta nace sin acceso hasta pagar.
           subscriptionStatus: "pending_payment",
+          // Rafael, 28-nov: las barberías NUEVAS nacen en confirmación
+          // automática (la web y el bot meten la cita directo a la agenda,
+          // como en dental). La columna sigue con DEFAULT 'manual' en la base
+          // y en el schema a propósito: las barberías que ya existen no se
+          // tocan. Se cambia en Configuración → Reservas en línea.
+          bookingPolicy: BARBER_NEW_SHOP_BOOKING_POLICY,
         },
       });
 

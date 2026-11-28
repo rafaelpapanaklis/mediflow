@@ -20,7 +20,7 @@ import type { Dictionary } from "@/i18n/t";
 import type { CashState, CheckoutContext, PendingAppointment, SaleRow } from "@/lib/barber/cash";
 import type { CashMovementRow } from "@/lib/barber/cash-movements";
 import { isLinkedCommissionMovement, type CashMovementType } from "@/lib/barber/caja-movimientos-core";
-import { sumMoneyBy } from "@/lib/barber/money";
+import { totalDeLaCita } from "@/lib/barber/cita-total";
 import { CardNew } from "@/components/ui/design-system/card-new";
 import { KpiCard } from "@/components/ui/design-system/kpi-card";
 import { useBarberT } from "./use-barber-t";
@@ -314,7 +314,9 @@ export function CajaClient({
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               {checkout.pendingAppointments.map((a) => {
-                const total = sumMoneyBy(a.services, (x) => x.priceAtBooking);
+                // Servicios + productos agregados desde la visita: el MISMO total
+                // que el detalle de la visita y que el ticket (cita-total.ts).
+                const total = totalDeLaCita(a.services, a.draft?.items ?? []);
                 return (
                   <div key={a.id} className="bcaja-appt">
                     <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
@@ -327,7 +329,7 @@ export function CajaClient({
                           </div>
                         ) : null}
                         <div className="bcaja-appt__meta">
-                          {a.services.map((s) => s.name).join(", ")}
+                          {[...a.services.map((s) => s.name), ...(a.draft?.items ?? []).map((p) => (p.qty > 1 ? `${p.qty} × ${p.name}` : p.name))].join(", ")}
                           {a.barberName ? ` · ${a.barberName}` : ""}
                           {a.deposit ? ` · ${t("caja.pendingDeposit", { amount: fmtMoney(a.deposit.amount) })}` : ""}
                         </div>

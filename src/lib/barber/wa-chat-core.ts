@@ -16,7 +16,7 @@
 // se queda wa.me, que sí lo lleva.
 // ═══════════════════════════════════════════════════════════════════════
 
-import { mxTenDigits } from "@/lib/phone-mx";
+import { barberWaPhone, barberWaTo } from "@/lib/barber/telefono-wa";
 
 export const BARBER_MENSAJES_PATH = "/barber/mensajes";
 
@@ -50,9 +50,8 @@ export function barberWaChatAcceso(i: {
 
 /** wa.me con lada 52 (o el número tal cual si ya la trae); sin número, WhatsApp pregunta a quién. */
 export function barberWaMeHref(phone: string | null | undefined, texto?: string | null): string {
-  const digits = String(phone ?? "").replace(/\D/g, "");
-  const diez = mxTenDigits(digits);
-  const to = diez ? `52${diez}` : digits;
+  // «+lada» de otro país sale tal cual; México, 52 + sus 10 dígitos (barberWaTo).
+  const to = barberWaTo(String(phone ?? ""));
   const q = texto ? `?text=${encodeURIComponent(texto)}` : "";
   return `https://wa.me/${to}${q}`;
 }
@@ -77,7 +76,10 @@ export function barberWaChatDestino(i: {
   /** ¿Ventana de 24 h abierta con ese teléfono? null = no se sabe (todavía). */
   ventanaAbierta?: boolean | null;
 }): BarberWaChatDestino {
-  const tel = mxTenDigits(i.phone);
+  // Mensajes busca por los 10 dígitos de México: un número con «+lada» de
+  // otro país va a wa.me (antes se leía como mexicano; revisión r1, m2).
+  const guardado = barberWaPhone(i.phone ?? "");
+  const tel = guardado && !guardado.startsWith("+") ? guardado : null;
   const fuera = { href: barberWaMeHref(i.phone, i.texto), interno: false };
   if (!tel || !i.acceso.inbox) return fuera;
   if (!i.texto) return { href: barberMensajesHref(tel), interno: true };

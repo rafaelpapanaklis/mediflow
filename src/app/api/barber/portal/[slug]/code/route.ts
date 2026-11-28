@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { persistentRateLimit } from "@/lib/failban";
-import { normalizeBarberPhone } from "@/lib/barber/booking";
+import { portalLoginPhone } from "@/lib/barber/telefono-wa";
 import { checkBarberCaptcha } from "@/lib/barber/captcha";
 import { BARBER_CAPTCHA_ACTIONS } from "@/lib/barber/captcha-core";
 import {
@@ -33,7 +33,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ slug: st
     if (limited) return limited;
 
     const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
-    const phone = normalizeBarberPhone(body?.phone);
+    const phone = portalLoginPhone(body?.phoneCountry, body?.phone);
 
     const shop = await resolvePortalShop(params.slug);
     if (!shop) return NextResponse.json({ error: "Barbería no encontrada" }, { status: 404 });
@@ -43,7 +43,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ slug: st
     // código que nunca pidió bien.
     if (!phone) {
       return NextResponse.json(
-        { error: "Escribe tu WhatsApp a 10 dígitos" },
+        { error: "Revisa tu WhatsApp: 10 dígitos si es de México, o elige tu país." },
         { status: 400 },
       );
     }

@@ -10,6 +10,7 @@ import { getBarberT } from "@/i18n/dictionaries/barber";
 import { upperFirst } from "@/components/barber/upper-first";
 import { BARBER_WA_PRICE_USD } from "@/lib/barber/whatsapp-core";
 import type { WaitlistEntryDTO, WaitlistSetting } from "@/lib/barber/lista-espera";
+import { barberTelHref } from "@/lib/barber/telefono-wa";
 
 /* ═══════════════════════════════════════════════════════════════════════
    Lista de espera del panel (ws6-t4).
@@ -359,7 +360,7 @@ export function EsperaClient({
                   ) : null}
                 </div>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <a href={`tel:+52${e.clientPhone}`} style={{ ...SMALL_BTN, ...GHOST_BTN }}>
+                  <a href={barberTelHref(e.clientPhone) ?? undefined} style={{ ...SMALL_BTN, ...GHOST_BTN }}>
                     <Phone size={14} /> {formatBarberPhone(e.clientPhone)}
                   </a>
                   <ChatClienteLink phone={e.clientPhone} style={{ ...SMALL_BTN, ...GHOST_BTN }} aria-label="WhatsApp">

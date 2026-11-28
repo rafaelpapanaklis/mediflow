@@ -11,6 +11,7 @@ import { upperFirst } from "@/components/barber/upper-first";
 import type { BarberBookingRequestDTO } from "@/lib/barber/booking";
 import type { RescheduleRequestDTO } from "@/lib/barber/reagendar";
 import { CambiosHorario } from "./cambios-horario";
+import { barberTelHref } from "@/lib/barber/telefono-wa";
 
 /* ═══════════════════════════════════════════════════════════════════════
    Bandeja de solicitudes — la barbería acepta o rechaza lo que la gente
@@ -101,6 +102,8 @@ export function SolicitudesClient({
       const body = await res.json().catch(() => null);
       if (!res.ok) {
         setError(body?.error ?? "No pudimos guardar el cambio");
+        // Venció mientras la pantalla estaba abierta: se recarga y pasa a Resueltas.
+        if (body?.code === "EXPIRED") router.refresh();
         return;
       }
       // El servidor dice si al cliente le va a llegar aviso. Si no (sin WhatsApp
@@ -183,7 +186,10 @@ export function SolicitudesClient({
         <p style={{ fontSize: 12.5, color: "var(--text-3)", margin: "10px 0 0" }}>
           {policy === "auto"
             ? t("barber.reserva.solicitudes.modoAuto")
-            : t("barber.reserva.solicitudes.modoManual")}
+            : t("barber.reserva.solicitudes.modoManual")}{" "}
+          <Link href="/barber/configuracion#reservas-en-linea" style={{ color: "var(--brand-ink)", fontWeight: 600 }}>
+            {t("barber.reserva.solicitudes.cambiarModo")}
+          </Link>
         </p>
       </div>
 
@@ -227,7 +233,7 @@ export function SolicitudesClient({
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
             {aviso.telefono ? (
               <>
-                <a href={`tel:+52${aviso.telefono}`} style={{ ...SMALL_BTN, ...GHOST_BTN }}>
+                <a href={barberTelHref(aviso.telefono) ?? undefined} style={{ ...SMALL_BTN, ...GHOST_BTN }}>
                   <Phone size={14} /> {t("barber.reserva.solicitudes.avisaTuLlamar")} · {formatBarberPhone(aviso.telefono)}
                 </a>
                 <ChatClienteLink phone={aviso.telefono} style={{ ...SMALL_BTN, ...GHOST_BTN }}>
@@ -338,9 +344,35 @@ export function SolicitudesClient({
                       {r.notes}
                     </p>
                   ) : null}
-                  {r.isPast && r.status === "PENDING" ? (
-                    <p style={{ fontSize: 12.5, color: "var(--warning-strong)", margin: "8px 0 0", fontWeight: 600 }}>
-                      {t("barber.reserva.solicitudes.vencida")}
+                  {r.expired ? (
+                    <p style={{ fontSize: 12.5, color: "var(--text-3)", margin: "8px 0 0" }} data-vencida-hint>
+                      {t("barber.reserva.solicitudes.vencidaHint")}
+                    </p>
+                  ) : null}
+                  {r.expired && r.expiredNotice ? (
+                    // ¿Al cliente le llegó el «elige otra hora»? (revisión r1, M1).
+                    // Si no, el dueño le escribe él con los botones de al lado.
+                    <p
+                      style={{
+                        fontSize: 12.5,
+                        margin: "6px 0 0",
+                        fontWeight: r.expiredNotice.state === "not_sent" ? 600 : 400,
+                        color: r.expiredNotice.state === "not_sent" ? "var(--warning-strong)" : "var(--text-2)",
+                      }}
+                      data-aviso-vencida={r.expiredNotice.state}
+                    >
+                      {r.expiredNotice.state === "sent"
+                        ? t("barber.reserva.solicitudes.avisoEnviado")
+                        : r.expiredNotice.state === "sending"
+                          ? t("barber.reserva.solicitudes.avisoEnviando")
+                          : r.expiredNotice.state === "checking"
+                            ? t("barber.reserva.solicitudes.avisoRevisando")
+                            : t("barber.reserva.solicitudes.avisoNoEnviado")}
+                      {r.expiredNotice.state === "not_sent" && r.expiredNotice.reason ? (
+                        <span style={{ display: "block", fontWeight: 400, color: "var(--text-3)" }}>
+                          {t(`barber.reserva.solicitudes.avisoPorque.${r.expiredNotice.reason}`)}
+                        </span>
+                      ) : null}
                     </p>
                   ) : null}
                 </div>
@@ -349,7 +381,7 @@ export function SolicitudesClient({
                   {r.clientPhone ? (
                     <>
                       <a
-                        href={`tel:+52${r.clientPhone}`}
+                        href={barberTelHref(r.clientPhone) ?? undefined}
                         style={{ ...SMALL_BTN, ...GHOST_BTN }}
                         aria-label={formatBarberPhone(r.clientPhone)}
                       >
@@ -367,7 +399,8 @@ export function SolicitudesClient({
                 </div>
               </div>
 
-              {r.status === "PENDING" ? (
+              {/* Venció sin respuesta: ya no hay Aceptar ni Rechazar (booking.ts la rechaza igual). */}
+              {r.status === "PENDING" && !r.expired ? (
                 <div style={{ display: "flex", gap: 8, marginTop: 14, flexWrap: "wrap" }}>
                   <button
                     type="button"
@@ -426,7 +459,17 @@ export function SolicitudesClient({
                   ) : null}
                 </div>
               ) : (
-                <p style={{ ...PILL, display: "inline-block", marginTop: 12 }}>{STATUS_LABEL[r.status]}</p>
+                <p
+                  style={{
+                    ...PILL,
+                    display: "inline-block",
+                    marginTop: 12,
+                    ...(r.expired ? { color: "var(--warning-strong)", background: "var(--warning-soft)" } : null),
+                  }}
+                  data-estado={r.expired ? "vencida" : r.status}
+                >
+                  {r.expired ? t("barber.reserva.solicitudes.vencida") : STATUS_LABEL[r.status]}
+                </p>
               )}
             </article>
           ))}

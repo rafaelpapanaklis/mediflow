@@ -109,6 +109,14 @@ export function ConfiguracionScreen({
           limits={settings.limits}
           onSaved={(profile) => setSettings((v) => ({ ...v, profile }))}
         />
+        {/* Arriba a propósito (revisión 28-nov): decide si las reservas
+            esperan al dueño o entran solas, y se liga desde Solicitudes. */}
+        <BookingCard
+          t={t}
+          value={settings.booking}
+          inPlan={publicBookingInPlan}
+          onSaved={(booking) => setSettings((v) => ({ ...v, booking }))}
+        />
         <SlugCard
           t={t}
           slug={settings.slug}
@@ -135,12 +143,6 @@ export function ConfiguracionScreen({
           t={t}
           value={settings.campaigns}
           onSaved={(campaigns) => setSettings((v) => ({ ...v, campaigns }))}
-        />
-        <BookingCard
-          t={t}
-          value={settings.booking}
-          inPlan={publicBookingInPlan}
-          onSaved={(booking) => setSettings((v) => ({ ...v, booking }))}
         />
         <NotificacionesCard
           t={t}
@@ -171,7 +173,10 @@ export function Card({
   children,
   foot,
   wide,
+  id,
 }: {
+  /** Ancla para ligar directo a la tarjeta (p. ej. desde Solicitudes). */
+  id?: string;
   icon: ReactNode;
   title: string;
   sub?: string;
@@ -180,7 +185,7 @@ export function Card({
   wide?: boolean;
 }) {
   return (
-    <section className={[s.card, wide ? s.span2 : ""].filter(Boolean).join(" ")} aria-label={title}>
+    <section id={id} className={[s.card, wide ? s.span2 : ""].filter(Boolean).join(" ")} aria-label={title}>
       <div className={s.cardHead}>
         <div className={s.cardIcon}>{icon}</div>
         <div style={{ minWidth: 0 }}>
@@ -929,6 +934,7 @@ function BookingCard({
 
   return (
     <Card
+      id="reservas-en-linea"
       icon={<CalendarCheck size={18} />}
       title={t("configuracion.booking.title")}
       sub={t("configuracion.booking.sub")}

@@ -480,7 +480,9 @@ test("una solicitud sin aceptar es la reserva PENDIENTE de la web o del bot (lo 
   // con ESTA constante, no con un origen escrito a mano.
   const booking = readFileSync("src/lib/barber/booking.ts", "utf8");
   const usos = booking.split("source: { in: [...BARBER_REQUEST_SOURCES] }").length - 1;
-  assert.equal(usos, 3, "listBookingRequests + findFirst y updateMany de resolveBookingRequest");
+  // 28-nov (ws6-t6): listBookingRequests usa dos where con nombre —por atender
+  // (también lo cuenta Inicio) y resueltas (incluye las vencidas)—.
+  assert.equal(usos, 4, "solicitudesPorAtenderWhere + solicitudesResueltasWhere + findFirst y updateMany de resolveBookingRequest");
   // El único `source: "PUBLIC"` que queda es el del tope diario (sin
   // captcha): es SOLO de la web.
   assert.equal(booking.split('source: "PUBLIC",').length - 1, 1);
