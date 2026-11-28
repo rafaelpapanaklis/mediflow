@@ -565,8 +565,9 @@ export function InvoiceDetailModal({ open, invoice: invoiceProp, patientName, on
   // y el pago lo registra el webhook al acreditarse (ws1-t1).
   const cobroPorMercadoPago = cobrable && mpDisponible && cobro.method === "mercadopago";
   const botonRegistrarPago = !puedeCobrar || citaCanceladaConDinero || cobroPorMercadoPago ? null : (
-    <ButtonNew variant="primary" icon={<CreditCard size={14} aria-hidden />} onClick={cobro.submit} disabled={busy || cobro.saving || cobro.isInvalid || descuentoPendiente}>
-      {cobro.saving ? t("clinical.paymentModal.registering") : t("clinical.paymentModal.registerPaymentBtn", { amount: cobro.amountNum ? " · " + fmtMXNdec(cobro.amountNum) : "" })}
+    <ButtonNew variant="primary" icon={<CreditCard size={14} aria-hidden />} onClick={cobro.submit} disabled={busy || cobro.saving || cobro.isInvalid || descuentoPendiente || pagadores.esperando} aria-busy={pagadores.esperando || undefined} data-cobro-espera-pagadores={pagadores.esperando ? "" : undefined}>
+      {/* «¿Quién paga?» aún cargando (máx. ~5 s): no se cobra a nombre del paciente por llegar antes. */}
+      {pagadores.esperando ? t("pagaOtraPersona.cargandoBoton") : cobro.saving ? t("clinical.paymentModal.registering") : t("clinical.paymentModal.registerPaymentBtn", { amount: cobro.amountNum ? " · " + fmtMXNdec(cobro.amountNum) : "" })}
     </ButtonNew>
   );
 
@@ -1514,6 +1515,7 @@ export function InvoiceDetailModal({ open, invoice: invoiceProp, patientName, on
         onClose={() => setAbonarAbierto(false)}
         invoice={{ id: invoice.id, invoiceNumber: invoice.invoiceNumber, balance: invoice.balance }}
         datos={datosAbono}
+        pagadores={pagadores}
         onHecho={async (destinoId) => { setVueltaAbono((n) => n + 1); cobro.recargarAbono(); subirFacturaFresca(invoice.id); subirFacturaFresca(destinoId); await onMutated(); await refrescarFactura(); }}
       />
 

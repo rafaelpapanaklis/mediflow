@@ -32,6 +32,8 @@ if (URL_PG) process.env.DATABASE_URL = URL_PG;
 const RAIZ = path.resolve(__dirname, "../../../..");
 const src = (p: string) => path.join(RAIZ, "src", p);
 let sesion: Record<string, unknown> | null = null;
+/** El selector «¿Quién paga?» (ws1-t10 selector): el GET pide en paralelo; un paciente oculto sigue sin dar nada. */
+let ocultarPaciente = false;
 const movimientos: Array<{ texto?: string; entityType: string; action: string; categoria?: string; patientId?: string | null; after?: any }> = [];
 const DOBLES = new Map<string, unknown>([
   [src("lib/auth-context.ts"), {
@@ -39,7 +41,7 @@ const DOBLES = new Map<string, unknown>([
     requireAdmin: (ctx: any) => (ctx && ["ADMIN", "SUPER_ADMIN"].includes(ctx.role) ? null : new Response(JSON.stringify({ error: "Solo administradores" }), { status: 403 })),
   }],
   [src("lib/patient-visibility.ts"), {
-    assertPatientVisible: async () => null, relatedPatientVisibilityAnd: () => [], patientVisibilityAnd: () => [], canSeePatient: () => true,
+    assertPatientVisible: async () => (ocultarPaciente ? new Response(JSON.stringify({ error: "Paciente no visible" }), { status: 403 }) : null), relatedPatientVisibilityAnd: () => [], patientVisibilityAnd: () => [], canSeePatient: () => true,
   }],
   [src("lib/audit.ts"), { logMutation: async (o: any) => { movimientos.push(o); }, logAudit: async () => {} }],
   [src("lib/cache/revalidate.ts"), { revalidateAfter: () => {} }],
@@ -534,4 +536,24 @@ test("ids escritos a mano (prueba-orto-pac-02…): alta de persona, elegirla en 
     assert.equal((await R.personasGet(pedir(`/api/payments/pagadores?patientId=${encodeURIComponent(malo)}`, "GET"))).status, 400, malo);
     assert.equal((await R.cobrar(pedir(`/api/invoices/${inv}`, "POST", { amount: 1, method: "cash", pagadorId: malo }), params({ id: inv }))).status, 400, malo);
   }
+});
+
+test("selector: GET de la factura en paralelo — paciente oculto → 403 sin datos; otra clínica → 404; visible → 200", { skip: SALTAR }, async () => {
+  sesion = sesionDe(A);
+  ocultarPaciente = true;
+  try {
+    const oculto = await json(await R.facturaGet(pedir(`/api/invoices/${factura1}/pagadores`, "GET"), params({ id: factura1 })));
+    assert.equal(oculto.status, 403);
+    assert.equal(oculto.body.personas, undefined, "nada de la lista con el paciente oculto");
+    assert.equal(oculto.body.porPago, undefined);
+  } finally { ocultarPaciente = false; }
+  sesion = sesionDe(B);
+  assert.equal((await R.facturaGet(pedir(`/api/invoices/${factura1}/pagadores`, "GET"), params({ id: factura1 }))).status, 404);
+  sesion = sesionDe(A);
+  const ok = await json(await R.facturaGet(pedir(`/api/invoices/${factura1}/pagadores`, "GET"), params({ id: factura1 })));
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.activo, CON_SQL);
+  assert.equal(ok.body.patientId, A.patient);
+  assert.ok(Array.isArray(ok.body.personas));
+  if (!CON_SQL) assert.deepEqual(ok.body.personas, []);
 });

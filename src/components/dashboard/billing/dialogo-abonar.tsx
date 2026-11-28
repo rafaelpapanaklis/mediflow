@@ -29,6 +29,7 @@ import { METHODS, type MetodoDelCobro } from "./payment-modal";
 import { CLASES_CALENDARIO_REDISENO, CLASES_FACTURA_REDISENO, clasesFactura as c } from "@/components/dashboard/factura-rediseno/raiz";
 import u from "@/components/dashboard/factura-un-popup/un-popup.module.css";
 import { conservarSeleccion, seleccionarAlEnfocar } from "@/components/dashboard/factura-un-popup/seleccionar-al-enfocar";
+import { SelectorQuienPaga, usePagadoresDeFactura, type DatosPagadoresDeFactura } from "./paga-otra-persona";
 
 export interface DatosAbono {
   abonables: FacturaAbonable[];
@@ -51,13 +52,15 @@ export function useDatosAbono(invoiceId: string | null | undefined, activo: bool
   return datos;
 }
 
-export function DialogoAbonar({ open, onClose, invoice, datos, onHecho }: {
+export function DialogoAbonar({ open, onClose, invoice, datos, onHecho, pagadores: pagadoresDeFuera }: {
   open: boolean;
   onClose: () => void;
   invoice: { id: string; invoiceNumber: string; balance: number };
   datos: DatosAbono | null;
   /** Se registró algo: refrescar la factura y la ficha (con la factura a la que se abonó). */
   onHecho: (destinoId: string) => void | Promise<void>;
+  /** «¿Quién paga?» ya cargado por la ventana de la factura (así no se pide otra vez al abrir). */
+  pagadores?: DatosPagadoresDeFactura;
 }) {
   const t = useT();
   const tx = textosDinero(useLocale());
@@ -71,6 +74,12 @@ export function DialogoAbonar({ open, onClose, invoice, datos, onHecho }: {
   const [fecha, setFecha] = useState(hoy);
   const [referencia, setReferencia] = useState("");
   const [guardando, setGuardando] = useState(false);
+  // ws1-t10: «Pago que recibe ahora» es dinero nuevo: también se elige quién paga. Si la ventana
+  // de la factura ya trae la lista, se usa esa (pedida en paralelo al abrir la factura).
+  const pagadoresPropios = usePagadoresDeFactura(invoice.id, open && !pagadoresDeFuera);
+  const pagadores = pagadoresDeFuera ?? pagadoresPropios;
+  const [pagadorId, setPagadorId] = useState("");
+  const esperaPagadores = origen === "pago" && pagadores.esperando;
 
   useEffect(() => {
     if (!open) return;
@@ -80,6 +89,7 @@ export function DialogoAbonar({ open, onClose, invoice, datos, onHecho }: {
     setMetodo("cash");
     setFecha(hoy);
     setReferencia("");
+    setPagadorId("");
   }, [open, abonables, hoy]);
 
   const elegida = abonables.find((f) => f.id === destino) ?? null;
@@ -92,7 +102,8 @@ export function DialogoAbonar({ open, onClose, invoice, datos, onHecho }: {
   const invalido =
     !elegida || !(montoNum > 0) || guardando ||
     (origen === "saldo" && montoNum > maximoSaldo + 0.001) ||
-    (origen === "pago" && metodo === "transfer" && !referencia.trim());
+    (origen === "pago" && metodo === "transfer" && !referencia.trim()) ||
+    esperaPagadores;
 
   async function registrar() {
     if (invalido || !elegida) return;
@@ -106,6 +117,7 @@ export function DialogoAbonar({ open, onClose, invoice, datos, onHecho }: {
             method: metodo,
             paidAt: paidAtInstant(fecha, undefined, hoy)?.toISOString(),
             reference: referencia.trim() || undefined,
+            pagadorId: pagadorId || undefined,
           };
       const res = await fetch(`/api/invoices/${encodeURIComponent(invoice.id)}/abonar`, {
         method: "POST",
@@ -220,6 +232,7 @@ export function DialogoAbonar({ open, onClose, invoice, datos, onHecho }: {
                       <Input value={referencia} onChange={(e) => setReferencia(e.target.value)} disabled={guardando} aria-required={metodo === "transfer"} />
                     </div>
                   </div>
+                  <SelectorQuienPaga datos={pagadores} valor={pagadorId} alCambiar={setPagadorId} bloqueado={guardando} />
                 </>
               )}
 
@@ -243,8 +256,8 @@ export function DialogoAbonar({ open, onClose, invoice, datos, onHecho }: {
         <DialogFooter className={c.pie}>
           <ButtonNew variant="ghost" onClick={onClose} disabled={guardando}>{t("common.cancel")}</ButtonNew>
           {abonables.length > 0 && (
-            <ButtonNew variant="primary" onClick={() => void registrar()} disabled={invalido}>
-              {tx.abono.confirmar(fmtMXNdec(montoNum))}
+            <ButtonNew variant="primary" onClick={() => void registrar()} disabled={invalido || esperaPagadores} aria-busy={esperaPagadores || undefined} data-cobro-espera-pagadores={esperaPagadores ? "" : undefined}>
+              {esperaPagadores ? t("pagaOtraPersona.cargandoBoton") : tx.abono.confirmar(fmtMXNdec(montoNum))}
             </ButtonNew>
           )}
         </DialogFooter>

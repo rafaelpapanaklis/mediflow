@@ -341,8 +341,8 @@ export function PaymentModal({ open, invoice, onClose, onSuccess, rediseno = fal
           <ButtonNew variant="ghost" onClick={onClose} disabled={saving}>{t("common.cancel")}</ButtonNew>
           {/* Con Mercado Pago no se registra nada aquí: el webhook lo registra al acreditarse. */}
           {!esMercadoPago && (
-          <ButtonNew variant="primary" onClick={() => submit()} disabled={isInvalid || saving || cobroAuto.bloquea}>
-            {saving ? t("clinical.paymentModal.registering") : t("clinical.paymentModal.registerPaymentBtn", { amount: amountNum ? " · " + fmtMXNdec(amountNum) : "" })}
+          <ButtonNew variant="primary" onClick={() => { if (!pagadores.esperando) submit(); }} disabled={isInvalid || saving || cobroAuto.bloquea || pagadores.esperando} aria-busy={pagadores.esperando || undefined} data-cobro-espera-pagadores={pagadores.esperando ? "" : undefined}>
+            {pagadores.esperando ? t("pagaOtraPersona.cargandoBoton") : saving ? t("clinical.paymentModal.registering") : t("clinical.paymentModal.registerPaymentBtn", { amount: amountNum ? " · " + fmtMXNdec(amountNum) : "" })}
           </ButtonNew>
           )}
         </DialogFooter>

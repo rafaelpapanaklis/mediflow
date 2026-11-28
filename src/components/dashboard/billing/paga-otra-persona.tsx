@@ -23,6 +23,10 @@ import { REGIMENES_FISCALES } from "@/lib/cfdi-catalogs";
 import { mensajeDeError } from "@/lib/errores/mensaje-de-error";
 import { PARENTESCOS, avisoReceptorYaTimbrado, nombreYParentesco, type PagadorDePago } from "@/lib/invoices/pagadores";
 import type { PersonaQuePaga } from "@/lib/invoices/pagadores-db";
+import {
+  ESPERA_MAXIMA_PAGADORES_MS, cargaAlFallar, cargaAlPedir, clasificarRespuestaPagadores, cobroEsperaPagadores, estadoDelSelector,
+  type CargaPagadores,
+} from "@/lib/invoices/carga-pagadores";
 
 export type { PersonaQuePaga };
 
@@ -39,7 +43,7 @@ export function usePersonasQuePagan(patientId: string | null | undefined, activo
     let vivo = true;
     fetch(`/api/payments/pagadores?patientId=${encodeURIComponent(patientId)}`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => { if (vivo) setEstado({ cargando: false, activo: d?.activo === true, personas: Array.isArray(d?.personas) ? d.personas : [] }); })
+      .then((d) => { if (typeof d?.activo === "boolean") anotarFuncionPagadores(d.activo); if (vivo) setEstado({ cargando: false, activo: d?.activo === true, personas: Array.isArray(d?.personas) ? d.personas : [] }); })
       .catch(() => { if (vivo) setEstado({ cargando: false, activo: false, personas: [] }); });
     return () => { vivo = false; };
   }, [patientId, activo, vuelta]);
@@ -58,31 +62,78 @@ export interface PagadoresDeFactura {
 
 const SIN_PAGADORES: PagadoresDeFactura = { activo: false, patientId: null, personas: [], porPago: {}, deLaFactura: { tipo: "paciente" }, receptorTimbrado: null };
 
+// ¿Está activa la función en esta clínica? Lo aprende la pestaña de la primera respuesta y lo
+// guarda en sessionStorage: con la función apagada (sin el SQL) el cobro no espera nada, como
+// antes. Mientras no se sabe, se espera (una sola vuelta; el servidor contesta rápido sin el SQL).
+const CLAVE_ACTIVO = "dc.pagaOtraPersona.activo";
+let activoSabido: boolean | null = null;
+export function funcionPagadoresSabida(): boolean | null {
+  if (activoSabido === null && typeof window !== "undefined") {
+    try {
+      const v = window.sessionStorage.getItem(CLAVE_ACTIVO);
+      if (v === "1" || v === "0") activoSabido = v === "1";
+    } catch { /* sin sessionStorage: no se sabe */ }
+  }
+  return activoSabido;
+}
+export function anotarFuncionPagadores(activo: boolean) {
+  activoSabido = activo;
+  try { window.sessionStorage.setItem(CLAVE_ACTIVO, activo ? "1" : "0"); } catch { /* nada */ }
+}
+
 /** Todo lo de «quién paga» de una factura (GET /api/invoices/[id]/pagadores). Sin respuesta: nada (la ficha de siempre). */
 export function usePagadoresDeFactura(invoiceId: string | null | undefined, activo: boolean, clave: number | string = 0) {
   const [datos, setDatos] = useState<PagadoresDeFactura>(SIN_PAGADORES);
+  const [carga, setCarga] = useState<CargaPagadores>("cargando");
   const [vuelta, setVuelta] = useState(0);
   // rev1 (hallazgo 6): al RECARGAR (misma factura) se conservan los datos de antes hasta que
   // llegue la respuesta; si la recarga falla, se quedan. Solo se vacía al cambiar de factura o cerrar.
   const deQuien = useRef<string | null>(null);
+  const claveActual = activo && invoiceId ? invoiceId : null;
   useEffect(() => {
-    const clave = activo && invoiceId ? invoiceId : null;
-    if (deQuien.current !== clave) { setDatos(SIN_PAGADORES); deQuien.current = clave; }
+    if (deQuien.current !== claveActual) { setDatos(SIN_PAGADORES); setCarga("cargando"); deQuien.current = claveActual; }
     if (!activo || !invoiceId) return;
     const ctrl = new AbortController();
+    // Una recarga con datos ya pintados no vuelve a «cargando» (el cobro no espera otra vez);
+    // «Reintentar» tras un fallo, sí.
+    setCarga(cargaAlPedir);
+    const fallo = () => { if (!ctrl.signal.aborted) setCarga(cargaAlFallar); };
+    const tope = setTimeout(fallo, ESPERA_MAXIMA_PAGADORES_MS);
     fetch(`/api/invoices/${encodeURIComponent(invoiceId)}/pagadores`, { cache: "no-store", signal: ctrl.signal })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => { if (!ctrl.signal.aborted && d) setDatos({ ...SIN_PAGADORES, ...d }); })
-      .catch(() => {});
-    return () => ctrl.abort();
-  }, [invoiceId, activo, vuelta, clave]);
+      .then(async (r) => {
+        const d = r.ok ? await r.json().catch(() => null) : null;
+        if (ctrl.signal.aborted) return;
+        const que = clasificarRespuestaPagadores(r.status, d);
+        if (que === "fallo") { fallo(); return; }
+        // 4xx (sin permiso, factura de otra clínica…): aquí no se elige quién paga; no es un fallo.
+        if (que === "sin-datos") { setCarga("listo"); return; }
+        if (typeof d.activo === "boolean") anotarFuncionPagadores(d.activo);
+        setDatos({ ...SIN_PAGADORES, ...d });
+        setCarga("listo");
+      })
+      .catch(fallo)
+      .finally(() => clearTimeout(tope));
+    return () => { clearTimeout(tope); ctrl.abort(); };
+  }, [claveActual, invoiceId, activo, vuelta, clave]);
+  // En el primer render tras abrir (antes de que corra el efecto) ya se cuenta como «cargando».
+  const cargaEfectiva: CargaPagadores = deQuien.current !== claveActual ? "cargando" : carga;
+  const sabida = funcionPagadoresSabida();
+  const recargar = useCallback(() => setVuelta((n) => n + 1), []);
   return {
-    ...datos,
-    recargar: useCallback(() => setVuelta((n) => n + 1), []),
+    ...(deQuien.current !== claveActual ? SIN_PAGADORES : datos),
+    carga: cargaEfectiva,
+    /** La función puede estar activa (null = aún no se sabe en esta pestaña). */
+    funcionSabida: sabida,
+    /** El botón de cobrar espera («Cargando…»): solo en la primera carga, como mucho ~5 s. */
+    esperando: !!claveActual && cobroEsperaPagadores(cargaEfectiva, sabida),
+    recargar,
+    reintentar: recargar,
     /** Una persona recién dada de alta entra YA en la lista (antes de que vuelva el GET). */
     agregarLocal: useCallback((p: PersonaQuePaga) => setDatos((d) => (d.personas.some((x) => x.id === p.id) ? d : { ...d, personas: [...d.personas, p] })), []),
   };
 }
+
+export type DatosPagadoresDeFactura = ReturnType<typeof usePagadoresDeFactura>;
 
 // ── Formulario ─────────────────────────────────────────────────────────────
 
@@ -336,7 +387,14 @@ const AGREGAR = "__agregar__";
  * paciente) no pinta nada: el cobro es el de siempre.
  */
 export function SelectorQuienPaga({ datos, valor, alCambiar, bloqueado, puedeAgregar = true, alAgregar }: {
-  datos: PagadoresDeFactura & { recargar: () => void; agregarLocal?: (p: PersonaQuePaga) => void };
+  datos: PagadoresDeFactura & {
+    recargar: () => void;
+    agregarLocal?: (p: PersonaQuePaga) => void;
+    /** Sin estos tres (llamadas viejas) el selector se pinta como antes: solo con datos. */
+    carga?: CargaPagadores;
+    funcionSabida?: boolean | null;
+    reintentar?: () => void;
+  };
   valor: string;
   alCambiar: (guardianId: string) => void;
   bloqueado?: boolean;
@@ -353,6 +411,40 @@ export function SelectorQuienPaga({ datos, valor, alCambiar, bloqueado, puedeAgr
   const visible = datos.activo && !!datos.patientId;
   const enLista = !valor || (visible && datos.personas.some((p) => p.id === valor));
   useEffect(() => { if (!enLista) alCambiar(""); }, [enLista, alCambiar]);
+  // Selector del cobro (pedido del QA en vivo): mientras carga la lista la fila ya ocupa su sitio
+  // (mismo tamaño: un select deshabilitado con «Cargando…»); si falla o tarda > 5 s, se queda en
+  // «El paciente» con aviso y «Reintentar». Con la función apagada no se pinta nada, como antes.
+  const estado = estadoDelSelector({ carga: datos.carga, funcionSabida: datos.funcionSabida, activo: datos.activo, patientId: datos.patientId });
+  if (estado === "cargando" || estado === "fallo") {
+    const cargando = estado === "cargando";
+    return (
+      <div className="flex flex-col gap-1" data-quien-paga data-quien-paga-estado={cargando ? "cargando" : "fallo"} aria-busy={cargando || undefined}>
+        <div className="flex items-center gap-2">
+          <label htmlFor={`${id}-quien`} className="text-xs whitespace-nowrap" style={{ color: "var(--text-2)" }}>{t("pagaOtraPersona.quienPaga")}</label>
+          <select
+            id={`${id}-quien`}
+            className="rounded-md border bg-background text-foreground px-2 py-1 text-xs min-w-0 flex-1 max-w-[260px]"
+            style={{ ...BORDE, opacity: cargando ? 0.7 : 1 }}
+            value=""
+            disabled
+            onChange={() => {}}
+          >
+            <option value="">{cargando ? t("pagaOtraPersona.cargandoQuienPaga") : t("pagaOtraPersona.elPaciente")}</option>
+          </select>
+        </div>
+        {!cargando && (
+          <p className="text-[11px] m-0 flex flex-wrap items-center gap-x-2" style={{ color: "var(--text-2)" }} role="status" data-quien-paga-fallo>
+            <span>{t("pagaOtraPersona.noSeCargoQuienPaga")}</span>
+            {datos.reintentar && (
+              <button type="button" className="underline font-medium" style={{ color: "var(--text-1)" }} onClick={datos.reintentar} disabled={bloqueado} data-quien-paga-reintentar>
+                {t("pagaOtraPersona.reintentar")}
+              </button>
+            )}
+          </p>
+        )}
+      </div>
+    );
+  }
   if (!visible) return null;
   const elegida = datos.personas.find((p) => p.id === valor) ?? null;
   const aviso = avisoReceptorYaTimbrado({ receptorTimbrado: datos.receptorTimbrado, pagador: elegida });

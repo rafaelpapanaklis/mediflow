@@ -25,7 +25,13 @@ import {
 export const dynamic = "force-dynamic";
 const SIN_CACHE = { "Cache-Control": "no-store" };
 
-async function facturaDeLaSesion(id: string, admin: boolean) {
+type FacturaDeLaSesion = { id: string; patientId: string | null; payments: { id: string; method: string }[] };
+
+/**
+ * `junto`: lo que se puede ir pidiendo A LA PAR de la comprobación de visibilidad (QA en vivo:
+ * «¿Quién paga?» tardaba 2–3 s). Su resultado solo se entrega si el paciente es visible.
+ */
+async function facturaDeLaSesion<T = undefined>(id: string, admin: boolean, junto?: (clinicId: string, inv: FacturaDeLaSesion) => Promise<T>) {
   const ctx = await getAuthContext();
   if (admin) {
     const err = requireAdmin(ctx);
@@ -41,25 +47,37 @@ async function facturaDeLaSesion(id: string, admin: boolean) {
     select: { id: true, patientId: true, payments: { select: { id: true, method: true } } },
   });
   if (!inv) return { error: NextResponse.json({ error: "Factura no encontrada" }, { status: 404 }) };
-  if (inv.patientId) {
-    const oculto = await assertPatientVisible(inv.patientId, { userId: ctx.userId, role: ctx.role, clinicId: ctx.clinicId });
-    if (oculto) return { error: oculto };
-  }
-  return { clinicId: ctx.clinicId as string, inv };
+  const clinicId = ctx.clinicId as string;
+  const [oculto, extra] = await Promise.all([
+    inv.patientId ? assertPatientVisible(inv.patientId, { userId: ctx.userId, role: ctx.role, clinicId }) : Promise.resolve(null),
+    // allSettled: si el paciente está oculto, manda el 403 aunque lo de junto haya fallado.
+    junto ? Promise.allSettled([junto(clinicId, inv)]).then(([r]) => r) : Promise.resolve(undefined),
+  ]);
+  if (oculto) return { error: oculto };
+  if (extra && extra.status === "rejected") throw extra.reason;
+  return { clinicId, inv, extra: extra && extra.status === "fulfilled" ? extra.value : undefined };
 }
 
 export async function GET(_req: NextRequest, props: { params: Promise<{ id: string }> }) {
   const { id } = await props.params;
-  const c = await facturaDeLaSesion(id, false);
-  if ("error" in c) return c.error;
-  const { activo } = await estadoPagadores();
+  // La sonda de la función (en caché 60 s) va a la par de la sesión; las tres lecturas, a la par
+  // de la visibilidad del paciente. De ~6 viajes en serie a ~3.
+  const estado = estadoPagadores();
+  const c = await facturaDeLaSesion(id, false, async (clinicId, inv) => {
+    const { activo } = await estado;
+    if (!activo || !inv.patientId) return null;
+    const [personas, porPago, receptorTimbrado] = await Promise.all([
+      personasQuePaganDelPaciente(clinicId, inv.patientId),
+      pagadoresDePagosObjeto(clinicId, inv.payments.map((p) => p.id)),
+      receptorTimbradoDeFactura(clinicId, inv.id),
+    ]);
+    return { personas, porPago, receptorTimbrado };
+  });
+  if ("error" in c) { estado.catch(() => {}); return c.error; }
+  const { activo } = await estado;
   const vacio = { activo, patientId: c.inv.patientId, personas: [], porPago: {}, deLaFactura: { tipo: "paciente" }, receptorTimbrado: null };
-  if (!activo || !c.inv.patientId) return NextResponse.json(vacio, { headers: SIN_CACHE });
-  const [personas, porPago, receptorTimbrado] = await Promise.all([
-    personasQuePaganDelPaciente(c.clinicId, c.inv.patientId),
-    pagadoresDePagosObjeto(c.clinicId, c.inv.payments.map((p) => p.id)),
-    receptorTimbradoDeFactura(c.clinicId, c.inv.id),
-  ]);
+  if (!c.extra) return NextResponse.json(vacio, { headers: SIN_CACHE });
+  const { personas, porPago, receptorTimbrado } = c.extra;
   return NextResponse.json(
     { activo, patientId: c.inv.patientId, personas, porPago, deLaFactura: pagadorDeLaFactura(c.inv.payments, porPago), receptorTimbrado },
     { headers: SIN_CACHE },
