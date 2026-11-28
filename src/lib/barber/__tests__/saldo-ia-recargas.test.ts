@@ -20,7 +20,27 @@ import {
   __planSaldoIa,
   recargaDeSesion,
   refMpRecarga,
+  crearPreferenciaRecarga,
+  ivaDeTarjeta,
+  paramsAuto,
+  paramsCheckoutRecarga,
+  registrarAvisoSpei,
+  SaldoIaError,
 } from "@/lib/barber/saldo-ia-recarga";
+import { olvidarTasasIvaVerificadas } from "@/lib/barber/billing";
+import { desgloseRecargaSaldoIa, totalACobrarDeRecarga } from "@/lib/barber/saldo-ia-iva-core";
+
+// ws6-t5 · D2: las recargas van + IVA con la MISMA tasa que el plan. En las
+// pruebas, una tasa falsa con forma válida (txr_ + 8 alfanuméricos) que el
+// Stripe falso dice «16 %, exclusiva, activa».
+const TASA = "txr_pruebaSaldoIa01";
+const ENV_IVA = ["STRIPE_IVA_TAX_RATE_ID", "STRIPE_AUTOMATIC_TAX", "BARBER_STRIPE_IVA_TAX_RATE_ID", "BARBER_STRIPE_AUTOMATIC_TAX"] as const;
+const envAntes: Record<string, string | undefined> = {};
+function conIva(on: boolean): void {
+  for (const k of ENV_IVA) delete process.env[k];
+  if (on) process.env.STRIPE_IVA_TAX_RATE_ID = TASA;
+  olvidarTasasIvaVerificadas();
+}
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let PGlite: any = null;
@@ -28,12 +48,19 @@ let PGlite: any = null;
 let pg: any;
 
 before(async () => {
+  for (const k of ENV_IVA) envAntes[k] = process.env[k];
+  conIva(true);
   PGlite = await cargarPGlite();
   __ganchoTrasCobroSaldoIa(async () => {});
   // El plan trae el bot salvo el Básico (sin leer plan_configs de la base).
   __planSaldoIa(async (plan) => plan !== "BASICO");
 });
 after(() => {
+  for (const k of ENV_IVA) {
+    if (envAntes[k] === undefined) delete process.env[k];
+    else process.env[k] = envAntes[k];
+  }
+  olvidarTasasIvaVerificadas();
   __usarBaseSaldoIa(null);
   __ganchoTrasCobroSaldoIa(null);
   __stripeSaldoIa(null);
@@ -78,8 +105,9 @@ function stripeFalso(s: {
   /** Lo que devuelve paymentIntents.search (la conciliación filtra por metadata.topupId). */
   buscar?: () => Array<Record<string, unknown>>;
 }) {
-  const llamadas = { crear: 0, keys: [] as string[] };
+  const llamadas = { crear: 0, keys: [] as string[], montos: [] as number[] };
   const f = {
+    taxRates: { retrieve: async (id: string) => (id === TASA ? { id, percentage: 16, inclusive: false, active: true } : Promise.reject(Object.assign(new Error("no existe"), { code: "resource_missing" }))) },
     checkout: { sessions: { retrieve: async (id: string) => s.sesiones?.[id] ?? Promise.reject(new Error("no existe")) } },
     paymentIntents: {
       search: async () => ({ data: s.buscar ? s.buscar() : [] }),
@@ -87,6 +115,7 @@ function stripeFalso(s: {
       create: async (params: Stripe.PaymentIntentCreateParams, opts: { idempotencyKey: string }) => {
         llamadas.crear++;
         llamadas.keys.push(opts.idempotencyKey);
+        llamadas.montos.push(Number(params.amount));
         return s.crear ? s.crear(params, opts.idempotencyKey) : { id: "pi_auto", status: "succeeded", amount_received: params.amount };
       },
     },
@@ -188,6 +217,8 @@ describe("auto-recarga", () => {
     __stripeSaldoIa(stripe);
     const rs = await Promise.all(Array.from({ length: 10 }, () => dispararAutoRecargaSiToca("b1")));
     assert.equal(llamadas.crear, 1);
+    // ws6-t5 · D2: se cobran $200 + IVA = $232 y se abonan $200 de saldo.
+    assert.deepEqual(llamadas.montos, [23_200]);
     assert.equal(rs.filter((r) => r === "abonada").length, 1);
     assert.equal(await saldoDe(pg, "b1"), 20_500);
     assert.ok(await cuadra(pg, "b1"));
@@ -305,6 +336,120 @@ describe("auto-recarga", () => {
     __ganchoTrasCobroSaldoIa(async () => {});
     assert.equal(disparos, 1);
     assert.equal(await saldoDe(pg, "b1"), 20_450);
+  });
+
+  test("D2 · sin IVA configurado (o con la tasa mal) NO se toca la tarjeta, y no cuenta como fallo", async (t) => {
+    if (sinPg(t)) return;
+    const { stripe, llamadas } = stripeFalso({});
+    __stripeSaldoIa(stripe);
+    try {
+      conIva(false);
+      assert.equal(await dispararAutoRecargaSiToca("b1"), "no_toca");
+      process.env.STRIPE_IVA_TAX_RATE_ID = "txr_otraTasaQueNoExiste";
+      assert.equal(await dispararAutoRecargaSiToca("b1"), "no_toca");
+      assert.equal(llamadas.crear, 0, "nunca se cobra sin IVA");
+      const w = await pg.query(`SELECT "autoRechargeFailures" FROM "barber_ia_wallets" WHERE "barbershopId" = 'b1'`);
+      assert.equal(Number(w.rows[0].autoRechargeFailures), 0);
+      assert.equal(await saldoDe(pg, "b1"), 500);
+    } finally {
+      conIva(true);
+    }
+    // Contraprueba: con la tasa, la misma barbería sí se recarga (con IVA).
+    assert.equal(await dispararAutoRecargaSiToca("b1"), "abonada");
+    assert.deepEqual(llamadas.montos, [23_200]);
+  });
+
+  test("D2 · la recarga guarda su desglose y el PaymentIntent lo dice", async (t) => {
+    if (sinPg(t)) return;
+    const { stripe } = stripeFalso({});
+    __stripeSaldoIa(stripe);
+    assert.equal(await dispararAutoRecargaSiToca("b1"), "abonada");
+    const r = await pg.query(`SELECT "amountCents", "metadata" FROM "barber_ia_topups" WHERE "barbershopId" = 'b1' AND "provider" = 'STRIPE_AUTO'`);
+    assert.equal(Number(r.rows[0].amountCents), 20_000, "el saldo");
+    assert.equal(r.rows[0].metadata.totalCents, 23_200);
+    assert.equal(r.rows[0].metadata.ivaCents, 3_200);
+    const p = paramsAuto("b1", { topupId: "t1", cents: 19_900, pm: "pm_1", customer: "cus_1" });
+    assert.equal(p.amount, 23_084, "199 + 16 % = 230.84 (el mismo redondeo que la tasa del plan)");
+    assert.equal(p.metadata?.amountCents, "19900");
+    assert.equal(p.metadata?.ivaCents, "3184");
+  });
+});
+
+describe("D2 · tarjeta, Mercado Pago y SPEI + IVA", () => {
+  beforeEach(async () => {
+    if (PGlite) await preparar();
+  });
+
+  test("Checkout: la línea lleva la MISMA tasa del plan (o Stripe Tax) y el monto es el saldo sin IVA", async () => {
+    const { stripe } = stripeFalso({});
+    const iva = await ivaDeTarjeta(stripe);
+    assert.deepEqual(iva, { modo: "tasa", taxRateId: TASA });
+    const p = paramsCheckoutRecarga({ customer: "cus_1", amount: 20_000, iva, metadata: { a: "b" }, baseUrl: "https://x" });
+    const linea = p.line_items![0];
+    assert.equal(linea.price_data?.unit_amount, 20_000);
+    assert.deepEqual(linea.tax_rates, [TASA]);
+    assert.equal(p.automatic_tax, undefined);
+    const auto = paramsCheckoutRecarga({ customer: "cus_1", amount: 20_000, iva: { modo: "automatico", taxRateId: null }, metadata: {}, baseUrl: "https://x" });
+    assert.deepEqual(auto.automatic_tax, { enabled: true });
+    assert.equal(auto.line_items![0].tax_rates, undefined, "nunca las dos (el IVA saldría doble)");
+  });
+
+  test("Checkout sin IVA configurado o con la tasa mal: 503, no se cobra", async () => {
+    const { stripe } = stripeFalso({});
+    try {
+      conIva(false);
+      await assert.rejects(ivaDeTarjeta(stripe), (e: unknown) => e instanceof SaldoIaError && e.status === 503 && e.code === "IVA_NO_CONFIGURADO");
+      process.env.STRIPE_IVA_TAX_RATE_ID = "txr_otraTasaQueNoExiste";
+      await assert.rejects(ivaDeTarjeta(stripe), (e: unknown) => e instanceof SaldoIaError && e.status === 503 && e.code === "IVA_TASA_INVALIDA");
+    } finally {
+      conIva(true);
+    }
+  });
+
+  test("la sesión pagada abona el saldo SIN el IVA (y una de antes, sin impuesto, su total)", () => {
+    const con = recargaDeSesion(sesion({ amount_total: 23_200, total_details: { amount_tax: 3_200 } }) as never);
+    assert.equal(con?.cents, 20_000);
+    const antes = recargaDeSesion(sesion({ amount_total: 20_000 }) as never);
+    assert.equal(antes?.cents, 20_000);
+  });
+
+  test("Mercado Pago cobra el total con IVA y exige que llegue completo; abona el saldo", async (t) => {
+    if (sinPg(t)) return;
+    process.env.MERCADOPAGO_ACCESS_TOKEN = "TEST-token";
+    const prev = process.env.NEXT_PUBLIC_APP_URL;
+    process.env.NEXT_PUBLIC_APP_URL = "https://panel.test";
+    try {
+      let precio = 0;
+      __mpSaldoIa({
+        crearPreferencia: (async (_tok: string, p: { items: Array<{ unit_price: number }> }) => {
+          precio = p.items[0].unit_price;
+          return { id: "pref_1", initPoint: "https://mp/1" };
+        }) as never,
+      });
+      await crearPreferenciaRecarga({ rootId: "b1", amountCents: 10_000, userId: null });
+      assert.equal(precio, 116, "$100 + IVA");
+      const r = await pg.query(`SELECT "id", "amountCents", "metadata" FROM "barber_ia_topups" WHERE "provider" = 'MERCADOPAGO' AND "barbershopId" = 'b1'`);
+      const id = String(r.rows[0].id);
+      assert.equal(totalACobrarDeRecarga(Number(r.rows[0].amountCents), r.rows[0].metadata), 11_600);
+      const pago = (amount: number) => ({ id: "888", status: "approved", externalReference: refMpRecarga(id), transactionAmount: amount, currencyId: "MXN" });
+      __mpSaldoIa({ consultarPago: async () => pago(100) as never });
+      assert.equal((await aplicarPagoMpRecarga(id, "888")).abonado, false, "sin el IVA no cubre la recarga");
+      __mpSaldoIa({ consultarPago: async () => pago(116) as never });
+      assert.equal((await aplicarPagoMpRecarga(id, "888")).abonado, true);
+      assert.equal(await saldoDe(pg, "b1"), 10_500, "se abonan $100 de saldo, no $116");
+    } finally {
+      delete process.env.MERCADOPAGO_ACCESS_TOKEN;
+      if (prev === undefined) delete process.env.NEXT_PUBLIC_APP_URL;
+      else process.env.NEXT_PUBLIC_APP_URL = prev;
+      __mpSaldoIa(null);
+    }
+  });
+
+  test("SPEI: el aviso guarda el total con IVA que debe llegar; al confirmar se abona el saldo", async (t) => {
+    if (sinPg(t)) return;
+    const r = await registrarAvisoSpei({ rootId: "b1", amountCents: 50_000, referencia: "RASTREO123", userId: null });
+    assert.equal(r.totalCents, 58_000);
+    assert.deepEqual(desgloseRecargaSaldoIa(50_000), { saldoCents: 50_000, ivaCents: 8_000, totalCents: 58_000 });
   });
 });
 

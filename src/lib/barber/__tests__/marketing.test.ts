@@ -203,7 +203,9 @@ test("landing: cada t(\"…\") literal de los componentes resuelve en es y en", 
   assert.ok(usadas.size >= 40, `se esperaban muchas llaves literales, se encontraron ${usadas.size}`);
   for (const locale of ["es", "en"] as const) {
     const raiz = getBarberDict(locale);
-    const faltan = Array.from(usadas).filter((k) => !resuelve(raiz, `barber.landing.${k}`));
+    // ws6-t5 · m7: una llave que ya trae «barber.» (comparar.*, suscripcion.support.*) es de OTRO
+    // diccionario de barber y se busca tal cual; las demás, dentro de barber.landing.
+    const faltan = Array.from(usadas).filter((k) => !resuelve(raiz, k.startsWith("barber.") ? k : `barber.landing.${k}`));
     assert.deepEqual(faltan, [], `llaves usadas por los componentes que faltan en ${locale}: ${faltan.join(", ")}`);
   }
 });

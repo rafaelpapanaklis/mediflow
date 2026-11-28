@@ -26,6 +26,16 @@ process.env.TZ = "UTC";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Pg = any;
 
+/**
+ * ws6-t5 · m9: en CI (o con BARBER_EXIGIR_PGLITE=1) la falta de PGlite es un
+ * ERROR, no un salto: 51 pruebas de dinero del Saldo IA salían en verde sin
+ * correr. Fuera de CI se siguen saltando diciéndolo (SIN_PGLITE).
+ */
+export function pgliteObligatorio(env: Record<string, string | undefined> = process.env): boolean {
+  const on = (v: string | undefined) => Boolean(v && v !== "0" && v.toLowerCase() !== "false");
+  return on(env.CI) || on(env.BARBER_EXIGIR_PGLITE);
+}
+
 export async function cargarPGlite(): Promise<null | (new () => Pg)> {
   const dir = process.env.PGLITE_DIR;
   const ruta = dir ? join(dir, "node_modules/@electric-sql/pglite/dist/index.js") : null;
@@ -33,6 +43,9 @@ export async function cargarPGlite(): Promise<null | (new () => Pg)> {
     const mod = ruta && existsSync(ruta) ? await import(pathToFileURL(ruta).href) : await import("@electric-sql/pglite" as string);
     return mod.PGlite;
   } catch {
+    if (pgliteObligatorio()) {
+      throw new Error(`${SIN_PGLITE}. En CI (o con BARBER_EXIGIR_PGLITE=1) estas pruebas de dinero NO se saltan.`);
+    }
     return null;
   }
 }

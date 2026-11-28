@@ -333,7 +333,9 @@ test("Inicio (dueño): ingreso, tickets, propinas y efectivo esperado cuadran co
   const alanRow = com.rows.find((r) => r.barberId === alan)!;
   const betoRow = com.rows.find((r) => r.barberId === beto)!;
   assert.equal(alanRow.commissionTotal, sameMonth ? 216 : 144, "Alan 40% de 180 por ticket");
-  assert.equal(betoRow.commissionTotal, 130, "Beto renta de silla: base = 140 − 10 de descuento");
+  // ws6-t5 · M1 («Sobre el precio final»): el −10 se reparte por peso entre la barba (140) y la cera (150):
+  // a la barba le tocan 10 × 140/290 = 4.83 → base 135.17. Antes: 140 − 10 = 130 (todo el descuento al barbero).
+  assert.equal(betoRow.commissionTotal, 135.17, "Beto renta de silla: base = 140 − su parte del descuento");
 
   // Visitas de hoy y avisos.
   assert.deepEqual(s.visits, { total: 7, done: 2, pending: 1, inProgress: 1, cancelled: 1, noShow: 2, toCharge: 1 });

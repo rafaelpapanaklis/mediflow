@@ -18,7 +18,8 @@ test("M4: «Recarga automática» lleva la ayuda debajo de los DOS cuadros", () 
   const src = leer(SCREEN);
   const fila = src.match(/<div className=\{s\.campos\}>([\s\S]*?)\n {6}<\/div>/)?.[1] ?? "";
   assert.ok(fila, "la fila de los dos campos usa .campos");
-  assert.match(fila, /<Field label=\{t\("auto\.amountLabel"\)\} hint=\{pesos\(/);
+  // ws6-t5 · D2: la ayuda del monto dice «saldo + IVA = total» (autoHint).
+  assert.match(fila, /<Field label=\{t\("auto\.amountLabel"\)\} hint=\{autoHint\(/);
   assert.match(fila, /<Field label=\{t\("auto\.thresholdLabel"\)\} hint=\{pesos\(/);
 });
 

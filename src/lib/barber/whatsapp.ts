@@ -2457,6 +2457,23 @@ export const DISPATCH_BUDGET_MS = 240_000;
  *     vez por una barbería distinta para que el corte no deje siempre a las
  *     mismas al final.
  */
+/**
+ * Qué barberías ve el despacho (ws6-t5 · m2). Las de número propio siempre;
+ * con BARBER_WA_PLATFORM_SENDER encendida, también las que mandan por el
+ * número de la PLATAFORMA (resolveSenderCredentials les da esas
+ * credenciales): antes el `where` exigía número y token propios y esas
+ * barberías nunca recibían recordatorios. Con la bandera apagada (hoy) es
+ * EXACTAMENTE la consulta de antes.
+ */
+export function dispatchShopsWhere(only: string | undefined, platformOn: boolean = platformSenderEnabled()): Prisma.BarbershopWhereInput {
+  const own: Prisma.BarbershopWhereInput = { phoneNumberId: { not: null }, whatsappToken: { not: null } };
+  return {
+    isActive: true,
+    ...(platformOn ? { OR: [own, { whatsappSenderMode: { not: "OWN_WABA" } }] } : own),
+    ...(only ? { id: only } : {}),
+  };
+}
+
 export async function runBarberWaDispatch(
   only?: string,
   opts: { budgetMs?: number } = {},
@@ -2466,17 +2483,14 @@ export async function runBarberWaDispatch(
   sent: number;
   failed: number;
   partial: boolean;
+  /** Barberías que no se pudieron despachar (ws6-t5 · m1): la cron avisa a DaleControl. */
+  tiendasConError: Array<{ id: string; error: string }>;
 }> {
   const started = Date.now();
   const deadline = started + (opts.budgetMs ?? DISPATCH_BUDGET_MS);
 
   const found = await prisma.barbershop.findMany({
-    where: {
-      isActive: true,
-      phoneNumberId: { not: null },
-      whatsappToken: { not: null },
-      ...(only ? { id: only } : {}),
-    },
+    where: dispatchShopsWhere(only),
     select: { id: true },
     orderBy: { id: "asc" },
     take: 500,
@@ -2488,6 +2502,7 @@ export async function runBarberWaDispatch(
   let sent = 0;
   let failed = 0;
   let partial = false;
+  const tiendasConError: Array<{ id: string; error: string }> = [];
   for (const shop of shops) {
     if (Date.now() >= deadline) {
       partial = true;
@@ -2507,9 +2522,10 @@ export async function runBarberWaDispatch(
     } catch (e) {
       // Una barbería con un problema no puede dejar sin mensajes a las demás.
       console.error(`[barber/wa] barbería ${shop.id} no despachada:`, e);
+      tiendasConError.push({ id: shop.id, error: String((e as Error)?.message ?? e).slice(0, 200) });
     }
   }
-  return { shops: shops.length, queued, sent, failed, partial };
+  return { shops: shops.length, queued, sent, failed, partial, tiendasConError };
 }
 
 /**

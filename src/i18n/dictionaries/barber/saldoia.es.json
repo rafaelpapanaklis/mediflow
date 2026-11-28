@@ -23,9 +23,11 @@
   },
   "topup": {
     "title": "Recargar",
-    "amountLabel": "Monto",
-    "other": "Otro monto (pesos)",
-    "limits": "De {min} a {max}.",
+    "amountLabel": "Saldo a recargar (+ IVA)",
+    "other": "Otro monto (pesos, + IVA)",
+    "limits": "De {min} a {max} de saldo, + IVA.",
+    "plusIva": "Los precios de las recargas son + IVA ({pct} %).",
+    "breakdown": "Recibes {saldo} de saldo · IVA {pct} %: {iva} · Total a pagar: {total}",
     "card": "Pagar con tarjeta",
     "mp": "Pagar con Mercado Pago",
     "spei": "Transferencia SPEI",
@@ -35,7 +37,7 @@
   },
   "spei": {
     "title": "Transferencia SPEI",
-    "intro": "Transfiere el monto exacto a esta cuenta y avísanos con la clave de rastreo. Abonamos tu saldo cuando confirmemos el depósito, normalmente el mismo día hábil.",
+    "intro": "Transfiere el total con IVA ({total}) a esta cuenta y avísanos con la clave de rastreo. Abonamos {saldo} de saldo cuando confirmemos el depósito, normalmente el mismo día hábil.",
     "beneficiary": "Beneficiario",
     "bank": "Banco",
     "clabe": "CLABE",
@@ -47,7 +49,8 @@
   },
   "auto": {
     "title": "Recarga automática",
-    "hint": "Cuando el saldo baje del mínimo, cobramos a tu tarjeta guardada para que el bot nunca se quede sin saldo.",
+    "hint": "Cuando el saldo baje del mínimo, cobramos a tu tarjeta guardada el monto + IVA para que el bot nunca se quede sin saldo.",
+    "amountHint": "{amount} de saldo + IVA = {total} por recarga",
     "card": "Tarjeta {brand} terminada en {last4}",
     "noCard": "No tienes tarjeta guardada. Se guarda al pagar una recarga con tarjeta, o aquí:",
     "saveCard": "Guardar tarjeta",
@@ -57,7 +60,7 @@
     "switch": "Recargar automáticamente",
     "switchOn": "Activada",
     "switchOff": "Apagada",
-    "amountLabel": "Recargar (pesos)",
+    "amountLabel": "Recargar (pesos, + IVA)",
     "thresholdLabel": "Cuando el saldo baje de (pesos)",
     "lastError": "Último intento: {error}"
   },

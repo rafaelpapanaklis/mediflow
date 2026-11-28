@@ -7,6 +7,7 @@ import { type Dictionary, type TVars } from "@/i18n/t";
 import { makeBarberT } from "@/lib/barber/i18n";
 import { Banner, Btn, ErrorText, Field, SwitchRow, TextInput, apiCall, useSaving } from "../team/admin-ui";
 import type { SaldoIaPanelDTO } from "@/lib/barber/saldo-ia-panel";
+import { desgloseRecargaSaldoIa, SALDO_IA_IVA_PCT } from "@/lib/barber/saldo-ia-iva-core";
 import s from "./saldo-ia.module.css";
 
 /* ═══════════════════════════════════════════════════════════════════════
@@ -207,6 +208,8 @@ function Recargar({
   const monto = otro.trim() ? Math.round(Number(otro) * 100) : elegido;
   const valido = Number.isInteger(monto) && monto >= estado.limites.minCents && monto <= estado.limites.maxCents;
   const limites = { min: pesos(estado.limites.minCents), max: pesos(estado.limites.maxCents) };
+  // ws6-t5 · D2: la recarga es + IVA; el total se ve ANTES de pagar.
+  const desglose = valido ? desgloseRecargaSaldoIa(monto) : null;
   const m = estado.metodos;
   const hayMetodo = m.tarjeta || m.mercadoPago || m.spei.disponible;
   const bloqueado = estado.status === "SUSPENDED";
@@ -244,6 +247,7 @@ function Recargar({
   return (
     <section className={s.card}>
       <h2 className={s.cardTitle}>{t("topup.title")}</h2>
+      <p className={s.hint}>{t("topup.plusIva", { pct: SALDO_IA_IVA_PCT })}</p>
       {!hayMetodo ? <p className={s.hint}>{t("topup.noMethods")}</p> : null}
       <div className={s.amounts} role="group" aria-label={t("topup.amountLabel")}>
         {sugeridas.map((c) => (
@@ -274,6 +278,11 @@ function Recargar({
           />
         )}
       </Field>
+      {desglose ? (
+        <p className={s.hint} data-recarga-total aria-live="polite">
+          {t("topup.breakdown", { saldo: pesos(desglose.saldoCents), pct: SALDO_IA_IVA_PCT, iva: pesos(desglose.ivaCents), total: pesos(desglose.totalCents) })}
+        </p>
+      ) : null}
       <div className={s.actions}>
         {m.tarjeta ? (
           <Btn variant="primary" disabled={yendo || bloqueado || !valido} onClick={() => void ir("/api/barber/saldo-ia/stripe/checkout")}>
@@ -294,7 +303,7 @@ function Recargar({
       {spei && m.spei.disponible ? (
         <div className={s.card} style={{ padding: 14 }}>
           <h3 className={s.cardTitle} style={{ fontSize: 14 }}>{t("spei.title")}</h3>
-          <p className={s.hint}>{t("spei.intro")}</p>
+          <p className={s.hint}>{t("spei.intro", { total: desglose ? pesos(desglose.totalCents) : "—", saldo: desglose ? pesos(desglose.saldoCents) : "—" })}</p>
           <dl className={s.speiBox}>
             <dt>{t("spei.beneficiary")}</dt>
             <dd>{m.spei.beneficiario}</dd>
@@ -321,7 +330,7 @@ function Recargar({
                 {(id) => <TextInput id={id} value={rastreo} maxLength={60} onChange={(e) => setRastreo(e.target.value)} />}
               </Field>
               <Btn variant="primary" disabled={yendo || !valido || rastreo.trim().length < 4} onClick={() => void avisarSpei()}>
-                {t("spei.send", { amount: valido ? pesos(monto) : "—" })}
+                {t("spei.send", { amount: desglose ? pesos(desglose.totalCents) : "—" })}
               </Btn>
             </div>
           )}
@@ -329,6 +338,13 @@ function Recargar({
       ) : null}
     </section>
   );
+}
+
+/** «$200.00 de saldo + IVA = $232.00 por recarga» (ws6-t5 · D2). */
+function autoHint(cents: number, t: T, pesos: (c: number) => string): string {
+  if (!Number.isInteger(cents) || cents <= 0) return pesos(0);
+  const d = desgloseRecargaSaldoIa(cents);
+  return t("auto.amountHint", { amount: pesos(d.saldoCents), total: pesos(d.totalCents) });
 }
 
 /* ── ¿Y si se me olvida? ────────────────────────────────────────────── */
@@ -417,7 +433,7 @@ function AutoRecarga({
         onChange={(next) => guardar({ autoRecarga: next })}
       />
       <div className={s.campos}>
-        <Field label={t("auto.amountLabel")} hint={pesos(Math.round(Number(monto) * 100))}>
+        <Field label={t("auto.amountLabel")} hint={autoHint(Math.round(Number(monto) * 100), t, pesos)}>
           {(id) => (
             <TextInput
               id={id}

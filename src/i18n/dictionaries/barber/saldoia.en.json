@@ -23,9 +23,11 @@
   },
   "topup": {
     "title": "Top up",
-    "amountLabel": "Amount",
-    "other": "Other amount (MXN)",
-    "limits": "From {min} to {max}.",
+    "amountLabel": "Balance to add (+ VAT)",
+    "other": "Other amount (MXN, + VAT)",
+    "limits": "From {min} to {max} of balance, + VAT.",
+    "plusIva": "Top-up prices are + VAT ({pct}%).",
+    "breakdown": "You get {saldo} of balance · VAT {pct}%: {iva} · Total to pay: {total}",
     "card": "Pay by card",
     "mp": "Pay with Mercado Pago",
     "spei": "SPEI transfer",
@@ -35,7 +37,7 @@
   },
   "spei": {
     "title": "SPEI transfer",
-    "intro": "Transfer the exact amount to this account and send us the tracking key. We credit your balance once we confirm the deposit, usually the same business day.",
+    "intro": "Transfer the total with VAT ({total}) to this account and send us the tracking key. We credit {saldo} to your balance once we confirm the deposit, usually the same business day.",
     "beneficiary": "Beneficiary",
     "bank": "Bank",
     "clabe": "CLABE",
@@ -47,7 +49,8 @@
   },
   "auto": {
     "title": "Auto top-up",
-    "hint": "When the balance drops below the minimum, we charge your saved card so the bot never runs out.",
+    "hint": "When the balance drops below the minimum, we charge your saved card the amount + VAT so the bot never runs out.",
+    "amountHint": "{amount} of balance + VAT = {total} per top-up",
     "card": "{brand} card ending in {last4}",
     "noCard": "You have no saved card. It's saved when you pay a top-up by card, or here:",
     "saveCard": "Save card",
@@ -57,7 +60,7 @@
     "switch": "Top up automatically",
     "switchOn": "On",
     "switchOff": "Off",
-    "amountLabel": "Top up (MXN)",
+    "amountLabel": "Top up (MXN, + VAT)",
     "thresholdLabel": "When the balance drops below (MXN)",
     "lastError": "Last attempt: {error}"
   },

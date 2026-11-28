@@ -115,14 +115,16 @@ test("comisión con % de productos: el cupón baja SOLO servicios; el descuento 
   assert.notEqual(sinMarca.amount.toNumber(), r.amount.toNumber());
 });
 
-test("comisión sin % de productos (como hoy): cupón y descuento salen de servicios; la marca del cupón no cambia nada", () => {
+test("comisión sin % de productos: el cupón sale de servicios y el descuento a mano se reparte por peso, igual que con % (ws6-t5 · M1)", () => {
   const t = cobrar();
   const hoy = computeCommission(barbero(null), commissionBaseFor(t.commissionLines, POLICY));
   const r = computeCommissionSplit(barbero(null), t.commissionLines, POLICY);
   assert.equal(r.product, null);
-  // 300 − 40 − 41 = 219 × 40 % = 87.60; la cera no comisiona.
-  assert.equal(r.base.toNumber(), 219);
-  assert.equal(r.amount.toNumber(), 87.6);
+  // Decisión de Rafael (28-nov): la misma base de servicios que con % de productos.
+  // 300 − 40 − 26 (su parte de los 41) = 234 × 40 % = 93.60; la cera no comisiona.
+  // Antes: 300 − 40 − 41 = 219 (todo el descuento al barbero).
+  assert.equal(r.base.toNumber(), 234);
+  assert.equal(r.amount.toNumber(), 93.6);
   assert.equal(r.amount.toString(), hoy.amount.toString());
 });
 
@@ -235,8 +237,8 @@ test("parte 2 · comisión 40 % / 10 % con precio de barbero + producto + cupón
   assert.equal(r.product.amount.toNumber(), 13.5);
   assert.equal(r.amount.toNumber(), 108 + 13.5); // 270 × 40 % + 135 × 10 %
   assert.equal(r.base.toNumber(), t.subtotal.toNumber(), "las dos bases = el subtotal; ni propina ni tarjeta");
-  // Sin % de productos (como hoy): 350 − 50 − 45 = 255 × 40 % = 102.
-  assert.equal(computeCommissionSplit(barbero(null), t.commissionLines, POLICY).amount.toNumber(), 102);
+  // Sin % de productos, la misma base de servicios (ws6-t5 · M1): 270 × 40 % = 108 (antes 255 → 102).
+  assert.equal(computeCommissionSplit(barbero(null), t.commissionLines, POLICY).amount.toNumber(), 108);
 });
 
 test("parte 2 · caja: Ingresos = Σ subtotal y efectivo esperado con precio de barbero, tarjeta vendida y usada", () => {

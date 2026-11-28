@@ -16,6 +16,7 @@ import { useBarberT } from "@/components/barber/cash/use-barber-t";
 import { fmtDateTime, fmtMoney, fmtPct, fmtPeriod, fmtSigned } from "@/components/barber/cash/money";
 import { splitPaid, splitToPay } from "./split-to-pay";
 import { fmtHireDay } from "./hire-day";
+import { entryDiscountText } from "./entry-discount-text";
 import { salaryLabel } from "@/lib/barber/sueldo-texto";
 import "./comisiones.css";
 
@@ -340,6 +341,8 @@ export function ComisionesClient({
                                         {e.itemsSummary ?? "—"}
                                         {/* Corte cubierto: el ticket vale $0 pero comisiona sobre el precio normal. */}
                                         {e.coveredCut && <div className="bcaja-hint">{t("comisiones.entryCovered")}</div>}
+                                        {/* ws6-t5 · M1: cuánto le bajó el descuento del ticket a su base. */}
+                                        {e.ticketDiscount && <div className="bcaja-hint" data-comision-descuento={e.ticketDiscount.mode}>{entryDiscountText(e.ticketDiscount, t)}</div>}
                                       </td>
                                       <td className="bcaja-num">{fmtMoney(e.base)}</td>
                                       <td className="bcaja-num">{fmtPct(e.pct)}{e.productPct != null ? <div className="bcaja-hint">{t("comisiones.entryProductPct", { pct: fmtPct(e.productPct) })}</div> : null}</td>

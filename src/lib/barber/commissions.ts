@@ -50,8 +50,10 @@ import type {
   BarberPaymentMethod,
 } from "@/lib/barber/types";
 // Núcleo puro (sin prisma): no rompe el DAG commissions ← inventory ← cash.
-import { isDepositLine, isMembershipLine } from "@/lib/barber/memberships-core";
-import { isLoyaltyFreeLine } from "@/lib/barber/loyalty-core";
+import { isDepositLine, isDepositRefundLine, isMembershipLine } from "@/lib/barber/memberships-core";
+import { isLoyaltyFreeLine, parseLoyaltyLine } from "@/lib/barber/loyalty-core";
+import { isCouponLine } from "@/lib/barber/cupones-core";
+import { ticketDiscountModeOf, type TicketDiscountInfo } from "@/lib/barber/descuento-comision-core";
 // Sueldo opcional del barbero (ws6-t6): núcleo puro + SQL crudo que degrada.
 import {
   activeSalary,
@@ -335,6 +337,18 @@ export interface CommissionLine {
    * productos no cambia nada (los productos no están en la base).
    */
   servicesOnly?: boolean;
+  /**
+   * Precio COBRADO de la línea (ws6-t5 · M1). Es el peso con que se reparte el
+   * descuento del ticket. Solo difiere de unitPrice en un corte cubierto por
+   * membresía o gratis por lealtad: se cobró en $0 (no absorbe descuento) pero
+   * comisiona sobre su precio normal. Ausente = unitPrice.
+   */
+  chargedUnitPrice?: Prisma.Decimal | number | string;
+  /**
+   * Descuento del ticket que «No afecta al barbero» (ws6-t5 · M1, decisión de
+   * Rafael 28-nov): lo absorbe la barbería y NO entra a ninguna base.
+   */
+  shopAbsorbs?: boolean;
 }
 
 export function lineTotal(line: { qty: number; unitPrice: Prisma.Decimal | number | string }): Money {
@@ -342,16 +356,80 @@ export function lineTotal(line: { qty: number; unitPrice: Prisma.Decimal | numbe
 }
 
 /**
- * Base de comisión de un ticket según la política. Suma servicios y
- * descuentos siempre; productos solo con SERVICES_AND_PRODUCTS. La propina
- * no es una línea, así que jamás puede colarse. Nunca negativa.
+ * Reparto del ticket para la comisión (ws6-t5 · M1). PUNTO ÚNICO: lo usan
+ * commissionBaseFor (sin % de productos) y computeCommissionSplit (con él), así
+ * que las dos políticas dan la misma base de servicios con la misma opción.
+ *
+ *   · services = servicios (a su precio de comisión) + líneas libres positivas
+ *     + el cupón (descuento SOLO de servicios, idea 16: cae entero aquí);
+ *   · products = productos;
+ *   · el descuento del ticket «Sobre el precio final» (líneas libres negativas
+ *     que no son cupón) se reparte entre servicios y productos por el peso de
+ *     lo COBRADO: corte $200 + cera $300 con −$100 → 40 al corte, 60 a la cera;
+ *   · el descuento «No afecta al barbero» (shopAbsorbs) no entra: lo absorbe
+ *     la barbería (absorbed, solo para enseñarlo).
+ */
+export interface CommissionTicketSplit {
+  services: Money;
+  products: Money;
+  /** Descuento repartido (≤ 0) y sus dos partes. */
+  discount: Money;
+  discountServices: Money;
+  discountProducts: Money;
+  /** Descuento que absorbe la barbería (≤ 0). */
+  absorbed: Money;
+}
+
+export function splitTicketForCommission(lines: CommissionLine[]): CommissionTicketSplit {
+  let services = ZERO;
+  let products = ZERO;
+  let discount = ZERO;
+  let absorbed = ZERO;
+  let chargedServices = ZERO;
+  let chargedProducts = ZERO;
+  for (const line of lines) {
+    const t = lineTotal(line);
+    const charged = line.chargedUnitPrice === undefined ? t : D(line.chargedUnitPrice).times(line.qty);
+    if (line.kind === "product") {
+      products = products.plus(t);
+      chargedProducts = chargedProducts.plus(charged);
+    } else if (line.kind === "adjustment" && t.isNegative() && !line.servicesOnly) {
+      if (line.shopAbsorbs) absorbed = absorbed.plus(t);
+      else discount = discount.plus(t);
+    } else {
+      // Servicios, líneas libres positivas y el cupón (descuento solo de servicios).
+      services = services.plus(t);
+      chargedServices = chargedServices.plus(charged);
+    }
+  }
+  const wS = chargedServices.isNegative() ? ZERO : chargedServices;
+  const wP = chargedProducts.isNegative() ? ZERO : chargedProducts;
+  const weight = wS.plus(wP);
+  // Sin nada cobrado que pese (caso raro), el descuento cae en servicios, como antes.
+  const discountProducts = weight.gt(0) ? money(discount.times(wP).div(weight)) : ZERO;
+  return {
+    services,
+    products,
+    discount,
+    discountServices: discount.minus(discountProducts),
+    discountProducts,
+    absorbed,
+  };
+}
+
+/**
+ * Base de comisión de un ticket según la política. La propina no es una
+ * línea, así que jamás puede colarse. Nunca negativa.
+ *   SERVICES              → servicios + su parte del descuento (por peso).
+ *   SERVICES_AND_PRODUCTS → todo lo cobrado (servicios + productos − descuento).
+ * El descuento «No afecta al barbero» no baja ninguna de las dos.
  */
 export function commissionBaseFor(lines: CommissionLine[], policy: CommissionPolicy): Money {
-  let base = ZERO;
-  for (const line of lines) {
-    if (line.kind === "product" && policy.base !== "SERVICES_AND_PRODUCTS") continue;
-    base = base.plus(lineTotal(line));
-  }
+  const s = splitTicketForCommission(lines);
+  const base =
+    policy.base === "SERVICES_AND_PRODUCTS"
+      ? s.services.plus(s.products).plus(s.discount)
+      : s.services.plus(s.discountServices);
   return base.isNegative() ? ZERO : base;
 }
 
@@ -433,21 +511,11 @@ export function computeCommissionSplit(
   if (barber.commissionType !== "COMMISSION" || productPct === null || productPct === undefined) {
     return { ...computeCommission(barber, commissionBaseFor(lines, policy)), product: null };
   }
-  let services = ZERO;
-  let products = ZERO;
-  let discounts = ZERO;
-  for (const line of lines) {
-    const t = lineTotal(line);
-    if (line.kind === "product") products = products.plus(t);
-    else if (line.kind === "adjustment" && t.isNegative() && !line.servicesOnly) discounts = discounts.plus(t);
-    // Servicios, líneas libres positivas y el cupón (descuento solo de servicios).
-    else services = services.plus(t);
-  }
-  const gross = services.plus(products);
-  const discountProducts = gross.gt(0) ? money(discounts.times(products).div(gross)) : ZERO;
-  const discountServices = discounts.minus(discountProducts);
-  const serviceBase = services.plus(discountServices);
-  const productBaseRaw = products.plus(discountProducts);
+  // El mismo reparto que commissionBaseFor (ws6-t5 · M1): la base de
+  // servicios sale igual con o sin % de productos.
+  const split = splitTicketForCommission(lines);
+  const serviceBase = split.services.plus(split.discountServices);
+  const productBaseRaw = split.products.plus(split.discountProducts);
   const productBase = money(productBaseRaw.isNegative() ? ZERO : productBaseRaw);
   const svc = computeCommission(barber, serviceBase);
   const pPct = money(productPct);
@@ -1177,6 +1245,66 @@ export interface CommissionEntryRow extends BarberCommissionEntryDTO {
    * comisionó como hoy (pct de servicios, productos sin comisión).
    */
   productPct?: number | null;
+  /**
+   * Descuento del ticket y cuánto le bajó a la base de servicios del barbero
+   * (ws6-t5 · M1 + idea 2): «descuento del ticket: −$X (parte del servicio
+   * −$Y)». null/ausente = el ticket no trae descuento.
+   */
+  ticketDiscount?: TicketDiscountInfo | null;
+}
+
+/**
+ * Desglose del descuento de un ticket YA COBRADO, desde sus líneas guardadas
+ * (puro). Usa el mismo reparto que el cobro (splitTicketForCommission): el
+ * peso es lo cobrado, que es justo lo que guardan las líneas.
+ *   · «Sobre el precio final» → parte del servicio = su peso del descuento.
+ *   · «No afecta al barbero»  → parte del servicio = 0.
+ *   · «Descuento» de antes (LEGACY): la regla con la que SE GUARDÓ la
+ *     comisión, que no se recalcula: sin % de productos, entero al servicio;
+ *     con % de productos, por peso.
+ * El anticipo, su devolución y los bonos de estrellas no son el descuento del
+ * ticket ni entran al reparto (el bono no baja la comisión).
+ */
+export function ticketDiscountFromItems(
+  items: Array<{ description: string; qty: number; unitPrice: Prisma.Decimal | number | string; serviceId: string | null; productId: string | null }>,
+  opts: { productPct: boolean },
+): TicketDiscountInfo | null {
+  let legacy = false;
+  let shop = false;
+  let amount = ZERO;
+  const lines: CommissionLine[] = [];
+  for (const it of items) {
+    const unit = D(it.unitPrice);
+    if (it.serviceId) {
+      lines.push({ kind: "service", qty: it.qty, unitPrice: unit });
+      continue;
+    }
+    if (it.productId) {
+      lines.push({ kind: "product", qty: it.qty, unitPrice: unit });
+      continue;
+    }
+    if (isDepositLine(it.description) || isDepositRefundLine(it.description) || parseLoyaltyLine(it.description)) continue;
+    const mode = unit.isNegative() ? ticketDiscountModeOf(it.description) : null;
+    if (mode) {
+      amount = amount.plus(unit.times(it.qty).abs());
+      if (mode === "LEGACY") legacy = true;
+      if (mode === "SHOP_ABSORBS") shop = true;
+    }
+    lines.push({
+      kind: "adjustment",
+      qty: it.qty,
+      unitPrice: unit,
+      servicesOnly: isCouponLine(it.description),
+      shopAbsorbs: mode === "SHOP_ABSORBS",
+    });
+  }
+  if (!amount.gt(0)) return null;
+  if (legacy) {
+    const share = opts.productPct ? splitTicketForCommission(lines).discountServices.abs() : amount;
+    return { mode: "LEGACY", amount: toNum(money(amount)), serviceShare: toNum(money(share)) };
+  }
+  if (shop) return { mode: "SHOP_ABSORBS", amount: toNum(money(amount)), serviceShare: 0 };
+  return { mode: "FINAL_PRICE", amount: toNum(money(amount)), serviceShare: toNum(money(splitTicketForCommission(lines).discountServices.abs())) };
 }
 
 export function toCommissionEntryDTO(e: {
@@ -1251,7 +1379,7 @@ export async function getCommissionEntries(
           paymentMethod: true,
           notes: true,
           client: { select: { name: true } },
-          items: { select: { description: true, qty: true } },
+          items: { select: { description: true, qty: true, unitPrice: true, serviceId: true, productId: true } },
         },
       },
     },
@@ -1274,6 +1402,7 @@ export async function getCommissionEntries(
       ? e.sale.items.map((it) => (it.qty > 1 ? `${it.qty}× ${it.description}` : it.description)).join(", ") || null
       : null,
     coveredCut: e.sale ? e.sale.items.some((it) => isMembershipLine(it.description) || isLoyaltyFreeLine(it.description)) : false,
+    ticketDiscount: e.sale ? ticketDiscountFromItems(e.sale.items, { productPct: productPcts.has(e.id) }) : null,
   }));
 }
 

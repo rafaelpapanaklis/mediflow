@@ -11,6 +11,7 @@ import { fmtDate, fmtDateTime, fmtMoney, fmtPct, fmtPeriod, fmtSigned, fromCents
 import { upperFirst } from "@/components/barber/upper-first";
 import { salaryLabel } from "@/lib/barber/sueldo-texto";
 import { fmtHireDay } from "./hire-day";
+import { entryDiscountText } from "./entry-discount-text";
 import "./comisiones.css";
 
 export function ReceiptPrint({
@@ -149,7 +150,7 @@ export function ReceiptPrint({
               live.map((e) => (
                 <tr key={e.id}>
                   <td>{fmtDateTime(e.createdAt, tz)}</td>
-                  <td>{e.itemsSummary ?? "—"}{e.clientName ? ` · ${e.clientName}` : ""}{e.coveredCut ? ` — ${t("comisiones.entryCovered")}` : ""}</td>
+                  <td>{e.itemsSummary ?? "—"}{e.clientName ? ` · ${e.clientName}` : ""}{e.coveredCut ? ` — ${t("comisiones.entryCovered")}` : ""}{e.ticketDiscount ? <div className="bcaja-print__meta" data-recibo-descuento={e.ticketDiscount.mode}>{entryDiscountText(e.ticketDiscount, t)}</div> : null}</td>
                   <td style={{ textAlign: "right" }}>{fmtMoney(e.base)}</td>
                   <td style={{ textAlign: "right" }}>{fmtPct(e.pct)}{e.productPct != null ? ` · ${t("comisiones.entryProductPct", { pct: fmtPct(e.productPct) })}` : ""}</td>
                   <td style={{ textAlign: "right" }}>{fmtMoney(e.amount)}</td>

@@ -75,6 +75,9 @@
     },
     "money": {
       "title": "Today's money",
+      "titleSold": "Sold today",
+      "sold": "Sales and services charged today",
+      "soldHint": "before expenses, salaries, chair rent or commissions",
       "profit": "You keep today",
       "profitHint": "Income − expenses − what the barbers earned",
       "income": "Income",

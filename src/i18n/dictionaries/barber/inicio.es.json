@@ -75,6 +75,9 @@
     },
     "money": {
       "title": "Dinero de hoy",
+      "titleSold": "Vendido hoy",
+      "sold": "Ventas y servicios cobrados hoy",
+      "soldHint": "sin restar gastos, sueldos, renta de silla ni comisiones",
       "profit": "Te queda hoy",
       "profitHint": "Ingresos − gastos − lo que les toca a los barberos",
       "income": "Ingresos",

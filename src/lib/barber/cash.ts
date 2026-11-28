@@ -123,6 +123,8 @@ import {
   isDepositLine,
   isDepositRefundLine,
   parseSaleTag,
+  membershipUseLine,
+  parseMembershipUse,
   pickCurrentPeriod,
   saleKindOf,
   stripSaleTag,
@@ -154,6 +156,7 @@ import {
   type SaleCouponPlan,
 } from "@/lib/barber/cupones-tx";
 import { couponLineDescription, isCouponLine } from "@/lib/barber/cupones-core";
+import { discountLineDescription, parseDiscountCommissionMode, ticketDiscountModeOf } from "@/lib/barber/descuento-comision-core";
 import { cargarFotos, eliminadoDeTickets } from "@/lib/barber/barberos-eliminados";
 import {
   cashMovementsReady,
@@ -186,7 +189,9 @@ export const POS_PAYMENT_METHODS: BarberPaymentMethod[] = ["CASH", "CARD", "SPEI
 export { LOYALTY_SUFFIX };
 export const MEMBERSHIP_SUFFIX = " · Membresía";
 
-const DISCOUNT_DESCRIPTION = "Descuento";
+// La línea «Descuento» lleva en su texto a quién le pega (ws6-t5 · M1):
+// «Descuento · sobre el precio final» o «Descuento · no afecta al barbero».
+// Ver descuento-comision-core.ts.
 
 /**
  * ¿El descuento de un BONO de estrellas (en pesos o en %) baja la comisión
@@ -1453,6 +1458,15 @@ export interface CreateSaleInput {
    * pesos (mismo tope, misma comisión, mismo corte).
    */
   discountPct?: unknown;
+  /**
+   * ¿A quién le pega el descuento del ticket? (ws6-t5 · M1, decisión de Rafael)
+   *   "FINAL_PRICE" (por defecto) — «Sobre el precio final»: la comisión va
+   *     sobre lo cobrado; con servicio y producto se reparte por peso.
+   *   "SHOP_ABSORBS" — «No afecta al barbero»: la comisión va sobre el precio
+   *     sin descuento; lo absorbe la barbería.
+   * Queda escrito en el texto de la línea «Descuento». El cupón no cambia.
+   */
+  discountCommission?: unknown;
   tip?: unknown;
   paymentMethod?: unknown;
   /** Índice (en `items`) de la línea de servicio que se canjea por lealtad. */
@@ -1603,6 +1617,10 @@ export async function createSale(
   const discountPct = parseDiscountPct(input.discountPct);
   if (discountPct !== null && !discountAmount.isZero()) {
     throw new BarberCajaError(400, "DISCOUNT_BOTH", "El descuento va en pesos o en porcentaje, no los dos");
+  }
+  const discountCommission = parseDiscountCommissionMode(input.discountCommission);
+  if (discountCommission === null) {
+    throw new BarberCajaError(400, "INVALID_INPUT", "discountCommission: usa FINAL_PRICE o SHOP_ABSORBS");
   }
   const tip = parseMoneyInput(input.tip, { field: "tip" });
   const notes = cleanNotes(input.notes);
@@ -1928,7 +1946,7 @@ export async function createSale(
         throw new BarberCajaError(400, "DISCOUNT_TOO_BIG", "El descuento no puede superar el total de las líneas");
       }
       if (!discount.isZero()) {
-        built.push({ kind: "adjustment", serviceId: null, productId: null, description: DISCOUNT_DESCRIPTION, qty: 1, unitPrice: discount.negated() });
+        built.push({ kind: "adjustment", serviceId: null, productId: null, description: discountLineDescription(discountCommission), qty: 1, unitPrice: discount.negated() });
       }
 
       // 6b. Anticipo de la cita: crédito por lo ya cobrado al apartarla. Va
@@ -1981,7 +1999,9 @@ export async function createSale(
           paymentMethod,
           cashSessionId: session.id,
           soldByUserId: ctx.barberUserId,
-          notes,
+          // m6 (ws6-t5): la membresía que cubrió el corte queda marcada en el
+          // ticket; al cancelarlo, el corte vuelve a ESA y no a otra.
+          notes: membershipUsed ? [notes, membershipUseLine(membershipUsed.id)].filter(Boolean).join("\n") : notes,
           createdAt: now,
           items: {
             create: built.map((b) => ({
@@ -2045,11 +2065,16 @@ export async function createSale(
           // el ingreso de la barbería siguen en $0.
           // El cupón (idea 16) solo descuenta servicios: con % de productos
           // (idea 25) baja solo la base de servicios.
+          // El descuento del ticket (M1): «Sobre el precio final» se reparte por
+          // el peso de lo COBRADO (un corte cubierto, cobrado en $0, no absorbe
+          // descuento); «No afecta al barbero» no baja ninguna base.
           .map((b) => ({
             kind: b.kind,
             qty: b.qty,
             unitPrice: b.commissionUnitPrice ?? b.unitPrice,
+            chargedUnitPrice: b.unitPrice,
             servicesOnly: b.kind === "adjustment" && isCouponLine(b.description),
+            shopAbsorbs: b.kind === "adjustment" && ticketDiscountModeOf(b.description) === "SHOP_ABSORBS",
           }));
         // % de productos aparte (ws6-t5 · idea 25): solo con su SQL pegado y
         // cobrando por Comisión. Vacío (null) = como hoy.
@@ -2342,11 +2367,20 @@ export async function cancelSaleTx(
   // canje deja de existir y el recuento de abajo los regresa solos.
   if (s.clientId && !tag) {
     if (s.items.some((it) => it.description.endsWith(MEMBERSHIP_SUFFIX))) {
-      const m = await tx.barberClientMembership.findFirst({
-        where: { clientId: s.clientId, barbershopId, cutsUsed: { gt: 0 } },
-        orderBy: { updatedAt: "desc" },
-        select: { id: true },
-      });
+      // m6 (ws6-t5): el corte vuelve a la membresía que USÓ el ticket (marca
+      // en las notas). Sin marca (tickets de antes), la regla de siempre: la
+      // del cliente con cortes usados que se tocó más recientemente.
+      const usada = parseMembershipUse(s.notes);
+      const m = usada
+        ? await tx.barberClientMembership.findFirst({
+            where: { id: usada, clientId: s.clientId, barbershopId, cutsUsed: { gt: 0 } },
+            select: { id: true },
+          })
+        : await tx.barberClientMembership.findFirst({
+            where: { clientId: s.clientId, barbershopId, cutsUsed: { gt: 0 } },
+            orderBy: { updatedAt: "desc" },
+            select: { id: true },
+          });
       if (m) {
         await tx.barberClientMembership.updateMany({ where: { id: m.id, barbershopId }, data: { cutsUsed: { decrement: 1 } } });
       }

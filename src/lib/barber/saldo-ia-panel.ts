@@ -1,4 +1,5 @@
 import "server-only";
+import { totalACobrarDeRecarga } from "@/lib/barber/saldo-ia-iva-core";
 // ═══════════════════════════════════════════════════════════════════════
 // DaleControl BARBER — SALDO IA: lo que ven la pantalla del Dueño y el admin
 // (ws6-t8). Solo LECTURAS y los ajustes del monedero; el dinero entra por
@@ -300,7 +301,10 @@ export async function guardarAjustesSaldoIa(rootId: string, input: AjustesSaldoI
 
 export interface SpeiPendienteDTO {
   id: string;
+  /** El saldo que se abona al confirmar. */
   amountCents: number;
+  /** Lo que debió llegar: saldo + IVA 16 % (ws6-t5 · D2); en los avisos de antes, el monto pelado. */
+  totalCents: number;
   referencia: string | null;
   createdAt: string;
 }
@@ -308,12 +312,13 @@ export interface SpeiPendienteDTO {
 export async function speiPendientes(rootId: string): Promise<SpeiPendienteDTO[]> {
   if (!rootId || !(await saldoIaListo())) return [];
   const rows = await baseSaldoIa().$queryRaw<Array<Record<string, unknown>>>`
-    SELECT "id", "amountCents", "speiReference", "createdAt" FROM "barber_ia_topups"
+    SELECT "id", "amountCents", "speiReference", "createdAt", "metadata" FROM "barber_ia_topups"
      WHERE "barbershopId" = ${rootId} AND "provider" = 'SPEI' AND "status" = 'PENDING'
      ORDER BY "createdAt"`;
   return rows.map((r) => ({
     id: String(r.id),
     amountCents: Number(r.amountCents) || 0,
+    totalCents: totalACobrarDeRecarga(Number(r.amountCents) || 0, r.metadata),
     referencia: (r.speiReference as string | null) ?? null,
     createdAt: iso(r.createdAt) ?? "",
   }));
