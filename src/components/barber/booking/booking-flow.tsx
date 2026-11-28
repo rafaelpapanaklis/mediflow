@@ -21,7 +21,7 @@ import {
   totalConBarbero,
   type AjusteBarbero,
 } from "@/lib/barber/precio-barbero-core";
-import { GRUPO_MAX_PERSONAS, type ModoGrupo } from "@/lib/barber/grupo-core";
+import { GRUPO_MAX_PERSONAS, qsGrupo, type ModoGrupo } from "@/lib/barber/grupo-core";
 import { BookingDone, type BookingConfirmation } from "./booking-done";
 import { WaitlistJoin } from "./waitlist-join";
 import { BarberCaptcha, type BarberCaptchaHandle } from "@/components/barber/captcha/barber-captcha";
@@ -300,8 +300,8 @@ export function BookingFlow({
   /** En grupo: «$150 × 3» (cada quien paga lo de su barbero; el total llega al confirmar). */
   const precioTotal = (list: PublicServiceDTO[]): string =>
     enGrupo ? t("barber.agendaplus.grupo.porPersonas", { price: precioDe(list), n: personas }) : precioDe(list);
-  const grupoQs = (): Record<string, string> =>
-    enGrupo ? { personas: String(personas), modo: modoEfectivo } : {};
+  // El modo del grupo va en `grupo`: en `modo` pisaba el «dias»/«horas» de la petición (QA push10 F1).
+  const grupoQs = (): Record<string, string> => qsGrupo(enGrupo, personas, modoEfectivo);
 
   // ── Carga de días con lugar ────────────────────────────────────────────
   const loadDays = useCallback(async () => {

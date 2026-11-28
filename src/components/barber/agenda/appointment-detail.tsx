@@ -59,7 +59,7 @@ import {
   minuteToLabel,
   shopMinuteOfDay,
 } from "@/lib/barber/agenda";
-import { totalDeLaCita } from "@/lib/barber/cita-total";
+import { totalDeLaCita, type CitaVenta } from "@/lib/barber/cita-total";
 import type { AppointmentDraftItem } from "@/lib/barber/appointment-draft";
 import { isOwnVisitStatus } from "@/lib/barber/own-visits";
 import { isBarberUnacceptedRequest } from "@/lib/barber/whatsapp-core";
@@ -103,7 +103,8 @@ export interface AppointmentDetailProps {
   /** cash.manage + el plan incluye caja. */
   canCharge: boolean;
   /** Ticket vivo de esta visita, si ya pasó por caja. */
-  sale: { saleId: string; total: number } | null;
+  /** Ticket vivo de la visita, con sus líneas (QA push10 f2). */
+  sale: CitaVenta | null;
   /** Barberos (para el avatar y el nombre en «su próxima»). */
   barbers?: BarberDTO[];
   t: T;
@@ -267,7 +268,9 @@ export function AppointmentDetail(props: AppointmentDetailProps) {
   // Productos agregados desde la visita: se listan, se pueden quitar y suman.
   const draft = useDraftItems(appt.id, props.branchId, routes.draftItems && !props.sale);
   const draftItems = props.sale ? [] : draft.items;
-  const total = totalDeLaCita(appt.services, draftItems);
+  // Ya cobrada: las líneas y el total del TICKET, no los de la reserva (QA push10 f2).
+  const saleLines = props.sale?.items ?? null;
+  const total = props.sale ? props.sale.total : totalDeLaCita(appt.services, draftItems);
   const deposit = appt.deposit ?? (appt.depositStatus ? { status: appt.depositStatus, amount: appt.depositAmount } : null);
   const depositPaid = deposit && deposit.status === "PAID" && deposit.amount ? deposit.amount : 0;
   const depositPending = deposit && deposit.status === "PENDING" && deposit.amount ? deposit.amount : 0;
@@ -840,7 +843,27 @@ export function AppointmentDetail(props: AppointmentDetailProps) {
                 <span className={css.grow}>{t("barber.agenda.cita.money.title")}</span>
               </div>
               <div className={css.lines}>
-                {appt.services.length === 0 ? (
+                {saleLines ? (
+                  <>
+                    {saleLines.map((l, i) => (
+                      <div key={i} className={css.line} data-linea-del-ticket={l.kind}>
+                        {l.kind === "product" ? <Package size={16} /> : l.kind === "service" ? <Scissors size={16} /> : <Wallet size={16} />}
+                        <span className={css.lineN}>
+                          {l.qty > 1 ? `${l.qty} × ` : ""}
+                          {l.description}
+                        </span>
+                        <span className={css.lineP}>{l.amount < 0 ? `−${formatMXN(-l.amount)}` : formatMXN(l.amount)}</span>
+                      </div>
+                    ))}
+                    {(props.sale?.tip ?? 0) > 0 ? (
+                      <div className={css.line} data-linea-del-ticket="tip">
+                        <Wallet size={16} />
+                        <span className={css.lineN}>{t("barber.agenda.cita.money.tip")}</span>
+                        <span className={css.lineP}>{formatMXN(props.sale?.tip ?? 0)}</span>
+                      </div>
+                    ) : null}
+                  </>
+                ) : appt.services.length === 0 ? (
                   <p className={css.muted}>{t("barber.agenda.card.noServices")}</p>
                 ) : (
                   appt.services.map((s) => (
@@ -896,13 +919,14 @@ export function AppointmentDetail(props: AppointmentDetailProps) {
               <div className={css.sum}>
                 <span>{t("barber.agenda.detail.total")}</span>
                 <span className={css.sumR}>{formatMXN(total)}</span>
-                {depositPaid > 0 ? (
+                {/* Ya cobrada: el anticipo ya va como línea del ticket. */}
+                {depositPaid > 0 && !props.sale ? (
                   <>
                     <span className={css.sumDep}>{t("barber.agenda.cita.money.deposit")}</span>
                     <span className={`${css.sumR} ${css.sumDep}`}>−{formatMXN(depositPaid)}</span>
                   </>
                 ) : null}
-                {depositPending > 0 ? (
+                {depositPending > 0 && !props.sale ? (
                   <>
                     <span>{t("barber.agenda.cita.money.depositPending")}</span>
                     <span className={css.sumR}>{formatMXN(depositPending)}</span>

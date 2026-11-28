@@ -506,7 +506,8 @@
       "deposit": "Anticipo pagado",
       "depositPending": "Anticipo por pagar",
       "due": "Por cobrar",
-      "paidBanner": "Ya se cobró: {amount}."
+      "paidBanner": "Ya se cobró: {amount}.",
+      "tip": "Propina"
     },
     "product": {
       "title": "Agregar un producto al cobro",
