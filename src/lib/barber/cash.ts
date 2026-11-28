@@ -154,6 +154,7 @@ import {
   type SaleCouponPlan,
 } from "@/lib/barber/cupones-tx";
 import { couponLineDescription, isCouponLine } from "@/lib/barber/cupones-core";
+import { cargarFotos, eliminadoDeTickets } from "@/lib/barber/barberos-eliminados";
 import {
   cashMovementsReady,
   forgetIfCajaSqlGone,
@@ -280,6 +281,12 @@ export interface SaleRow {
   clientPhone: string | null;
   barberId: string | null;
   barberName: string | null;
+  /**
+   * Ticket de un barbero ELIMINADO (ws6-t1 M1): barberId null, el id de su
+   * foto y su nombre. Lo llena conEliminados(); ausente = no lo es.
+   */
+  deletedBarberId?: string | null;
+  deletedBarberName?: string | null;
   subtotal: number;
   tip: number;
   total: number;
@@ -612,7 +619,7 @@ async function salesOfSession(barbershopId: string, sessionId: string, db: Tx | 
     orderBy: { createdAt: "desc" },
     include: saleInclude,
   });
-  return rows.map(toSaleRow);
+  return conEliminados(db, barbershopId, rows.map(toSaleRow));
 }
 
 /** Un ticket del turno → lo que pide cajaResumen (el descuento sale de sus líneas). */
@@ -626,8 +633,30 @@ export function resumenTicketOf(s: SaleRow): ResumenTicket {
     kind: s.kind,
     barberId: s.barberId,
     barberName: s.barberName,
+    deletedBarberId: s.deletedBarberId ?? null,
+    deletedBarberName: s.deletedBarberName ?? null,
     items: s.items,
   };
+}
+
+/**
+ * ws6-t1 M1: a los tickets SIN barbero que eran de un barbero eliminado les
+ * pone su foto (id y nombre), para que el corte y Caja los cuenten en SU
+ * renglón. Sin el SQL de M1 o sin tickets así, no consulta nada.
+ */
+async function conEliminados(db: Tx | typeof prisma, barbershopId: string, rows: SaleRow[]): Promise<SaleRow[]> {
+  const sin = rows.filter((r) => !r.barberId && r.kind === "sale").map((r) => r.id);
+  if (sin.length === 0) return rows;
+  const dueno = await eliminadoDeTickets(db, [barbershopId], sin);
+  if (dueno.size === 0) return rows;
+  const nombres = new Map((await cargarFotos(db, [barbershopId], Array.from(new Set(dueno.values())))).map((f) => [f.id, f.nickname || f.name]));
+  for (const r of rows) {
+    const id = dueno.get(r.id);
+    if (!id) continue;
+    r.deletedBarberId = id;
+    r.deletedBarberName = nombres.get(id) ?? null;
+  }
+  return rows;
 }
 
 /**
@@ -949,10 +978,10 @@ async function listCortesOnce(ctx: BarberContext, periodKey: string): Promise<Co
     ? await Promise.all([loadMovements(prisma, { barbershopId, sessionIds: ids }), loadSessionExtras(prisma, barbershopId, ids)])
     : [[] as CashMovementRow[], new Map<string, SessionExtras>()];
   const salesBy = new Map<string, SaleRow[]>();
-  for (const s of sales) {
-    const list = salesBy.get(s.cashSessionId!) ?? [];
-    list.push(toSaleRow(s));
-    salesBy.set(s.cashSessionId!, list);
+  for (const row of await conEliminados(prisma, barbershopId, sales.map(toSaleRow))) {
+    const list = salesBy.get(row.cashSessionId!) ?? [];
+    list.push(row);
+    salesBy.set(row.cashSessionId!, list);
   }
   const movBy = new Map<string, CashMovementRow[]>();
   for (const m of movements) {
@@ -2514,5 +2543,5 @@ export async function listSales(
     take: limit,
     include: saleInclude,
   });
-  return rows.map(toSaleRow);
+  return conEliminados(prisma, ctx.barbershopId, rows.map(toSaleRow));
 }

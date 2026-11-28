@@ -188,9 +188,25 @@ export function dayKeyOf(d: Date, tz: string): string {
  * «YYYY-MM-DD»; null = sin dato: no se recorta). El día de alta cuenta entero.
  * Si el alta es el fin del rango o después, queda vacío (= $0 en salaryForRange).
  */
-export function rangeSince(from: string, to: string, since: string | null | undefined): { from: string; to: string } {
-  if (!since || since <= from) return { from, to };
-  return { from: since, to };
+export function rangeSince(
+  from: string,
+  to: string,
+  since: string | null | undefined,
+  /**
+   * Fin exclusivo del barbero (ws6-t1 M1): el día SIGUIENTE al que se eliminó
+   * («YYYY-MM-DD»). null/ausente = sigue en la barbería: no se recorta.
+   */
+  until?: string | null,
+): { from: string; to: string } {
+  const a = !since || since <= from ? from : since;
+  const b = until && until < to ? until : to;
+  return { from: a, to: b };
+}
+
+/** «YYYY-MM-DD» + n días (calendario, sin zona). */
+export function addDayKey(day: string, n: number): string {
+  const [y, m, d] = day.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
 }
 
 /**
@@ -198,9 +214,9 @@ export function rangeSince(from: string, to: string, since: string | null | unde
  * de alta) cuenta solo desde ese día: un mes empezado a medias se prorratea
  * por los días de ese mes («aprox.»), y un mes anterior al alta es $0.
  */
-export function salaryForPeriodKey(salary: BarberSalary, periodKey: string, since?: string | null): SalaryForRange {
+export function salaryForPeriodKey(salary: BarberSalary, periodKey: string, since?: string | null, until?: string | null): SalaryForRange {
   const { from, to } = periodKeyDays(periodKey);
-  const r = rangeSince(from, to, since);
+  const r = rangeSince(from, to, since, until);
   return salaryForRange(salary, r.from, r.to);
 }
 
@@ -208,9 +224,16 @@ export function salaryForPeriodKey(salary: BarberSalary, periodKey: string, sinc
  * Renta de silla de [from, to): es MENSUAL y se prorratea por días con la
  * misma regla que un sueldo mensual; con `since`, solo desde el alta.
  */
-export function chairRentForRange(rent: Prisma.Decimal.Value | null | undefined, from: string, to: string, since?: string | null): SalaryForRange {
+export function chairRentForRange(
+  rent: Prisma.Decimal.Value | null | undefined,
+  from: string,
+  to: string,
+  since?: string | null,
+  /** Ver rangeSince: hasta el día en que se eliminó al barbero (ws6-t1 M1). */
+  until?: string | null,
+): SalaryForRange {
   const amount = new Prisma.Decimal(rent ?? 0);
-  const r = rangeSince(from, to, since);
+  const r = rangeSince(from, to, since, until);
   return salaryForRange({ amount: amount.toNumber(), period: "MONTHLY" }, r.from, r.to);
 }
 

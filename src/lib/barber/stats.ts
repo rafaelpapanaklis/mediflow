@@ -49,6 +49,7 @@ import { resolveBranchScope } from "@/lib/barber/branches";
 import { expectedCashFor, resolveBarberFeatures } from "@/lib/barber/cash";
 import { cambioPct, getDineroPeriodo, type DineroPeriodo } from "@/lib/barber/caja-dinero";
 import { RESUMEN_INCOME_METHODS } from "@/lib/barber/caja-resumen";
+import { cargarFotos } from "@/lib/barber/barberos-eliminados";
 import { BARBER_PAYOUT_KINDS } from "@/lib/barber/caja-movimientos-core";
 import {
   BarberCajaError,
@@ -1127,8 +1128,15 @@ export interface ReportDayRow {
 }
 
 export interface ReportBarberRow {
+  /** De un barbero ELIMINADO (ws6-t1 M1): el id de su foto. */
   barberId: string;
   name: string;
+  /**
+   * Barbero ELIMINADO (ws6-t1 M1): sus tickets y comisiones se quedaron sin
+   * barbero, con su dinero; la pantalla lo rotula «Barbero eliminado (nombre)»
+   * y así la tabla sigue cuadrando con el total.
+   */
+  deleted?: boolean;
   nickname: string | null;
   isActive: boolean;
   commissionType: BarberCommissionType;
@@ -1613,6 +1621,60 @@ export async function getReportsSummary(ctx: BarberContext, opts: ReportsOptions
     })
     .filter((b) => b.isActive || b.tickets > 0);
 
+  // ws6-t1 M1: los ELIMINADOS, un renglón cada uno (sin filtro de barbero: con
+  // filtro se pidió a alguien en concreto). Sus tickets se reconocen por su
+  // entrada de comisión, que se quedó con la foto ("deletedBarberId").
+  if (barberIds === null && !selfOnly) {
+    const fotos = await cargarFotos(prisma, branchIds);
+    if (fotos.length > 0) {
+      const fotoIds = fotos.map((f) => f.id);
+      const delRows = await prisma.$queryRaw<Array<{ id: string; tickets: unknown; produced: unknown; tips: unknown; commission: unknown }>>`
+        SELECT d."id",
+               COALESCE(sa.tickets, 0)::int AS tickets,
+               COALESCE(sa.produced, 0) AS produced,
+               COALESCE(sa.tips, 0) AS tips,
+               COALESCE(ce.amount, 0) AS commission
+        FROM unnest(${fotoIds}::text[]) AS d("id")
+        LEFT JOIN LATERAL (
+          -- Como producedSum, pero sin pedir barberId (el suyo ya es NULL): es SU trabajo.
+          SELECT COUNT(*) FILTER (WHERE ${countsAsTicket("s")}) AS tickets,
+                 COALESCE(SUM(s."subtotal" - COALESCE(dc.credit, 0)), 0) AS produced, SUM(s."tip") AS tips
+          FROM "barber_sales" s
+          ${depositCreditJoin("s", "dc")}
+          WHERE s."barberId" IS NULL AND s."barbershopId" IN (${ids}) AND ${rangeSql('s."createdAt"')} AND ${liveSale("s")}
+            AND EXISTS (SELECT 1 FROM "barber_commission_entries" x
+                        WHERE x."saleId" = s."id" AND x."barberId" IS NULL AND x."deletedBarberId" = d."id")
+        ) sa ON TRUE
+        LEFT JOIN LATERAL (
+          SELECT SUM(e."amount") AS amount
+          FROM "barber_commission_entries" e
+          WHERE e."barberId" IS NULL AND e."deletedBarberId" = d."id" AND e."barbershopId" IN (${ids}) AND ${rangeSql('e."createdAt"')}
+        ) ce ON TRUE
+      `;
+      const porId = new Map(delRows.map((r) => [r.id, r]));
+      for (const f of fotos) {
+        const r = porId.get(f.id);
+        const tickets = intOf(r?.tickets ?? 0);
+        const produced = money(D((r?.produced ?? 0) as never));
+        const commission = D((r?.commission ?? 0) as never);
+        if (tickets === 0 && produced.isZero() && commission.isZero()) continue;
+        byBarber.push({
+          barberId: f.id,
+          name: f.name,
+          nickname: f.nickname,
+          deleted: true,
+          isActive: false,
+          commissionType: f.commissionType,
+          tickets,
+          produced: produced.toNumber(),
+          tips: toNum(D((r?.tips ?? 0) as never)),
+          avgTicket: tickets > 0 ? toNum(produced.div(tickets)) : null,
+          commission: includeCommission ? toNum(commission) : null,
+        });
+      }
+    }
+  }
+
   // ── Servicios y productos más vendidos ──
   const services: ReportItemRow[] = [];
   const products: ReportItemRow[] = [];
@@ -1844,6 +1906,8 @@ export async function getReportsSummary(ctx: BarberContext, opts: ReportsOptions
 
 export interface ReportsCsvLabels {
   section: string;
+  /** ws6-t1 M1: «Barbero eliminado ({name})» para el renglón de un eliminado. Ausente = el nombre solo. */
+  deletedBarber?: string;
   day: string;
   tickets: string;
   services: string;
@@ -2061,7 +2125,8 @@ export function buildReportsCsv(s: ReportsSummary, L: ReportsCsvLabels): string 
   if (paid) barberHead.push(M!.paidOut, ...(paidSplit ? [M!.paidDrawer, M!.paidOutside] : []), M!.advances);
   push(barberHead);
   for (const b of s.byBarber) {
-    const row: unknown[] = [b.nickname || b.name, b.tickets, b.produced, b.tips, b.avgTicket ?? ""];
+    const nombre = b.nickname || b.name;
+    const row: unknown[] = [b.deleted && L.deletedBarber ? L.deletedBarber.replace("{name}", nombre) : nombre, b.tickets, b.produced, b.tips, b.avgTicket ?? ""];
     if (s.can.commissions) row.push(b.commission ?? "");
     if (paid) row.push(b.paidOut ?? 0, ...(paidSplit ? [b.paidDrawer ?? 0, b.paidOutside ?? 0] : []), b.advances ?? 0);
     push(row);

@@ -11,6 +11,14 @@
 //   · la palabra que hay que escribir y cómo se compara;
 //   · el PLAN: qué tabla se desenlaza (barberId → null) y cuál se borra.
 //
+// M1 (decisión de Rafael, 27-nov: «Guardarlas sin barbero»): comisiones y
+// sueldos pagados YA NO se borran. Se desenlazan como las ventas, marcados con
+// "deletedBarberId" (la foto en barber_deleted_barbers, ver
+// barberos-eliminados.ts): la ganancia de meses pasados no cambia y la
+// comisión pendiente se puede pagar después. Eso pide
+// sql/barber_eliminar_barbero.sql; sin él, a un barbero con dinero no se le
+// elimina (409) y se avisa qué falta.
+//
 // El servicio (eliminar-barbero.ts) recorre ESTE plan dentro de una sola
 // transacción; si una tabla de SQL a mano no existe en esa base, se salta.
 // ═══════════════════════════════════════════════════════════════════════
@@ -35,10 +43,26 @@ export interface ImpactoEliminarBarbero {
   clientes: number;
   /** Ventas / tickets cobrados con él. */
   ventas: number;
-  /** Renglones de comisión (pagados o pendientes): ESTOS sí se borran. */
+  /** Renglones de comisión (pagados o pendientes): se quedan, sin barbero (M1). */
   comisiones: number;
-  /** Sueldos pagados registrados (0 sin sql/barber_sueldo.sql): también se borran. */
+  /** Σ de su comisión SIN PAGAR (paidAt null): el diálogo la enseña en rojo. */
+  comisionPendiente: number;
+  /** Sueldos pagados registrados (0 sin sql/barber_sueldo.sql): se quedan, sin barbero. */
   sueldos: number;
+  /** Pagos y adelantos que se le dieron desde Caja: se quedan, sin barbero. */
+  pagosCaja: number;
+  /**
+   * Cobra por sueldo o renta de silla (y está activo): su sueldo/renta de los
+   * meses en que trabajó sigue contando gracias a la foto del SQL.
+   */
+  costoFijo: boolean;
+  /** ¿Ya está pegado sql/barber_eliminar_barbero.sql? */
+  sqlListo: boolean;
+  /**
+   * Tiene dinero (o sueldo/renta) y el SQL no está pegado: NO se puede
+   * eliminar todavía sin cambiar los números (409 ELIMINAR_SQL_PENDIENTE).
+   */
+  necesitaSql: boolean;
   /**
    * r1 m6: con comisiones o sueldos, borrar es tocar dinero: además de
    * barbers.manage hace falta poder marcar comisiones pagadas.
@@ -67,6 +91,11 @@ export interface PasoEliminar {
    * pone en null ahí también. Solo para «desenlazar».
    */
   json?: { columna: string; clave: string };
+  /**
+   * M1: dinero. Al desenlazar se marca "deletedBarberId" = id (su foto), para
+   * que siga teniendo dueño en Comisiones y Reportes. Pide el SQL de M1.
+   */
+  marca?: boolean;
 }
 
 /**
@@ -83,14 +112,15 @@ export const PLAN_ELIMINAR_BARBERO: readonly PasoEliminar[] = [
   { tabla: "barber_walkins", columna: "barberId", accion: "desenlazar", cruda: false, que: "walk-ins (fila sin cita)" },
   { tabla: "barber_sales", columna: "barberId", accion: "desenlazar", cruda: false, que: "ventas y cobros" },
   { tabla: "barber_users", columna: "barberId", accion: "desenlazar", cruda: false, que: "acceso al panel (la cuenta sigue)" },
-  { tabla: "barber_cash_movements", columna: "barberId", accion: "desenlazar", cruda: true, que: "movimientos de caja (adelantos y pagos)" },
+  { tabla: "barber_cash_movements", columna: "barberId", accion: "desenlazar", cruda: true, que: "movimientos de caja (adelantos y pagos)", marca: true },
+  // M1: el dinero de la barbería se queda, con su monto, «Barbero eliminado».
+  { tabla: "barber_commission_entries", columna: "barberId", accion: "desenlazar", cruda: false, que: "historial de comisiones (pagadas y pendientes)", marca: true },
+  { tabla: "barber_salary_payments", columna: "barberId", accion: "desenlazar", cruda: true, que: "sueldos pagados", marca: true },
   // La nota «Por cobrar» guarda el barbero en la columna Y en payload.barberId (r1 m5).
   { tabla: "barber_sale_drafts", columna: "barberId", accion: "desenlazar", cruda: true, que: "cuentas por cobrar abiertas", json: { columna: "payload", clave: "barberId" } },
   { tabla: "barber_waitlist", columna: "barberId", accion: "desenlazar", cruda: true, que: "lista de espera" },
   { tabla: "barber_reschedule_requests", columna: "barberId", accion: "desenlazar", cruda: true, que: "solicitudes para mover una cita" },
   // ── Se BORRAN: solo eran de él ─────────────────────────────────────────
-  { tabla: "barber_commission_entries", columna: "barberId", accion: "borrar", cruda: false, que: "historial de comisiones" },
-  { tabla: "barber_salary_payments", columna: "barberId", accion: "borrar", cruda: true, que: "sueldos pagados" },
   { tabla: "barber_schedules", columna: "barberId", accion: "borrar", cruda: false, que: "horario" },
   { tabla: "barber_time_off", columna: "barberId", accion: "borrar", cruda: false, que: "días libres y bloqueos" },
   { tabla: "barber_service_barber_prices", columna: "barberId", accion: "borrar", cruda: true, que: "precios y duraciones propias" },
@@ -100,9 +130,19 @@ export const PLAN_ELIMINAR_BARBERO: readonly PasoEliminar[] = [
   { tabla: "barber_google_calendar_accounts", columna: "barber_id", accion: "borrar", cruda: true, que: "conexión con Google Calendar" },
 ];
 
-/** ¿Borrarlo toca dinero ya registrado (comisiones o sueldos)? (r1 m6) */
+/** ¿Eliminarlo toca dinero ya registrado (comisiones o sueldos)? (r1 m6) */
 export function tocaDinero(n: { comisiones: number; sueldos: number }): boolean {
   return n.comisiones > 0 || n.sueldos > 0;
+}
+
+/**
+ * M1: ¿hace falta sql/barber_eliminar_barbero.sql para eliminarlo SIN cambiar
+ * ningún número? Sí, si tiene comisiones, sueldos pagados, pagos de caja, o
+ * cobra por sueldo / renta de silla (sin la foto, su costo de meses pasados
+ * desaparecería de la ganancia).
+ */
+export function pideSqlEliminar(n: { comisiones: number; sueldos: number; pagosCaja: number; costoFijo: boolean }): boolean {
+  return n.comisiones > 0 || n.sueldos > 0 || n.pagosCaja > 0 || n.costoFijo;
 }
 
 /** Columna de la sede en cada tabla (dos tablas de Google la escriben con guion bajo). */

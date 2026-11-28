@@ -68,7 +68,7 @@ export function ReceiptPrint({
           <div className="bcaja-print__meta">{t("print.receiptTitle")}</div>
         </div>
         <hr className="bcaja-print__rule" />
-        <div className="bcaja-print__row"><span>{t("comisiones.colBarber")}</span><span>{row.barberName}{row.nickname ? ` (${row.nickname})` : ""}</span></div>
+        <div className="bcaja-print__row"><span>{t("comisiones.colBarber")}</span><span>{row.deleted ? t("common.deletedBarber", { name: row.barberName }) : <>{row.barberName}{row.nickname ? ` (${row.nickname})` : ""}</>}</span></div>
         <div className="bcaja-print__row"><span>{t("print.receiptPeriod")}</span><span>{upperFirst(fmtPeriod(periodKey, locale))}</span></div>
         <div className="bcaja-print__row"><span>{t("print.receiptScheme")}</span><span>{scheme}</span></div>
         <div className="bcaja-print__row"><span>{t("comisiones.policy")}</span><span>{policyLabel}</span></div>

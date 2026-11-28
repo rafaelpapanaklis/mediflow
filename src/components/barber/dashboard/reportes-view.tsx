@@ -314,8 +314,9 @@ export function ReportesView({
                   {s.byBarber.map((b) => (
                     <tr key={b.barberId}>
                       <td>
-                        {b.nickname || b.name}
-                        {!b.isActive && (
+                        {/* ws6-t1 M1: lo de un eliminado se queda en su renglón (la tabla cuadra con el total). */}
+                        {b.deleted ? t("barbers.deleted", { name: b.nickname || b.name }) : b.nickname || b.name}
+                        {!b.isActive && !b.deleted && (
                           <>
                             {" "}
                             <BadgeNew tone="neutral">{t("barbers.inactive")}</BadgeNew>

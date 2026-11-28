@@ -37,6 +37,8 @@
     "planLockedBody": "Disponible en los planes Avanzado y Profesional. Puedes cambiar de plan desde Suscripción.",
     "goToPlan": "Ver planes",
     "cancelled": "Cancelado",
+    "deletedBarber": "Barbero eliminado ({name})",
+    "deletedBarberNoName": "Barbero eliminado",
     "by": "por",
     "optional": "opcional"
   },

@@ -227,8 +227,11 @@ export function ComisionesClient({
                     <RowGroup key={r.barberId}>
                       <tr className="bcom-row">
                         <td className="bcom-name">
-                          <strong>{r.nickname || r.barberName}</strong>
-                          {!r.isActive && <span className="bcaja-muted"> · {t("comisiones.inactive")}</span>}
+                          {/* ws6-t1 M1: un eliminado sigue aquí con su dinero (su pendiente se puede pagar). */}
+                          <strong data-eliminado={r.deleted ? "" : undefined}>
+                            {r.deleted ? t("common.deletedBarber", { name: r.nickname || r.barberName }) : r.nickname || r.barberName}
+                          </strong>
+                          {!r.isActive && !r.deleted && <span className="bcaja-muted"> · {t("comisiones.inactive")}</span>}
                         </td>
                         <td data-label={t("comisiones.colScheme")}>
                           {schemeLabel(r)}
@@ -375,8 +378,8 @@ export function ComisionesClient({
         >
           <p style={{ margin: "0 0 12px", fontSize: 13.5, lineHeight: 1.6, color: "var(--text-2)" }}>
             {payRow.totalToPay < 0
-              ? t("comisiones.markOwedBody", { name: payRow.nickname || payRow.barberName, amount: fmtMoney(-payRow.totalToPay), period: fmtPeriod(summary.periodKey, locale) })
-              : t("comisiones.markPaidBody", { name: payRow.nickname || payRow.barberName, period: fmtPeriod(summary.periodKey, locale) })}
+              ? t("comisiones.markOwedBody", { name: payRow.deleted ? t("common.deletedBarber", { name: payRow.nickname || payRow.barberName }) : payRow.nickname || payRow.barberName, amount: fmtMoney(-payRow.totalToPay), period: fmtPeriod(summary.periodKey, locale) })
+              : t("comisiones.markPaidBody", { name: payRow.deleted ? t("common.deletedBarber", { name: payRow.nickname || payRow.barberName }) : payRow.nickname || payRow.barberName, period: fmtPeriod(summary.periodKey, locale) })}
           </p>
           {/* La MISMA cifra de la columna «A pagar» y del recibo, con su desglose. */}
           <div className="bcaja-totals">

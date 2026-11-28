@@ -68,6 +68,8 @@ import { cashMovementsReady, insertMovement, loadAdvances, lockOpenSessionShared
 import { isCashMovementMethod, type CashMovementMethod } from "@/lib/barber/caja-movimientos-core";
 // Comisión por producto (ws6-t5 · idea 25): SQL crudo que degrada; no importa este archivo.
 import { loadEntryProductPcts, loadProductPcts, productCommissionReady, sumProductCommission } from "@/lib/barber/comision-productos";
+// ws6-t1 M1: los barberos ELIMINADOS siguen en el libro con su foto (SQL crudo que degrada).
+import { cargarFotos, duenoSql, eliminadosListo, hastaDe } from "@/lib/barber/barberos-eliminados";
 import { randomUUID } from "node:crypto";
 
 // ── Dinero ──────────────────────────────────────────────────────────────
@@ -557,8 +559,15 @@ export function splitPayout(
 export type CommissionPaidStatus = "EMPTY" | "PENDING" | "PARTIAL" | "PAID";
 
 export interface CommissionSummaryRow {
+  /** De un barbero ELIMINADO (ws6-t1 M1): es el id de su foto. */
   barberId: string;
   barberName: string;
+  /**
+   * Barbero ELIMINADO (ws6-t1 M1): sus comisiones y pagos se quedaron sin
+   * barbero, con su dinero. La pantalla lo rotula «Barbero eliminado (nombre)»
+   * y su pendiente se puede seguir marcando pagado.
+   */
+  deleted?: boolean;
   nickname: string | null;
   isActive: boolean;
   commissionType: BarberCommissionType;
@@ -730,7 +739,13 @@ const LEDGER_BARBER_SELECT = {
   createdAt: true,
 } satisfies Prisma.BarberSelect;
 
-type LedgerBarber = Prisma.BarberGetPayload<{ select: typeof LEDGER_BARBER_SELECT }>;
+type LedgerBarber = Prisma.BarberGetPayload<{ select: typeof LEDGER_BARBER_SELECT }> & {
+  /**
+   * ws6-t1 M1: es la FOTO de un barbero eliminado. until = el día siguiente al
+   * que se eliminó (fin exclusivo): su sueldo y su renta cuentan hasta ahí.
+   */
+  deleted?: { until: string };
+};
 
 interface LedgerSale {
   id: string;
@@ -758,7 +773,7 @@ async function loadLedger(
   const barberWhere: Prisma.BarberWhereInput = { barbershopId: args.barbershopId };
   if (args.barberIds) barberWhere.id = { in: args.barberIds };
 
-  const [barbers, sales, entries] = await Promise.all([
+  const [liveBarbers, sales, liveEntries] = await Promise.all([
     db.barber.findMany({
       where: barberWhere,
       orderBy: [{ isActive: "desc" }, { sortOrder: "asc" }, { name: "asc" }],
@@ -783,22 +798,75 @@ async function loadLedger(
       where: {
         barbershopId: args.barbershopId,
         periodKey: args.periodKey,
-        ...(args.barberIds ? { barberId: { in: args.barberIds } } : {}),
+        // gt "" = con barbero: las de un ELIMINADO (barberId NULL) llegan abajo con su
+        // foto, y así un cliente de Prisma viejo nunca lee un NULL (ws6-t1 M1).
+        barberId: args.barberIds ? { in: args.barberIds } : { gt: "" },
       },
       select: { id: true, barberId: true, saleId: true, base: true, amount: true, paidAt: true },
     }),
   ]);
+  // Las de barberId null son de eliminados: llegan abajo, ya con el id de su foto.
+  const entries: LedgerEntry[] = [];
+  for (const e of liveEntries) if (e.barberId) entries.push({ ...e, barberId: e.barberId });
+
+  // ws6-t1 M1: los ELIMINADOS de esta sede, con su foto (sin el SQL, ninguno).
+  const fotos = await cargarFotos(db, [args.barbershopId], args.barberIds);
+  const deletedIds = fotos.map((f) => f.id);
+  const barbers: LedgerBarber[] = [
+    ...liveBarbers,
+    ...fotos.map((f) => ({
+      id: f.id,
+      name: f.name,
+      nickname: f.nickname,
+      isActive: f.isActive,
+      commissionType: f.commissionType,
+      commissionPct: f.commissionPct,
+      chairRent: f.chairRent,
+      createdAt: f.hiredAt,
+      deleted: { until: hastaDe(f.deletedAt, args.tz) },
+    })),
+  ];
+  if (deletedIds.length > 0) {
+    const del = await db.$queryRaw<LedgerEntry[]>`
+      SELECT "id", "deletedBarberId" AS "barberId", "saleId", "base", "amount", "paidAt"
+      FROM "barber_commission_entries"
+      WHERE "barbershopId" = ${args.barbershopId} AND "periodKey" = ${args.periodKey}
+        AND "barberId" IS NULL AND "deletedBarberId" = ANY(${deletedIds}::text[])
+    `;
+    const dueno = new Map<string, string>();
+    for (const e of del) {
+      const row = { ...e, base: new Prisma.Decimal(e.base), amount: new Prisma.Decimal(e.amount), paidAt: e.paidAt ? new Date(e.paidAt) : null };
+      entries.push(row);
+      if (e.saleId) dueno.set(e.saleId, e.barberId);
+    }
+    // Sus tickets se quedaron sin barbero: se reconocen por su entrada de comisión.
+    if (dueno.size > 0) {
+      const delSales = await db.barberSale.findMany({
+        where: { barbershopId: args.barbershopId, id: { in: Array.from(dueno.keys()) }, createdAt: { gte: start, lt: end }, barberId: null },
+        select: {
+          id: true,
+          barberId: true,
+          subtotal: true,
+          tip: true,
+          notes: true,
+          items: { select: { serviceId: true, productId: true, description: true, qty: true, unitPrice: true } },
+        },
+      });
+      for (const sl of delSales) sales.push({ ...sl, barberId: dueno.get(sl.id) ?? null });
+    }
+  }
   const salaries: LedgerSalaries = { ready: false, salaries: new Map(), paid: new Map() };
   if (barbers.length > 0 && (await salaryReady(db))) {
-    const ids = barbers.map((b) => b.id);
+    const ids = liveBarbers.map((b) => b.id);
     salaries.ready = true;
     salaries.salaries = await loadSalaries(db, ids);
-    salaries.paid = await loadSalaryPaid(db, { barbershopId: args.barbershopId, barberIds: ids, periodKey: args.periodKey });
+    for (const f of fotos) salaries.salaries.set(f.id, f.salary);
+    salaries.paid = await loadSalaryPaid(db, { barbershopId: args.barbershopId, barberIds: ids, periodKey: args.periodKey, deletedIds });
   }
   // Adelantos/vales del periodo dados desde Caja (caja completa): se restan solos.
   const advances =
     barbers.length > 0 && (await cashMovementsReady(db))
-      ? await loadAdvances(db, { barbershopId: args.barbershopId, barberIds: barbers.map((b) => b.id), periodKey: args.periodKey })
+      ? await loadAdvances(db, { barbershopId: args.barbershopId, barberIds: liveBarbers.map((b) => b.id), periodKey: args.periodKey, deletedIds })
       : [];
   return { barbers, sales, entries, salaries, advances };
 }
@@ -881,7 +949,7 @@ function ledgerRowFor(
     // la renta completa antes de esta regla se verá ahora con la proporcional
     // (su «Ya pagado» cambia por la diferencia). No se usa una fecha de corte:
     // no hay forma de que coincida con el momento real del despliegue.
-    const r = chairRentForRange(b.chairRent, periodDays.from, periodDays.to, altaDay);
+    const r = chairRentForRange(b.chairRent, periodDays.from, periodDays.to, altaDay, b.deleted?.until);
     chairRent = money(r.amount);
     chairRentApprox = r.approx;
   }
@@ -889,7 +957,7 @@ function ledgerRowFor(
   // Sueldo del periodo (ws6-t6): cuenta SOLO si hoy cobra por Sueldo.
   const savedSalary = sal.salaries.salaries.get(b.id) ?? null;
   const salary = activeSalary(b.commissionType, savedSalary);
-  const salaryOfPeriod = salary ? salaryForPeriodKey(salary, sal.periodKey, altaDay) : null;
+  const salaryOfPeriod = salary ? salaryForPeriodKey(salary, sal.periodKey, altaDay, b.deleted?.until) : null;
   const salaryPaidRow = salary ? sal.salaries.paid.get(b.id) ?? null : null;
 
   const split = splitPayout(b.commissionType, {
@@ -925,6 +993,7 @@ function ledgerRowFor(
   const row: CommissionSummaryRow = {
     barberId: b.id,
     barberName: b.name,
+    ...(b.deleted ? { deleted: true } : {}),
     nickname: b.nickname,
     isActive: b.isActive,
     commissionType: b.commissionType,
@@ -976,6 +1045,20 @@ function ledgerRowFor(
   return { row, pendingEntryIds, salaryDue, pendingAdvanceIds };
 }
 
+/** ¿El renglón tiene algo en el periodo? (para no pintar eliminados vacíos). */
+function tieneAlgo(r: CommissionSummaryRow): boolean {
+  return (
+    r.ticketCount > 0 ||
+    r.entryCount > 0 ||
+    (r.salaryPeriodTotal ?? 0) !== 0 ||
+    (r.chairRent ?? 0) !== 0 ||
+    (r.advances ?? 0) !== 0 ||
+    (r.advancesSettled ?? 0) !== 0 ||
+    r.totalToPay !== 0 ||
+    r.paidTotal !== 0
+  );
+}
+
 /** % de productos y Σ comisión de productos por barbero. null = SQL de la idea 25 sin pegar. */
 async function productCommissionInfo(
   barbershopId: string,
@@ -1022,15 +1105,19 @@ async function getCommissionSummaryOnce(
   // Comisión por producto (idea 25): el % y lo ganado por productos, solo para
   // enseñarlo. commissionTotal ya lo incluye (Σ amount).
   const productos = await productCommissionInfo(barbershopId, periodKey, barbers.map((b) => b.id));
-  const rows = barbers.map((b) => {
-    const row = ledgerRowFor(b, sales, entries, { salaries, periodKey, advances, tz }).row;
-    if (!productos) return row;
-    return {
-      ...row,
-      productCommissionPct: productos.pcts.get(b.id) ?? null,
-      productCommission: toNum(productos.amounts.get(b.id) ?? ZERO),
-    };
-  });
+  const rows = barbers
+    .map((b) => {
+      const row = ledgerRowFor(b, sales, entries, { salaries, periodKey, advances, tz }).row;
+      if (!productos || b.deleted) return row;
+      return {
+        ...row,
+        productCommissionPct: productos.pcts.get(b.id) ?? null,
+        productCommission: toNum(productos.amounts.get(b.id) ?? ZERO),
+      };
+    })
+    // ws6-t1 M1: un eliminado sale solo en los periodos en que tiene algo
+    // (tickets, comisiones, sueldo, renta o adelantos). Sin nada, no suma nada.
+    .filter((r) => !r.deleted || tieneAlgo(r));
 
   const totals = rows.reduce(
     (t, r) => ({
@@ -1084,7 +1171,8 @@ export interface CommissionEntryRow extends BarberCommissionEntryDTO {
 
 export function toCommissionEntryDTO(e: {
   id: string;
-  barberId: string;
+  /** null = de un barbero eliminado (ws6-t1 M1): quien llama pone el id de su foto. */
+  barberId: string | null;
   saleId: string | null;
   appointmentId: string | null;
   base: Prisma.Decimal;
@@ -1095,7 +1183,7 @@ export function toCommissionEntryDTO(e: {
 }): BarberCommissionEntryDTO {
   return {
     id: e.id,
-    barberId: e.barberId,
+    barberId: e.barberId ?? "",
     saleId: e.saleId,
     appointmentId: e.appointmentId,
     base: toNum(e.base),
@@ -1118,10 +1206,34 @@ export async function getCommissionEntries(
   const scope = resolveCommissionScope(ctx, params.barberId);
   if (scope.barberIds && scope.barberIds.length === 0) return [];
 
+  // ws6-t1 M1: las de un barbero ELIMINADO (el id es el de su foto) se quedaron sin barbero.
+  const deletedEntryIds =
+    scope.selfOnly || !(await eliminadosListo(prisma))
+      ? []
+      : (
+          await prisma.$queryRaw<Array<{ id: string }>>`
+            SELECT "id" FROM "barber_commission_entries"
+            WHERE "barbershopId" = ${ctx.barbershopId} AND "periodKey" = ${params.periodKey}
+              AND "barberId" IS NULL AND "deletedBarberId" = ${params.barberId}
+          `
+        ).map((r) => r.id);
   const entries = await prisma.barberCommissionEntry.findMany({
-    where: { barbershopId: ctx.barbershopId, barberId: params.barberId, periodKey: params.periodKey },
+    where:
+      deletedEntryIds.length > 0
+        ? { barbershopId: ctx.barbershopId, periodKey: params.periodKey, id: { in: deletedEntryIds } }
+        : { barbershopId: ctx.barbershopId, barberId: params.barberId, periodKey: params.periodKey },
     orderBy: { createdAt: "asc" },
-    include: {
+    // Sin barberId (las de un eliminado lo tienen NULL; se pone el pedido abajo).
+    select: {
+      id: true,
+      saleId: true,
+      appointmentId: true,
+      base: true,
+      pct: true,
+      amount: true,
+      periodKey: true,
+      paidAt: true,
+      createdAt: true,
       sale: {
         select: {
           total: true,
@@ -1140,7 +1252,7 @@ export async function getCommissionEntries(
       ? await loadEntryProductPcts(prisma, entries.map((e) => e.id))
       : new Map<string, number>();
   return entries.map((e) => ({
-    ...toCommissionEntryDTO(e),
+    ...toCommissionEntryDTO({ ...e, barberId: params.barberId }),
     productPct: productPcts.get(e.id) ?? null,
     createdAt: e.createdAt.toISOString(),
     saleTotal: e.sale ? toNum(e.sale.total) : null,
@@ -1288,13 +1400,22 @@ export async function markCommissionsPaid(
         );
       }
 
+      // ws6-t1 M1: un eliminado (su foto) paga sus entradas sin barbero.
+      const eliminado = barber.deleted !== undefined;
       const r =
-        pendingEntryIds.length > 0
-          ? await tx.barberCommissionEntry.updateMany({
-              where: { id: { in: pendingEntryIds }, barbershopId, barberId: params.barberId, paidAt: null },
-              data: { paidAt: now },
-            })
-          : { count: 0 };
+        pendingEntryIds.length === 0
+          ? { count: 0 }
+          : eliminado
+            ? {
+                count: await tx.$executeRaw`
+                  UPDATE "barber_commission_entries" SET "paidAt" = ${now}
+                  WHERE "id" = ANY(${pendingEntryIds}::text[]) AND "barbershopId" = ${barbershopId}
+                    AND ${duenoSql(params.barberId, true)} AND "paidAt" IS NULL`,
+              }
+            : await tx.barberCommissionEntry.updateMany({
+                where: { id: { in: pendingEntryIds }, barbershopId, barberId: params.barberId, paidAt: null },
+                data: { paidAt: now },
+              });
       // El sueldo del periodo se paga en el MISMO pago (mismo candado y misma transacción).
       let salaryMarked = false;
       if (salaryDue) {
@@ -1308,6 +1429,7 @@ export async function markCommissionsPaid(
           salary: salaryDue.salary,
           paidAt: now,
           paidByUserId: ctx.barberUserId ?? null,
+          deleted: eliminado,
         });
       }
       // Los adelantos vivos del periodo quedan DESCONTADOS en este pago (con su
@@ -1337,7 +1459,8 @@ export async function markCommissionsPaid(
           amount: money(row.totalToPay),
           category: null,
           note: null,
-          barberId: params.barberId,
+          barberId: eliminado ? null : params.barberId,
+          deletedBarberId: eliminado ? params.barberId : null,
           payoutKind: barber.commissionType === "SALARY" ? "SALARY" : "COMMISSION",
           periodKey: params.periodKey,
           receiptUrl: null,
@@ -1364,7 +1487,8 @@ export async function markCommissionsPaid(
           amount: money(row.totalToPay),
           category: null,
           note: null,
-          barberId: params.barberId,
+          barberId: eliminado ? null : params.barberId,
+          deletedBarberId: eliminado ? params.barberId : null,
           payoutKind: barber.commissionType === "SALARY" ? "SALARY" : "COMMISSION",
           periodKey: params.periodKey,
           receiptUrl: null,
@@ -1389,7 +1513,8 @@ export async function markCommissionsPaid(
           amount: money(row.totalToPay).abs(),
           category: null,
           note: null,
-          barberId: params.barberId,
+          barberId: eliminado ? null : params.barberId,
+          deletedBarberId: eliminado ? params.barberId : null,
           payoutKind: null,
           periodKey: params.periodKey,
           receiptUrl: null,
@@ -1424,7 +1549,8 @@ export async function markCommissionsPaid(
 export async function undoCommissionPaymentTx(
   tx: Prisma.TransactionClient,
   ctx: BarberContext,
-  p: { barberId: string; periodKey: string; paidAt: Date },
+  /** deleted: barberId es el id de la FOTO de un barbero eliminado (ws6-t1 M1). */
+  p: { barberId: string; periodKey: string; paidAt: Date; deleted?: boolean },
 ): Promise<{ unmarked: number; advancesRestored: number }> {
   if (!canMarkCommissionsPaid({ role: ctx.role, permissionsOverride: ctx.user.permissionsOverride })) {
     throw new BarberForbiddenError("commissions.manage");
@@ -1434,7 +1560,7 @@ export async function undoCommissionPaymentTx(
   if (await salaryReady(tx)) {
     const sal = await tx.$queryRaw<Array<{ n: number }>>`
       SELECT COUNT(*)::int AS "n" FROM "barber_salary_payments"
-      WHERE "barbershopId" = ${barbershopId} AND "barberId" = ${p.barberId} AND "periodKey" = ${p.periodKey} AND "paidAt" = ${p.paidAt}
+      WHERE "barbershopId" = ${barbershopId} AND ${duenoSql(p.barberId, p.deleted === true)} AND "periodKey" = ${p.periodKey} AND "paidAt" = ${p.paidAt}
     `;
     if (Number(sal[0]?.n ?? 0) > 0) {
       throw new BarberCajaError(
@@ -1444,12 +1570,19 @@ export async function undoCommissionPaymentTx(
       );
     }
   }
-  const r = await tx.barberCommissionEntry.updateMany({
-    where: { barbershopId, barberId: p.barberId, periodKey: p.periodKey, paidAt: p.paidAt },
-    data: { paidAt: null },
-  });
-  const advancesRestored = await unsettleAdvances(tx, { barbershopId, barberId: p.barberId, periodKey: p.periodKey, at: p.paidAt });
-  return { unmarked: r.count, advancesRestored };
+  const unmarked = p.deleted
+    ? await tx.$executeRaw`
+        UPDATE "barber_commission_entries" SET "paidAt" = NULL
+        WHERE "barbershopId" = ${barbershopId} AND ${duenoSql(p.barberId, true)}
+          AND "periodKey" = ${p.periodKey} AND "paidAt" = ${p.paidAt}`
+    : (
+        await tx.barberCommissionEntry.updateMany({
+          where: { barbershopId, barberId: p.barberId, periodKey: p.periodKey, paidAt: p.paidAt },
+          data: { paidAt: null },
+        })
+      ).count;
+  const advancesRestored = await unsettleAdvances(tx, { barbershopId, barberId: p.barberId, periodKey: p.periodKey, at: p.paidAt, deleted: p.deleted });
+  return { unmarked, advancesRestored };
 }
 
 /** Recibo imprimible: resumen del barbero + sus entradas del periodo. */

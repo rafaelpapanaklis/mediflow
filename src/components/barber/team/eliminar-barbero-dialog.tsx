@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { AlertTriangle, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { confirmaEliminar, PALABRA_ELIMINAR, type ImpactoEliminarBarbero } from "@/lib/barber/eliminar-barbero-core";
+import { fmtMoney } from "@/components/barber/cash/money";
 import { adminStyles as s, apiCall, Banner, Btn, ErrorText, Field, Modal, TextInput, useSaving, type AdminT } from "./admin-ui";
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -56,7 +57,9 @@ export function EliminarBarberoDialog({
   const name = impacto?.barber.name ?? barberName;
   // r1 m6: con comisiones o sueldos, sin el permiso de comisiones no se puede (el servidor da 403 igual).
   const faltaPermiso = impacto !== null && impacto.requierePermisoComisiones && !impacto.puedeComisiones;
-  const listo = confirmaEliminar(texto) && impacto !== null && !faltaPermiso && !saving;
+  // M1: con dinero y sin sql/barber_eliminar_barbero.sql, el servidor se niega (409): aquí tampoco.
+  const faltaSql = impacto !== null && impacto.necesitaSql === true;
+  const listo = confirmaEliminar(texto) && impacto !== null && !faltaPermiso && !faltaSql && !saving;
 
   async function eliminar() {
     if (!listo || !impacto) return;
@@ -100,6 +103,21 @@ export function EliminarBarberoDialog({
             <div className={s.deleteBlock} role="alert" data-prueba="falta-permiso">
               <Banner tone="danger" icon={<AlertTriangle size={16} aria-hidden />}>
                 <strong>{t("barbers.delete.needsCommissions")}</strong>
+              </Banner>
+            </div>
+          ) : null}
+          {faltaSql ? (
+            <div className={s.deleteBlock} role="alert" data-prueba="falta-sql">
+              <Banner tone="danger" icon={<AlertTriangle size={16} aria-hidden />}>
+                <strong>{t("barbers.delete.needsSql")}</strong>
+              </Banner>
+            </div>
+          ) : null}
+          {/* M1: lo que la barbería le debe, en rojo y con el monto. No bloquea: se paga después. */}
+          {impacto.comisionPendiente > 0 ? (
+            <div className={s.deleteBlock} role="alert" data-prueba="comision-pendiente">
+              <Banner tone="danger" icon={<AlertTriangle size={16} aria-hidden />}>
+                <strong>{t("barbers.delete.pendingCommission", { amount: fmtMoney(impacto.comisionPendiente), name })}</strong>
               </Banner>
             </div>
           ) : null}

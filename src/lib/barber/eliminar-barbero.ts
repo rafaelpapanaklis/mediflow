@@ -4,9 +4,14 @@
 // Antes solo existía apagar «Puede recibir citas» (isActive:false). Esto borra
 // la FICHA para siempre, con la regla de Rafael:
 //   · lo que es SOLO del barbero se borra: horario, días libres, foto, precios
-//     y duraciones propias, comisiones, sueldos pagados, checador y Google;
+//     y duraciones propias, checador y Google;
 //   · lo que es de la barbería o del cliente NO se borra: citas, clientes,
 //     ventas, caja, walk-ins y lista de espera quedan «sin barbero»;
+//   · M1 (Rafael, 27-nov: «Guardarlas sin barbero»): sus comisiones y sueldos
+//     pagados TAMPOCO se borran; quedan sin barbero, con su dinero, marcados
+//     con su foto (barberos-eliminados.ts). Sin sql/barber_eliminar_barbero.sql
+//     no se puede hacer eso: a un barbero con dinero, sueldo o renta se le
+//     niega el borrado (409) en vez de cambiar los números de meses pasados;
 //   · su cuenta del panel (BarberUser) se desenlaza, no se borra.
 //
 // El plan (qué tabla, qué columna, borrar o desenlazar) es uno solo y vive en
@@ -32,11 +37,15 @@ import { carpetaFotoBarbero } from "@/lib/barber/barber-photo";
 import { BUCKETS } from "@/lib/storage-paths";
 import { canMarkCommissionsPaid } from "@/lib/barber/permissions";
 import { retirarBarberoDeGoogle } from "@/lib/barber/google-calendar";
+import { eliminadosListo } from "@/lib/barber/barberos-eliminados";
+import { loadSalaries, salaryReady } from "@/lib/barber/sueldo";
+import { activeSalary, type BarberSalary } from "@/lib/barber/sueldo-core";
 import {
   columnaSede,
   confirmaEliminar,
   identificadorSeguro,
   PALABRA_ELIMINAR,
+  pideSqlEliminar,
   PLAN_ELIMINAR_BARBERO,
   tocaDinero,
   type ImpactoEliminarBarbero,
@@ -45,21 +54,74 @@ import {
 
 type Lector = Pick<typeof prisma, "$queryRaw">;
 
-/** Comisiones y sueldos pagados registrados del barbero (sueldos = 0 sin su SQL). */
-async function contarDinero(db: Lector, barberId: string, sedes: string[]): Promise<{ comisiones: number; sueldos: number }> {
-  const [c] = await db.$queryRaw<Array<{ n: number }>>`
-    SELECT COUNT(*)::int AS "n" FROM "barber_commission_entries"
+interface Dinero {
+  comisiones: number;
+  /** Σ amount de sus comisiones sin pagar. */
+  comisionPendiente: number;
+  sueldos: number;
+  pagosCaja: number;
+}
+
+/**
+ * Su dinero registrado: comisiones (y cuánto está sin pagar), sueldos pagados
+ * (0 sin sql/barber_sueldo.sql) y movimientos de caja ligados a él (0 sin
+ * sql/barber_caja_completa.sql).
+ */
+async function contarDinero(db: Lector, barberId: string, sedes: string[]): Promise<Dinero> {
+  const [c] = await db.$queryRaw<Array<{ n: number; pendiente: Prisma.Decimal | string | number | null }>>`
+    SELECT COUNT(*)::int AS "n", COALESCE(SUM("amount") FILTER (WHERE "paidAt" IS NULL), 0) AS "pendiente"
+    FROM "barber_commission_entries"
     WHERE "barberId" = ${barberId} AND "barbershopId" IN (${Prisma.join(sedes)})`;
-  const [hay] = await db.$queryRaw<Array<{ ok: boolean }>>`
-    SELECT to_regclass('public.barber_salary_payments') IS NOT NULL AS "ok"`;
+  const [hay] = await db.$queryRaw<Array<{ sueldos: boolean; caja: boolean }>>`
+    SELECT to_regclass('public.barber_salary_payments') IS NOT NULL AS "sueldos",
+           to_regclass('public.barber_cash_movements') IS NOT NULL AS "caja"`;
   let sueldos = 0;
-  if (hay?.ok) {
+  if (hay?.sueldos) {
     const [s] = await db.$queryRaw<Array<{ n: number }>>`
       SELECT COUNT(*)::int AS "n" FROM "barber_salary_payments"
       WHERE "barberId" = ${barberId} AND "barbershopId" IN (${Prisma.join(sedes)})`;
     sueldos = Number(s?.n ?? 0);
   }
-  return { comisiones: Number(c?.n ?? 0), sueldos };
+  let pagosCaja = 0;
+  if (hay?.caja) {
+    const [m] = await db.$queryRaw<Array<{ n: number }>>`
+      SELECT COUNT(*)::int AS "n" FROM "barber_cash_movements"
+      WHERE "barberId" = ${barberId} AND "barbershopId" IN (${Prisma.join(sedes)})`;
+    pagosCaja = Number(m?.n ?? 0);
+  }
+  return {
+    comisiones: Number(c?.n ?? 0),
+    comisionPendiente: new Prisma.Decimal(c?.pendiente ?? 0).toDecimalPlaces(2).toNumber(),
+    sueldos,
+    pagosCaja,
+  };
+}
+
+/** Su sueldo guardado (null sin sueldo o sin sql/barber_sueldo.sql). */
+async function sueldoDe(db: Parameters<typeof loadSalaries>[0], barberId: string): Promise<BarberSalary | null> {
+  if (!(await salaryReady(db))) return null;
+  return (await loadSalaries(db, [barberId])).get(barberId) ?? null;
+}
+
+/**
+ * ¿Cobra por sueldo o renta de silla (y está activo)? Entonces su costo de los
+ * meses en que trabajó vive en SU fila: sin la foto (SQL de M1) desaparecería
+ * de la ganancia al eliminarlo. Misma regla que costoBarberos (caja-dinero.ts).
+ */
+function tieneCostoFijo(b: BarberoEncontrado, salary: BarberSalary | null): boolean {
+  if (!b.isActive) return false;
+  if (b.commissionType === "CHAIR_RENT" && b.chairRent !== null && new Prisma.Decimal(b.chairRent).gt(0)) return true;
+  return activeSalary(b.commissionType, salary) !== null;
+}
+
+/** M1: sin el SQL, a un barbero con dinero no se le elimina (los números cambiarían). */
+function exigirSqlSiHaceFalta(listo: boolean, n: Dinero & { costoFijo: boolean }): void {
+  if (!listo && pideSqlEliminar(n)) {
+    throw new BarberAdminError(
+      "Tiene comisiones, sueldo, renta de silla o pagos registrados: para eliminarlo sin cambiar los números de meses pasados falta pegar sql/barber_eliminar_barbero.sql. Mientras tanto puedes apagar «Puede recibir citas».",
+      409,
+    );
+  }
 }
 
 const permUser = (ctx: BarberContext) => ({ role: ctx.role, permissionsOverride: ctx.user.permissionsOverride });
@@ -77,7 +139,12 @@ function exigirPermisoDeDinero(ctx: BarberContext, n: { comisiones: number; suel
 interface BarberoEncontrado {
   id: string;
   name: string;
+  nickname: string | null;
   isActive: boolean;
+  commissionType: "COMMISSION" | "CHAIR_RENT" | "SALARY";
+  commissionPct: Prisma.Decimal | null;
+  chairRent: Prisma.Decimal | null;
+  createdAt: Date;
   barbershopId: string;
   photoUrl: string | null;
   barbershop: { slug: string; parentId: string | null };
@@ -94,7 +161,12 @@ async function barberoDeLaSesion(ctx: BarberContext, barberId: string): Promise<
     select: {
       id: true,
       name: true,
+      nickname: true,
       isActive: true,
+      commissionType: true,
+      commissionPct: true,
+      chairRent: true,
+      createdAt: true,
       barbershopId: true,
       photoUrl: true,
       barbershop: { select: { slug: true, parentId: true } },
@@ -133,14 +205,17 @@ export async function impactoEliminarBarbero(
     prisma.barberSale.count({ where: enCadena }),
     contarDinero(prisma, b.id, sedes),
   ]);
-  const [clientes, accesos] = await Promise.all([
+  const [clientes, accesos, salary, sqlListo] = await Promise.all([
     contarClientesConEsteBarbero(sedes, b.id),
     prisma.barberUser.findMany({
       where: enCadena,
       select: { id: true, email: true, firstName: true, lastName: true },
       orderBy: { createdAt: "asc" },
     }),
+    sueldoDe(prisma, b.id),
+    eliminadosListo(prisma),
   ]);
+  const costoFijo = tieneCostoFijo(b, salary);
   return {
     barber: { id: b.id, name: b.name, isActive: b.isActive },
     citasProximas,
@@ -148,7 +223,12 @@ export async function impactoEliminarBarbero(
     clientes,
     ventas,
     comisiones: dinero.comisiones,
+    comisionPendiente: dinero.comisionPendiente,
     sueldos: dinero.sueldos,
+    pagosCaja: dinero.pagosCaja,
+    costoFijo,
+    sqlListo,
+    necesitaSql: !sqlListo && pideSqlEliminar({ ...dinero, costoFijo }),
     requierePermisoComisiones: tocaDinero(dinero),
     puedeComisiones: canMarkCommissionsPaid(permUser(ctx)),
     accesos: accesos.map((u) => ({
@@ -204,6 +284,8 @@ async function correrPaso(
   barberId: string,
   sedes: string[],
   conUpdatedAt: boolean,
+  /** M1: con el SQL pegado, el dinero desenlazado queda marcado con su foto. */
+  marcar: boolean,
 ): Promise<number> {
   const sede = columnaSede(paso);
   for (const id of [paso.tabla, paso.columna, sede]) {
@@ -230,7 +312,8 @@ async function correrPaso(
         WHERE (${c} = ${barberId} OR (jsonb_typeof(${j}) = 'object' AND ${j}->>${clave} = ${barberId}))
           AND ${s} IN (${Prisma.join(sedes)})`;
     }
-    return tx.$executeRaw`UPDATE ${t} SET ${c} = NULL${extra} WHERE ${c} = ${barberId} AND ${s} IN (${Prisma.join(sedes)})`;
+    const marca = marcar && paso.marca ? Prisma.sql`, "deletedBarberId" = ${barberId}` : Prisma.empty;
+    return tx.$executeRaw`UPDATE ${t} SET ${c} = NULL${marca}${extra} WHERE ${c} = ${barberId} AND ${s} IN (${Prisma.join(sedes)})`;
   }
   return tx.$executeRaw`DELETE FROM ${t} WHERE ${c} = ${barberId} AND ${s} IN (${Prisma.join(sedes)})`;
 }
@@ -249,9 +332,17 @@ export async function eliminarBarbero(
     throw new BarberAdminError(`Para eliminarlo escribe «${PALABRA_ELIMINAR}».`, 400);
   }
   const sedes = await sedesDeLaCadena(b);
-  // r1 m6: con comisiones o sueldos, también el permiso de comisiones. Se
-  // revisa ANTES de hablar con Google (eso no se deshace) y otra vez dentro.
-  exigirPermisoDeDinero(ctx, await contarDinero(prisma, b.id, sedes));
+  // r1 m6: con comisiones o sueldos, también el permiso de comisiones. M1: y
+  // sin el SQL, nada de borrar a quien tiene dinero. Se revisa ANTES de hablar
+  // con Google (eso no se deshace) y otra vez dentro, con la fila bloqueada.
+  const salary = await sueldoDe(prisma, b.id);
+  const costoFijo = tieneCostoFijo(b, salary);
+  const sqlListo = await eliminadosListo(prisma);
+  {
+    const dinero = await contarDinero(prisma, b.id, sedes);
+    exigirPermisoDeDinero(ctx, dinero);
+    exigirSqlSiHaceFalta(sqlListo, { ...dinero, costoFijo });
+  }
 
   // r1 m4: sus citas FUTURAS fuera de su Google Calendar y el acceso revocado.
   // Antes de la transacción (después ya no quedan tokens). Nunca lanza.
@@ -266,7 +357,24 @@ export async function eliminarBarbero(
         FOR UPDATE`;
       if (bloqueada.length === 0) throw new BarberAdminError("Barbero no encontrado.", 404);
       // Con la fila bloqueada ya no le llega dinero nuevo: el conteo es el final.
-      exigirPermisoDeDinero(ctx, await contarDinero(tx, b.id, sedes));
+      const dinero = await contarDinero(tx, b.id, sedes);
+      exigirPermisoDeDinero(ctx, dinero);
+      exigirSqlSiHaceFalta(sqlListo, { ...dinero, costoFijo });
+
+      // M1: la FOTO de sus datos de cobro, ANTES de desenlazar (las marcas la
+      // apuntan). Con ella su sueldo / renta de los meses en que trabajó sigue
+      // contando, y su comisión pendiente tiene a quién pagarse.
+      if (sqlListo) {
+        await tx.$executeRaw`
+          INSERT INTO "barber_deleted_barbers"
+            ("id", "barbershopId", "name", "nickname", "commissionType", "commissionPct", "chairRent",
+             "salaryAmount", "salaryPeriod", "isActive", "hiredAt", "deletedAt", "deletedByUserId")
+          VALUES (${b.id}, ${b.barbershopId}, ${b.name}, ${b.nickname}, ${b.commissionType},
+                  ${b.commissionPct === null ? null : new Prisma.Decimal(b.commissionPct).toFixed(2)}::numeric,
+                  ${b.chairRent === null ? null : new Prisma.Decimal(b.chairRent).toFixed(2)}::numeric,
+                  ${salary ? new Prisma.Decimal(salary.amount).toFixed(2) : null}::numeric, ${salary ? salary.period : null},
+                  ${b.isActive}, ${b.createdAt}, now(), ${ctx.barberUserId ?? null})`;
+      }
 
       const { existe, conUpdatedAt } = await columnasPresentes(tx);
       const filas: Record<string, number> = {};
@@ -277,7 +385,9 @@ export async function eliminarBarbero(
           saltadas.push(paso.tabla);
           continue;
         }
-        filas[paso.tabla] = await correrPaso(tx, paso, b.id, sedes, conUpdatedAt.has(paso.tabla));
+        // La marca solo si la columna existe en esa tabla (sueldos sin su SQL: ni la tabla).
+        const marcar = sqlListo && existe.has(`${paso.tabla}.deletedBarberId`);
+        filas[paso.tabla] = await correrPaso(tx, paso, b.id, sedes, conUpdatedAt.has(paso.tabla), marcar);
       }
 
       // «Su barbero» en la ficha del cliente: se quita la llave, el cliente se queda.

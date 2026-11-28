@@ -37,6 +37,8 @@
     "planLockedBody": "Available on the Advanced and Professional plans. You can change plans from Subscription.",
     "goToPlan": "See plans",
     "cancelled": "Cancelled",
+    "deletedBarber": "Deleted barber ({name})",
+    "deletedBarberNoName": "Deleted barber",
     "by": "by",
     "optional": "optional"
   },

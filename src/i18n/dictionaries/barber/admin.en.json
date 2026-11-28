@@ -141,9 +141,9 @@
         "other": "They have {count} upcoming appointments; they will be left without a barber, assign them in the Calendar."
       },
       "goneTitle": "Permanently DELETED:",
-      "gone": "The barber, their schedule, their days off, their photo, their own prices and durations, their commission and salary history, their time clock punches and their Google Calendar connection.",
+      "gone": "The barber, their schedule, their days off, their photo, their own prices and durations, their time clock punches and their Google Calendar connection.",
       "keptTitle": "NOT deleted, just left “without a barber”:",
-      "kept": "Appointments (past and upcoming), clients, sales and payments, cash movements, walk-ins and the waitlist. Clients who had them as “Their barber” are left without one.",
+      "kept": "Appointments (past and upcoming), clients, sales and payments, their commissions (paid and pending), their salary payments, cash movements, walk-ins and the waitlist. Their money stays with its amount and shows up as “Deleted barber” in Commissions and Reports: past months’ numbers don’t change. Clients who had them as “Their barber” are left without one.",
       "access": {
         "one": "Their panel login ({emails}) is NOT deleted: the account stays, just no longer linked to a barber. If they should no longer get in, deactivate it in Team.",
         "other": "Their panel logins ({emails}) are NOT deleted: the accounts stay, just no longer linked to a barber. If they should no longer get in, deactivate them in Team."
@@ -162,6 +162,8 @@
         "one": "{count} salary payment",
         "other": "{count} salary payments"
       },
+      "pendingCommission": "They have {amount} in unpaid commission. It isn’t lost: you’ll see it in Commissions as “Deleted barber ({name})” and can mark it paid later.",
+      "needsSql": "They have commissions, a salary, chair rent or payments on record. To delete them without changing past months’ numbers, sql/barber_eliminar_barbero.sql still has to be applied. In the meantime, turn off “Can take appointments”.",
       "needsCommissions": "They have commissions or salary payments on record: to delete them you also need the “Manage commissions” permission. Ask the owner."
     }
   },

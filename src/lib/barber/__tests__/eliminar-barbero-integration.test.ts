@@ -25,6 +25,7 @@ import { confirmaEliminar, PALABRA_ELIMINAR, PLAN_ELIMINAR_BARBERO } from "../el
 import { citasSinBarbero } from "@/components/barber/agenda/sin-barbero";
 import type { BarberAppointmentDTO } from "@/lib/barber/types";
 import { addIsoDays, barberTodayISO, barberTzLocalToUtc } from "../booking-core";
+import { pegarSqlEliminar } from "./_sql-eliminar-barbero";
 
 const API = path.resolve(__dirname, "../../../app/api/barber");
 const ruta = (rel: string) => import(path.join(API, rel, "route.ts")) as Promise<Record<string, Parameters<typeof llamar>[0]>>;
@@ -41,17 +42,18 @@ test("escribir «eliminar» habilita; cualquier otra cosa no", () => {
   }
 });
 
-test("el plan: citas, clientes, ventas, caja, walk-ins y espera se DESENLAZAN; horario, días libres y comisiones se BORRAN", () => {
+test("el plan: citas, clientes, ventas, caja, walk-ins, espera, comisiones y sueldos se DESENLAZAN; horario y días libres se BORRAN", () => {
   const accion = new Map(PLAN_ELIMINAR_BARBERO.map((p) => [p.tabla, p.accion]));
-  for (const t of ["barber_appointments", "barber_sales", "barber_walkins", "barber_users", "barber_cash_movements", "barber_sale_drafts", "barber_waitlist", "barber_reschedule_requests"]) {
+  // M1 (Rafael, 27-nov: «Guardarlas sin barbero»): comisiones y sueldos pagados ya no se borran.
+  for (const t of ["barber_appointments", "barber_sales", "barber_walkins", "barber_users", "barber_cash_movements", "barber_sale_drafts", "barber_waitlist", "barber_reschedule_requests", "barber_commission_entries", "barber_salary_payments"]) {
     assert.equal(accion.get(t), "desenlazar", t);
   }
-  for (const t of ["barber_commission_entries", "barber_schedules", "barber_time_off", "barber_service_barber_prices", "barber_salary_payments", "barber_time_punches", "barber_google_calendar_accounts", "barber_google_calendar_events"]) {
+  for (const t of ["barber_schedules", "barber_time_off", "barber_service_barber_prices", "barber_time_punches", "barber_google_calendar_accounts", "barber_google_calendar_events"]) {
     assert.equal(accion.get(t), "borrar", t);
   }
   // Nada del cliente se borra: ni la tabla de clientes ni sus mensajes están en el plan.
   assert.ok(!accion.has("barber_clients") && !accion.has("barber_messages"));
-  // Desenlazar va ANTES de borrar (la comisión es NoAction: si no, tumbaría el DELETE).
+  // Desenlazar va ANTES de borrar (sin el SQL de M1 la comisión es NoAction: tumbaría el DELETE).
   const ultimoDesenlace = PLAN_ELIMINAR_BARBERO.map((p) => p.accion).lastIndexOf("desenlazar");
   const primerBorrado = PLAN_ELIMINAR_BARBERO.map((p) => p.accion).indexOf("borrar");
   assert.ok(ultimoDesenlace < primerBorrado);
@@ -145,6 +147,8 @@ const n = async (sql: string, ...v: unknown[]) => Number(((await prisma.$queryRa
 before(async () => {
   if (!HAS_DB) return;
   ({ prisma } = await import("@/lib/prisma"));
+  // M1: con sql/barber_eliminar_barbero.sql pegado (el «sin SQL» lo prueba eliminar-barbero-m1-integration).
+  await pegarSqlEliminar(prisma);
   shopA = (await prisma.barbershop.create({
     data: { name: "Barbería Eliminar", slug: `${RUN}-a`, plan: "PROFESIONAL", subscriptionStatus: "active", timezone: TZ },
   })).id;
@@ -241,6 +245,7 @@ after(async () => {
   for (const id of [shopA, shopB].filter(Boolean)) {
     await ex(`DELETE FROM "barber_cash_movements" WHERE "barbershopId" = $1`, id);
     await ex(`DELETE FROM "barber_sale_drafts" WHERE "barbershopId" = $1`, id);
+    await ex(`DELETE FROM "barber_salary_payments" WHERE "barbershopId" = $1`, id);
     await prisma.barberCommissionEntry.deleteMany({ where: { barbershopId: id } });
     await prisma.barberSale.deleteMany({ where: { barbershopId: id } });
     await prisma.barberTimeOff.deleteMany({ where: { barbershopId: id } });
@@ -262,6 +267,7 @@ test("GET de los conteos: lo que tiene Beto, tal cual", { skip }, async () => {
   assert.equal(imp.clientes, 1, "solo Cliente Uno lo tiene como «Su barbero»");
   assert.equal(imp.ventas, 1);
   assert.equal(imp.comisiones, 1);
+  assert.equal((imp as unknown as { comisionPendiente: number }).comisionPendiente, 100, "M1: lo que se le debe, con monto");
   assert.deepEqual(imp.accesos.map((a) => a.email), [`${RUN}-beto@test.local`]);
 });
 
@@ -358,7 +364,7 @@ test("r1 m5: una nota «Por cobrar» que se guarda MIENTRAS se elimina al barber
   assert.ok(ok.status === 200 || ok.status === 201, JSON.stringify(ok.body));
 });
 
-test("ELIMINAR: citas, clientes, ventas y caja quedan con barberId null; horario, días libres y comisiones se borran", { skip }, async () => {
+test("ELIMINAR: citas, clientes, ventas, caja, comisiones y sueldos quedan con barberId null; horario y días libres se borran", { skip }, async () => {
   const d = await como("dueno", "team/barbers/[id]", "DELETE", { params: { id: beto }, body: { confirmacion: "  Eliminar " } });
   assert.equal(d.status, 200, JSON.stringify(d.body));
   assert.equal(await prisma.barber.count({ where: { id: beto } }), 0, "la ficha ya no existe");
@@ -388,7 +394,11 @@ test("ELIMINAR: citas, clientes, ventas y caja quedan con barberId null; horario
   const u = await prisma.barberUser.findUnique({ where: { id: uid.beto } });
   assert.ok(u, "su cuenta del panel NO se borra");
   assert.equal(u!.barberId, null, "solo se desenlaza");
-  assert.equal(await n(`SELECT COUNT(*)::int AS n FROM "barber_cash_movements" WHERE "id" = $1 AND "barberId" IS NULL AND "voidedAt" IS NULL`, `${RUN}-mov`), 1, "el pago en caja sigue");
+  assert.equal(await n(`SELECT COUNT(*)::int AS n FROM "barber_cash_movements" WHERE "id" = $1 AND "barberId" IS NULL AND "deletedBarberId" = $2 AND "voidedAt" IS NULL`, `${RUN}-mov`, beto), 1, "el pago en caja sigue, marcado con su foto");
+  // M1: su dinero se queda, sin barbero y con su monto.
+  assert.equal(await n(`SELECT COUNT(*)::int AS n FROM "barber_commission_entries" WHERE "barberId" IS NULL AND "deletedBarberId" = $1 AND "amount" = 100`, beto), 1, "su comisión sigue");
+  assert.equal(await n(`SELECT COUNT(*)::int AS n FROM "barber_salary_payments" WHERE "id" = $1 AND "barberId" IS NULL AND "deletedBarberId" = $2 AND "amount" = 3000`, `${RUN}-sal`, beto), 1, "su sueldo pagado sigue");
+  assert.equal(await n(`SELECT COUNT(*)::int AS n FROM "barber_deleted_barbers" WHERE "id" = $1 AND "barbershopId" = $2`, beto, shopA), 1, "su foto");
   // «Por cobrar» (r1 m5): fuera de la columna Y del JSON; lo demás del JSON se queda; la de Lalo, intacta.
   const drafts = (await prisma.$queryRawUnsafe(
     `SELECT "id", "barberId", "payload" FROM "barber_sale_drafts" WHERE "id" = ANY($1::text[]) ORDER BY "id"`,
@@ -415,9 +425,7 @@ test("ELIMINAR: citas, clientes, ventas y caja quedan con barberId null; horario
   // ── SÍ se borra: lo que solo era suyo ──
   assert.equal(await prisma.barberSchedule.count({ where: { barberId: beto } }), 0, "horario");
   assert.equal(await prisma.barberTimeOff.count({ where: { barberId: beto } }), 0, "días libres");
-  assert.equal(await prisma.barberCommissionEntry.count({ where: { barberId: beto } }), 0, "comisiones");
   for (const [tabla, col] of [
-    ["barber_salary_payments", "barberId"],
     ["barber_service_barber_prices", "barberId"],
     ["barber_time_punches", "barberId"],
     ["barber_time_punch_edits", "barberId"],
@@ -486,7 +494,7 @@ test("reportes, caja, comisiones, ventas, walk-ins, espera y la ficha del client
   assert.ok(JSON.stringify(ficha.body).includes(citaPasada), "la visita pasada sigue en su historial");
 });
 
-test("Caja: el pago de comisión del barbero eliminado se puede anular (no hay comisión que deshacer)", { skip }, async () => {
+test("Caja: el pago de comisión del barbero eliminado se puede anular (y deshace el pago, como con uno vivo)", { skip }, async () => {
   const r = await como("dueno", "cash-movements/[id]/void", "POST", { params: { id: `${RUN}-mov` }, body: { reason: "prueba" } });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(await n(`SELECT COUNT(*)::int AS n FROM "barber_cash_movements" WHERE "id" = $1 AND "voidedAt" IS NOT NULL`, `${RUN}-mov`), 1, "quedó anulado");

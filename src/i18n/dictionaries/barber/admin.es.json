@@ -141,9 +141,9 @@
         "other": "Tiene {count} citas próximas; quedarán sin barbero, asígnalas en la Agenda."
       },
       "goneTitle": "Se BORRA para siempre:",
-      "gone": "El barbero, su horario, sus días libres, su foto, sus precios y duraciones propias, su historial de comisiones y de sueldos pagados, sus entradas y salidas del checador y su conexión con Google Calendar.",
+      "gone": "El barbero, su horario, sus días libres, su foto, sus precios y duraciones propias, sus entradas y salidas del checador y su conexión con Google Calendar.",
       "keptTitle": "NO se borra, solo queda «sin barbero»:",
-      "kept": "Las citas (pasadas y futuras), los clientes, las ventas y cobros, los movimientos de caja, los walk-ins y la lista de espera. Los clientes que lo tenían como «Su barbero» se quedan sin uno asignado.",
+      "kept": "Las citas (pasadas y futuras), los clientes, las ventas y cobros, sus comisiones (pagadas y pendientes), sus sueldos pagados, los movimientos de caja, los walk-ins y la lista de espera. Su dinero se queda con su monto y sale como «Barbero eliminado» en Comisiones y Reportes: los números de los meses pasados no cambian. Los clientes que lo tenían como «Su barbero» se quedan sin uno asignado.",
       "access": {
         "one": "Su acceso al panel ({emails}) NO se borra: la cuenta se queda, pero ya sin ficha de barbero. Si ya no debe entrar, dalo de baja en Equipo.",
         "other": "Sus accesos al panel ({emails}) NO se borran: las cuentas se quedan, pero ya sin ficha de barbero. Si ya no deben entrar, dalos de baja en Equipo."
@@ -162,6 +162,8 @@
         "one": "{count} sueldo pagado",
         "other": "{count} sueldos pagados"
       },
+      "pendingCommission": "Tiene {amount} de comisión sin pagar. No se pierde: la verás en Comisiones como «Barbero eliminado ({name})» y la puedes marcar pagada después.",
+      "needsSql": "Tiene comisiones, sueldo, renta de silla o pagos registrados. Para eliminarlo sin cambiar los números de los meses pasados falta pegar sql/barber_eliminar_barbero.sql. Mientras tanto, apaga «Puede recibir citas».",
       "needsCommissions": "Tiene comisiones o sueldos registrados: para eliminarlo también necesitas el permiso «Administrar comisiones». Pídeselo al dueño."
     }
   },

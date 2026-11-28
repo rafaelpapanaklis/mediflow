@@ -220,7 +220,8 @@
       "colTips": "Propinas",
       "colCommission": "Comisión",
       "empty": "Sin barberos con actividad en el periodo.",
-      "inactive": "Inactivo"
+      "inactive": "Inactivo",
+      "deleted": "Barbero eliminado ({name})"
     },
     "items": {
       "servicesTitle": "Servicios más vendidos",

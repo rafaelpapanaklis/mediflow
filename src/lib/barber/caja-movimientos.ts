@@ -214,11 +214,17 @@ export async function voidCashMovement(
   }
   // Pago marcado en Comisiones: anularlo DESHACE ese pago (revisión ws6-t8,
   // N2). Pide además poder marcar pagado (commissions.manage, no rol Barbero).
-  const linked = isLinkedCommissionMovement(found);
-  // Barbero ELIMINADO (ws6-t1): el pago queda con barberId null y sus
-  // comisiones ya se borraron con él. No hay pago que deshacer: se anula solo
-  // el movimiento (el dinero vuelve a contar en la caja), como un gasto.
-  const barberoEliminado = linked && !found.barberId;
+  // Barbero ELIMINADO (ws6-t1 M1): el pago se quedó sin barbero, con la foto
+  // del eliminado en "deletedBarberId", y sus comisiones TAMBIÉN se quedaron
+  // (sin barbero, con la misma foto): anularlo deshace el pago igual que el
+  // de un barbero vivo.
+  const dueno = found.barberId ?? found.deletedBarberId ?? null;
+  const deEliminado = !found.barberId && Boolean(found.deletedBarberId);
+  const linked = isLinkedCommissionMovement({ ...found, barberId: dueno });
+  // Sin foto (eliminado antes del SQL de M1, o con el plan de r1): sus
+  // comisiones ya no existen. No hay pago que deshacer: se anula solo el
+  // movimiento (el dinero vuelve a contar en la caja), como un gasto.
+  const barberoEliminado = linked && !dueno;
   if (linked && !barberoEliminado && !found.periodKey) {
     throw new BarberCajaError(409, "LINKED_PAYOUT", "Ese pago no dice de qué barbero ni de qué periodo: no se puede deshacer.");
   }
@@ -232,7 +238,12 @@ export async function voidCashMovement(
       const n = await markMovementVoided(tx, { barbershopId, id: found.id, userId: ctx.barberUserId, reason, now });
       if (n === 0) throw new BarberCajaError(409, "ALREADY_VOIDED", "Ese movimiento ya estaba anulado.");
       if (linked && !barberoEliminado) {
-        await undoCommissionPaymentTx(tx, ctx, { barberId: found.barberId!, periodKey: found.periodKey!, paidAt: new Date(found.createdAt) });
+        await undoCommissionPaymentTx(tx, ctx, {
+          barberId: dueno!,
+          periodKey: found.periodKey!,
+          paidAt: new Date(found.createdAt),
+          deleted: deEliminado,
+        });
       } else if (barberoEliminado && found.periodKey) {
         // Sus comisiones ya no existen, pero los adelantos que ese pago
         // descontó siguen en caja (sin barbero): vuelven a quedar sin

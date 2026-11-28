@@ -220,7 +220,8 @@
       "colTips": "Tips",
       "colCommission": "Commission",
       "empty": "No barbers with activity in the period.",
-      "inactive": "Inactive"
+      "inactive": "Inactive",
+      "deleted": "Deleted barber ({name})"
     },
     "items": {
       "servicesTitle": "Top services",

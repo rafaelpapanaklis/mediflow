@@ -63,6 +63,7 @@ function csvLabelsFor(t: ReturnType<typeof getBarberT>): ReportsCsvLabels {
       payments: c("sections.payments"),
     },
     weekdays: [0, 1, 2, 3, 4, 5, 6].map((i) => t(`barber.reportes.weekdaysLong.${i}`)),
+    deletedBarber: t("barber.reportes.barbers.deleted", { name: "{name}" }),
     methods: {
       CASH: t("barber.reportes.methods.CASH"),
       CARD: t("barber.reportes.methods.CARD"),

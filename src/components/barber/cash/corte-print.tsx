@@ -137,7 +137,7 @@ export function CortePrint({
         {r.discounts > 0 && <div className="bcaja-print__row"><span>{t("corte.discounts")}</span><span>{fmtMoney(r.discounts)}</span></div>}
         {r.tips.total > 0 && <div className="bcaja-print__row"><span>{t("caja.tipsTotal")}</span><span>{fmtMoney(r.tips.total)}</span></div>}
         {r.tips.byBarber.map((b) => (
-          <div key={b.barberId} className="bcaja-print__row"><span>· {b.barberName}</span><span>{fmtMoney(b.total)}</span></div>
+          <div key={b.barberId} className="bcaja-print__row"><span>· {b.deleted ? t("common.deletedBarber", { name: b.barberName }) : b.barberName}</span><span>{fmtMoney(b.total)}</span></div>
         ))}
 
         {r.expenses.count > 0 && (
