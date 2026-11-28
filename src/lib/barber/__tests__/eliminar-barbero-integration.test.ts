@@ -57,15 +57,34 @@ test("el plan: citas, clientes, ventas, caja, walk-ins y espera se DESENLAZAN; h
   assert.ok(ultimoDesenlace < primerBorrado);
 });
 
-test("Agenda: una cita sin barbero sale en la tira del día (y no las canceladas ni con silla filtrada)", () => {
+test("Agenda: la tira junta las citas sin barbero que AÚN se pueden asignar (r1 m7: ni completadas, ni «no llegó», ni canceladas)", () => {
   const citas = [
     { id: "b", barberId: null, status: "CONFIRMED", startAt: "2026-12-01T18:00:00.000Z" },
     { id: "a", barberId: null, status: "PENDING", startAt: "2026-12-01T16:00:00.000Z" },
+    { id: "s", barberId: null, status: "IN_PROGRESS", startAt: "2026-12-01T19:00:00.000Z" },
     { id: "x", barberId: null, status: "CANCELLED", startAt: "2026-12-01T17:00:00.000Z" },
+    { id: "d", barberId: null, status: "DONE", startAt: "2026-12-01T14:00:00.000Z" },
+    { id: "n", barberId: null, status: "NO_SHOW", startAt: "2026-12-01T13:00:00.000Z" },
     { id: "y", barberId: "lalo", status: "PENDING", startAt: "2026-12-01T15:00:00.000Z" },
   ] as const;
-  assert.deepEqual(citasSinBarbero(citas, null).map((c) => c.id), ["a", "b"]);
+  assert.deepEqual(citasSinBarbero(citas, null).map((c) => c.id), ["a", "b", "s"]);
   assert.deepEqual(citasSinBarbero(citas, "lalo"), []);
+});
+
+test("r1 m2: «Ver como barbería» no puede eliminar barberos (lista de bloqueos + 403)", async () => {
+  const { BLOQUEOS_VER_COMO, VER_COMO_BLOQUEADO_CODE } = await import("../ver-como-core");
+  const fila = BLOQUEOS_VER_COMO.find((b) => b.ruta === "src/app/api/barber/team/barbers/[id]/route.ts");
+  assert.ok(fila, "la ruta está en la lista");
+  assert.deepEqual(fila!.metodos, ["DELETE"]);
+  const { respuestaSiVerComo } = await import("../ver-como");
+  const r = respuestaSiVerComo({ verComo: { id: "insp-1" }, barbershop: { locale: "es" } });
+  assert.equal(r?.status, 403);
+  assert.equal(((await r!.json()) as { code: string }).code, VER_COMO_BLOQUEADO_CODE);
+  assert.equal(respuestaSiVerComo({ verComo: null }), null, "sin inspección, pasa");
+  // Y la ruta lo llama ANTES de borrar.
+  const fuente = (await import("node:fs")).readFileSync(path.join(API, "team/barbers/[id]/route.ts"), "utf8");
+  const del = fuente.slice(fuente.indexOf("export async function DELETE"));
+  assert.ok(del.indexOf("respuestaSiVerComo(ctx)") > 0 && del.indexOf("respuestaSiVerComo(ctx)") < del.indexOf("eliminarBarbero("));
 });
 
 // ── 2. Integración ──────────────────────────────────────────────────────
@@ -87,6 +106,10 @@ let citaFutura: string;
 let citaPasada: string;
 let venta: string;
 let walkIn: string;
+let memo: string; // sin dinero: para la carrera de «Por cobrar» (r1 m5)
+let nico: string; // sin dinero: lo elimina un Encargado sin permiso de comisiones (r1 m6)
+/** Hora del pago de comisión en caja (= settledAt del adelanto que descontó). */
+const HORA_PAGO = new Date(Date.now() - 3 * 86_400_000);
 const MANANA = addIsoDays(barberTodayISO(TZ), 1);
 
 async function persona(shop: string, tag: string, role: "OWNER" | "MANAGER" | "RECEPTION" | "BARBER", barberId: string | null = null) {
@@ -186,16 +209,30 @@ before(async () => {
   walkIn = (await prisma.barberWalkIn.create({ data: { barbershopId: shopA, clientName: "Sin cita", barberId: beto, position: 1 } })).id;
 
   // Tablas de SQL a mano (las crea sql/barber_*.sql en la base local).
-  await ex(`INSERT INTO "barber_cash_movements" ("id","barbershopId","type","method","amount","barberId","payoutKind","periodKey","createdByUserId") VALUES ($1,$2,'BARBER_PAYOUT','CASH',100,$3,'COMMISSION',$4,$5)`, `${RUN}-mov`, shopA, beto, MANANA.slice(0, 7), uid.dueno);
+  // Pago de comisión en caja y un adelanto que ESE pago descontó (settledAt = hora del pago).
+  await ex(`INSERT INTO "barber_cash_movements" ("id","barbershopId","type","method","amount","barberId","payoutKind","periodKey","createdByUserId","createdAt") VALUES ($1,$2,'BARBER_PAYOUT','CASH',100,$3,'COMMISSION',$4,$5,$6)`, `${RUN}-mov`, shopA, beto, MANANA.slice(0, 7), uid.dueno, HORA_PAGO);
+  await ex(`INSERT INTO "barber_cash_movements" ("id","barbershopId","type","method","amount","barberId","payoutKind","periodKey","createdByUserId","createdAt","settledAt") VALUES ($1,$2,'BARBER_PAYOUT','CASH',50,$3,'ADVANCE',$4,$5,$6,$7)`, `${RUN}-adel`, shopA, beto, MANANA.slice(0, 7), uid.dueno, new Date(HORA_PAGO.getTime() - 86_400_000), HORA_PAGO);
   await ex(`INSERT INTO "barber_salary_payments" ("id","barbershopId","barberId","periodKey","amount","salaryAmount","salaryPeriod") VALUES ($1,$2,$3,'2026-10',3000,3000,'MONTHLY')`, `${RUN}-sal`, shopA, beto);
-  await ex(`INSERT INTO "barber_sale_drafts" ("id","barbershopId","barberId","payload","createdByUserId") VALUES ($1,$2,$3,'{}'::jsonb,$4)`, `${RUN}-dr`, shopA, beto, uid.dueno);
+  // «Por cobrar»: el barbero en la columna Y en el JSON; otra con el id SOLO en el JSON (r1 m5).
+  await ex(`INSERT INTO "barber_sale_drafts" ("id","barbershopId","barberId","payload","createdByUserId") VALUES ($1,$2,$3,$4::jsonb,$5)`, `${RUN}-dr`, shopA, beto, JSON.stringify({ barberId: beto, items: [{ kind: "service", id: corte, qty: 1 }], notas: "x" }), uid.dueno);
+  await ex(`INSERT INTO "barber_sale_drafts" ("id","barbershopId","barberId","payload","createdByUserId") VALUES ($1,$2,NULL,$3::jsonb,$4)`, `${RUN}-dr2`, shopA, JSON.stringify({ barberId: beto, items: [] }), uid.dueno);
+  await ex(`INSERT INTO "barber_sale_drafts" ("id","barbershopId","barberId","payload","createdByUserId") VALUES ($1,$2,$3,$4::jsonb,$5)`, `${RUN}-dr3`, shopA, lalo, JSON.stringify({ barberId: lalo, items: [] }), uid.dueno);
   await ex(`INSERT INTO "barber_waitlist" ("id","barbershopId","clientName","clientPhone","date","durationMin","source","token","barberId") VALUES ($1,$2,'Espera','5511110009',$3,30,'PANEL',$4,$5)`, `${RUN}-wl`, shopA, MANANA, `${RUN}-tok`, beto);
   await ex(`INSERT INTO "barber_reschedule_requests" ("id","barbershopId","appointmentId","fromStartAt","toStartAt","toEndAt","barberId") VALUES ($1,$2,$3,now(),now() + interval '1 day',now() + interval '1 day 30 minutes',$4)`, `${RUN}-rr`, shopA, citaFutura, beto);
   await ex(`INSERT INTO "barber_service_barber_prices" ("id","barbershopId","serviceId","barberId","price","durationMin") VALUES ($1,$2,$3,$4,250,45)`, `${RUN}-pr`, shopA, corte, beto);
   await ex(`INSERT INTO "barber_time_punches" ("id","barbershopId","barberId","kind","at") VALUES ($1,$2,$3,'IN',now())`, `${RUN}-pu`, shopA, beto);
   await ex(`INSERT INTO "barber_time_punch_edits" ("id","barbershopId","punchId","barberId","action","note") VALUES ($1,$2,$3,$4,'ADD','a mano')`, `${RUN}-pe`, shopA, `${RUN}-pu`, beto);
-  await ex(`INSERT INTO "barber_google_calendar_accounts" ("barber_id","barbershop_id") VALUES ($1,$2)`, beto, shopA);
+  // Google conectado (tokens en claro: decryptField los deja pasar) con un evento de la cita
+  // FUTURA (g-1, se quita de su calendario) y otro de la PASADA (g-0, se queda) — r1 m4.
+  await ex(`INSERT INTO "barber_google_calendar_accounts" ("barber_id","barbershop_id","access_token","refresh_token","token_expires_at") VALUES ($1,$2,'acceso-prueba','refresco-prueba',now() + interval '1 hour')`, beto, shopA);
   await ex(`INSERT INTO "barber_google_calendar_events" ("appointment_id","barbershop_id","barber_id","google_event_id") VALUES ($1,$2,$3,'g-1')`, citaFutura, shopA, beto);
+  await ex(`INSERT INTO "barber_google_calendar_events" ("appointment_id","barbershop_id","barber_id","google_event_id") VALUES ($1,$2,$3,'g-0')`, citaPasada, shopA, beto);
+
+  // r1 m5 / m6: barberos sin dinero y un Encargado que NO puede tocar comisiones.
+  memo = (await prisma.barber.create({ data: { barbershopId: shopA, name: "Memo", commissionType: "COMMISSION", commissionPct: pct } })).id;
+  nico = (await prisma.barber.create({ data: { barbershopId: shopA, name: "Nico", commissionType: "COMMISSION", commissionPct: pct } })).id;
+  await persona(shopA, "encargadoSinComisiones", "MANAGER");
+  await prisma.barberUser.update({ where: { id: uid.encargadoSinComisiones }, data: { permissionsOverride: ["barbers.manage"] } });
 });
 
 after(async () => {
@@ -264,6 +301,63 @@ test("sin escribir «eliminar» el servidor no borra (400)", { skip }, async () 
   assert.equal(await prisma.barber.count({ where: { id: beto } }), 1);
 });
 
+test("r1 m6: con comisiones o sueldos, un Encargado sin permiso de comisiones NO puede (403) y no se toca nada", { skip }, async () => {
+  const g = await como("encargadoSinComisiones", "team/barbers/[id]", "GET", { params: { id: beto } });
+  assert.equal(g.status, 200, JSON.stringify(g.body));
+  const imp = (g.body as { impacto: { sueldos: number; requierePermisoComisiones: boolean; puedeComisiones: boolean } }).impacto;
+  assert.equal(imp.sueldos, 1);
+  assert.equal(imp.requierePermisoComisiones, true);
+  assert.equal(imp.puedeComisiones, false, "el diálogo no le activa el botón final");
+  const d = await como("encargadoSinComisiones", "team/barbers/[id]", "DELETE", { params: { id: beto }, body: { confirmacion: "eliminar" } });
+  assert.equal(d.status, 403, JSON.stringify(d.body));
+  assert.match((d.body as { error: string }).error, /Administrar comisiones/);
+  assert.equal(await prisma.barber.count({ where: { id: beto } }), 1);
+  assert.equal(await prisma.barberCommissionEntry.count({ where: { barberId: beto } }), 1);
+  // Ni siquiera se habló con Google (eso no se deshace).
+  assert.ok(!fetchExternos.some((u) => u.includes("googleapis")), fetchExternos.join(" | "));
+  // El Encargado completo (con comisiones) sí lo ve permitido.
+  const g2 = await como("encargado", "team/barbers/[id]", "GET", { params: { id: beto } });
+  assert.equal((g2.body as { impacto: { puedeComisiones: boolean } }).impacto.puedeComisiones, true);
+});
+
+test("r1 m6: a un barbero SIN comisiones ni sueldos lo puede eliminar quien solo tiene barbers.manage", { skip }, async () => {
+  const g = await como("encargadoSinComisiones", "team/barbers/[id]", "GET", { params: { id: nico } });
+  assert.equal((g.body as { impacto: { requierePermisoComisiones: boolean } }).impacto.requierePermisoComisiones, false);
+  const d = await como("encargadoSinComisiones", "team/barbers/[id]", "DELETE", { params: { id: nico }, body: { confirmacion: "eliminar" } });
+  assert.equal(d.status, 200, JSON.stringify(d.body));
+  assert.equal(await prisma.barber.count({ where: { id: nico } }), 0);
+});
+
+test("r1 m5: una nota «Por cobrar» que se guarda MIENTRAS se elimina al barbero espera y no queda con el id muerto", { skip }, async () => {
+  let guardada: Promise<Resp> | null = null;
+  let termino = false;
+  await prisma.$transaction(
+    async (tx) => {
+      // Lo mismo que hace eliminarBarbero: la fila del barbero FOR UPDATE.
+      await tx.$queryRawUnsafe(`SELECT "id" FROM "barber_barbers" WHERE "id" = $1 FOR UPDATE`, memo);
+      guardada = como("dueno", "sales/drafts", "POST", {
+        body: { payload: { barberId: memo, items: [{ kind: "service", id: corte, qty: 1 }] } },
+      }).finally(() => {
+        termino = true;
+      });
+      await new Promise((r) => setTimeout(r, 600));
+      assert.equal(termino, false, "el guardado espera al candado (FOR KEY SHARE)");
+      await tx.$executeRawUnsafe(`DELETE FROM "barber_barbers" WHERE "id" = $1`, memo);
+    },
+    { timeout: 15000 },
+  );
+  const r = await guardada!;
+  assert.equal(r.status, 404, `al soltarse el candado el barbero ya no existe: ${JSON.stringify(r.body)}`);
+  assert.equal(
+    await n(`SELECT COUNT(*)::int AS n FROM "barber_sale_drafts" WHERE "barberId" = $1 OR "payload"->>'barberId' = $1`, memo),
+    0,
+    "ninguna nota apunta al id muerto",
+  );
+  // Y con el barbero vivo se guarda como siempre.
+  const ok = await como("dueno", "sales/drafts", "POST", { body: { payload: { barberId: lalo, items: [{ kind: "service", id: corte, qty: 1 }] } } });
+  assert.ok(ok.status === 200 || ok.status === 201, JSON.stringify(ok.body));
+});
+
 test("ELIMINAR: citas, clientes, ventas y caja quedan con barberId null; horario, días libres y comisiones se borran", { skip }, async () => {
   const d = await como("dueno", "team/barbers/[id]", "DELETE", { params: { id: beto }, body: { confirmacion: "  Eliminar " } });
   assert.equal(d.status, 200, JSON.stringify(d.body));
@@ -295,7 +389,26 @@ test("ELIMINAR: citas, clientes, ventas y caja quedan con barberId null; horario
   assert.ok(u, "su cuenta del panel NO se borra");
   assert.equal(u!.barberId, null, "solo se desenlaza");
   assert.equal(await n(`SELECT COUNT(*)::int AS n FROM "barber_cash_movements" WHERE "id" = $1 AND "barberId" IS NULL AND "voidedAt" IS NULL`, `${RUN}-mov`), 1, "el pago en caja sigue");
-  assert.equal(await n(`SELECT COUNT(*)::int AS n FROM "barber_sale_drafts" WHERE "id" = $1 AND "barberId" IS NULL`, `${RUN}-dr`), 1);
+  // «Por cobrar» (r1 m5): fuera de la columna Y del JSON; lo demás del JSON se queda; la de Lalo, intacta.
+  const drafts = (await prisma.$queryRawUnsafe(
+    `SELECT "id", "barberId", "payload" FROM "barber_sale_drafts" WHERE "id" = ANY($1::text[]) ORDER BY "id"`,
+    [`${RUN}-dr`, `${RUN}-dr2`, `${RUN}-dr3`],
+  )) as Array<{ id: string; barberId: string | null; payload: Record<string, unknown> }>;
+  const dr = Object.fromEntries(drafts.map((x) => [x.id.slice(RUN.length + 1), x]));
+  assert.equal(dr.dr.barberId, null);
+  assert.equal(dr.dr.payload.barberId, null, "payload.barberId en null");
+  assert.equal((dr.dr.payload.items as unknown[]).length, 1, "las líneas de la nota se quedan");
+  assert.equal(dr.dr.payload.notas, "x");
+  assert.equal(dr.dr2.payload.barberId, null, "también la que solo lo tenía en el JSON");
+  assert.equal(dr.dr3.barberId, lalo);
+  assert.equal(dr.dr3.payload.barberId, lalo);
+
+  // Google (r1 m4): se quitó de SU calendario la cita FUTURA (g-1), no la pasada (g-0), y se
+  // revocó el acceso. El arnés corta toda red (falla), y aun así se eliminó: Google no estorba.
+  const g1 = fetchExternos.filter((u) => u.startsWith("https://www.googleapis.com/calendar/v3/calendars/primary/events/g-1"));
+  assert.equal(g1.length, 1, fetchExternos.join(" | "));
+  assert.ok(!fetchExternos.some((u) => u.includes("/events/g-0")), "la cita pasada se queda en su calendario");
+  assert.ok(fetchExternos.includes("https://oauth2.googleapis.com/revoke"), "se revocó el acceso");
   assert.equal(await n(`SELECT COUNT(*)::int AS n FROM "barber_waitlist" WHERE "id" = $1 AND "barberId" IS NULL`, `${RUN}-wl`), 1);
   assert.equal(await n(`SELECT COUNT(*)::int AS n FROM "barber_reschedule_requests" WHERE "id" = $1 AND "barberId" IS NULL`, `${RUN}-rr`), 1);
 
@@ -377,8 +490,15 @@ test("Caja: el pago de comisión del barbero eliminado se puede anular (no hay c
   const r = await como("dueno", "cash-movements/[id]/void", "POST", { params: { id: `${RUN}-mov` }, body: { reason: "prueba" } });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(await n(`SELECT COUNT(*)::int AS n FROM "barber_cash_movements" WHERE "id" = $1 AND "voidedAt" IS NOT NULL`, `${RUN}-mov`), 1, "quedó anulado");
+  // r1 m1: el adelanto que ese pago había descontado vuelve a quedar sin descontar…
+  assert.equal(await n(`SELECT COUNT(*)::int AS n FROM "barber_cash_movements" WHERE "id" = $1 AND "settledAt" IS NULL`, `${RUN}-adel`), 1, "adelanto sin descontar");
+  // …y por lo tanto también se puede anular (antes: 409 ADVANCE_SETTLED para siempre).
+  const a = await como("dueno", "cash-movements/[id]/void", "POST", { params: { id: `${RUN}-adel` }, body: { reason: "prueba" } });
+  assert.equal(a.status, 200, JSON.stringify(a.body));
 });
 
-test("nada salió a la red", () => {
-  assert.deepEqual(fetchExternos, []);
+test("a la red solo se intentó ir a Google (y el arnés lo cortó)", () => {
+  for (const u of fetchExternos) {
+    assert.ok(u.startsWith("https://www.googleapis.com/") || u.startsWith("https://oauth2.googleapis.com/"), u);
+  }
 });

@@ -4,7 +4,8 @@ import { getBarberContext } from "@/lib/barber-auth";
 import { barberApiError, barberUnauthorized } from "@/lib/barber/branches";
 import { updateBarberProfile } from "@/lib/barber/team";
 import { eliminarBarbero, impactoEliminarBarbero } from "@/lib/barber/eliminar-barbero";
-import { rutaWebBarberia } from "@/lib/barber/landing";
+import { rutaReservaBarberia, rutaWebBarberia } from "@/lib/barber/landing";
+import { respuestaSiVerComo } from "@/lib/barber/ver-como";
 
 // /api/barber/team/barbers/[id]
 //   PATCH  — edita la ficha (datos y esquema de pago). Dar de baja sigue
@@ -49,13 +50,18 @@ export async function DELETE(req: NextRequest, props: { params: Promise<{ id: st
   try {
     const ctx = await getBarberContext();
     if (!ctx) return barberUnauthorized();
+    // Desde «Ver como barbería» (admin de DaleControl) no se borra nada para siempre (r1 m2).
+    const bloqueo = respuestaSiVerComo(ctx);
+    if (bloqueo) return bloqueo;
     const body = (await req.json().catch(() => null)) as { confirmacion?: unknown } | null;
     const hecho = await eliminarBarbero(ctx, params.id, body?.confirmacion);
-    // La mini-web /b/<slug> pinta al equipo: que deje de salir ya.
-    try {
-      revalidatePath(rutaWebBarberia(hecho.slug));
-    } catch {
-      /* fuera de un request de Next (pruebas): no pasa nada */
+    // La mini-web /b/<slug> y su reserva pintan al equipo: que deje de salir ya.
+    for (const ruta of [rutaWebBarberia(hecho.slug), rutaReservaBarberia(hecho.slug)]) {
+      try {
+        revalidatePath(ruta);
+      } catch {
+        /* fuera de un request de Next (pruebas): no pasa nada */
+      }
     }
     return NextResponse.json({ ok: true, barberId: hecho.barberId, clientes: hecho.clientes, filas: hecho.filas });
   } catch (err) {

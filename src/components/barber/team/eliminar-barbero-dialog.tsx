@@ -54,7 +54,9 @@ export function EliminarBarberoDialog({
   }, [barberId, t]);
 
   const name = impacto?.barber.name ?? barberName;
-  const listo = confirmaEliminar(texto) && impacto !== null && !saving;
+  // r1 m6: con comisiones o sueldos, sin el permiso de comisiones no se puede (el servidor da 403 igual).
+  const faltaPermiso = impacto !== null && impacto.requierePermisoComisiones && !impacto.puedeComisiones;
+  const listo = confirmaEliminar(texto) && impacto !== null && !faltaPermiso && !saving;
 
   async function eliminar() {
     if (!listo || !impacto) return;
@@ -94,11 +96,18 @@ export function EliminarBarberoDialog({
 
       {impacto ? (
         <>
+          {faltaPermiso ? (
+            <div className={s.deleteBlock} role="alert" data-prueba="falta-permiso">
+              <Banner tone="danger" icon={<AlertTriangle size={16} aria-hidden />}>
+                <strong>{t("barbers.delete.needsCommissions")}</strong>
+              </Banner>
+            </div>
+          ) : null}
           {impacto.citasProximas > 0 ? (
             <div className={s.deleteBlock} role="alert">
               <Banner tone="danger" icon={<AlertTriangle size={16} aria-hidden />}>
                 <strong>{t("barbers.delete.upcomingWarn", { count: impacto.citasProximas })}</strong>{" "}
-                <Link href="/barber/agenda" style={{ color: "var(--brand-ink, var(--brand))", fontWeight: 600 }}>
+                <Link href="/barber/agenda" className={s.deleteAgendaLink}>
                   {t("barbers.delete.goAgenda")} →
                 </Link>
               </Banner>
@@ -113,6 +122,7 @@ export function EliminarBarberoDialog({
               <li>{t("barbers.delete.clients", { count: impacto.clientes })}</li>
               <li>{t("barbers.delete.sales", { count: impacto.ventas })}</li>
               <li>{t("barbers.delete.commissions", { count: impacto.comisiones })}</li>
+              {impacto.sueldos > 0 ? <li>{t("barbers.delete.salaries", { count: impacto.sueldos })}</li> : null}
             </ul>
           </div>
 

@@ -157,7 +157,12 @@
         "one": "{name} was deleted. Their {count} upcoming appointment has no barber now: assign it in the Calendar.",
         "other": "{name} was deleted. Their {count} upcoming appointments have no barber now: assign them in the Calendar."
       },
-      "goAgenda": "Go to the Calendar"
+      "goAgenda": "Go to the Calendar",
+      "salaries": {
+        "one": "{count} salary payment",
+        "other": "{count} salary payments"
+      },
+      "needsCommissions": "They have commissions or salary payments on record: to delete them you also need the “Manage commissions” permission. Ask the owner."
     }
   },
   "checador": {

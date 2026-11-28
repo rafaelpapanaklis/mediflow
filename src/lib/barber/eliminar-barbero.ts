@@ -30,15 +30,49 @@ import { BarberAdminError } from "@/lib/barber/branches";
 import { BARBER_NON_BLOCKING_STATUSES } from "@/lib/barber/agenda";
 import { carpetaFotoBarbero } from "@/lib/barber/barber-photo";
 import { BUCKETS } from "@/lib/storage-paths";
+import { canMarkCommissionsPaid } from "@/lib/barber/permissions";
+import { retirarBarberoDeGoogle } from "@/lib/barber/google-calendar";
 import {
   columnaSede,
   confirmaEliminar,
   identificadorSeguro,
   PALABRA_ELIMINAR,
   PLAN_ELIMINAR_BARBERO,
+  tocaDinero,
   type ImpactoEliminarBarbero,
   type PasoEliminar,
 } from "@/lib/barber/eliminar-barbero-core";
+
+type Lector = Pick<typeof prisma, "$queryRaw">;
+
+/** Comisiones y sueldos pagados registrados del barbero (sueldos = 0 sin su SQL). */
+async function contarDinero(db: Lector, barberId: string, sedes: string[]): Promise<{ comisiones: number; sueldos: number }> {
+  const [c] = await db.$queryRaw<Array<{ n: number }>>`
+    SELECT COUNT(*)::int AS "n" FROM "barber_commission_entries"
+    WHERE "barberId" = ${barberId} AND "barbershopId" IN (${Prisma.join(sedes)})`;
+  const [hay] = await db.$queryRaw<Array<{ ok: boolean }>>`
+    SELECT to_regclass('public.barber_salary_payments') IS NOT NULL AS "ok"`;
+  let sueldos = 0;
+  if (hay?.ok) {
+    const [s] = await db.$queryRaw<Array<{ n: number }>>`
+      SELECT COUNT(*)::int AS "n" FROM "barber_salary_payments"
+      WHERE "barberId" = ${barberId} AND "barbershopId" IN (${Prisma.join(sedes)})`;
+    sueldos = Number(s?.n ?? 0);
+  }
+  return { comisiones: Number(c?.n ?? 0), sueldos };
+}
+
+const permUser = (ctx: BarberContext) => ({ role: ctx.role, permissionsOverride: ctx.user.permissionsOverride });
+
+/** r1 m6: con dinero registrado, borrar también exige poder marcar comisiones pagadas. */
+function exigirPermisoDeDinero(ctx: BarberContext, n: { comisiones: number; sueldos: number }): void {
+  if (tocaDinero(n) && !canMarkCommissionsPaid(permUser(ctx))) {
+    throw new BarberAdminError(
+      "Tiene comisiones o sueldos registrados: para eliminarlo también necesitas el permiso «Administrar comisiones».",
+      403,
+    );
+  }
+}
 
 interface BarberoEncontrado {
   id: string;
@@ -91,13 +125,13 @@ export async function impactoEliminarBarbero(
   const ahora = new Date();
   const enCadena = { barberId: b.id, barbershopId: { in: sedes } };
   // Dos tandas (< 7 consultas por Promise.all, regla del pooler).
-  const [citasProximas, citasPasadas, ventas, comisiones] = await Promise.all([
+  const [citasProximas, citasPasadas, ventas, dinero] = await Promise.all([
     prisma.barberAppointment.count({
       where: { ...enCadena, startAt: { gte: ahora }, status: { notIn: BARBER_NON_BLOCKING_STATUSES } },
     }),
     prisma.barberAppointment.count({ where: { ...enCadena, startAt: { lt: ahora } } }),
     prisma.barberSale.count({ where: enCadena }),
-    prisma.barberCommissionEntry.count({ where: enCadena }),
+    contarDinero(prisma, b.id, sedes),
   ]);
   const [clientes, accesos] = await Promise.all([
     contarClientesConEsteBarbero(sedes, b.id),
@@ -113,7 +147,10 @@ export async function impactoEliminarBarbero(
     citasPasadas,
     clientes,
     ventas,
-    comisiones,
+    comisiones: dinero.comisiones,
+    sueldos: dinero.sueldos,
+    requierePermisoComisiones: tocaDinero(dinero),
+    puedeComisiones: canMarkCommissionsPaid(permUser(ctx)),
     accesos: accesos.map((u) => ({
       id: u.id,
       email: u.email,
@@ -177,6 +214,22 @@ async function correrPaso(
   const s = Prisma.raw(`"${sede}"`);
   if (paso.accion === "desenlazar") {
     const extra = conUpdatedAt ? Prisma.sql`, "updatedAt" = now()` : Prisma.empty;
+    if (paso.json) {
+      // El id también vive dentro del JSON (r1 m5): fuera de los dos lados.
+      for (const id of [paso.json.columna, paso.json.clave]) {
+        if (!identificadorSeguro(id)) throw new Error(`identificador no válido: ${id}`);
+      }
+      const j = Prisma.raw(`"${paso.json.columna}"`);
+      const ruta = Prisma.raw(`'{${paso.json.clave}}'`);
+      const clave = paso.json.clave;
+      return tx.$executeRaw`
+        UPDATE ${t}
+        SET ${c} = CASE WHEN ${c} = ${barberId} THEN NULL ELSE ${c} END,
+            ${j} = CASE WHEN jsonb_typeof(${j}) = 'object' AND ${j}->>${clave} = ${barberId}
+                        THEN jsonb_set(${j}, ${ruta}, 'null'::jsonb) ELSE ${j} END${extra}
+        WHERE (${c} = ${barberId} OR (jsonb_typeof(${j}) = 'object' AND ${j}->>${clave} = ${barberId}))
+          AND ${s} IN (${Prisma.join(sedes)})`;
+    }
     return tx.$executeRaw`UPDATE ${t} SET ${c} = NULL${extra} WHERE ${c} = ${barberId} AND ${s} IN (${Prisma.join(sedes)})`;
   }
   return tx.$executeRaw`DELETE FROM ${t} WHERE ${c} = ${barberId} AND ${s} IN (${Prisma.join(sedes)})`;
@@ -196,6 +249,13 @@ export async function eliminarBarbero(
     throw new BarberAdminError(`Para eliminarlo escribe «${PALABRA_ELIMINAR}».`, 400);
   }
   const sedes = await sedesDeLaCadena(b);
+  // r1 m6: con comisiones o sueldos, también el permiso de comisiones. Se
+  // revisa ANTES de hablar con Google (eso no se deshace) y otra vez dentro.
+  exigirPermisoDeDinero(ctx, await contarDinero(prisma, b.id, sedes));
+
+  // r1 m4: sus citas FUTURAS fuera de su Google Calendar y el acceso revocado.
+  // Antes de la transacción (después ya no quedan tokens). Nunca lanza.
+  const googleQuitados = await retirarBarberoDeGoogle(b.id);
 
   const resultado = await prisma.$transaction(
     async (tx) => {
@@ -205,12 +265,15 @@ export async function eliminarBarbero(
         WHERE "id" = ${b.id} AND "barbershopId" IN (${Prisma.join(sedes)})
         FOR UPDATE`;
       if (bloqueada.length === 0) throw new BarberAdminError("Barbero no encontrado.", 404);
+      // Con la fila bloqueada ya no le llega dinero nuevo: el conteo es el final.
+      exigirPermisoDeDinero(ctx, await contarDinero(tx, b.id, sedes));
 
       const { existe, conUpdatedAt } = await columnasPresentes(tx);
       const filas: Record<string, number> = {};
       const saltadas: string[] = [];
       for (const paso of PLAN_ELIMINAR_BARBERO) {
-        if (!existe.has(`${paso.tabla}.${paso.columna}`) || !existe.has(`${paso.tabla}.${columnaSede(paso)}`)) {
+        const faltaJson = paso.json && !existe.has(`${paso.tabla}.${paso.json.columna}`);
+        if (!existe.has(`${paso.tabla}.${paso.columna}`) || !existe.has(`${paso.tabla}.${columnaSede(paso)}`) || faltaJson) {
           saltadas.push(paso.tabla);
           continue;
         }
@@ -247,9 +310,13 @@ export async function eliminarBarbero(
       barberId: b.id,
       porUsuario: ctx.barberUserId,
       rol: ctx.role,
+      // «Ver como barbería» ya no llega aquí (403 en la ruta); si algún día
+      // llegara, que se sepa que fue un admin de DaleControl (r1 m2).
+      verComo: ctx.verComo?.adminEmail ?? null,
       filas: resultado.filas,
       clientes: resultado.clientes,
       saltadas: resultado.saltadas,
+      googleQuitados,
       at: new Date().toISOString(),
     }),
   );

@@ -117,6 +117,11 @@ export interface PuertosGoogle {
   quitarEventosDelBarbero(barberId: string): Promise<void>;
   /** Citas futuras (no canceladas) de ese barbero en esa sede, por orden. */
   citasFuturas(barbershopId: string, barberId: string, desde: Date, hasta: Date, max: number): Promise<string[]>;
+  /**
+   * Eventos guardados de ese barbero cuya cita EMPIEZA desde `desde` (ws6-t1,
+   * eliminar barbero). Opcional para no romper los dobles que ya existen.
+   */
+  eventosFuturosDelBarbero?(barberId: string, desde: Date, max: number): Promise<Array<{ googleEventId: string; calendarId: string }>>;
 }
 
 type Db = typeof prisma;
@@ -274,6 +279,19 @@ export function puertosPrisma(db: Db = prisma): PuertosGoogle {
         take: max,
       });
       return filas.map((f) => f.id);
+    },
+
+    async eventosFuturosDelBarbero(barberId, desde, max) {
+      if (!barberId) return [];
+      const filas = await db.$queryRaw<Array<{ google_event_id: string; calendar_id: string | null }>>(Prisma.sql`
+        SELECT e.google_event_id, e.calendar_id
+          FROM barber_google_calendar_events e
+          JOIN barber_appointments a ON a.id = e.appointment_id
+         WHERE e.barber_id = ${barberId} AND a."startAt" >= ${desde}
+         ORDER BY a."startAt" ASC
+         LIMIT ${max}
+      `);
+      return filas.map((f) => ({ googleEventId: f.google_event_id, calendarId: f.calendar_id || BARBER_GOOGLE_CALENDAR_ID }));
     },
   };
 }
@@ -758,6 +776,46 @@ export async function desconectarGoogle(barberId: string, over?: Partial<DepsGoo
   const habia = await d.puertos.desconectar(barberId, ahora);
   await d.puertos.quitarEventosDelBarbero(barberId).catch(() => undefined);
   return habia;
+}
+
+/** Tope de eventos que se quitan de su Google al eliminarlo (cada uno es una llamada). */
+export const BARBER_GOOGLE_RETIRAR_MAX = 100;
+
+/**
+ * Al ELIMINAR a un barbero (ws6-t1, r1 m4): a diferencia de «Desconectar»,
+ * sus citas FUTURAS se quitan de su Google Calendar (llevan nombre y teléfono
+ * del cliente y él ya no está en la barbería) y luego se revoca el acceso.
+ * Las pasadas se quedan. Nunca lanza: si Google falla, se sigue borrando.
+ * Devuelve cuántos eventos se quitaron allá.
+ */
+export async function retirarBarberoDeGoogle(barberId: string, over?: Partial<DepsGoogle>): Promise<number> {
+  const d = deps(over);
+  if (!barberId) return 0;
+  let quitados = 0;
+  try {
+    const fila = await d.puertos.leerCuenta(barberId);
+    if (fila && cuentaUtil(fila) && d.puertos.eventosFuturosDelBarbero) {
+      const eventos = await d.puertos.eventosFuturosDelBarbero(barberId, d.ahora(), BARBER_GOOGLE_RETIRAR_MAX);
+      for (const ev of eventos) {
+        try {
+          await llamarCalendar(d, fila, "DELETE", urlEvento(ev.calendarId, ev.googleEventId) + SIN_AVISOS);
+          quitados++;
+        } catch (e) {
+          if (esNoExiste(e)) continue; // ya no estaba: nada que quitar
+          if (e instanceof GoogleReconectarError) break; // sin permiso ya: no insistir
+          // Otro fallo de Google en uno: se intenta el siguiente.
+        }
+      }
+    }
+  } catch (e) {
+    if (!faltaTabla(e)) console.warn("[barber/google] no se pudieron quitar sus citas de Google:", (e as Error)?.message ?? e);
+  }
+  try {
+    await desconectarGoogle(barberId, over);
+  } catch (e) {
+    console.warn("[barber/google] no se pudo revocar su Google:", (e as Error)?.message ?? e);
+  }
+  return quitados;
 }
 
 // ── Estado para la pantalla (sin secretos) ──────────────────────────────

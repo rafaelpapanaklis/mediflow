@@ -52,6 +52,7 @@ import {
   lockOpenSessionShared,
   lockSessionIfOpen,
   markMovementVoided,
+  unsettleAdvancesOfDeletedBarber,
   type CashMovementRow,
 } from "@/lib/barber/cash-movements";
 import { cajaResumen, type CajaResumen } from "@/lib/barber/caja-resumen";
@@ -232,6 +233,11 @@ export async function voidCashMovement(
       if (n === 0) throw new BarberCajaError(409, "ALREADY_VOIDED", "Ese movimiento ya estaba anulado.");
       if (linked && !barberoEliminado) {
         await undoCommissionPaymentTx(tx, ctx, { barberId: found.barberId!, periodKey: found.periodKey!, paidAt: new Date(found.createdAt) });
+      } else if (barberoEliminado && found.periodKey) {
+        // Sus comisiones ya no existen, pero los adelantos que ese pago
+        // descontó siguen en caja (sin barbero): vuelven a quedar sin
+        // descontar, o nunca se podrían anular (r1 m1).
+        await unsettleAdvancesOfDeletedBarber(tx, { barbershopId, periodKey: found.periodKey, at: new Date(found.createdAt) });
       }
     },
     { maxWait: 5000, timeout: 15000 },

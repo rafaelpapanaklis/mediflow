@@ -273,7 +273,7 @@ export function Banner({
 }) {
   return (
     <div className={[s.banner, tone === "danger" ? s.bannerDanger : ""].filter(Boolean).join(" ")}>
-      {icon ? <div style={{ flexShrink: 0, color: "var(--brand)" }}>{icon}</div> : null}
+      {icon ? <div className={s.bannerIcon}>{icon}</div> : null}
       <div style={{ flex: 1, minWidth: 0 }}>
         {title ? <p className={s.bannerTitle}>{title}</p> : null}
         <div className={s.bannerBody}>{children}</div>

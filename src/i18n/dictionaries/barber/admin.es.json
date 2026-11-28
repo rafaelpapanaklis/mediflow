@@ -157,7 +157,12 @@
         "one": "{name} se eliminó. Su {count} cita próxima quedó sin barbero: asígnala en la Agenda.",
         "other": "{name} se eliminó. Sus {count} citas próximas quedaron sin barbero: asígnalas en la Agenda."
       },
-      "goAgenda": "Ir a la Agenda"
+      "goAgenda": "Ir a la Agenda",
+      "salaries": {
+        "one": "{count} sueldo pagado",
+        "other": "{count} sueldos pagados"
+      },
+      "needsCommissions": "Tiene comisiones o sueldos registrados: para eliminarlo también necesitas el permiso «Administrar comisiones». Pídeselo al dueño."
     }
   },
   "checador": {

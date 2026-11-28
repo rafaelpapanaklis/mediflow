@@ -235,22 +235,39 @@ export async function saveSaleDraft(
 
   const json = JSON.stringify(payload);
   const id = typeof input.id === "string" && input.id ? input.id : null;
-  if (id) {
-    const n = await prisma.$executeRaw`
-      UPDATE "barber_sale_drafts"
-      SET "payload" = ${json}::jsonb, "clientId" = ${clientId}::text, "barberId" = ${payload.barberId}::text,
-          "updatedByUserId" = ${ctx.barberUserId}, "updatedAt" = NOW()
-      WHERE "id" = ${id} AND "barbershopId" = ${barbershopId} AND "status" = 'OPEN' AND ("payload"->>'appointmentId') IS NULL`;
-    if (n !== 1) throw new BarberCajaError(409, "DRAFT_NOT_OPEN", "Esa nota ya se cobró o se descartó");
-    return { id };
-  }
-  const newId = randomUUID();
-  await prisma.$executeRaw`
-    INSERT INTO "barber_sale_drafts"
-      ("id", "barbershopId", "clientId", "barberId", "payload", "status", "createdByUserId", "createdAt", "updatedAt")
-    VALUES (${newId}, ${barbershopId}, ${clientId}::text, ${payload.barberId}::text, ${json}::jsonb, 'OPEN',
-            ${ctx.barberUserId}, NOW(), NOW())`;
-  return { id: newId };
+  const barberId = payload.barberId;
+  // "barberId" no tiene llave (sql/barber_por_cobrar.sql): el barbero se
+  // vuelve a leer DENTRO de la escritura con FOR KEY SHARE. Si alguien lo está
+  // eliminando (FOR UPDATE), esto espera y luego ya no lo encuentra (404); si
+  // esto llega antes, el borrado espera y desenlaza esta nota (ws6-t1, r1 m5).
+  return prisma.$transaction(
+    async (tx) => {
+      if (barberId) {
+        const vivo = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT "id" FROM "barber_barbers"
+          WHERE "id" = ${barberId} AND "barbershopId" = ${barbershopId} AND "isActive" = TRUE
+          FOR KEY SHARE`;
+        if (vivo.length === 0) throw new BarberCajaError(404, "BARBER_NOT_FOUND", "Barbero no encontrado");
+      }
+      if (id) {
+        const n = await tx.$executeRaw`
+          UPDATE "barber_sale_drafts"
+          SET "payload" = ${json}::jsonb, "clientId" = ${clientId}::text, "barberId" = ${barberId}::text,
+              "updatedByUserId" = ${ctx.barberUserId}, "updatedAt" = NOW()
+          WHERE "id" = ${id} AND "barbershopId" = ${barbershopId} AND "status" = 'OPEN' AND ("payload"->>'appointmentId') IS NULL`;
+        if (n !== 1) throw new BarberCajaError(409, "DRAFT_NOT_OPEN", "Esa nota ya se cobró o se descartó");
+        return { id };
+      }
+      const newId = randomUUID();
+      await tx.$executeRaw`
+        INSERT INTO "barber_sale_drafts"
+          ("id", "barbershopId", "clientId", "barberId", "payload", "status", "createdByUserId", "createdAt", "updatedAt")
+        VALUES (${newId}, ${barbershopId}, ${clientId}::text, ${barberId}::text, ${json}::jsonb, 'OPEN',
+                ${ctx.barberUserId}, NOW(), NOW())`;
+      return { id: newId };
+    },
+    { maxWait: 5000, timeout: 15000 },
+  );
 }
 
 /** Descarta una nota abierta (no se borra: queda DISCARDED con quién y cuándo). */

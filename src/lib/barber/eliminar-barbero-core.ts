@@ -37,6 +37,15 @@ export interface ImpactoEliminarBarbero {
   ventas: number;
   /** Renglones de comisión (pagados o pendientes): ESTOS sí se borran. */
   comisiones: number;
+  /** Sueldos pagados registrados (0 sin sql/barber_sueldo.sql): también se borran. */
+  sueldos: number;
+  /**
+   * r1 m6: con comisiones o sueldos, borrar es tocar dinero: además de
+   * barbers.manage hace falta poder marcar comisiones pagadas.
+   */
+  requierePermisoComisiones: boolean;
+  /** ¿La sesión tiene ese permiso? Si hace falta y no, el botón final no se activa. */
+  puedeComisiones: boolean;
   /** Cuentas del panel ligadas a esta ficha (se desenlazan, no se borran). */
   accesos: Array<{ id: string; email: string; name: string }>;
 }
@@ -53,6 +62,11 @@ export interface PasoEliminar {
   cruda: boolean;
   /** Para el reporte y las pruebas: qué es en palabras. */
   que: string;
+  /**
+   * Además de la columna, el id vive dentro de un JSON (jsonb) de la fila: se
+   * pone en null ahí también. Solo para «desenlazar».
+   */
+  json?: { columna: string; clave: string };
 }
 
 /**
@@ -70,7 +84,8 @@ export const PLAN_ELIMINAR_BARBERO: readonly PasoEliminar[] = [
   { tabla: "barber_sales", columna: "barberId", accion: "desenlazar", cruda: false, que: "ventas y cobros" },
   { tabla: "barber_users", columna: "barberId", accion: "desenlazar", cruda: false, que: "acceso al panel (la cuenta sigue)" },
   { tabla: "barber_cash_movements", columna: "barberId", accion: "desenlazar", cruda: true, que: "movimientos de caja (adelantos y pagos)" },
-  { tabla: "barber_sale_drafts", columna: "barberId", accion: "desenlazar", cruda: true, que: "cuentas por cobrar abiertas" },
+  // La nota «Por cobrar» guarda el barbero en la columna Y en payload.barberId (r1 m5).
+  { tabla: "barber_sale_drafts", columna: "barberId", accion: "desenlazar", cruda: true, que: "cuentas por cobrar abiertas", json: { columna: "payload", clave: "barberId" } },
   { tabla: "barber_waitlist", columna: "barberId", accion: "desenlazar", cruda: true, que: "lista de espera" },
   { tabla: "barber_reschedule_requests", columna: "barberId", accion: "desenlazar", cruda: true, que: "solicitudes para mover una cita" },
   // ── Se BORRAN: solo eran de él ─────────────────────────────────────────
@@ -84,6 +99,11 @@ export const PLAN_ELIMINAR_BARBERO: readonly PasoEliminar[] = [
   { tabla: "barber_google_calendar_events", columna: "barber_id", accion: "borrar", cruda: true, que: "citas copiadas a su Google Calendar" },
   { tabla: "barber_google_calendar_accounts", columna: "barber_id", accion: "borrar", cruda: true, que: "conexión con Google Calendar" },
 ];
+
+/** ¿Borrarlo toca dinero ya registrado (comisiones o sueldos)? (r1 m6) */
+export function tocaDinero(n: { comisiones: number; sueldos: number }): boolean {
+  return n.comisiones > 0 || n.sueldos > 0;
+}
 
 /** Columna de la sede en cada tabla (dos tablas de Google la escriben con guion bajo). */
 export function columnaSede(paso: PasoEliminar): string {

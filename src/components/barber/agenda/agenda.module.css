@@ -2081,3 +2081,16 @@
 @media (prefers-reduced-motion: reduce) {
   .cardSlot[data-resaltada] { animation: none; }
 }
+
+/* ── Tira «N citas sin barbero este día» (ws6-t1) ─────────────────── */
+.sinBarbero { margin-bottom: 12px; }
+.sinBarberoTitle {
+  margin: 0;
+  font-weight: 700;
+  color: var(--text-1);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sinBarberoHint { margin: 2px 0 8px; }
+.sinBarberoList { display: flex; flex-wrap: wrap; gap: 6px; }

@@ -361,6 +361,21 @@ export async function unsettleAdvances(
   `;
 }
 
+/**
+ * Lo mismo para un barbero ELIMINADO (ws6-t1, r1 m1): sus adelantos quedaron
+ * con barberId null. Mismo periodo y misma hora del pago que se anula.
+ */
+export async function unsettleAdvancesOfDeletedBarber(
+  db: MovementsDb,
+  p: { barbershopId: string; periodKey: string; at: Date },
+): Promise<number> {
+  return db.$executeRaw`
+    UPDATE "barber_cash_movements" SET "settledAt" = NULL
+    WHERE "barbershopId" = ${p.barbershopId} AND "barberId" IS NULL AND "periodKey" = ${p.periodKey}
+      AND "type" = 'BARBER_PAYOUT' AND "payoutKind" = 'ADVANCE' AND "settledAt" = ${p.at}
+  `;
+}
+
 /** El fondo que se dejó en el ÚLTIMO corte de la barbería (para sugerirlo al abrir). */
 export async function lastLeftForNext(db: MovementsDb, barbershopId: string): Promise<number | null> {
   if (!barbershopId) return null;

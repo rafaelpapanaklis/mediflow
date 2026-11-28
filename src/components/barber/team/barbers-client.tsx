@@ -505,10 +505,12 @@ export function BarbersClient({
             setError(null);
           }}
           footer={
-            <>
+            // Eliminar a la izquierda; Cancelar + Guardar juntos a la derecha
+            // (a 390 px bajan JUNTOS al renglón de abajo, r1 m9).
+            <div className={`${s.modalFootSpread} ${s.deleteFoot}`}>
               {form.id ? (
                 // Rojo y a la izquierda, lejos de «Guardar»: borrar no es guardar.
-                <span className={s.deleteZone}>
+                <span>
                   <Btn
                     variant="danger"
                     title={t("barbers.delete.buttonHint")}
@@ -526,13 +528,15 @@ export function BarbersClient({
                   </Btn>
                 </span>
               ) : null}
-              <Btn variant="ghost" onClick={() => openForm(null)} disabled={saving}>
-                {t("common.cancel")}
-              </Btn>
-              <Btn variant="primary" onClick={save} disabled={saving || Boolean(salaryError) || Boolean(productError)}>
-                {saving ? t("common.saving") : t("common.save")}
-              </Btn>
-            </>
+              <div className={s.deleteFootActions}>
+                <Btn variant="ghost" onClick={() => openForm(null)} disabled={saving}>
+                  {t("common.cancel")}
+                </Btn>
+                <Btn variant="primary" onClick={save} disabled={saving || Boolean(salaryError) || Boolean(productError)}>
+                  {saving ? t("common.saving") : t("common.save")}
+                </Btn>
+              </div>
+            </div>
           }
         >
           <ErrorText>{error}</ErrorText>
