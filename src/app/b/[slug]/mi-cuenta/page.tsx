@@ -9,7 +9,7 @@ import { getBarberT } from "@/i18n/dictionaries/barber";
 import { PortalClient } from "@/components/barber/portal/portal-client";
 import { PortalLogin } from "@/components/barber/portal/portal-login";
 import { barberCaptchaSiteKey } from "@/lib/barber/captcha";
-import { barberiaTieneWhatsApp } from "@/lib/barber/wa-conectado";
+import { barberiaPuedeMandarCodigoPortal } from "@/lib/barber/whatsapp";
 import "@/app/barber/barber-theme.css";
 import "@/components/barber/booking/barber-public.css";
 
@@ -70,10 +70,11 @@ export default async function BarberPortalPage(props: PageProps) {
   const data = session
     ? await loadPortalData({ barbershopId: shop.id, clientId: session.clientId })
     : null;
-  // m6 (ws6-t1): el código de entrada SOLO sale por WhatsApp. Sin WhatsApp
-  // conectado no se puede entrar: en vez de «te lo mandamos», se dice que no
-  // hay portal todavía y se manda a reservar. Quien ya tiene sesión, entra.
-  const puedeEntrar = data ? true : await barberiaTieneWhatsApp(shop.id);
+  // m6 (ws6-t1): el código de entrada SOLO sale por WhatsApp. Si no puede
+  // salir, en vez de «te lo mandamos» se dice que no hay portal todavía y se
+  // manda a reservar. Quien ya tiene sesión, entra. La regla es la del envío
+  // del código (barberiaPuedeMandarCodigoPortal, r1 de ws6-t4).
+  const puedeEntrar = data ? true : await barberiaPuedeMandarCodigoPortal(shop.id);
 
   return (
     <Shell>

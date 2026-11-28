@@ -110,6 +110,8 @@ export default async function BarberPanelLayout({
         unreadLabelOne={t("barber.shell.unreadChat")}
         ordersLabel={t("barber.shell.pendingOrders")}
         ordersLabelOne={t("barber.shell.pendingOrder")}
+        supportLabel={t("barber.shell.supportReplies")}
+        supportLabelOne={t("barber.shell.supportReply")}
         loginHref={BARBER_LOGIN_PATH}
       />
       {/* min-w-0: sin él la columna crece hasta el ancho mínimo de su

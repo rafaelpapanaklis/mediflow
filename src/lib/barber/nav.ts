@@ -54,11 +54,20 @@ export async function resolveBarberNav(
   const paid = pre?.paid ?? (await hasBarberPaidAccess(ctx));
   const t = getBarberT(ctx.barbershop.locale);
   const permUser = { role: ctx.role, permissionsOverride: ctx.user.permissionsOverride };
-  return filterBarberNav(BARBER_NAV_ITEMS, permUser, features, paid).map((item) => ({
+  const defs = filterBarberNav(BARBER_NAV_ITEMS, permUser, features, paid);
+  // «Soporte te contestó» (r1 de ws6-t4): el contador vivía en la pestaña
+  // Soporte del grupo Barberos · Equipo · Sucursales; al salir Soporte de ese
+  // grupo (m15) pasa aquí, a su entrada del menú. Misma consulta de antes.
+  // Import diferido: support.ts arrastra el cliente de Supabase.
+  const soporte = defs.some((d) => d.key === "soporte")
+    ? await import("@/lib/barber/support").then((m) => m.countTicketsWaitingShop(ctx)).catch(() => 0)
+    : 0;
+  return defs.map((item) => ({
     key: item.key,
     href: item.href,
     icon: item.icon,
     section: item.section,
     label: t(`barber.shell.nav.${item.key}`),
+    ...(item.key === "soporte" && soporte > 0 ? { count: soporte } : {}),
   }));
 }

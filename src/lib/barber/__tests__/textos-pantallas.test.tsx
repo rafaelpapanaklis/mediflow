@@ -34,7 +34,7 @@ const dobles = new Map<string, unknown>([
     getPortalSession: async () => null,
     loadPortalData: async () => null,
   }],
-  [path.join(SRC, "lib/barber/wa-conectado.ts"), { __esModule: true, barberiaTieneWhatsApp: async () => waConectado }],
+  [path.join(SRC, "lib/barber/whatsapp.ts"), { __esModule: true, barberiaPuedeMandarCodigoPortal: async () => waConectado }],
   [path.join(SRC, "components/barber/portal/portal-login.tsx"), { __esModule: true, PortalLogin: () => "LOGIN-POR-WHATSAPP" }],
   [path.join(SRC, "components/barber/portal/portal-client.tsx"), { __esModule: true, PortalClient: () => "PORTAL" }],
   [path.join(SRC, "lib/barber/captcha.ts"), { __esModule: true, barberCaptchaSiteKey: () => null }],
@@ -47,6 +47,9 @@ const original = M._load;
 M._load = function (request: string, parent: unknown, isMain: boolean) {
   if (request === "server-only" || request === "client-only") return {};
   if (request.endsWith(".css")) return {};
+  if (request === "next/navigation") {
+    return { __esModule: true, usePathname: () => "/barber/inicio", useRouter: () => ({ push() {}, refresh() {}, replace() {} }) };
+  }
   if (request === "next/headers") {
     return { __esModule: true, headers: async () => new Headers(aceptaIdioma ? { "accept-language": aceptaIdioma } : {}) };
   }
@@ -196,6 +199,7 @@ test("m8: ningún texto de barber dice «{count} <algo en plural>» sin forma de
     "saldoia.autoStopped", // se detiene a las 3 fallas
     "shell.unreadChats", // la barra lateral ya tiene su versión de uno
     "shell.pendingOrders", // ídem
+    "shell.supportReplies", // ídem (r1 m1: con «supportReply» aparte)
     "shell.suscripcion.nBarbers", // con «oneBarber» aparte
     "suscripcion.alerts.overLimitBarbers", // siempre más que el tope (≥ 2)
     "suscripcion.alerts.overLimitBranches",
@@ -312,4 +316,40 @@ test("m16: «Tu plan» anual sin IVA → la línea del mes tampoco dice «+ IVA�
   assert.match(src, /t\(sinIva \? "barber\.suscripcion\.plans\.yearlyEquivalentNoTax" : "barber\.suscripcion\.plans\.yearlyEquivalent"/);
   assert.equal(x.t("es")("barber.suscripcion.plans.yearlyEquivalentNoTax", { amount: "$599" }), "≈ $599 al mes");
   assert.equal(x.t("es")("barber.suscripcion.plans.yearlyEquivalent", { amount: "$599" }), "≈ $599 al mes + IVA");
+});
+
+// ── r1 m1: el contador de Soporte se pinta en el menú lateral ───────────
+
+test("r1 m1: el menú lateral pinta el número de Soporte y lo dice al lector de pantalla", async () => {
+  const React = await import("react");
+  (globalThis as { React?: unknown }).React = React;
+  const { BarberSidebar } = await import("@/components/barber/barber-sidebar");
+  const t = x.t("es");
+  const pintar = (count?: number) =>
+    renderToStaticMarkup(
+      React.createElement(BarberSidebar, {
+        shopName: "Uno",
+        items: [
+          { key: "inicio", href: "/barber/inicio", icon: "home", section: "operacion", label: "Inicio" },
+          { key: "soporte", href: "/barber/soporte", icon: "life-buoy", section: "cuenta", label: "Soporte", ...(count ? { count } : {}) },
+        ],
+        sectionLabels: { operacion: "Operación", cuenta: "Cuenta" },
+        brandName: "DaleControl",
+        brandSub: "Barber",
+        logoutLabel: "Salir",
+        navLabel: "Menú",
+        unreadLabel: t("barber.shell.unreadChats"),
+        unreadLabelOne: t("barber.shell.unreadChat"),
+        ordersLabel: t("barber.shell.pendingOrders"),
+        ordersLabelOne: t("barber.shell.pendingOrder"),
+        supportLabel: t("barber.shell.supportReplies"),
+        supportLabelOne: t("barber.shell.supportReply"),
+        loginHref: "/barber/entrar",
+      }),
+    );
+  assert.match(pintar(2), /data-cuenta="soporte"[^>]*>2</);
+  assert.ok(pintar(2).includes("2 respuestas de soporte por leer"));
+  assert.ok(pintar(1).includes("1 respuesta de soporte por leer"));
+  assert.doesNotMatch(pintar(), /data-cuenta="soporte"/, "sin tickets esperando, sin número");
+  assert.equal(x.t("en")("barber.shell.supportReply"), "1 support reply to read");
 });

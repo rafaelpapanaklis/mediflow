@@ -9,6 +9,8 @@
 //           horario (sin «no tiene horario» falso) y dice de dónde lo heredó;
 //   · m7  — Reportes de «Hoy» cuenta las horas muertas solo hasta ahora;
 //   · m11 — Comisiones: la base de productos sale aparte, sin tocar el cálculo.
+//   · r1 m1 — el contador «soporte te contestó» pasa al menú lateral;
+//   · r1 m2 — «Mi cuenta» decide «sin portal» con la regla del envío del código.
 // Sin base local se salta (crea y borra barberías).
 // ═══════════════════════════════════════════════════════════════════════
 import "./_sin-server-only";
@@ -24,6 +26,9 @@ import { currentPeriodKey } from "@/lib/barber/commissions";
 import { productCommissionReady, resetProductCommissionReadyCache } from "@/lib/barber/comision-productos";
 import { basesDeProductos, partirBase } from "@/lib/barber/comisiones-bases";
 import { shopDateISO, shopLocalToUtc } from "@/lib/barber/agenda";
+import { resolveBarberNav } from "@/lib/barber/nav";
+import { barberiaPuedeMandarCodigoPortal } from "@/lib/barber/whatsapp";
+import { barberiaTieneWhatsApp } from "@/lib/barber/wa-conectado";
 import { skip as skipDb } from "./_base-local";
 
 const RUN = `tp${Date.now().toString(36)}`;
@@ -65,6 +70,7 @@ after(async () => {
   if (skipDb) return;
   const ids = (await prisma.barbershop.findMany({ where: { slug: { startsWith: `${RUN}-` } }, select: { id: true } })).map((s) => s.id);
   await prisma.barberCommissionEntry.deleteMany({ where: { barbershopId: { in: ids } } });
+  await prisma.barberSupportTicket.deleteMany({ where: { barbershopId: { in: ids } } });
   await prisma.barbershop.deleteMany({ where: { id: { in: ids } } });
   await prisma.$disconnect();
 });
@@ -155,4 +161,54 @@ test("m11: la base de productos sale aparte (servicios $200 + productos $100 = b
   assert.deepEqual(partirBase(480, bases[pt.id]), { servicios: 380, productos: 100 });
   // Aislada por barbería: la misma consulta con la otra sede no ve nada.
   assert.deepEqual(await basesDeProductos({ barbershopId: shopA, periodKey, barberIds: [pt.id] }), {});
+});
+
+// ── r1 m1: «soporte te contestó» en el menú lateral ─────────────────────
+
+test("r1 m1: el menú lleva en Soporte cuántos tickets esperan a la barbería (solo WAITING_REPLY, solo los suyos)", { skip: skipDb }, async () => {
+  const soporte = async (ctx: BarberContext) =>
+    (await resolveBarberNav(ctx, { features: PRO, paid: true })).find((i) => i.key === "soporte");
+  assert.ok(await soporte(ctxA), "el dueño ve Soporte");
+  assert.equal((await soporte(ctxA))?.count, undefined, "sin tickets, sin número");
+  const ticket = (barbershopId: string, createdByUserId: string, status: "OPEN" | "WAITING_REPLY") =>
+    prisma.barberSupportTicket.create({ data: { barbershopId, createdByUserId, subject: `${RUN} ${status}`, status } });
+  await ticket(shopA, ctxA.barberUserId, "WAITING_REPLY");
+  await ticket(shopA, ctxA.barberUserId, "WAITING_REPLY");
+  await ticket(shopA, ctxA.barberUserId, "OPEN"); // la pelota es de soporte: no cuenta
+  await ticket(shopB, ctxB.barberUserId, "WAITING_REPLY"); // otra barbería
+  assert.equal((await soporte(ctxA))?.count, 2);
+  assert.equal((await soporte(ctxB))?.count, 1);
+  const otras = (await resolveBarberNav(ctxA, { features: PRO, paid: true })).filter((i) => i.key !== "soporte");
+  assert.ok(otras.every((i) => i.count === undefined), "ninguna otra entrada trae contador del servidor");
+});
+
+// ── r1 m2: «sin portal» con la misma regla que el envío del código ──────
+
+test("r1 m2: con el emisor de plataforma encendido, una sede sin número propio SÍ tiene portal", { skip: skipDb }, async () => {
+  const antes = { ...process.env };
+  try {
+    delete process.env.BARBER_WA_PLATFORM_SENDER;
+    assert.equal(await barberiaPuedeMandarCodigoPortal(shopA), false, "hoy (bandera apagada): sin número no sale el código");
+    process.env.BARBER_WA_PLATFORM_SENDER = "1";
+    process.env.BARBER_WA_PLATFORM_PHONE_NUMBER_ID = "123";
+    process.env.BARBER_WA_PLATFORM_TOKEN = "token-plataforma";
+    assert.equal(await barberiaPuedeMandarCodigoPortal(shopA), true, "con plataforma el código sale: «Mi cuenta» no dice «sin portal»");
+    // Contraprueba: el criterio de antes (número + token propios) decía que no.
+    assert.equal(await barberiaTieneWhatsApp(shopA), false);
+    // Una sede que eligió su propio número y no lo tiene: no sale, ni con plataforma.
+    await prisma.barbershop.update({ where: { id: shopB }, data: { whatsappSenderMode: "OWN_WABA" } });
+    assert.equal(await barberiaPuedeMandarCodigoPortal(shopB), false);
+    assert.equal(await barberiaPuedeMandarCodigoPortal("no-existe"), false);
+  } finally {
+    for (const k of ["BARBER_WA_PLATFORM_SENDER", "BARBER_WA_PLATFORM_PHONE_NUMBER_ID", "BARBER_WA_PLATFORM_TOKEN"]) {
+      if (antes[k] === undefined) delete process.env[k];
+      else process.env[k] = antes[k];
+    }
+  }
+});
+
+test("r1 m2: con número y token propios, portal (como antes)", { skip: skipDb }, async () => {
+  await prisma.barbershop.update({ where: { id: shopB }, data: { phoneNumberId: `${RUN}-pn`, whatsappToken: "token-propio" } });
+  assert.equal(await barberiaPuedeMandarCodigoPortal(shopB), true);
+  assert.equal(await barberiaTieneWhatsApp(shopB), true, "los dos criterios coinciden con la bandera apagada");
 });
