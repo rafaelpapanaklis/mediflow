@@ -672,7 +672,8 @@ test("v18 (t5 de la v17): «Debe hoy» con la regla de la ficha (m1) y la nota l
   assert.match(form, /\.\.\.\(citaElegida \? \{ citaElegida: true \} : \{\}\),/);
   const ruta = leer("src/app/api/clinical/route.ts");
   assert.match(ruta, /if \(citaPedida && data\.citaElegida === true\) \{/);
-  assert.match(ruta, /else if \(esBorradorAdoptable\(yaLigada\) && yaLigada\.doctorId === dbUser\.id\) \{/, "solo adopta el borrador de quien escribe");
+  // 28-nov-2026: «quien escribe» pasó a ser el DOCTOR DE LA NOTA (el que atendió; sin selector, la sesión).
+  assert.match(ruta, /else if \(esBorradorAdoptable\(yaLigada\) && yaLigada\.doctorId === doctorDeLaNota\) \{/, "solo adopta el borrador del doctor de la nota");
   const reglaNota = leer("src/lib/treatments/cita-del-hecho.ts");
   assert.match(reglaNota, /return CITA_TERMINADA\.includes\(cita\.status\) \|\| cita\.momento === "pasado";/);
   const elegir = leer("src/components/dashboard/expediente-rediseno/elegir-cita-del-hecho.tsx");

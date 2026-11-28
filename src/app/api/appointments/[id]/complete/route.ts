@@ -169,7 +169,12 @@ export async function PATCH(req: NextRequest, props: Params) {
   // Una nota YA firmada (p. ej. la consulta guardada con «Guardar consulta», que adoptó el borrador de esta
   // cita) no se vuelve a firmar: su signedAt es el de verdad. La cita se cierra igual.
   const yaFirmada = (note?.specialtyData as Record<string, unknown> | null)?.status === "SIGNED";
-  const willSign = !!note && parsed.data.signNote !== false && !yaFirmada;
+  // 28-nov-2026: cerrar la cita NO firma la nota de otro doctor. La nota la firma SOLO su doctor; si cierra
+  // otra persona (la asistente, el administrador), la cita se cierra y la nota queda PENDIENTE de su firma.
+  const pidioFirmar = !!note && parsed.data.signNote !== false && !yaFirmada;
+  // Firma SOLO el doctor de la nota (28-nov-2026). Una nota sin doctor la firma quien completa, como antes.
+  const willSign = pidioFirmar && (!note!.doctorId || note!.doctorId === session.user.id);
+  const notaPendienteDeFirma = pidioFirmar && !willSign;
   if (willSign && note && isClinicalNoteEmpty(note)) {
     return NextResponse.json({ error: EMPTY_NOTE_ERROR }, { status: 422 });
   }
@@ -367,6 +372,8 @@ export async function PATCH(req: NextRequest, props: Params) {
     appointment: appointmentToDTO(updated, session.clinic.category),
     clinicalNoteId: note?.id ?? null,
     signed: willSign,
+    // La nota quedó esperando la firma de su doctor (la cita sí se cerró).
+    notaPendienteDeFirma,
     odontogramSnapshotId: snapshotId,
     suggestedTreatments,
     // ws1-t11 (arreglo 7): desde cuándo cuenta «hoy» en «Tratamientos detectados».

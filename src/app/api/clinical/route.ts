@@ -34,6 +34,8 @@ import {
 } from "@/lib/invoices/next-invoice-number";
 import { procedimientosParaElBorrador } from "@/lib/treatments/sin-doble-cobro.server";
 import { citaParaLaNota } from "@/lib/treatments/cita-del-hecho.server";
+import { nombreDe, resolverDoctorDeLaNota } from "@/lib/clinical/doctor-de-la-nota";
+import { ensureUserCanSeePatient } from "@/lib/patient-visibility";
 
 export const dynamic = "force-dynamic";
 
@@ -56,6 +58,10 @@ const CreateSchema = z.object({
   // ELEGIDA al marcar «Hecho» y la nota se liga a ella aunque sea de otro día u otro doctor (reglas en
   // `citaParaLaNota`). Sin esto, la regla de siempre (`resolveNoteAppointmentId`).
   citaElegida: z.boolean().optional(),
+  // 28-nov-2026: el DOCTOR de la consulta (selector «Doctor» de la nota). Ausente = el cliente no tiene
+  // selector (formularios de otras especialidades): el doctor sale de la cita; sin cita, la sesión (como
+  // antes). `null`/"" = el selector está vacío → hay que elegirlo (400). z.any(): lo valida el servidor.
+  doctorId: z.any().optional(),
 });
 
 // Contexto vía el helper CENTRAL (getAuthContext): misma resolución
@@ -149,7 +155,7 @@ export async function POST(req: NextRequest) {
     appointmentId: _ignoredAppointmentId,
     ...cleanSpec
   } = incomingSpec;
-  const status = normalizeNoteStatus(incomingSpec.status);
+  let status = normalizeNoteStatus(incomingSpec.status);
 
   // NOM-004 CAMPOS-OBLIGATORIOS: no permitir que una nota NAZCA firmada vacía.
   if (
@@ -164,6 +170,36 @@ export async function POST(req: NextRequest) {
   ) {
     return NextResponse.json({ error: EMPTY_NOTE_ERROR }, { status: 422 });
   }
+
+  // EL DOCTOR DE LA CONSULTA ES EL QUE ATENDIÓ, no la sesión (28-nov-2026, caso White Smile): el elegido en
+  // el selector (validado), el de la cita pedida o el de la cita de hoy; sin cita, quien escribe si atiende.
+  // Quien escribe queda como «capturó» en specialtyData. Si no es el doctor, «Guardar y firmar» la deja
+  // PENDIENTE de la firma del doctor (DRAFT): solo él la firma.
+  const tzClinica = (dbUser as any).clinic?.timezone || "America/Mexico_City";
+  const doctorPedidoVacio = data.doctorId === null || data.doctorId === "";
+  // Sin selector (formularios que no mandan `doctorId`): la sesión, EXACTAMENTE como antes, sin leer nada más.
+  const resuelto = data.doctorId === undefined
+    ? { ok: true as const, value: { doctorId: dbUser.id as string | null, fuente: "quien-escribe" as const, appointmentId: null as string | null } }
+    : await resolverDoctorDeLaNota(prisma, {
+    clinicId: dbUser.clinicId,
+    patientId: data.patientId,
+    sesionUserId: dbUser.id,
+    timezone: tzClinica,
+    ahora: new Date(),
+    appointmentId: data.appointmentId,
+    doctorIdPedido: doctorPedidoVacio ? undefined : data.doctorId,
+  });
+  if (resuelto.ok === false) {
+    return NextResponse.json({ error: "doctor_invalido", reason: "Ese doctor no es válido en esta clínica" }, { status: 400 });
+  }
+  if (!resuelto.value.doctorId && (doctorPedidoVacio || data.doctorId !== undefined)) {
+    return NextResponse.json({ error: "doctor_required", reason: "Elige el doctor que atendió al paciente" }, { status: 400 });
+  }
+  // Sin selector y sin nadie que atienda: la sesión, como antes de este cambio.
+  const doctorDeLaNota: string = resuelto.value.doctorId ?? dbUser.id;
+  const capturoOtro = doctorDeLaNota !== dbUser.id;
+  if (capturoOtro && status === "SIGNED") status = "DRAFT";
+  const capturo = capturoOtro ? { capturadoPorId: dbUser.id, capturadoPorNombre: nombreDe(dbUser) } : {};
 
   // LA NOTA LIGADA A SU CITA. Mismo sitio que /api/clinical-notes
   // (specialtyData.appointmentId), pero aquí un id que no cuadra se IGNORA en
@@ -187,7 +223,7 @@ export async function POST(req: NextRequest) {
     //   · una nota con contenido → esta va suelta, como siempre.
     try {
       const timezone = (dbUser as any).clinic?.timezone || "America/Mexico_City";
-      const r = await citaParaLaNota({ clinicId: dbUser.clinicId, patientId: data.patientId, appointmentId: citaPedida, quienEscribe: dbUser.id, timezone });
+      const r = await citaParaLaNota({ clinicId: dbUser.clinicId, patientId: data.patientId, appointmentId: citaPedida, quienEscribe: doctorDeLaNota, timezone });
       if (r.ok) {
         const yaLigada = await prisma.medicalRecord.findFirst({
           where: { clinicId: dbUser.clinicId, patientId: data.patientId, specialtyData: { path: ["appointmentId"], equals: citaPedida } },
@@ -195,7 +231,7 @@ export async function POST(req: NextRequest) {
           orderBy: { createdAt: "desc" },
         });
         if (!yaLigada) appointmentId = citaPedida;
-        else if (esBorradorAdoptable(yaLigada) && yaLigada.doctorId === dbUser.id) {
+        else if (esBorradorAdoptable(yaLigada) && yaLigada.doctorId === doctorDeLaNota) {
           borradorDeLaCita = yaLigada;
           appointmentId = citaPedida;
         } else if (esBorradorAdoptable(yaLigada) && isClinicalNoteEmpty(yaLigada)) appointmentId = citaPedida;
@@ -217,8 +253,10 @@ export async function POST(req: NextRequest) {
         select: { id: true, status: true, doctorId: true, startsAt: true },
         take: 20,
       });
+      // La cita se liga si es del DOCTOR DE LA NOTA (no de quien escribe): la asistente que captura la
+      // consulta del Dr. X la deja ligada a la cita del Dr. X.
       const candidate = resolveNoteAppointmentId(data.appointmentId, todays, {
-        doctorId: dbUser.id,
+        doctorId: doctorDeLaNota,
         now: new Date(),
       });
       // Una cita, una nota. Si esa cita ya tiene la suya:
@@ -247,6 +285,7 @@ export async function POST(req: NextRequest) {
 
   const finalSpec = {
     ...cleanSpec,
+    ...capturo,
     status,
     ...(appointmentId ? { appointmentId } : {}),
     ...(status === "SIGNED" ? { signedAt: new Date().toISOString() } : {}),
@@ -260,11 +299,12 @@ export async function POST(req: NextRequest) {
     const record = await prisma.medicalRecord.update({
       where: { id: borrador.id },
       data: {
-        doctorId: dbUser.id,
+        // El borrador de la cita YA es del doctor de la cita: no se reescribe con la sesión.
+        doctorId: doctorDeLaNota,
         ...fusionarConElBorrador(borrador, data),
         ...(data.diagnoses !== undefined ? { diagnoses: data.diagnoses } : {}),
         ...(data.vitals ? { vitals: data.vitals } : {}),
-        specialtyData: specialtyDataAdoptada(borrador.specialtyData, cleanSpec, {
+        specialtyData: specialtyDataAdoptada(borrador.specialtyData, { ...cleanSpec, ...capturo }, {
           status,
           appointmentId,
           ...(status === "SIGNED" ? { signedAt: new Date().toISOString() } : {}),
@@ -280,15 +320,20 @@ export async function POST(req: NextRequest) {
       entityId: record.id,
       action: "update",
       patientId: record.patientId,
-      texto: status === "SIGNED" ? "Guardó y firmó la nota de la consulta" : "Guardó la nota de la consulta",
+      texto: status === "SIGNED"
+        ? "Guardó y firmó la nota de la consulta"
+        : capturoOtro
+          ? `Capturó la nota de la consulta para ${nombreDe(record.doctor) || "el doctor"} (pendiente de su firma)`
+          : "Guardó la nota de la consulta",
       before: { status: "DRAFT", appointmentId },
-      after: { status, appointmentId },
+      after: { status, appointmentId, doctorId: doctorDeLaNota, capturoId: dbUser.id },
     });
+    if (capturoOtro) await elDoctorVeAlPaciente(dbUser.clinicId, record.patientId, doctorDeLaNota);
     return finishCreate(dbUser, data, cleanSpec, record);
   }
 
   const record = await prisma.medicalRecord.create({
-    data: { clinicId: dbUser.clinicId, patientId: data.patientId, doctorId: dbUser.id,
+    data: { clinicId: dbUser.clinicId, patientId: data.patientId, doctorId: doctorDeLaNota,
       visitDate: new Date(), subjective: data.subjective ?? null, objective: data.objective ?? null,
       assessment: data.assessment ?? null, plan: data.plan ?? null, diagnoses: data.diagnoses,
       vitals: data.vitals ?? undefined, specialtyData: finalSpec },
@@ -304,9 +349,14 @@ export async function POST(req: NextRequest) {
     entityType: "record",
     entityId: record.id,
     action: "create",
+    ...(capturoOtro
+      ? { texto: `Capturó la nota de la consulta para ${nombreDe(record.doctor) || "el doctor"} (pendiente de su firma)` }
+      : {}),
     after: {
       patientId: record.patientId,
       doctorId: record.doctorId,
+      capturoId: dbUser.id,
+      fuenteDelDoctor: resuelto.value.fuente,
       status,
       appointmentId,
       subjective: record.subjective,
@@ -316,7 +366,18 @@ export async function POST(req: NextRequest) {
     },
   });
 
+  if (capturoOtro) await elDoctorVeAlPaciente(dbUser.clinicId, record.patientId, doctorDeLaNota);
+
   return finishCreate(dbUser, data, cleanSpec, record);
+}
+
+/** El doctor de una consulta capturada por otra persona tiene que poder abrirla para firmarla. */
+async function elDoctorVeAlPaciente(clinicId: string, patientId: string, doctorId: string) {
+  try {
+    await ensureUserCanSeePatient(prisma, patientId, doctorId, clinicId);
+  } catch (err) {
+    console.error("ensureUserCanSeePatient (consulta):", err);
+  }
 }
 
 // Lo que sigue a guardar la nota, sea nueva o el borrador adoptado: factura borrador de los

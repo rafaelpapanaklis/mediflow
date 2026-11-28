@@ -31,5 +31,7 @@ export function notaParaPdf(nota: NotaCompleta, timezone: string | null): Docume
     cuerpoHtml: nota.body,
     firmado,
     firmadoEl: firmado && nota.signedAt ? formatConsentDateTime(nota.signedAt, timezone) : null,
+    // «Elaboró: Dr. X · Capturó: Y» cuando la escribió otra persona (28-nov-2026).
+    capturoNombre: e.capturoNombre,
   };
 }
