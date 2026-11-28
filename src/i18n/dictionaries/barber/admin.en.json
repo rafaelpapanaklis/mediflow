@@ -351,7 +351,15 @@
       "doneBarber": "Their barber profile {barber} is still in Barbers.",
       "doneEmailFree": "Their email is free again: you can add it back.",
       "doneEmailShared": "That email is used by another DaleControl account: their access to this barbershop was removed, but the email cannot be added again here.",
-      "doneEmailPending": "Their access to this barbershop was removed. Their email will take a while to be free; if you need it, ask DaleControl support."
+      "doneEmailPending": "Their access to this barbershop was removed, but their email is NOT free (their login could not be deleted). If you add it again and it is refused, ask DaleControl support.",
+      "goneGoogle": {
+        "one": "Their Google Calendar connected to the {barbers} profile is disconnected: appointments will no longer be copied to their personal calendar.",
+        "other": "Their Google Calendar connected to the {barbers} profiles is disconnected: appointments will no longer be copied to their personal calendar."
+      },
+      "doneGoogle": {
+        "one": "The Google Calendar they had connected was disconnected.",
+        "other": "The {count} Google Calendars they had connected were disconnected."
+      }
     }
   },
   "perms": {

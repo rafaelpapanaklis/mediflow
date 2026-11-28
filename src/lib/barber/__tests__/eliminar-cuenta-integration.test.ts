@@ -23,6 +23,9 @@ import { readFileSync } from "node:fs";
 import { Prisma } from "@prisma/client";
 import { BASE_LOCAL as HAS_DB, skip } from "./_base-local";
 import {
+  puedeEliminarRol,
+  authPendienteDe,
+  marcaLapida,
   bloqueoFijo,
   confirmaEliminar,
   datosLapida,
@@ -54,6 +57,14 @@ test("la lápida: sin login, sin correo, sin permisos, sin ficha; el nombre sale
   assert.equal(l.isActive, false);
   assert.equal(l.barberId, null);
   assert.deepEqual(l.permissionsOverride, []);
+  // r1 m2: el último acceso NO se toca (no está en la lápida).
+  assert.ok(!("lastLogin" in l));
+  // r1 m1: con el id de Auth pendiente de borrar, la marca lo guarda y se recupera.
+  const p = datosLapida({ id: "u1", firstName: "A", lastName: "B" }, "Usuario eliminado", "2f0b9c1e-8c1a-4a77-9d7e-1f0f6a3e9b21");
+  assert.ok(esCuentaEliminada(p.supabaseId));
+  assert.equal(authPendienteDe(p.supabaseId), "2f0b9c1e-8c1a-4a77-9d7e-1f0f6a3e9b21");
+  assert.equal(authPendienteDe(l.supabaseId), null);
+  assert.equal(authPendienteDe("2f0b9c1e-8c1a-4a77-9d7e-1f0f6a3e9b21"), null);
   // Un UUID de Supabase nunca es una lápida.
   assert.equal(esCuentaEliminada("2f0b9c1e-8c1a-4a77-9d7e-1f0f6a3e9b21"), false);
 });
@@ -90,10 +101,12 @@ let shopA: string; // matriz
 let sucA: string; // sucursal de A
 let shopB: string; // OTRA barbería
 let fichaBeto: string; // la ficha de barbero ligada a la cuenta de Beto
+let fichaLalo: string; // su Google lo conectó el dueño
 let venta: string;
 let corte: string; // turno de caja que Beto abrió y cerró
 let ticket: string;
 let clinica: string;
+const extras: string[] = []; // sucursales que crean las pruebas
 
 async function persona(shop: string, tag: string, role: "OWNER" | "MANAGER" | "RECEPTION" | "BARBER", o: { barberId?: string | null; supabaseId?: string } = {}) {
   const supabaseId = o.supabaseId ?? `${RUN}-${tag}`;
@@ -178,6 +191,12 @@ before(async () => {
   await prisma.barberSupportMessage.create({ data: { ticketId: ticket, barbershopId: shopA, authorType: "SHOP", authorUserId: uid.beto, body: "Ayuda" } });
   // Una cita y su horario: son de la FICHA, no de la cuenta.
   await prisma.barberSchedule.create({ data: { barbershopId: shopA, barberId: fichaBeto, dayOfWeek: 1, startMinute: 540, endMinute: 1080, isActive: true } });
+  // Beto sí entró alguna vez (r1 m2: se queda).
+  await prisma.barberUser.update({ where: { id: uid.beto }, data: { lastLogin: new Date("2026-11-20T18:00:00.000Z") } });
+  // r1 M1: Beto conectó SU Google a su ficha; la ficha de Lalo la conectó el dueño (no se toca).
+  fichaLalo = (await prisma.barber.create({ data: { barbershopId: shopA, name: "Lalo", commissionType: "COMMISSION", commissionPct: new Prisma.Decimal(50) } })).id;
+  await ex(`INSERT INTO "barber_google_calendar_accounts" ("barber_id","barbershop_id","connected_by_id","google_email","access_token","refresh_token","token_expires_at") VALUES ($1,$2,$3,'beto@gmail.test','acceso-beto','refresco-beto',now() + interval '1 hour')`, fichaBeto, shopA, uid.beto);
+  await ex(`INSERT INTO "barber_google_calendar_accounts" ("barber_id","barbershop_id","connected_by_id","google_email","access_token","refresh_token","token_expires_at") VALUES ($1,$2,$3,'lalo@gmail.test','acceso-lalo','refresco-lalo',now() + interval '1 hour')`, fichaLalo, shopA, uid.dueno);
   // Acceso a la sucursal (lo único «solo suyo» en tabla).
   await prisma.barberUserBranchAccess.create({ data: { userId: uid.beto, barbershopId: sucA } });
   // Registro de Memo en la barbería B (no se toca nunca).
@@ -186,9 +205,10 @@ before(async () => {
 
 after(async () => {
   if (!HAS_DB) return;
-  const tiendas = [shopA, sucA, shopB].filter(Boolean);
+  const tiendas = [shopA, sucA, shopB, ...extras].filter(Boolean);
   for (const id of tiendas) {
     await ex(`DELETE FROM "barber_cash_movements" WHERE "barbershopId" = $1`, id);
+    await ex(`DELETE FROM "barber_google_calendar_accounts" WHERE "barbershop_id" = $1`, id);
     await ex(`DELETE FROM "barber_sale_drafts" WHERE "barbershopId" = $1`, id);
     await prisma.barberSupportMessage.deleteMany({ where: { barbershopId: id } });
     await prisma.barberSupportTicket.deleteMany({ where: { barbershopId: id } });
@@ -196,7 +216,7 @@ after(async () => {
     await prisma.barberCashSession.deleteMany({ where: { barbershopId: id } });
     await prisma.barberTimeOff.deleteMany({ where: { barbershopId: id } });
   }
-  await prisma.barbershop.deleteMany({ where: { id: { in: [sucA].filter(Boolean) } } }).catch(() => undefined);
+  await prisma.barbershop.deleteMany({ where: { id: { in: [sucA, ...extras].filter(Boolean) } } }).catch(() => undefined);
   await prisma.barbershop.deleteMany({ where: { id: { in: [shopA, shopB].filter(Boolean) } } }).catch(() => undefined);
   await ex(`DELETE FROM "users" WHERE "clinicId" = $1`, clinica).catch(() => undefined);
   await ex(`DELETE FROM "clinics" WHERE "id" = $1`, clinica).catch(() => undefined);
@@ -237,6 +257,8 @@ test("GET de los conteos: lo que registró Beto y que su ficha de barbero se que
   assert.equal(imp.barbero?.name, "Beto Barbero");
   assert.equal(imp.sedesExtra, 1);
   assert.equal(imp.bloqueo, null);
+  // r1 M1: el diálogo dice qué Google se desconecta (solo el que conectó ÉL).
+  assert.deepEqual((imp as unknown as { google: string[] }).google, ["Beto Barbero"]);
   // A la cuenta sin nada: todo en cero.
   const vacio = await como("dueno", "team/members/[id]", "GET", { params: { id: uid.nadie } });
   assert.equal((vacio.body as { impacto: { total: number } }).impacto.total, 0);
@@ -268,6 +290,29 @@ test("al dueño no (409; un Encargado ni lo toca: 403) y a uno mismo tampoco (40
   const g = await como("dueno", "team/members/[id]", "GET", { params: { id: uid.dueno2 } });
   assert.equal((g.body as { impacto: { bloqueo: string } }).impacto.bloqueo, "OWNER");
   assert.equal(await prisma.barberUser.count({ where: { id: { in: [uid.dueno, uid.dueno2, uid.encargado] }, isActive: true } }), 3);
+});
+
+test("decisión de Rafael: a un Encargado solo lo elimina el DUEÑO (403 claro); el Encargado sí elimina Recepción y Barbero", { skip }, async () => {
+  assert.equal(puedeEliminarRol("MANAGER", "MANAGER"), false);
+  assert.equal(puedeEliminarRol("MANAGER", "OWNER"), true);
+  assert.equal(puedeEliminarRol("RECEPTION", "MANAGER"), true);
+  assert.equal(puedeEliminarRol("BARBER", "MANAGER"), true);
+  await persona(shopA, "encargado2", "MANAGER");
+  await persona(shopA, "recep2", "RECEPTION");
+  await persona(shopA, "barb2", "BARBER");
+  const g = await como("encargado", "team/members/[id]", "GET", { params: { id: uid.encargado2 } });
+  assert.equal(g.status, 403, JSON.stringify(g.body));
+  const d = await borrar("encargado2", "eliminar", "encargado");
+  assert.equal(d.status, 403, JSON.stringify(d.body));
+  assert.equal((d.body as { error: string }).error, "Solo el dueño puede eliminar la cuenta de un Encargado.");
+  assert.equal(await prisma.barberUser.count({ where: { id: uid.encargado2, supabaseId: sb.encargado2, isActive: true } }), 1);
+  assert.equal((await borrar("recep2", "eliminar", "encargado")).status, 200, "Recepción sí");
+  assert.equal((await borrar("barb2", "eliminar", "encargado")).status, 200, "Barbero sí");
+  const r = await borrar("encargado2", "eliminar", "dueno");
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  // La pantalla no ofrece el botón (lectura de la fuente: misma regla).
+  const ui = readFileSync(path.resolve(__dirname, "../../../components/barber/team/team-client.tsx"), "utf8");
+  assert.ok(ui.includes("puedeEliminarRol(m!.role, team.selfRole)"));
 });
 
 test("el único que administra el equipo de una sede no se elimina (409), como la baja", { skip }, async () => {
@@ -315,6 +360,20 @@ test("ELIMINAR a Beto: su acceso muere AL MOMENTO; lo registrado sigue y sale «
   assert.equal(lap.barberId, null);
   assert.ok(!lap.email.includes("test.local"));
   assert.equal(`${lap.firstName} ${lap.lastName}`, "Usuario eliminado (beto Prueba)");
+  // Resuelto el login, la marca ya no guarda su id de Auth (r1 m1); su último acceso se queda (r1 m2).
+  assert.equal(lap.supabaseId, marcaLapida(uid.beto));
+  assert.equal(lap.lastLogin?.toISOString(), "2026-11-20T18:00:00.000Z");
+  // r1 M1: SU Google en la ficha se desconectó (como «Desconectar»); el de Lalo (lo conectó el dueño) sigue.
+  assert.equal((body as unknown as { google: number }).google, 1);
+  const g = (await prisma.$queryRawUnsafe(`SELECT barber_id, access_token, refresh_token, disconnected_at FROM barber_google_calendar_accounts WHERE barber_id IN ($1,$2)`, fichaBeto, fichaLalo)) as Array<{ barber_id: string; access_token: string | null; refresh_token: string | null; disconnected_at: Date | null }>;
+  const gb = g.find((x) => x.barber_id === fichaBeto)!;
+  const gl = g.find((x) => x.barber_id === fichaLalo)!;
+  assert.equal(gb.access_token, null);
+  assert.equal(gb.refresh_token, null);
+  assert.ok(gb.disconnected_at, "disconnected_at puesto");
+  assert.equal(gl.refresh_token, "refresco-lalo", "el Google que conectó otra persona no se toca");
+  // Se intentó revocar en Google (el arnés corta la red: Google «falla» y aun así se desconectó).
+  assert.ok(fetchExternos.some((u) => u.startsWith("https://oauth2.googleapis.com/revoke")));
   // Lo solo suyo en tabla: su acceso a la sucursal, borrado.
   assert.equal(await prisma.barberUserBranchAccess.count({ where: { userId: uid.beto } }), 0);
 
@@ -398,6 +457,7 @@ test("si Supabase falla al borrar el auth, la cuenta igual queda eliminada (acce
   const tag = "falla";
   await persona(shopA, tag, "RECEPTION");
   authSimulado.fallaBorrar = true;
+  const antes = authSimulado.intentosBorrar;
   try {
     const r = await borrar(tag);
     assert.equal(r.status, 200, JSON.stringify(r.body));
@@ -405,7 +465,28 @@ test("si Supabase falla al borrar el auth, la cuenta igual queda eliminada (acce
   } finally {
     authSimulado.fallaBorrar = false;
   }
+  assert.equal(authSimulado.intentosBorrar - antes, 3, "tres intentos antes de rendirse");
   assert.equal((await como(tag, "sales", "GET")).status, 401);
+  // r1 m1: su id de Auth NO se pierde: queda en la marca de la lápida para soporte / reintento.
+  const lap = await prisma.barberUser.findUniqueOrThrow({ where: { id: uid[tag] } });
+  assert.equal(authPendienteDe(lap.supabaseId), sb[tag]);
+  assert.ok(!authBorradas.includes(sb[tag]));
+  // Volver a darlo de alta: Supabase dice «ya tiene cuenta» → se reintenta el borrado pendiente → el alta pasa.
+  const alta = await como("dueno", "team/members", "POST", { body: { email: `${RUN}-${tag}@test.local`, firstName: "Falla", lastName: "Otra vez", role: "RECEPTION" } });
+  assert.equal(alta.status, 201, JSON.stringify(alta.body));
+  assert.ok(authBorradas.includes(sb[tag]), "el reintento borró su usuario de Auth");
+  const limpia = await prisma.barberUser.findUniqueOrThrow({ where: { id: uid[tag] } });
+  assert.equal(limpia.supabaseId, marcaLapida(uid[tag]), "y la marca quedó limpia");
+});
+
+test("r1 m1: el aviso de «fallo» dice la verdad (el correo NO quedó libre; soporte)", () => {
+  for (const lang of ["es", "en"]) {
+    const d = JSON.parse(readFileSync(path.resolve(__dirname, `../../../i18n/dictionaries/barber/admin.${lang}.json`), "utf8"));
+    const txt: string = d.team.delete.doneEmailPending;
+    assert.match(txt, lang === "es" ? /NO quedó libre/ : /NOT free/);
+    assert.match(txt, lang === "es" ? /soporte/ : /support/);
+    assert.doesNotMatch(txt, /tardará|will take a while/);
+  }
 });
 
 test("carrera: un PATCH que leyó la cuenta ANTES de eliminarla no la revive", { skip }, async () => {
@@ -418,19 +499,97 @@ test("carrera: un PATCH que leyó la cuenta ANTES de eliminarla no la revive", {
     await tx.$queryRawUnsafe(`SELECT "id" FROM "barber_users" WHERE "id" = $1 FOR UPDATE`, uid[tag]);
     await suelta;
   }, { timeout: 15000 });
-  const del = borrar(tag);
-  await new Promise((r) => setTimeout(r, 400));
-  const patch = como("dueno", "team/members/[id]", "PATCH", { params: { id: uid[tag] }, body: { isActive: false, firstName: "Revivida" } });
-  await new Promise((r) => setTimeout(r, 400));
-  soltar();
-  await tenida;
-  const [d, p] = await Promise.all([del, patch]);
+  // r1 m3 (nit): el 404 sale limpio, sin «prisma:error … Record to update not found» en el log.
+  const ruido: string[] = [];
+  const errOrig = console.error;
+  const escOrig = process.stderr.write.bind(process.stderr);
+  console.error = (...a: unknown[]) => { ruido.push(a.map(String).join(" ")); };
+  process.stderr.write = ((c: string | Uint8Array, ...r: unknown[]) => { ruido.push(String(c)); return (escOrig as (...x: unknown[]) => boolean)(c, ...r); }) as typeof process.stderr.write;
+  let d: Resp, p: Resp;
+  try {
+    const del = borrar(tag);
+    await new Promise((r) => setTimeout(r, 400));
+    const patch = como("dueno", "team/members/[id]", "PATCH", { params: { id: uid[tag] }, body: { isActive: false, firstName: "Revivida" } });
+    await new Promise((r) => setTimeout(r, 400));
+    soltar();
+    await tenida;
+    [d, p] = await Promise.all([del, patch]);
+  } finally {
+    console.error = errOrig;
+    process.stderr.write = escOrig;
+  }
+  assert.deepEqual(ruido.filter((l) => /prisma:error|Record to update not found|P2025/.test(l)), [], "sin ruido de prisma en el log");
   assert.equal(d.status, 200, JSON.stringify(d.body));
   assert.equal(p.status, 404, `el PATCH llegó tarde: ${JSON.stringify(p.body)}`);
   const fila = await prisma.barberUser.findUniqueOrThrow({ where: { id: uid[tag] } });
   assert.ok(esCuentaEliminada(fila.supabaseId));
   assert.equal(fila.firstName, "Usuario eliminado", "nadie le cambió el nombre a la lápida");
   assert.equal(fila.isActive, false);
+});
+
+/** Una transacción aparte que tiene la fila de esa cuenta hasta que se suelte. */
+function tenerFila(id: string): { soltar: () => void; listo: Promise<unknown> } {
+  let soltar!: () => void;
+  const suelta = new Promise<void>((res) => (soltar = res));
+  const listo = prisma.$transaction(async (tx) => {
+    await tx.$queryRawUnsafe(`SELECT "id" FROM "barber_users" WHERE "id" = $1 FOR UPDATE`, id);
+    await suelta;
+  }, { timeout: 15000 });
+  return { soltar, listo };
+}
+const espera = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+test("r1 m3: carrera con «Sucursales»: un reparto de sedes que llega mientras se elimina da 404 y la lápida NO recibe accesos", { skip }, async () => {
+  const tag = "sedes";
+  await persona(shopA, tag, "RECEPTION");
+  const t = tenerFila(uid[tag]);
+  const del = borrar(tag);
+  await espera(400);
+  const put = como("dueno", "team/members/[id]/branches", "PUT", { params: { id: uid[tag] }, body: { branchIds: [sucA] } });
+  await espera(400);
+  t.soltar();
+  await t.listo;
+  const [d, p] = await Promise.all([del, put]);
+  assert.equal(d.status, 200, JSON.stringify(d.body));
+  assert.equal(p.status, 404, `el reparto llegó tarde: ${JSON.stringify(p.body)}`);
+  assert.equal(await prisma.barberUserBranchAccess.count({ where: { userId: uid[tag] } }), 0, "la lápida sin accesos a otras sedes");
+});
+
+test("r1 m3: carrera del último administrador: eliminar a un Encargado mientras a otro le bajan el rol NO deja la sede sin nadie", { skip }, async () => {
+  const sur = (await prisma.barbershop.create({
+    data: { name: "Barbería Cuentas", slug: `${RUN}-sur`, plan: "PROFESIONAL", subscriptionStatus: "active", timezone: "America/Mexico_City", parentId: shopA, isMainBranch: false },
+  })).id;
+  extras.push(sur);
+  await persona(sur, "gerX", "MANAGER");
+  await persona(sur, "gerY", "MANAGER");
+  const t = tenerFila(uid.gerY);
+  const del = borrar("gerX");
+  await espera(400);
+  const bajar = como("dueno", "team/members/[id]", "PATCH", { params: { id: uid.gerY }, body: { role: "RECEPTION" } });
+  await espera(400);
+  t.soltar();
+  await t.listo;
+  const [d, b] = await Promise.all([del, bajar]);
+  assert.deepEqual([d.status, b.status].sort(), [200, 409], `eliminar: ${d.status} ${JSON.stringify(d.body)} · bajar: ${b.status} ${JSON.stringify(b.body)}`);
+  const admins = await prisma.barberUser.count({ where: { barbershopId: sur, isActive: true, role: "MANAGER" } });
+  assert.equal(admins, 1, "queda exactamente un Encargado activo en la sucursal");
+});
+
+test("r1 m2: en /admin la cuenta eliminada sale «Eliminada», sin el correo inventado y con su último acceso", { skip }, async () => {
+  const { getBarbershopDetailForAdmin } = await import("../admin");
+  const det = await getBarbershopDetailForAdmin(shopA);
+  const fila = det!.team.find((m) => m.id === uid.beto)!;
+  assert.ok(fila, "la lápida sigue en la ficha de /admin");
+  assert.equal(fila.eliminada, true);
+  assert.equal(fila.email, "");
+  assert.equal(fila.name, "Usuario eliminado (beto Prueba)");
+  assert.equal(fila.lastLogin, "2026-11-20T18:00:00.000Z");
+  const viva = det!.team.find((m) => m.id === uid.dueno)!;
+  assert.equal(viva.eliminada, false);
+  assert.ok(viva.email.endsWith("@test.local"));
+  // Y la pantalla pinta «Eliminada» y no el correo (lectura de la fuente).
+  const fuente = readFileSync(path.resolve(__dirname, "../../../app/admin/barberias/[id]/barbershop-detail-client.tsx"), "utf8");
+  assert.ok(fuente.includes("m.eliminada ? \"—\" : m.email") && fuente.includes("Eliminada"));
 });
 
 test("rendimiento: con 200,000 ventas de OTRA barbería y 30,000 propias, contar y eliminar no recorren lo ajeno", { skip }, async () => {
@@ -479,6 +638,6 @@ test("la baja (Activo apagado) sigue siendo por PATCH y reversible", { skip }, a
   assert.equal((await como("nadie", "sales", "GET")).status, 200);
 });
 
-test("nada salió a la red", () => {
-  assert.deepEqual(fetchExternos, []);
+test("a la red solo se intentó revocar el Google de Beto (y el arnés lo cortó)", () => {
+  assert.deepEqual(fetchExternos.filter((u) => !u.startsWith("https://oauth2.googleapis.com/revoke")), []);
 });

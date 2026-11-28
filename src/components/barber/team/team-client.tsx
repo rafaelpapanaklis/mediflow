@@ -9,6 +9,7 @@ import type { AdminBranchOption } from "./admin-nav";
 import { opcionesDeFicha } from "@/lib/barber/team-fichas";
 import { PermissionMatrix } from "./permission-matrix";
 import { EliminarCuentaDialog, type CuentaEliminada } from "./eliminar-cuenta-dialog";
+import { puedeEliminarRol } from "@/lib/barber/eliminar-cuenta-core";
 import {
   adminStyles as s,
   apiCall,
@@ -101,15 +102,19 @@ export function TeamClient({
   const [aviso, setAviso] = useState<string | null>(null);
   const { saving, error, setError, run } = useSaving();
 
-  /** Al dueño y a uno mismo no se les elimina (el servidor da 409 igual). */
+  /**
+   * Al dueño y a uno mismo no se les elimina (el servidor da 409 igual), y a
+   * un Encargado solo el dueño (decisión de Rafael; el servidor da 403).
+   */
   function sePuedeEliminar(id: string): boolean {
     const m = members.find((x) => x.id === id);
-    return Boolean(m) && m!.role !== "OWNER" && id !== team.selfUserId;
+    return Boolean(m) && m!.role !== "OWNER" && id !== team.selfUserId && puedeEliminarRol(m!.role, team.selfRole);
   }
 
   function avisoDe(hecho: CuentaEliminada): string {
     const partes = [t("team.delete.done", { name: hecho.name })];
     if (hecho.barbero) partes.push(t("team.delete.doneBarber", { barber: hecho.barbero.name }));
+    if (hecho.google > 0) partes.push(t("team.delete.doneGoogle", { count: hecho.google }));
     partes.push(
       hecho.acceso === "borrado"
         ? t("team.delete.doneEmailFree")

@@ -351,7 +351,15 @@
       "doneBarber": "Su ficha de barbero {barber} sigue en Barberos.",
       "doneEmailFree": "Su correo quedó libre: puedes volver a darlo de alta.",
       "doneEmailShared": "Ese correo lo usa en otra cuenta de DaleControl: su acceso a esta barbería se quitó, pero el correo no se puede volver a dar de alta aquí.",
-      "doneEmailPending": "Su acceso a esta barbería se quitó. Su correo tardará en quedar libre; si lo necesitas, pídeselo a soporte de DaleControl."
+      "doneEmailPending": "Su acceso a esta barbería se quitó, pero su correo NO quedó libre (no se pudo borrar su cuenta de acceso). Si lo vas a volver a dar de alta y no te deja, pídeselo a soporte de DaleControl.",
+      "goneGoogle": {
+        "one": "Su Google Calendar conectado a la ficha {barbers} se desconecta: las citas ya no se copiarán a su calendario personal.",
+        "other": "Su Google Calendar conectado a las fichas {barbers} se desconecta: las citas ya no se copiarán a su calendario personal."
+      },
+      "doneGoogle": {
+        "one": "Se desconectó el Google Calendar que había conectado.",
+        "other": "Se desconectaron los {count} Google Calendar que había conectado."
+      }
     }
   },
   "perms": {

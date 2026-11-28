@@ -27,6 +27,8 @@ export interface CuentaEliminada {
   name: string;
   barbero: { id: string; name: string } | null;
   acceso: DestinoAcceso;
+  /** r1 M1: Google Calendar desconectados. */
+  google: number;
 }
 
 export function EliminarCuentaDialog({
@@ -68,11 +70,11 @@ export function EliminarCuentaDialog({
   async function eliminar() {
     if (!listo || !impacto) return;
     await run(async () => {
-      const r = await apiCall<{ acceso: DestinoAcceso; barbero: { id: string; name: string } | null }>(
+      const r = await apiCall<{ acceso: DestinoAcceso; barbero: { id: string; name: string } | null; google?: number }>(
         `/api/barber/team/members/${encodeURIComponent(memberId)}`,
         { method: "DELETE", json: { confirmacion: texto } },
       );
-      onDeleted({ id: memberId, name, barbero: r.barbero ?? impacto.barbero, acceso: r.acceso });
+      onDeleted({ id: memberId, name, barbero: r.barbero ?? impacto.barbero, acceso: r.acceso, google: r.google ?? 0 });
     });
   }
 
@@ -131,6 +133,12 @@ export function EliminarCuentaDialog({
             <p className={s.hint}>{t("team.delete.gone", { email: impacto.member.email })}</p>
             {impacto.sedesExtra > 0 ? (
               <p className={s.hint}>{t("team.delete.goneBranches", { count: impacto.sedesExtra })}</p>
+            ) : null}
+            {/* r1 M1: el Google Calendar que ESTA cuenta conectó para una ficha (su Google personal). */}
+            {impacto.google?.length > 0 ? (
+              <p className={s.hint} data-prueba="google-se-desconecta">
+                <strong>{t("team.delete.goneGoogle", { count: impacto.google.length, barbers: impacto.google.join(", ") })}</strong>
+              </p>
             ) : null}
           </div>
 

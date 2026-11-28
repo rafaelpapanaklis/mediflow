@@ -36,15 +36,22 @@ import { assertBarberPermission, getAccessibleBranchIds, type BarberContext } fr
 import { BarberAdminError } from "@/lib/barber/branches";
 import { resolveBarberPermissions } from "@/lib/barber/permissions";
 import { getBarberT } from "@/i18n/dictionaries/barber";
+import { desconectarGoogle } from "@/lib/barber/google-calendar";
 import {
+  authPendienteDe,
   bloqueoFijo,
   confirmaEliminar,
   datosLapida,
   esCuentaEliminada,
   GRUPOS_REGISTRO,
   identificadorSeguro,
+  marcaLapida,
+  MARCA_AUTH_PENDIENTE,
+  MARCA_CUENTA_ELIMINADA,
   MENSAJE_BLOQUEO,
+  MENSAJE_SOLO_DUENO_ENCARGADO,
   PALABRA_ELIMINAR,
+  puedeEliminarRol,
   REGISTROS_CUENTA,
   SIN_LAPIDAS,
   type DestinoAcceso,
@@ -101,6 +108,9 @@ async function cuentaDeLaSesion(ctx: BarberContext, memberId: string): Promise<C
   if (u.role === "OWNER" && ctx.role !== "OWNER") {
     throw new BarberAdminError("Solo un dueño puede hacer cambios en la cuenta de otro dueño.", 403);
   }
+  // Decisión 1 de Rafael (anexo r1): a un Encargado solo lo elimina el dueño.
+  // (A uno mismo lo frena bloqueoFijo con su propio mensaje, 409.)
+  if (!bloqueoFijo(u, { barberUserId: ctx.barberUserId, supabaseId: ctx.user?.supabaseId }) && !puedeEliminarRol(u.role, ctx.role)) throw new BarberAdminError(MENSAJE_SOLO_DUENO_ENCARGADO, 403);
   return u as CuentaEncontrada;
 }
 
@@ -165,11 +175,30 @@ async function hayOtroAdministrador(db: Db, barbershopId: string, exceptoId: str
   return otros.some(puedeAdministrarEquipo);
 }
 
+/**
+ * r1 M1: fichas de barbero cuyo Google Calendar conectó ESTA cuenta (con SU
+ * Google personal) y siguen conectadas. Sin sql/barber_google_calendar.sql, [].
+ */
+async function googleConectadoPor(db: Db, userId: string, sedes: string[]): Promise<Array<{ barberId: string; name: string }>> {
+  if (sedes.length === 0) return [];
+  const [hay] = await db.$queryRaw<Array<{ ok: boolean }>>`
+    SELECT to_regclass('public.barber_google_calendar_accounts') IS NOT NULL AS "ok"`;
+  if (!hay?.ok) return [];
+  return db.$queryRaw<Array<{ barberId: string; name: string }>>`
+    SELECT g.barber_id AS "barberId", COALESCE(b."name", '') AS "name"
+    FROM barber_google_calendar_accounts g
+    LEFT JOIN "barber_barbers" b ON b."id" = g.barber_id
+    WHERE g.connected_by_id = ${userId} AND g.refresh_token IS NOT NULL
+      AND g.barbershop_id IN (${Prisma.join(sedes)})
+    ORDER BY b."name"`;
+}
+
 /** Conteos reales para el diálogo. Exige team.manage (como Equipo). */
 export async function impactoEliminarCuenta(ctx: BarberContext, memberId: string): Promise<ImpactoEliminarCuenta> {
   const u = await cuentaDeLaSesion(ctx, memberId);
   const sedes = await sedesDeLaCadena(u);
   const registros = await contarRegistros(prisma, u.id, sedes);
+  const google = await googleConectadoPor(prisma, u.id, sedes);
   let bloqueo = bloqueoFijo(u, { barberUserId: ctx.barberUserId, supabaseId: ctx.user?.supabaseId });
   if (!bloqueo && u.isActive && puedeAdministrarEquipo(u) && !(await hayOtroAdministrador(prisma, u.barbershopId, u.id))) {
     bloqueo = "LAST_ADMIN";
@@ -180,6 +209,7 @@ export async function impactoEliminarCuenta(ctx: BarberContext, memberId: string
     registros,
     total: GRUPOS_REGISTRO.reduce((s, g) => s + registros[g], 0),
     sedesExtra: u._count.branchAccess,
+    google: google.map((g) => g.name),
     bloqueo,
   };
 }
@@ -195,6 +225,8 @@ export interface ResultadoEliminarCuenta {
   sedesBorradas: number;
   /** Qué pasó con su usuario de Supabase Auth. */
   acceso: DestinoAcceso;
+  /** r1 M1: Google Calendar de fichas que ESTA cuenta había conectado y se desconectaron. */
+  google: number;
 }
 
 /** «Usuario eliminado» en el idioma de la barbería (es / en). */
@@ -251,6 +283,8 @@ export async function eliminarCuenta(
       // Releída ya bloqueada: un cambio de rol de hace un segundo cuenta.
       const fijoVivo = bloqueoFijo(viva, { barberUserId: ctx.barberUserId, supabaseId: ctx.user?.supabaseId });
       if (fijoVivo) throw new BarberAdminError(MENSAJE_BLOQUEO[fijoVivo], 409);
+      // …y si mientras tanto lo subieron a Encargado, ya solo el dueño.
+      if (!puedeEliminarRol(viva.role, ctx.role)) throw new BarberAdminError(MENSAJE_SOLO_DUENO_ENCARGADO, 403);
       if (viva.isActive && puedeAdministrarEquipo({ role: viva.role, permissionsOverride: viva.permissionsOverride ?? [] })) {
         if (!(await hayOtroAdministrador(tx, u.barbershopId, u.id))) {
           throw new BarberAdminError(MENSAJE_BLOQUEO.LAST_ADMIN, 409);
@@ -273,7 +307,9 @@ export async function eliminarCuenta(
 
       // La lápida: sin login, sin correo, sin permisos, sin ficha, inactiva.
       // Desde la siguiente petición getBarberContext ya no la encuentra.
-      const lapida = datosLapida(viva, etiqueta);
+      // r1 m1: la marca guarda su id de Supabase Auth hasta que se borre (si el
+      // proceso muere o Supabase falla después del commit, no se pierde).
+      const lapida = datosLapida(viva, etiqueta, viva.supabaseId);
       const cambiadas = await tx.barberUser.updateMany({
         where: { id: u.id, supabaseId: viva.supabaseId },
         data: lapida,
@@ -284,8 +320,11 @@ export async function eliminarCuenta(
     { maxWait: 5000, timeout: 20000 },
   );
 
-  // Fuera de la transacción y después del commit: su usuario de Supabase Auth.
-  const acceso = await liberarAcceso(hecho.supabaseId);
+  // Fuera de la transacción y después del commit: su usuario de Supabase Auth…
+  const acceso = await liberarYMarcar(u.id, hecho.supabaseId);
+  // …y el Google Calendar que ESTA cuenta conectó para una ficha (r1 M1): la
+  // ficha se queda, pero su Google personal ya no recibe citas de la barbería.
+  const google = await desconectarSuGoogle(u.id, sedes);
 
   // Bitácora: el vertical no tiene tabla de auditoría del panel. Queda en el
   // log del servidor (sin correos ni nombres: ids y conteos).
@@ -302,6 +341,9 @@ export async function eliminarCuenta(
       registros: hecho.registros,
       sedesBorradas: hecho.sedesBorradas,
       acceso,
+      google,
+      // r1 m1: solo si NO se pudo borrar, para que soporte lo encuentre (también queda en la marca de la lápida).
+      authPendiente: acceso === "borrado" || acceso === "compartido" ? null : hecho.supabaseId,
       at: new Date().toISOString(),
     }),
   );
@@ -313,7 +355,82 @@ export async function eliminarCuenta(
     registros: hecho.registros,
     sedesBorradas: hecho.sedesBorradas,
     acceso,
+    google,
   };
+}
+
+/**
+ * r1 M1: desconecta (como «Desconectar»: revoca en Google, tokens en NULL,
+ * disconnected_at) cada Google Calendar de ficha que conectó ESTA cuenta.
+ * Después del commit y fuera del candado. Se relee `connected_by_id` justo
+ * antes, para no tocar una conexión que otra persona rehízo. Nunca lanza.
+ */
+async function desconectarSuGoogle(userId: string, sedes: string[]): Promise<number> {
+  let n = 0;
+  try {
+    for (const g of await googleConectadoPor(prisma, userId, sedes)) {
+      try {
+        if (await desconectarGoogle(g.barberId)) n++;
+      } catch (e) {
+        console.warn("[barber/eliminar-cuenta] no se pudo desconectar Google de una ficha:", (e as Error)?.message ?? e);
+      }
+    }
+  } catch (e) {
+    console.warn("[barber/eliminar-cuenta] no se pudo revisar su Google Calendar:", (e as Error)?.message ?? e);
+  }
+  return n;
+}
+
+/**
+ * Libera su usuario de Supabase Auth y, si quedó resuelto (borrado o
+ * compartido), quita el id de la marca de la lápida. Si falló, la marca lo
+ * conserva (r1 m1).
+ */
+async function liberarYMarcar(memberId: string, authId: string): Promise<DestinoAcceso> {
+  const acceso = await liberarAcceso(authId);
+  if (acceso === "borrado" || acceso === "compartido") {
+    try {
+      await prisma.barberUser.updateMany({
+        where: { id: memberId, supabaseId: marcaLapida(memberId, authId) },
+        data: { supabaseId: marcaLapida(memberId) },
+      });
+    } catch (e) {
+      console.warn("[barber/eliminar-cuenta] no se pudo limpiar la marca de la lápida:", (e as Error)?.message ?? e);
+    }
+  }
+  return acceso;
+}
+
+/**
+ * r1 m1: REINTENTO. Borra los usuarios de Supabase Auth que quedaron
+ * pendientes en las lápidas de esas sedes (marca `…:auth:<id>`). Se llama
+ * al dar de alta un correo que Supabase dice que «ya tiene cuenta»: si era de
+ * una cuenta eliminada cuyo borrado falló, así queda libre. Devuelve cuántos
+ * se resolvieron. Nunca lanza.
+ */
+export async function reintentarAuthPendientes(sedes: string[]): Promise<number> {
+  if (sedes.length === 0) return 0;
+  try {
+    const lapidas = await prisma.barberUser.findMany({
+      where: {
+        barbershopId: { in: sedes },
+        supabaseId: { startsWith: MARCA_CUENTA_ELIMINADA, contains: MARCA_AUTH_PENDIENTE },
+      },
+      select: { id: true, supabaseId: true },
+      take: 50,
+    });
+    let n = 0;
+    for (const l of lapidas) {
+      const auth = authPendienteDe(l.supabaseId);
+      if (!auth) continue;
+      const r = await liberarYMarcar(l.id, auth);
+      if (r === "borrado" || r === "compartido") n++;
+    }
+    return n;
+  } catch (e) {
+    console.warn("[barber/eliminar-cuenta] reintento de Auth pendiente falló:", (e as Error)?.message ?? e);
+    return 0;
+  }
 }
 
 /**
@@ -343,7 +460,7 @@ export async function authIdEnUso(db: Db, supabaseId: string): Promise<boolean> 
  * panel ya está eliminada pase lo que pase aquí.
  */
 async function liberarAcceso(supabaseId: string): Promise<DestinoAcceso> {
-  if (!supabaseId || esCuentaEliminada(supabaseId)) return "fallo";
+  if (!supabaseId || supabaseId.startsWith(MARCA_CUENTA_ELIMINADA)) return "fallo";
   try {
     if (await authIdEnUso(prisma, supabaseId)) return "compartido";
   } catch (e) {
@@ -356,9 +473,18 @@ async function liberarAcceso(supabaseId: string): Promise<DestinoAcceso> {
     const sb = createAdminClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
-    const { error } = await sb.auth.admin.deleteUser(supabaseId);
-    if (error) throw error;
-    return "borrado";
+    // Hasta 3 intentos (Supabase a veces contesta 5xx un momento).
+    let ultimo: unknown = null;
+    for (let intento = 0; intento < 3; intento++) {
+      if (intento > 0) await new Promise((r) => setTimeout(r, 250 * intento));
+      const { error } = await sb.auth.admin.deleteUser(supabaseId);
+      if (!error) return "borrado";
+      // Ya no existe (p. ej. soporte lo borró a mano): el correo ya está libre.
+      const st = (error as { status?: number }).status;
+      if (st === 404 || /not.?found/i.test(String((error as { message?: string }).message ?? ""))) return "borrado";
+      ultimo = error;
+    }
+    throw ultimo;
   } catch (e) {
     console.warn("[barber/eliminar-cuenta] no se pudo borrar el usuario de Supabase Auth:", (e as Error)?.message ?? e);
     return "fallo";

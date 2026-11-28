@@ -41,6 +41,30 @@ export function esCuentaEliminada(supabaseId: string | null | undefined): boolea
   return typeof supabaseId === "string" && supabaseId.startsWith(MARCA_CUENTA_ELIMINADA);
 }
 
+/**
+ * r1 m1: mientras su usuario de Supabase Auth NO se haya podido borrar, la
+ * lápida guarda su id en la propia marca: `eliminado:<id>:auth:<authId>`.
+ * Ninguna sesión la encuentra (getBarberContext compara el UUID exacto) y
+ * soporte —o el reintento al volver a dar de alta ese correo— sabe qué
+ * usuario de Auth falta borrar. Al borrarlo (o si era compartido) la marca
+ * vuelve a `eliminado:<id>`.
+ */
+export const MARCA_AUTH_PENDIENTE = ":auth:";
+
+/** La marca de lápida, con o sin el usuario de Auth pendiente de borrar. */
+export function marcaLapida(id: string, authPendiente: string | null = null): string {
+  return authPendiente ? `${MARCA_CUENTA_ELIMINADA}${id}${MARCA_AUTH_PENDIENTE}${authPendiente}` : `${MARCA_CUENTA_ELIMINADA}${id}`;
+}
+
+/** El id de Supabase Auth que una lápida todavía tiene pendiente de borrar (o null). */
+export function authPendienteDe(supabaseId: string | null | undefined): string | null {
+  if (!esCuentaEliminada(supabaseId)) return null;
+  const i = (supabaseId as string).indexOf(MARCA_AUTH_PENDIENTE);
+  if (i < 0) return null;
+  const auth = (supabaseId as string).slice(i + MARCA_AUTH_PENDIENTE.length);
+  return auth.length > 0 ? auth : null;
+}
+
 /** Filtro de Prisma: solo cuentas de verdad (sin lápidas). */
 export const SIN_LAPIDAS = { NOT: { supabaseId: { startsWith: MARCA_CUENTA_ELIMINADA } } } as const;
 
@@ -53,7 +77,6 @@ export interface DatosLapida {
   isActive: false;
   barberId: null;
   permissionsOverride: string[];
-  lastLogin: null;
 }
 
 /**
@@ -61,19 +84,24 @@ export interface DatosLapida {
  * El nombre queda entre paréntesis en lastName para que cualquier pantalla
  * que pinte «firstName lastName» diga «Usuario eliminado (Beto Pérez)».
  * El correo se cambia por uno que no existe (.invalid, RFC 2606): queda libre
- * para volver a darlo de alta y nunca le llega nada.
+ * para volver a darlo de alta y nunca le llega nada. Su «último acceso» SE
+ * QUEDA (r1 m2: sí entró; /admin lo sigue enseñando). `authPendiente` = su
+ * id de Supabase Auth, guardado en la marca hasta que se borre (r1 m1).
  */
-export function datosLapida(u: { id: string; firstName: string; lastName: string }, etiqueta: string): DatosLapida {
+export function datosLapida(
+  u: { id: string; firstName: string; lastName: string },
+  etiqueta: string,
+  authPendiente: string | null = null,
+): DatosLapida {
   const nombre = `${u.firstName ?? ""} ${u.lastName ?? ""}`.replace(/\s+/g, " ").trim();
   return {
-    supabaseId: `${MARCA_CUENTA_ELIMINADA}${u.id}`,
+    supabaseId: marcaLapida(u.id, authPendiente),
     email: `eliminado-${u.id}@cuenta-eliminada.invalid`,
     firstName: etiqueta,
     lastName: nombre ? `(${nombre})` : "",
     isActive: false,
     barberId: null,
     permissionsOverride: [],
-    lastLogin: null,
   };
 }
 
@@ -148,7 +176,8 @@ export const REGISTROS_CUENTA: readonly TablaRegistro[] = [
  */
 export const SE_QUEDAN_SIN_CONTAR: readonly { tabla: string; columna: string; que: string }[] = [
   { tabla: "barber_landing_configs", columna: "updatedByUserId", que: "último cambio de Mi web" },
-  { tabla: "barber_google_calendar_accounts", columna: "connected_by_id", que: "quién conectó el Google Calendar de un barbero" },
+  // r1 M1: la FILA se queda (es de la ficha), pero si la conectó esta cuenta se DESCONECTA (tokens en NULL, revocado).
+  { tabla: "barber_google_calendar_accounts", columna: "connected_by_id", que: "quién conectó el Google Calendar de un barbero (si fue esta cuenta, se desconecta)" },
   { tabla: "barber_mercadopago_accounts", columna: "connected_by_id", que: "quién conectó Mercado Pago" },
   { tabla: "barber_deleted_barbers", columna: "deletedByUserId", que: "quién eliminó a un barbero" },
   { tabla: "barber_usage_events", columna: "userId", que: "uso del panel (estadística de DaleControl)" },
@@ -177,6 +206,11 @@ export interface ImpactoEliminarCuenta {
   total: number;
   /** Sedes extra a las que tenía acceso (se borra). */
   sedesExtra: number;
+  /**
+   * r1 M1: fichas cuyo Google Calendar conectó ESTA cuenta (su Google
+   * personal): se desconectan al eliminarla. Nombres de las fichas.
+   */
+  google: string[];
   /** ¿La sesión puede eliminarla? Si no, por qué (el servidor lo vuelve a revisar). */
   bloqueo: BloqueoEliminarCuenta | null;
 }
@@ -197,6 +231,17 @@ export function bloqueoFijo(
   if (sesion.supabaseId && objetivo.supabaseId === sesion.supabaseId) return "SELF";
   return null;
 }
+
+/**
+ * Decisión de Rafael (28-nov, anexo r1): eliminar a un ENCARGADO es solo del
+ * DUEÑO. Un Encargado elimina Recepción y Barbero, pero no a otro Encargado.
+ * (A un dueño no lo elimina nadie: bloqueoFijo.)
+ */
+export function puedeEliminarRol(rolObjetivo: string, rolSesion: string): boolean {
+  return rolObjetivo !== "MANAGER" || rolSesion === "OWNER";
+}
+
+export const MENSAJE_SOLO_DUENO_ENCARGADO = "Solo el dueño puede eliminar la cuenta de un Encargado.";
 
 export const MENSAJE_BLOQUEO: Record<BloqueoEliminarCuenta, string> = {
   OWNER: "A un dueño no se le puede eliminar. Si ya no debe ser dueño, cámbiale el rol primero.",

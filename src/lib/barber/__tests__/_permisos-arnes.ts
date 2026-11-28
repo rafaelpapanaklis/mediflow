@@ -36,7 +36,7 @@ export const cuentasCreadas: { email: string; id: string }[] = [];
  */
 export const authCuentas = new Map<string, string>();
 export const authBorradas: string[] = [];
-export const authSimulado = { fallaBorrar: false };
+export const authSimulado = { fallaBorrar: false, intentosBorrar: 0 };
 
 /** Cada fetch que intentó salir de la máquina (debería quedar vacío). */
 export const fetchExternos: string[] = [];
@@ -58,6 +58,7 @@ const supabaseAdminDoble = {
           return { data: { user: { id, email: args.email } }, error: null };
         },
         deleteUser: async (id: string) => {
+          authSimulado.intentosBorrar++;
           if (authSimulado.fallaBorrar) return { data: null, error: { message: "Supabase no contesta (simulado)" } };
           authBorradas.push(id);
           return { data: null, error: null };
