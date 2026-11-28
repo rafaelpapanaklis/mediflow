@@ -24,7 +24,6 @@ const leer = (rel: string) => fs.readFileSync(path.join(RAIZ, rel), "utf8");
 
 // ── Dobles por ruta resuelta (sin flags): «Mi cuenta» y la 404 ──────────
 let waConectado = false;
-let aceptaIdioma: string | null = null;
 const SHOP = { id: "s1", name: "Barbería Uno", slug: "uno", phone: null, address: null, city: "CDMX", state: null, timezone: "America/Mexico_City", locale: "es", logoUrl: null, branchName: null };
 const dobles = new Map<string, unknown>([
   [path.join(SRC, "lib/barber/client-portal.ts"), {
@@ -51,7 +50,11 @@ M._load = function (request: string, parent: unknown, isMain: boolean) {
     return { __esModule: true, usePathname: () => "/barber/inicio", useRouter: () => ({ push() {}, refresh() {}, replace() {} }) };
   }
   if (request === "next/headers") {
-    return { __esModule: true, headers: async () => new Headers(aceptaIdioma ? { "accept-language": aceptaIdioma } : {}) };
+    // La 404 de /b NO debe leer encabezados (rompe el ISR de /b/<slug>): si alguien lo hace, truena aquí.
+    const prohibido = async () => {
+      throw new Error("next/headers en la 404 pública de /b: vuelve dinámica cada página ISR de /b/<slug>");
+    };
+    return { __esModule: true, headers: prohibido, cookies: prohibido };
   }
   try {
     const file = M._resolveFilename(request, parent, isMain);
@@ -270,15 +273,56 @@ test("m14: el idioma del navegador decide; sin pista, español", () => {
 
 test("m14: la 404 pública sale en UN idioma", async () => {
   const { default: NotFound } = await import("@/app/b/not-found");
-  aceptaIdioma = "es-MX,es;q=0.9";
+  const { PublicaNoEncontrada } = await import("@/components/barber/publica-no-encontrada");
+  // Del servidor sale en español (sin leer encabezados: el doble de next/headers truena si se usa).
   const es = renderToStaticMarkup(await NotFound());
   assert.ok(es.includes("No encontramos esta barbería"));
   assert.ok(!/couldn/.test(es), "antes salía también en inglés debajo");
-  aceptaIdioma = "en-US,en;q=0.9";
-  const en = renderToStaticMarkup(await NotFound());
+  assert.ok(es.includes('lang="es"'));
+  // En inglés, el mismo cuerpo con el idioma que elige el navegador al montar.
+  const en = renderToStaticMarkup(<PublicaNoEncontrada idiomaInicial="en" />);
   assert.ok(/couldn(&#x27;|')t find this barbershop/.test(en));
   assert.ok(!en.includes("No encontramos"));
   assert.ok(en.includes('lang="en"'));
+  // Lo que decide el navegador: navigator.languages (o navigator.language).
+  const { idiomaDeLaListaDelNavegador } = x.idioma;
+  assert.equal(idiomaDeLaListaDelNavegador(["en-US", "en", "es"]), "en");
+  assert.equal(idiomaDeLaListaDelNavegador(["es-MX", "en-US"]), "es");
+  assert.equal(idiomaDeLaListaDelNavegador(["fr-FR", "en"]), "en");
+  assert.equal(idiomaDeLaListaDelNavegador([], "en-GB"), "en");
+  assert.equal(idiomaDeLaListaDelNavegador(undefined, null), "es");
+  assert.equal(idiomaDeLaListaDelNavegador(["de-DE"]), "es");
+});
+
+test("unión push10: nada en el árbol de una página ISR de /b usa headers() ni cookies()", () => {
+  // Una página con `revalidate` es ISR: su layout, su not-found (y los de arriba) se pintan con
+  // ella. Un headers()/cookies() ahí la vuelve dinámica EN TIEMPO DE EJECUCIÓN y Next contesta 500
+  // («Page changed from static to dynamic at runtime … reason: headers»). El build no lo ve
+  // (generateStaticParams = [] no prerenderiza nada) y las pruebas de render tampoco.
+  const raiz = path.join(SRC, "app/b");
+  const paginasIsr: string[] = [];
+  const andar = (d: string) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) andar(p);
+      else if (e.name === "page.tsx" && /export\s+const\s+revalidate\s*=/.test(fs.readFileSync(p, "utf8"))) paginasIsr.push(p);
+    }
+  };
+  andar(raiz);
+  assert.ok(paginasIsr.some((p) => p.endsWith(path.join("b", "[slug]", "page.tsx"))), "la página pública es ISR");
+  const malos: string[] = [];
+  for (const pagina of paginasIsr) {
+    for (let d = path.dirname(pagina); d.startsWith(raiz); d = path.dirname(d)) {
+      for (const nombre of ["layout.tsx", "not-found.tsx", "template.tsx", "loading.tsx"]) {
+        const f = path.join(d, nombre);
+        if (!fs.existsSync(f)) continue;
+        // Sin comentarios: el aviso «sin headers()» de la propia 404 no cuenta.
+        const src = fs.readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+        if (/from\s+["']next\/headers["']|\b(headers|cookies)\(\)/.test(src)) malos.push(path.relative(SRC, f));
+      }
+    }
+  }
+  assert.deepEqual([...new Set(malos)], [], "usan una API dinámica en el árbol de una página ISR");
 });
 
 // ── m16 ─────────────────────────────────────────────────────────────────

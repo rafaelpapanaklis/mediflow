@@ -27,3 +27,19 @@ export function idiomaDelNavegador(acceptLanguage: string | null | undefined): I
   }
   return "es";
 }
+
+/**
+ * Lo mismo, desde el navegador (`navigator.languages`, o `navigator.language`
+ * si no hay lista). La 404 de /b lo decide en el CLIENTE: leer el encabezado
+ * con `headers()` en el servidor volvía dinámica cada página ISR de /b/<slug>
+ * (Next: «Page changed from static to dynamic at runtime … reason: headers»)
+ * y la página pública de TODA barbería daba 500 (unión push10, 28-nov).
+ */
+export function idiomaDeLaListaDelNavegador(
+  languages: readonly string[] | null | undefined,
+  language?: string | null,
+): IdiomaPublico {
+  const lista = languages && languages.length ? languages : language ? [language] : [];
+  // Sin q=: el orden de la lista ES la preferencia (idiomaDelNavegador desempata por orden).
+  return idiomaDelNavegador(lista.join(","));
+}
