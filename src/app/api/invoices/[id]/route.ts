@@ -25,6 +25,8 @@ import { decidirEdicion, motivoParaNoEditar } from "@/lib/invoices/editar-factur
 import { notasParaGuardar } from "@/lib/invoices/marcas-internas";
 import { leerCondicionesDeFacturas } from "@/lib/invoices/condiciones-pago-db";
 import { DEFAULT_INVOICE_TZ, parseInvoiceDueDate } from "@/lib/invoices/due-date";
+import { leerPagadorDelCuerpo, textoPagadorEnMovimiento } from "@/lib/invoices/pagadores";
+import { guardarPagadorDePagos, pagadorParaCobro } from "@/lib/invoices/pagadores-db";
 
 // Contexto vía el helper CENTRAL: misma resolución cookie→clínica que la
 // copia local que había aquí, pero aplicando el gate de plan vencido
@@ -112,7 +114,16 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
     const denied = await assertPatientVisible(pre.patientId, { userId: ctx.userId, role: ctx.role, clinicId });
     if (denied) return denied;
   }
-  const { amount: rawAmount, method, reference, notes, paidAt, confirmarCobroAutomatico } = await req.json();
+  const { amount: rawAmount, method, reference, notes, paidAt, confirmarCobroAutomatico, pagadorId } = await req.json();
+  // «Paga otra persona» (ws1-t10): quién paga ESTE cobro. Sin elegir (o sin el SQL
+  // pegado) = el paciente, como siempre. Una persona que no es de este paciente no se cobra.
+  const quien = leerPagadorDelCuerpo(pagadorId);
+  if ("error" in quien) return NextResponse.json({ error: quien.error }, { status: 400 });
+  // Factura de otra clínica (o inexistente): el mismo 404 de siempre, antes de mirar a la persona.
+  if (!pre) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const pagadorR = await pagadorParaCobro({ clinicId, patientId: pre?.patientId ?? null, guardianId: quien.guardianId });
+  if ("error" in pagadorR) return NextResponse.json({ error: pagadorR.error }, { status: pagadorR.status });
+  const pagador = pagadorR.pagador;
   // Un pago de Mercado Pago lo registra SOLO el webhook, con la referencia del
   // pago de MP (lib/factura-mp): tecleado a mano aquí, el webhook lo sumaría otra
   // vez al acreditarse. Mismo candado en mark-paid.
@@ -181,7 +192,9 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
     const newPaid = round2(invoice.paid + amount);
     const newBalance = round2(invoice.total - newPaid);
     const newStatus = newBalance <= 0 ? "PAID" : "PARTIAL";
-    await tx.payment.create({ data: { invoiceId: params.id, amount, method, reference, notes: cashWarning ? `${notes ? notes + " · " : ""}⚠️ ${cashWarning}` : notes, ...(validPaidAt ? { paidAt: validPaidAt } : {}) } });
+    const pago = await tx.payment.create({ data: { invoiceId: params.id, amount, method, reference, notes: cashWarning ? `${notes ? notes + " · " : ""}⚠️ ${cashWarning}` : notes, ...(validPaidAt ? { paidAt: validPaidAt } : {}) }, select: { id: true } });
+    // ws1-t10: quién pagó, en la MISMA transacción (sin pagador no escribe nada).
+    await guardarPagadorDePagos(tx, { clinicId, paymentIds: [pago?.id], pagador, userId: ctx.userId });
     await tx.invoice.updateMany({ where: { id: params.id, clinicId }, data: { paid: newPaid, balance: Math.max(0, newBalance), status: newStatus as any, paidAt: newStatus === "PAID" ? (validPaidAt ?? new Date()) : undefined, paymentMethod: method } });
     return { invoice, newPaid, newBalance, newStatus };
   });
@@ -194,7 +207,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
 
   await logMutation({
     patientId: invoice.patientId,
-    texto: `Registró un pago de ${montoParaTexto(amount)} en la factura ${invoice.invoiceNumber}`,
+    texto: `Registró un pago de ${montoParaTexto(amount)} en la factura ${invoice.invoiceNumber}${textoPagadorEnMovimiento(pagador)}`,
     req,
     clinicId,
     userId: ctx.userId,
@@ -202,7 +215,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
     entityId: params.id,
     action: "update",
     before: { paid: invoice.paid, balance: invoice.balance, status: invoice.status },
-    after: { paid: newPaid, balance: Math.max(0, newBalance), status: newStatus, payment: { amount, method }, ...(cashWarning ? { cashWarning } : {}) },
+    after: { paid: newPaid, balance: Math.max(0, newBalance), status: newStatus, payment: { amount, method, ...(pagador ? { pagadoPor: pagador.nombre, pagadorId: pagador.guardianId } : {}) }, ...(cashWarning ? { cashWarning } : {}) },
   });
 
   // Mercado Pago (ws1-t1): el saldo cambió por aquí; los links pendientes piden

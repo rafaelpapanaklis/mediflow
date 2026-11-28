@@ -52,6 +52,12 @@ export interface ArgsCobroConAbono {
   notes?: string | null;
   /** «Efectivo sin caja abierta» (lo calcula la ruta, como el cobro de siempre). */
   avisoDeCaja?: string | null;
+  /**
+   * ws1-t10 («Paga otra persona»): corre DENTRO de la transacción con los ids de los
+   * Payment de dinero real de este cobro (no el traspaso a saldo a favor), para guardar
+   * quién pagó. Sin él, nada cambia.
+   */
+  alRegistrarPagos?: (tx: Tx, paymentIds: string[]) => Promise<void>;
 }
 
 export interface FacturaTocadaAbono {
@@ -113,12 +119,14 @@ async function enTx(tx: Tx, args: ArgsCobroConAbono): Promise<ResultadoCobroConA
   const cobroId = randomUUID().replace(/-/g, "").slice(0, 8);
   const notas = notasDelAbono({ cobroId, monto: args.amount, folioCobrada: cobrada.invoiceNumber, folioDestino: destino?.invoiceNumber ?? null, reparto });
   const facturas: FacturaTocadaAbono[] = [];
+  const pagosDeDinero: string[] = [];
 
   const pagar = async (f: NonNullable<typeof destino>, parte: number, texto: string) => {
-    await tx.payment.create({
+    const pago = await tx.payment.create({
       data: { invoiceId: f.id, amount: parte, method: args.method, reference: args.reference ?? null, notes: nota(texto, args), paidAt: args.paidAt },
       select: { id: true },
     });
+    if (pago?.id) pagosDeDinero.push(pago.id);
     const paid = round2(f.paid + parte);
     const balance = round2(f.total - paid);
     const status = balance <= 0 ? "PAID" : "PARTIAL";
@@ -145,6 +153,7 @@ async function enTx(tx: Tx, args: ArgsCobroConAbono): Promise<ResultadoCobroConA
       data: { invoiceId: ancla.id, amount: reparto.aFavor, method: args.method, reference: args.reference ?? null, notes: nota(notas.aFavor, args), paidAt: args.paidAt },
       select: { id: true },
     });
+    if (excedente?.id) pagosDeDinero.push(excedente.id);
     await tx.payment.create({
       data: {
         invoiceId: ancla.id,
@@ -169,6 +178,8 @@ async function enTx(tx: Tx, args: ArgsCobroConAbono): Promise<ResultadoCobroConA
       },
     });
   }
+
+  if (args.alRegistrarPagos) await args.alRegistrarPagos(tx, pagosDeDinero);
 
   return { ok: true, cobroId, patientId: cobrada.patientId, reparto, facturas, folioCobrada: cobrada.invoiceNumber, folioDestino: destino?.invoiceNumber ?? null };
 }

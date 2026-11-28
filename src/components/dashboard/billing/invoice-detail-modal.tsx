@@ -51,6 +51,9 @@ import { AvisoCobroAutomaticoEnCobro } from "@/components/cobro-automatico/aviso
 import { useCondicionesDeFactura } from "@/components/dashboard/plan-de-pagos/use-condiciones";
 import { usePagosConCfdi } from "@/components/dashboard/plan-de-pagos/use-pagos-cfdi";
 import { PaymentCfdiButton } from "./payment-cfdi-button";
+// ws1-t10 «Paga otra persona»: quién paga cada cobro.
+import { LineaPagoDe, SelectorQuienPaga, usePagadoresDeFactura } from "./paga-otra-persona";
+import { nombreYParentesco, responsableDesdePagador } from "@/lib/invoices/pagadores";
 // QA de Rafael #2: «credit_card», «CASH»… con su nombre de siempre.
 import { metodoCanonico } from "@/lib/dinero/metodo-pago";
 // Decisión de Rafael (4-oct-2026): «Abonar a otra factura».
@@ -370,7 +373,13 @@ export function InvoiceDetailModal({ open, invoice: invoiceProp, patientName, on
   // ws1-t10 (punto 9): en la factura de un caso de ortodoncia con responsable de
   // pago, el CFDI se precarga con los datos del TUTOR, no con los del niño.
   const responsableDePago = useResponsableDeFactura(invoice?.id, open);
-  const [fiscalOrigen, setFiscalOrigen] = useState<"responsable" | "paciente">("paciente");
+  const [fiscalOrigen, setFiscalOrigen] = useState<"responsable" | "paciente" | "pagador">("paciente");
+  // ws1-t10 («Paga otra persona»): quién pagó cada cobro y a quién se puede elegir al cobrar.
+  // Sin el SQL no trae nada y la ficha es la de siempre.
+  const pagadores = usePagadoresDeFactura(invoice?.id, open, invoice?.payments?.length ?? 0);
+  // El CFDI de la factura completa, precargado con quien pagó TODO (si no fue el paciente).
+  const pagadorUnico = pagadores.deLaFactura.tipo === "persona" ? responsableDesdePagador(pagadores.deLaFactura.pagador, pagadores.personas) : null;
+  const [fiscalPagadorId, setFiscalPagadorId] = useState<string | null>(null);
   // ws1-t10 (H68): la mensualidad o lo vencido, no el saldo completo del
   // tratamiento. 0 sin condiciones a plazos: cada consumidor cae al saldo.
   // ws1-t4: si quien abre ya sabe qué se cobra, manda su número (el mismo que
@@ -581,9 +590,10 @@ export function InvoiceDetailModal({ open, invoice: invoiceProp, patientName, on
     const p = invoice?.patient;
     const inicial = receptorInicial(
       { rfc: p?.rfcPaciente ?? "", nombre: p?.razonSocialPac ?? "", regimen: p?.regimenFiscalPac ?? "", cp: p?.cpPaciente ?? "" },
-      responsableDePago,
+      pagadorUnico ?? responsableDePago,
     );
-    setFiscalOrigen(inicial.origen);
+    setFiscalOrigen(pagadorUnico ? "pagador" : inicial.origen);
+    setFiscalPagadorId(pagadorUnico?.guardianId || null);
     setFiscal({
       rfc:     inicial.datos.rfc,
       nombre:  inicial.datos.nombre,
@@ -697,6 +707,15 @@ export function InvoiceDetailModal({ open, invoice: invoiceProp, patientName, on
       // tutor a su ficha. Un extranjero no lleva RFC mexicano: no se guarda XEXX.
       if (extranjero.activo) {
         // nada
+      } else if (fiscalOrigen === "pagador") {
+        // ws1-t10: lo pagó otra persona; sus fiscales son SUYOS (el paciente no se toca).
+        if (fiscalPagadorId) {
+          fetch(`/api/invoices/${invoice.id}/pagadores`, {
+            method:  "PUT",
+            headers: { "Content-Type": "application/json" },
+            body:    JSON.stringify({ guardianId: fiscalPagadorId, rfc, nombre, regimen: fiscal.regimen, cp }),
+          }).catch(() => {});
+        }
       } else if (fiscalOrigen === "responsable") {
         fetch(`/api/invoices/${invoice.id}/receptor-responsable`, {
           method:  "PUT",
@@ -1232,6 +1251,8 @@ export function InvoiceDetailModal({ open, invoice: invoiceProp, patientName, on
                               {p.reference ? ` · ${p.reference}` : ""}
                               {p.notes ? ` · ${p.notes}` : ""}
                             </div>
+                            {/* ws1-t10: quién pagó este abono (nada si pagó el paciente). */}
+                            {!isRefund && <LineaPagoDe pagador={pagadores.porPago[p.id]} />}
                           </div>
                           <div className={cx("font-mono font-bold", `${c.cifra} ${isRefund ? c.cifraPeligro : c.cifraExito}`)} style={rediseno ? undefined : { color: isRefund ? "var(--danger)" : "var(--success)" }}>
                             {isRefund ? "−" : ""}{fmtMXNdec(p.amount)}
@@ -1247,8 +1268,16 @@ export function InvoiceDetailModal({ open, invoice: invoiceProp, patientName, on
                             clinicTaxMode={clinicTaxMode}
                             defaultReceptor={receptorInicial(
                               { rfc: invoice.patient?.rfcPaciente ?? "", nombre: invoice.patient?.razonSocialPac ?? "", regimen: invoice.patient?.regimenFiscalPac ?? "", cp: invoice.patient?.cpPaciente ?? "" },
-                              responsableDePago,
+                              // ws1-t10: el CFDI de un pago que hizo otra persona va a SU nombre.
+                              pagadores.porPago[p.id] ? responsableDesdePagador(pagadores.porPago[p.id], pagadores.personas) : responsableDePago,
                             ).datos}
+                            alTimbrarConReceptor={pagadores.porPago[p.id]?.guardianId ? (r) => {
+                              fetch(`/api/invoices/${invoice.id}/pagadores`, {
+                                method: "PUT",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({ guardianId: pagadores.porPago[p.id]!.guardianId, ...r }),
+                              }).then(() => pagadores.recargar()).catch(() => {});
+                            } : undefined}
                             cfdi={cfdiPorPago[p.id]}
                             onStamped={() => { recargarCfdiPorPago(); onMutated(); }}
                           />
@@ -1269,6 +1298,8 @@ export function InvoiceDetailModal({ open, invoice: invoiceProp, patientName, on
                 mercadoPago={mpDisponible ? { invoiceId: invoice.id, alCambiar: (l) => setHayLinkMp(!!l) } : null}
                 bajoElMonto={
                   <>
+                    {/* ws1-t10: «¿Quién paga?» — por defecto el paciente; sin el SQL no se pinta. */}
+                    <SelectorQuienPaga datos={pagadores} valor={cobro.pagadorId} alCambiar={cobro.setPagadorId} bloqueado={busy || cobro.saving} />
                     <DestinoDelAbono invoiceId={invoice.id} total={invoice.total} pagado={invoice.paid} importe={cobro.isOverpay ? (cobro.adelanto ? invoice.balance : 0) : cobro.amountNum || 0} activo={open} condiciones={condicionesPago} />
                     {/* ws1-t4: solo en un caso de ortodoncia (fuera, no pinta nada). */}
                     <SaldoOrtoEnCobro
@@ -1726,6 +1757,16 @@ export function InvoiceDetailModal({ open, invoice: invoiceProp, patientName, on
               className={cx("rounded-lg px-3 py-2 text-[11px]", `${c.aviso} ${c.avisoAlerta}`)}
               style={rediseno ? undefined : { background: "var(--warning-soft)", border: "1px solid var(--warning-border-strong)", color: "var(--warning-strong)" }}
             />
+            {fiscalOrigen === "pagador" && pagadorUnico && (
+              <p className={cx("text-[11px]", c.texto)} data-cfdi-pagador>
+                {t("pagaOtraPersona.cfdiDePagador", { quien: nombreYParentesco(pagadorUnico.nombreCompleto, pagadorUnico.parentesco) })}
+              </p>
+            )}
+            {pagadores.deLaFactura.tipo === "varios" && (
+              <p className={cx("text-[11px]", c.texto)} data-cfdi-varios-pagadores>
+                {t("pagaOtraPersona.cfdiVarios", { nombres: pagadores.deLaFactura.nombres.join(", ") })}
+              </p>
+            )}
             {fiscalOrigen === "responsable" && responsableDePago && (
               <p className={cx("text-[11px]", c.texto)} data-cfdi-responsable>
                 Datos del responsable de pago: <strong>{responsableDePago.nombreCompleto}</strong>

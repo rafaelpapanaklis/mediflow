@@ -35,6 +35,8 @@ import { cerrarLinksDeFactura } from "@/lib/factura-mp/servicio.server";
 import { cerrarAnticiposDePanel } from "@/lib/anticipos/panel.server";
 import { CODIGO_YA_COBRADO, frenoCobroDoble } from "@/lib/cobro-automatico/servicio.server";
 import { abonablesDelPaciente, cobrarConAbono } from "@/lib/dinero/abono.server";
+import { leerPagadorDelCuerpo, textoPagadorEnMovimiento } from "@/lib/invoices/pagadores";
+import { guardarPagadorDePagos, pagadorParaCobro } from "@/lib/invoices/pagadores-db";
 
 export const dynamic = "force-dynamic";
 
@@ -134,6 +136,12 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
   // El freno del cobro doble con tarjeta, como el cobro de siempre (sobre esta factura).
   const frenoMp = await frenoCobroDoble({ clinicId, invoiceId: params.id, monto: amount, confirmado: confirmarCobroAutomatico === true });
   if (frenoMp.bloquear) return NextResponse.json({ error: frenoMp.texto, code: CODIGO_YA_COBRADO }, { status: 409 });
+  // ws1-t10 («Paga otra persona»): quién paga este cobro (y lo que se abone con él).
+  const quien = leerPagadorDelCuerpo(body?.pagadorId);
+  if ("error" in quien) return NextResponse.json({ error: quien.error }, { status: 400 });
+  const pagadorR = await pagadorParaCobro({ clinicId, patientId: c.inv.patientId ?? null, guardianId: quien.guardianId });
+  if ("error" in pagadorR) return NextResponse.json({ error: pagadorR.error }, { status: pagadorR.status });
+  const pagador = pagadorR.pagador;
 
   let avisoDeCaja: string | null = null;
   if (method === CASH_METHOD) {
@@ -152,6 +160,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
     reference: typeof reference === "string" && reference.trim() ? reference.trim() : null,
     notes: typeof notes === "string" && notes.trim() ? notes.trim() : null,
     avisoDeCaja,
+    alRegistrarPagos: pagador ? (tx, paymentIds) => guardarPagadorDePagos(tx, { clinicId, paymentIds, pagador, userId }) : undefined,
   });
   // `in`, no `!r.ok`: con strict:false TypeScript no estrecha la unión por el booleano.
   if ("error" in r) return NextResponse.json({ error: r.error }, { status: r.status });
@@ -162,12 +171,13 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
       patientId: r.patientId,
       texto: esLaCobrada
         ? `Registró un pago de ${montoParaTexto(f.monto)} en la factura ${f.invoiceNumber}` +
-          (r.reparto.excedente > 0 ? ` (cobro de ${montoParaTexto(amount)}; lo de más, abonado o a favor)` : "")
+          (r.reparto.excedente > 0 ? ` (cobro de ${montoParaTexto(amount)}; lo de más, abonado o a favor)` : "") +
+          textoPagadorEnMovimiento(pagador)
         : `Abonó ${montoParaTexto(f.monto)} a la factura ${f.invoiceNumber} (parte del cobro de ${montoParaTexto(amount)} en la factura ${r.folioCobrada})`,
       req, clinicId, userId,
       entityType: "invoice", entityId: f.invoiceId, action: "update",
       before: f.antes,
-      after: { ...f.despues, payment: { amount: f.monto, method, cobro: r.cobroId }, ...(avisoDeCaja ? { cashWarning: avisoDeCaja } : {}) },
+      after: { ...f.despues, payment: { amount: f.monto, method, cobro: r.cobroId, ...(pagador ? { pagadoPor: pagador.nombre, pagadorId: pagador.guardianId } : {}) }, ...(avisoDeCaja ? { cashWarning: avisoDeCaja } : {}) },
     });
   }
   if (r.reparto.aFavor > 0) {

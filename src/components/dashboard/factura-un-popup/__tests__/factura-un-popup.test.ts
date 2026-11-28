@@ -88,7 +88,8 @@ test("misma validación y mismos valores iniciales que la ventana de cobro", () 
     // ws1-t4: en un caso de ortodoncia lo de más es un adelanto; fuera, sigue bloqueado.
     "const adelanto = isOverpay && orto.esOrto;",
     "const isInvalid = !amountNum || amountNum <= 0 || (isOverpay && !adelanto);",
-    "const r = await registrarCobroConAdelanto({ invoiceId: invoice.id, amount: amountNum, method, paidAt, reference, notes });",
+    // ws1-t10 («Paga otra persona»): el adelanto también lleva quién paga.
+    "const r = await registrarCobroConAdelanto({ invoiceId: invoice.id, amount: amountNum, method, paidAt, reference, notes, pagadorId });",
     'setMethod("cash");',
     // C-33 (ws1-t5): el «hoy» de la clínica.
     "setPaidAt(hoy);",

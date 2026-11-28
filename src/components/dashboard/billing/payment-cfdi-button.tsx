@@ -44,6 +44,12 @@ export interface PaymentCfdiButtonProps {
   defaultReceptor?: { rfc?: string | null; nombre?: string | null; regimen?: string | null; cp?: string | null; email?: string | null } | null;
   cfdi?: CfdiDePago;
   onStamped: () => void;
+  /**
+   * ws1-t10 («Paga otra persona»): el pago lo hizo otra persona y el CFDI se
+   * precargó con SUS datos: al timbrar, quien monta guarda en ELLA lo que el SAT
+   * aceptó (nunca en el paciente). Sin esto no se guarda nada (como hasta hoy).
+   */
+  alTimbrarConReceptor?: (r: { rfc: string; nombre: string; regimen: string; cp: string }) => void;
 }
 
 export function PaymentCfdiButton(props: PaymentCfdiButtonProps) {
@@ -206,6 +212,7 @@ export function PaymentCfdiButton(props: PaymentCfdiButtonProps) {
       // F-21: el pago entró en otro mes que el del CFDI (solo se avisa).
       if (typeof data.avisoMes === "string") toast(data.avisoMes, { duration: 12000 });
       if (typeof data.cfdiId === "string") void enviarTrasTimbrar(data.cfdiId, envio, fiscal.email, locale);
+      if (!extranjero.activo) props.alTimbrarConReceptor?.({ rfc, nombre, regimen: fiscal.regimen, cp });
       setOpen(false);
       props.onStamped();
     } catch (e: any) {

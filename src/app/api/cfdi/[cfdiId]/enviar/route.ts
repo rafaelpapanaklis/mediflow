@@ -26,6 +26,7 @@ import {
 } from "@/lib/cfdi/envio";
 import { rutaDescargaCfdi, caducidadDesde, origenPublico } from "@/lib/cfdi/enlace-descarga.server";
 import { contactoDelResponsableDeLaFactura } from "@/lib/orthodontics/responsable-telefono-db";
+import { contactoDelPagador } from "@/lib/invoices/pagadores-db";
 import { destinatariosDeEnvio } from "@/lib/invoices/destinatarios";
 import { lastInboundAtForPhone } from "@/lib/whatsapp/inbox-log";
 import { isWithin24hWindow } from "@/lib/inbox/send-core";
@@ -90,7 +91,8 @@ export async function GET(req: NextRequest, props: Params) {
   const clinic = invoice.clinic;
   const en = (clinic.locale ?? "").startsWith("en");
 
-  const responsable = await contactoDelResponsableDeLaFactura(ctx.clinicId, invoice.id).catch(() => null);
+  // ws1-t10 («Paga otra persona»): el CFDI de un cobro que pagó otra persona se le ofrece a ella.
+  const responsable = (await contactoDelPagador(ctx.clinicId, { invoiceId: invoice.id, cfdiId: record.id })) ?? (await contactoDelResponsableDeLaFactura(ctx.clinicId, invoice.id).catch(() => null));
   const nombrePaciente = `${invoice.patient?.firstName ?? ""} ${invoice.patient?.lastName ?? ""}`.trim();
   const correo = correoDelReceptor(record.receptor) ?? responsable?.correo?.trim() ?? invoice.patient?.email?.trim() ?? null;
 
@@ -200,7 +202,8 @@ export async function POST(req: NextRequest, props: Params) {
     console.error("[cfdi/enviar] falta NEXT_PUBLIC_APP_URL para el enlace de descarga");
     return NextResponse.json({ error: textoEnlaceNoDisponible(en ? "en" : "es") }, { status: 500 });
   }
-  const responsable = await contactoDelResponsableDeLaFactura(ctx.clinicId, invoice.id).catch(() => null);
+  // ws1-t10 («Paga otra persona»): el CFDI de un cobro que pagó otra persona se le ofrece a ella.
+  const responsable = (await contactoDelPagador(ctx.clinicId, { invoiceId: invoice.id, cfdiId: record.id })) ?? (await contactoDelResponsableDeLaFactura(ctx.clinicId, invoice.id).catch(() => null));
   const { destinatarios, sinContacto, motivo } = destinatariosDeEnvio({
     paciente: { nombre: nombrePaciente || "Paciente", telefono: invoice.patient?.phone ?? null },
     responsable: responsable ? { nombre: responsable.nombre, parentesco: responsable.parentesco, telefono: responsable.telefono } : null,

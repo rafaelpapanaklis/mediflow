@@ -11,6 +11,9 @@ import { prisma } from "@/lib/prisma";
 import { metodoCanonico } from "@/lib/dinero/metodo-pago";
 import { lugarDeLaClinica } from "@/lib/clinica/lugar-de-la-clinica";
 import { leerCondicionesDeFacturas } from "@/lib/invoices/condiciones-pago-db";
+// ws1-t10 «Paga otra persona»: quién pagó cada cobro (sin el SQL o sin pagador: el comprobante de siempre).
+import { pagadoresDePagos } from "@/lib/invoices/pagadores-db";
+import { nombreYParentesco, type PagadorDePago } from "@/lib/invoices/pagadores";
 import {
   ZONA_POR_DEFECTO,
   diaEnZona,
@@ -180,6 +183,9 @@ const styles = StyleSheet.create({
   planColMonto: { width: "22%", textAlign: "right" },
   planColEstado: { width: "32%", textAlign: "right" },
 
+  // ws1-t10: «Recibimos de … por el tratamiento de …».
+  recibimosDe: { fontSize: 10, color: "#0f172a", lineHeight: 1.4, marginTop: -4, marginBottom: 14 },
+
   footer: {
     position: "absolute", bottom: 30, left: 40, right: 40, fontSize: 8, color: "#94a3b8",
     textAlign: "center", borderTopWidth: 0.5, borderTopColor: "#e2e8f0", paddingTop: 8,
@@ -192,7 +198,7 @@ interface ComprobanteProps {
   invoice: { invoiceNumber: string; createdAt: Date; status: string; subtotal: number; discount: number; total: number; paid: number; balance: number; cfdiUuid: string | null; taxRate: number | null; taxIncluded: boolean | null };
   patient: { name: string; rfc: string | null; razonSocial: string | null; regimen: string | null; cp: string | null };
   items: { description: string; quantity: number; unitPrice: number; total: number }[];
-  payments: { amount: number; method: string; reference: string | null; paidAt: Date; refundMethod?: string | null }[];
+  payments: { amount: number; method: string; reference: string | null; paidAt: Date; refundMethod?: string | null; pagadoPor?: PagadorDePago | null }[];
   /** ws1-t10: solo una factura A PLAZOS lo trae; sin él el comprobante sale como siempre. */
   plan?: PlanDelComprobante | null;
   /** Zona de la clínica, para las fechas de los movimientos del plan. */
@@ -213,12 +219,34 @@ function FilaDePago({ pay, plan, zona }: { pay: ComprobanteProps["payments"][num
           {plan ? fechaDeMovimiento(pay.paidAt, zona) : fmtFecha(pay.paidAt, zona)}
           {pay.reference ? `  ·  Ref: ${pay.reference}` : ""}
         </Text>
+        {/* ws1-t10: quién pagó este abono (solo si no fue el paciente). */}
+        {pay.pagadoPor && !reembolso ? <Text style={styles.paySub}>Recibimos de {nombreYParentesco(pay.pagadoPor.nombre, pay.pagadoPor.parentesco)}</Text> : null}
       </View>
       <Text style={[styles.payAmount, reembolso ? { color: "#b45309" } : {}]}>
         {r.signo}{fmtMXN(pay.amount)}
       </Text>
     </View>
   );
+}
+
+/**
+ * ws1-t10 — «Recibimos de María Pérez (madre) $1,500.00 y de Juan Pérez (padre)
+ * $500.00 por el tratamiento de Luis Pérez.» Suma por persona los cobros con
+ * dinero que NO pagó el paciente. null = todo lo pagó el paciente (no se pinta).
+ */
+export function fraseRecibimosDe(p: Pick<ComprobanteProps, "payments" | "patient">): string | null {
+  const porPersona = new Map<string, { quien: string; monto: number }>();
+  for (const pay of p.payments) {
+    if (!pay.pagadoPor || pay.method === "refund") continue;
+    const clave = pay.pagadoPor.guardianId ?? `n:${pay.pagadoPor.nombre}`;
+    const x = porPersona.get(clave) ?? { quien: nombreYParentesco(pay.pagadoPor.nombre, pay.pagadoPor.parentesco), monto: 0 };
+    x.monto = round2(x.monto + pay.amount);
+    porPersona.set(clave, x);
+  }
+  if (porPersona.size === 0) return null;
+  const partes = Array.from(porPersona.values()).map((x, i) => `${i === 0 ? "" : "de "}${x.quien} ${fmtMXN(x.monto)}`);
+  const lista = partes.length === 1 ? partes[0] : `${partes.slice(0, -1).join(", ")} y ${partes[partes.length - 1]}`;
+  return `Recibimos de ${lista} por el tratamiento de ${p.patient.name}.`;
 }
 
 function ComprobanteDocument(p: ComprobanteProps) {
@@ -268,6 +296,10 @@ function ComprobanteDocument(p: ComprobanteProps) {
             ) : null}
           </View>
         </View>
+
+        {/* ws1-t10 «Paga otra persona»: solo si algún cobro lo pagó otra persona.
+            Sin eso no se pinta nada y el comprobante sale exactamente como antes. */}
+        {fraseRecibimosDe(p) ? <Text style={styles.recibimosDe}>{fraseRecibimosDe(p)}</Text> : null}
 
         {/* Conceptos */}
         {/* Con plan de pagos el encabezado NO se repite: en la hoja 2 quedaría
@@ -420,10 +452,12 @@ export async function buildInvoicePrintPdf(
       // porque el membrete solo pinta el fiscal donde corresponde y aquí sí.
       clinic:  { select: { ...CLINIC_LETTERHEAD_SELECT, rfcEmisor: true, timezone: true } },
       patient: { select: { firstName: true, lastName: true, rfcPaciente: true, razonSocialPac: true, regimenFiscalPac: true, cpPaciente: true } },
-      payments: { orderBy: { paidAt: "asc" }, select: { amount: true, method: true, reference: true, paidAt: true, refundMethod: true } },
+      payments: { orderBy: { paidAt: "asc" }, select: { id: true, amount: true, method: true, reference: true, paidAt: true, refundMethod: true } },
     },
   });
   if (!invoice) return null;
+  // ws1-t10: quién pagó cada cobro (vacío sin el SQL o si todo lo pagó el paciente).
+  const pagadores = await pagadoresDePagos(clinicId, (invoice.payments ?? []).map((pay) => pay.id));
 
   const rawItems = Array.isArray(invoice.items) ? (invoice.items as any[]) : [];
   // Cantidad/precio/importe con los MISMOS fallbacks que el mapeo de conceptos
@@ -486,6 +520,7 @@ export async function buildInvoicePrintPdf(
     items,
     payments: (invoice.payments ?? []).map((pay) => ({
       amount: pay.amount, method: pay.method, reference: pay.reference, paidAt: pay.paidAt, refundMethod: pay.refundMethod,
+      ...(pagadores.get(pay.id) ? { pagadoPor: pagadores.get(pay.id) } : {}),
     })),
     // C-19: la zona va siempre (no solo con plan a plazos): fecha y pagos en hora de la clínica.
     zona: invoice.clinic?.timezone || ZONA_POR_DEFECTO,

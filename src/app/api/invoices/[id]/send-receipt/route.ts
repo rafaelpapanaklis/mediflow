@@ -25,6 +25,7 @@ import { sendWhatsAppLogged, type WhatsAppOutboundAttachment } from "@/lib/whats
 import { WhatsAppBlockedError } from "@/lib/whatsapp/errors";
 import { contactoDelResponsableDeLaFactura } from "@/lib/orthodontics/responsable-telefono-db";
 import { destinatariosDeEnvio, esDestinoDeEnvio, type Destinatario } from "@/lib/invoices/destinatarios";
+import { contactoDelPagador } from "@/lib/invoices/pagadores-db";
 
 export const runtime = "nodejs"; // genera el PDF con @react-pdf
 export const dynamic = "force-dynamic";
@@ -61,7 +62,9 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
   // si el responsable no tiene); sin responsable, al paciente, como siempre.
   const pedido = await req.json().catch(() => null);
   const destino = esDestinoDeEnvio(pedido?.destino) ? pedido.destino : "auto";
-  const responsable = await contactoDelResponsableDeLaFactura(ctx.clinicId, invoice.id);
+  // ws1-t10 («Paga otra persona»): si el último cobro lo pagó otra persona, el recibo se le ofrece
+  // a ELLA (en el lugar del responsable); si no, el responsable de ortodoncia, como hasta hoy.
+  const responsable = (await contactoDelPagador(ctx.clinicId, { invoiceId: invoice.id })) ?? (await contactoDelResponsableDeLaFactura(ctx.clinicId, invoice.id));
   const paciente = invoice.patient ? `${invoice.patient.firstName} ${invoice.patient.lastName ?? ""}`.trim() : "Paciente";
   const { destinatarios, sinContacto, motivo } = destinatariosDeEnvio({
     paciente: { nombre: paciente, telefono: invoice.patient?.phone },

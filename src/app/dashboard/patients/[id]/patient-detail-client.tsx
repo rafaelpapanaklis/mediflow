@@ -73,6 +73,8 @@ import { AgendaEditAppointmentModal } from "@/components/dashboard/agenda/agenda
 import { citaParaReagendar, doctorParaNuevoPlan, dtoParaMoverCita, prellenadoDeNuevaCita } from "@/lib/patients/reagendar-proxima";
 import { Facturacion as FacturacionRediseno } from "@/components/dashboard/expediente-rediseno/facturacion";
 import { AvisoPresupuestosMovidos, EnlaceAPresupuestos } from "@/components/dashboard/presupuestos-en-facturacion/aviso";
+// ws1-t10 «Paga otra persona»: quién paga por el paciente, arriba del estado de cuenta (solo en Facturación).
+import { SeccionPagaOtraPersona } from "@/components/dashboard/billing/paga-otra-persona";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { CODIGO_PLAN_CON_NOTA } from "@/lib/treatments/borrar-plan";
 import { useCuentasDelPaciente } from "@/components/dashboard/expediente-rediseno/cuenta-del-plan";
@@ -3923,6 +3925,12 @@ export function PatientDetailClient({
                 )
               }
             />
+          )}
+
+          {/* ws1-t10 — «Paga otra persona»: SOLO en Facturación, arriba del estado de
+              cuenta. Alta/edición con cobrar o editar facturas (el servidor lo vuelve a mirar). */}
+          {tab === "facturacion" && canViewBilling && (
+            <SeccionPagaOtraPersona patientId={patient.id} puedeEditar={permisosCobro?.cobrar !== false || permisosCobro?.editar === true} />
           )}
 
           {/* El camino de vuelta a los presupuestos que el paciente YA tenía:

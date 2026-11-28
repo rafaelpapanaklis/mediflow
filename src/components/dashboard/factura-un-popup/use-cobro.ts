@@ -82,6 +82,8 @@ export function useCobro({ abierta, factura, confirmarAntes, alOcupar, alCobrar,
   const [paidAt, setPaidAt]       = useState(hoy);
   const [reference, setReference] = useState("");
   const [notes, setNotes]         = useState("");
+  // ws1-t10 («Paga otra persona»): quién paga ESTE cobro; "" = el paciente (lo de siempre).
+  const [pagadorId, setPagadorId] = useState("");
   const [saving, setSaving]       = useState(false);
   // Id del borrador que ESTA apertura ya confirmó (ver arriba, «BORRADORES»).
   const confirmadaRef = useRef<string | null>(null);
@@ -117,6 +119,7 @@ export function useCobro({ abierta, factura, confirmarAntes, alOcupar, alCobrar,
     setPaidAt(hoy);
     setReference("");
     setNotes("");
+    setPagadorId("");
   }, [abierta, id, balance, montoSugerido, hoy]);
 
   const amountNum = Number(amount);
@@ -181,6 +184,7 @@ export function useCobro({ abierta, factura, confirmarAntes, alOcupar, alCobrar,
             notes: notes.trim() || undefined,
             destino: destino || null,
             confirmarCobroAutomatico: cobroAuto.confirmado || undefined,
+            pagadorId: pagadorId || undefined,
           }),
         });
         const out = await res.json().catch(() => ({}));
@@ -191,7 +195,7 @@ export function useCobro({ abierta, factura, confirmarAntes, alOcupar, alCobrar,
         return;
       }
       if (adelanto) {
-        const r = await registrarCobroConAdelanto({ invoiceId: invoice.id, amount: amountNum, method, paidAt, reference, notes });
+        const r = await registrarCobroConAdelanto({ invoiceId: invoice.id, amount: amountNum, method, paidAt, reference, notes, pagadorId });
         toast.success(r.aFavor > 0
           ? `Pago registrado · ${fmtMXNdec(r.aFavor)} quedan a favor del paciente`
           : t("clinical.paymentModal.registerSuccess"));
@@ -208,6 +212,7 @@ export function useCobro({ abierta, factura, confirmarAntes, alOcupar, alCobrar,
           reference: reference.trim() || undefined,
           notes: notes.trim() || undefined,
           confirmarCobroAutomatico: cobroAuto.confirmado || undefined,
+          pagadorId: pagadorId || undefined,
         }),
       });
       if (!res.ok) {
@@ -231,6 +236,7 @@ export function useCobro({ abierta, factura, confirmarAntes, alOcupar, alCobrar,
     paidAt, setPaidAt,
     reference, setReference,
     notes, setNotes,
+    pagadorId, setPagadorId,
     // `isInvalid` también se apaga mientras falte confirmar el adelanto del cobro automático.
     saving, amountNum, isOverpay, isInvalid: invalido || cobroAuto.bloquea, balance, adelanto, orto, cobroAuto,
     // «Abonar a otra factura»
