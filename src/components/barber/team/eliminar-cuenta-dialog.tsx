@@ -30,7 +30,7 @@ export interface CuentaEliminada {
   /** r1 M1: Google Calendar desconectados. */
   google: number;
   /** r2: su Mercado Pago (si lo había conectado). */
-  mercadoPago: "desconectado" | "pendiente" | null;
+  mercadoPago: "desconectado" | "retiro" | "pendiente" | null;
 }
 
 export function EliminarCuentaDialog({
@@ -76,7 +76,7 @@ export function EliminarCuentaDialog({
         acceso: DestinoAcceso;
         barbero: { id: string; name: string } | null;
         google?: number;
-        mercadoPago?: "desconectado" | "pendiente" | null;
+        mercadoPago?: "desconectado" | "retiro" | "pendiente" | null;
       }>(
         `/api/barber/team/members/${encodeURIComponent(memberId)}`,
         { method: "DELETE", json: { confirmacion: texto } },
@@ -167,6 +167,12 @@ export function EliminarCuentaDialog({
                   <strong>{t("team.delete.goneMp")}</strong>
                 </p>
               )
+            ) : null}
+            {/* r3 (m1 de t3): pagos en curso con su cuenta; se registran igual. */}
+            {impacto.mercadoPago && impacto.mercadoPago.pedidosEnCurso > 0 ? (
+              <p className={s.hint} data-prueba="mp-pedidos-en-curso">
+                {t("team.delete.goneMpOrders", { count: impacto.mercadoPago.pedidosEnCurso })}
+              </p>
             ) : null}
           </div>
 

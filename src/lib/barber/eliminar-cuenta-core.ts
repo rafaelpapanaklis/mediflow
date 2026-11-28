@@ -216,7 +216,15 @@ export interface ImpactoEliminarCuenta {
    * conectó ESTA cuenta: se desconecta al eliminarla. `cobro` = hoy es con la
    * que la barbería cobra en línea (el diálogo lo destaca). null = no la conectó.
    */
-  mercadoPago: { cobro: boolean } | null;
+  mercadoPago: {
+    cobro: boolean;
+    /**
+     * r3 (m1 de t3): pedidos de la tienda con liga de ESA cuenta esperando
+     * pago. Si ya se pagaron, se registran igual: la cuenta pasa a «retiro»
+     * (no cobra, solo verifica) hasta que terminen.
+     */
+    pedidosEnCurso: number;
+  } | null;
   /** ¿La sesión puede eliminarla? Si no, por qué (el servidor lo vuelve a revisar). */
   bloqueo: BloqueoEliminarCuenta | null;
 }

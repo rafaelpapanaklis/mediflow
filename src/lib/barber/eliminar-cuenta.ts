@@ -37,7 +37,7 @@ import { BarberAdminError } from "@/lib/barber/branches";
 import { resolveBarberPermissions } from "@/lib/barber/permissions";
 import { getBarberT } from "@/i18n/dictionaries/barber";
 import { desconectarGoogle } from "@/lib/barber/google-calendar";
-import { desconectarSiLaConecto, estadoCuentaMp } from "@/lib/barber/mercadopago";
+import { desconectarSiLaConecto, estadoCuentaMp, pedidosEnCurso } from "@/lib/barber/mercadopago";
 import {
   authPendienteDe,
   bloqueoFijo,
@@ -220,7 +220,10 @@ export async function impactoEliminarCuenta(ctx: BarberContext, memberId: string
   const google = await googleConectadoPor(prisma, u.id, sedes);
   const mp = await mpConectadoPor(prisma, u.id, sedes);
   // «Cuenta de cobro» = hoy la barbería cobra en línea con ella (token legible y plataforma lista).
-  const mercadoPago = mp.length > 0 ? { cobro: (await estadoCuentaMp(mp[0])).connected } : null;
+  const mercadoPago =
+    mp.length > 0
+      ? { cobro: (await estadoCuentaMp(mp[0])).connected, pedidosEnCurso: (await pedidosEnCurso(mp[0])).length }
+      : null;
   let bloqueo = bloqueoFijo(u, { barberUserId: ctx.barberUserId, supabaseId: ctx.user?.supabaseId });
   if (!bloqueo && u.isActive && puedeAdministrarEquipo(u) && !(await hayOtroAdministrador(prisma, u.barbershopId, u.id))) {
     bloqueo = "LAST_ADMIN";
@@ -254,7 +257,7 @@ export interface ResultadoEliminarCuenta {
    * r2: su Mercado Pago (si lo conectó ella). «pendiente» = no se pudo tras 3
    * intentos; se reintenta solo al abrir Equipo. null = no tenía.
    */
-  mercadoPago: "desconectado" | "pendiente" | null;
+  mercadoPago: ResultadoMp;
 }
 
 /** «Usuario eliminado» en el idioma de la barbería (es / en). */
@@ -434,7 +437,14 @@ async function desconectarSuGoogle(userId: string, sedes: string[]): Promise<num
  * connected_by_id (si alguien reconectó con la suya, no se toca), 3 intentos.
  * Nunca lanza.
  */
-async function desconectarSuMercadoPago(userId: string, sedes: string[]): Promise<"desconectado" | "pendiente" | null> {
+/**
+ * «desconectado» = tokens borrados; «retiro» (r3) = ya no cobra, pero guarda el
+ * token SOLO para verificar pagos de pedidos en curso; «pendiente» = no se
+ * pudo (se reintenta al abrir Equipo); null = no lo había conectado.
+ */
+export type ResultadoMp = "desconectado" | "retiro" | "pendiente" | null;
+
+async function desconectarSuMercadoPago(userId: string, sedes: string[]): Promise<ResultadoMp> {
   try {
     if ((await mpConectadoPor(prisma, userId, sedes)).length === 0) return null;
   } catch (e) {
@@ -442,8 +452,7 @@ async function desconectarSuMercadoPago(userId: string, sedes: string[]): Promis
     return "pendiente";
   }
   try {
-    await conReintentos(() => desconectarSiLaConecto(userId, sedes));
-    return "desconectado";
+    return (await conReintentos(() => desconectarSiLaConecto(userId, sedes))) ?? "desconectado";
   } catch (e) {
     console.warn("[barber/eliminar-cuenta] no se pudo desconectar su Mercado Pago:", (e as Error)?.message ?? e);
     return "pendiente";
@@ -490,7 +499,8 @@ export async function reintentarDesconexionesPendientes(sedes: string[]): Promis
     let n = 0;
     for (const p of pendientes) {
       try {
-        const hecho = p.k === "g" ? await desconectarGoogle(p.id, undefined, p.por) : await desconectarSiLaConecto(p.por, [p.id]);
+        // Mercado Pago: un retiro que sigue esperando pagos no cuenta (r3); al terminar, se borra.
+        const hecho = p.k === "g" ? await desconectarGoogle(p.id, undefined, p.por) : (await desconectarSiLaConecto(p.por, [p.id])) === "desconectado";
         if (hecho) n++;
       } catch (e) {
         console.warn("[barber/eliminar-cuenta] reintento de desconexión falló:", (e as Error)?.message ?? e);

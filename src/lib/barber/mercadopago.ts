@@ -46,6 +46,7 @@ import {
   renglonesDelPedido,
   venceElPedido,
   vueltaSegura,
+  BARBER_ORDER_HOLD_HOURS,
   type MotivoSinCobro,
 } from "@/lib/barber/mercadopago-core";
 
@@ -221,6 +222,9 @@ export async function guardarConexion(
 ): Promise<void> {
   if (!args.rootId) throw new Error("barbería requerida");
   if (!cifradoDisponible()) throw new Error("DATA_ENCRYPTION_KEY no configurada: el token no se guarda sin cifrar");
+  // ws6-t2 r3: con la cuenta anterior en RETIRO y pedidos esperando su pago,
+  // solo se puede reconectar ESA misma cuenta (otra borraría el único token que verifica esos pagos).
+  await asegurarSinRetiroDeOtraCuenta(db, args.rootId, String(args.tokens.userId), ahora);
   const access = encryptField(args.tokens.accessToken);
   const refresh = args.tokens.refreshToken ? encryptField(args.tokens.refreshToken) : null;
   try {
@@ -252,6 +256,16 @@ export async function guardarConexion(
   }
 }
 
+async function asegurarSinRetiroDeOtraCuenta(db: Db, rootId: string, nuevaCuenta: string, ahora: Date): Promise<void> {
+  const { fila } = await leerFila(db, rootId);
+  if (!enRetiro(fila) || fila?.mp_user_id === nuevaCuenta) return;
+  if (await cerrarRetiroSiTermino(rootId, db, ahora)) return;
+  const enCurso = await pedidosEnCurso(rootId, db, ahora);
+  if (enCurso.length === 0) return;
+  const ultimo = enCurso[enCurso.length - 1].createdAt;
+  throw new BarberMpRetiroError(new Date(new Date(ultimo).getTime() + BARBER_MP_RETIRO_HORAS * 60 * 60 * 1000));
+}
+
 /**
  * Desconecta: borra los dos tokens (quedan en NULL). La fila se queda: dice
  * con qué cuenta estuvo conectada y cuándo se desconectó. Devuelve si había
@@ -273,32 +287,155 @@ export async function desconectarCuenta(rootId: string, db: Db = prisma, ahora: 
   }
 }
 
+// ── Retiro de la cuenta de una persona que se eliminó (ws6-t2 r2/r3) ────
+
+/**
+ * Cuánto se guarda el token de una cuenta en RETIRO para verificar pagos: la
+ * liga de un pedido vence a las 72 h de creado (venceElPedido) y se dan 24 h
+ * más para avisos de Mercado Pago que lleguen tarde o se reintenten.
+ */
+export const BARBER_MP_RETIRO_HORAS = BARBER_ORDER_HOLD_HOURS + 24;
+
+/**
+ * Pedidos de la cadena que pueden RECIBIR un pago con la cuenta conectada:
+ * con liga de Mercado Pago creada, sin pago aplicado, por cobrar
+ * (PENDING/READY) y dentro de la ventana de BARBER_MP_RETIRO_HORAS. Sin la
+ * tabla de la tienda, [].
+ */
+export async function pedidosEnCurso(
+  rootId: string,
+  db: Db = prisma,
+  ahora: Date = new Date(),
+): Promise<Array<{ id: string; preferenceId: string; createdAt: Date }>> {
+  if (!rootId) return [];
+  const desde = new Date(ahora.getTime() - BARBER_MP_RETIRO_HORAS * 60 * 60 * 1000);
+  try {
+    return await db.$queryRaw<Array<{ id: string; preferenceId: string; createdAt: Date }>>(Prisma.sql`
+      SELECT o.id::text AS "id", o.mp_preference_id AS "preferenceId", o.created_at AS "createdAt"
+        FROM barber_product_orders o
+       WHERE o.barbershop_id::text IN (SELECT s."id" FROM "barber_shops" s WHERE s."id" = ${rootId} OR s."parentId" = ${rootId})
+         AND o.status::text IN ('PENDING', 'READY')
+         AND o.mp_preference_id IS NOT NULL AND o.mp_payment_id IS NULL AND o.paid_at IS NULL
+         AND o.created_at > ${desde}
+       ORDER BY o.created_at
+       LIMIT 200
+    `);
+  } catch (e) {
+    if (faltaTabla(e)) return [];
+    throw e;
+  }
+}
+
+/** La cuenta está en RETIRO: ya no cobra (disconnected_at), pero guarda el token para verificar. */
+function enRetiro(fila: { access_token: string | null; disconnected_at: Date | null } | null | undefined): boolean {
+  return Boolean(fila?.access_token && fila.disconnected_at);
+}
+
 /**
  * ws6-t2 r2 (decisión de Rafael): al ELIMINAR una cuenta de Equipo, su Mercado
  * Pago se desconecta solo, pero ÚNICAMENTE si la conexión sigue siendo la que
  * hizo esa cuenta (connected_by_id): si alguien reconectó con la suya, no se
- * toca. Mismo efecto que «Desconectar». Devuelve si había algo que desconectar.
- * LANZA si falla la base (quien llama reintenta); sin la tabla, false.
+ * toca. LANZA si falla la base (quien llama reintenta); sin la tabla, null.
+ *
+ * r3 (m1 de t3, «un pago que ya se cobró nunca se pierde»): si hay pedidos
+ * de la tienda con liga de esa cuenta esperando pago, la cuenta NO se borra
+ * de golpe: pasa a RETIRO. Desde ese momento no cobra (la tienda ya no ofrece
+ * pagar, no se crean ligas nuevas y las ligas abiertas se cierran en Mercado
+ * Pago), pero el token se guarda SOLO para verificar los pagos que ya se
+ * hicieron con esas ligas. Se borra en cuanto ya no queda ninguno (al
+ * aplicarse el último pago, o cuando se pagan, cancelan o vencen; lo revisa
+ * el reintento al abrir Equipo). Sin pedidos en curso, se borra al momento.
+ *
+ * Devuelve "desconectado" (tokens borrados), "retiro" (no cobra; guarda el
+ * token para verificar) o null (no tenía nada conectado).
  */
 export async function desconectarSiLaConecto(
   barberUserId: string,
   sedes: string[],
-  db: Db = prisma,
-  ahora: Date = new Date(),
-): Promise<boolean> {
-  if (!barberUserId || sedes.length === 0) return false;
+  over?: Partial<DepsMpBarber>,
+): Promise<"desconectado" | "retiro" | null> {
+  if (!barberUserId || sedes.length === 0) return null;
+  const d = deps(over);
+  const ahora = d.ahora();
+  let filas: Array<{ rootId: string; access_token: string; disconnected_at: Date | null }>;
   try {
-    const n = await db.$executeRaw(Prisma.sql`
-      UPDATE barber_mercadopago_accounts
-         SET access_token = NULL, refresh_token = NULL, token_expires_at = NULL,
-             disconnected_at = ${ahora}, updated_at = ${ahora}
+    filas = await d.db.$queryRaw(Prisma.sql`
+      SELECT barbershop_id AS "rootId", access_token, disconnected_at
+        FROM barber_mercadopago_accounts
        WHERE barbershop_id IN (${Prisma.join(sedes)}) AND connected_by_id = ${barberUserId}
          AND access_token IS NOT NULL
     `);
+  } catch (e) {
+    if (faltaTabla(e)) return null;
+    throw e;
+  }
+  let resultado: "desconectado" | "retiro" | null = null;
+  for (const f of filas) {
+    const enCurso = await pedidosEnCurso(f.rootId, d.db, ahora);
+    if (enCurso.length === 0) {
+      const n = await d.db.$executeRaw(Prisma.sql`
+        UPDATE barber_mercadopago_accounts
+           SET access_token = NULL, refresh_token = NULL, token_expires_at = NULL,
+               disconnected_at = ${ahora}, updated_at = ${ahora}
+         WHERE barbershop_id = ${f.rootId} AND connected_by_id = ${barberUserId} AND access_token IS NOT NULL
+      `);
+      if (n > 0 && resultado === null) resultado = "desconectado";
+      continue;
+    }
+    resultado = "retiro";
+    if (f.disconnected_at) continue; // ya estaba en retiro: nada que cerrar otra vez
+    const n = await d.db.$executeRaw(Prisma.sql`
+      UPDATE barber_mercadopago_accounts
+         SET disconnected_at = ${ahora}, updated_at = ${ahora}
+       WHERE barbershop_id = ${f.rootId} AND connected_by_id = ${barberUserId}
+         AND access_token IS NOT NULL AND disconnected_at IS NULL
+    `);
+    if (n === 0) continue;
+    // Las ligas abiertas dejan de aceptar pagos (best-effort: si Mercado Pago
+    // no contesta y alguien paga, el pago se verifica igual con el token guardado).
+    const token = abrir(f.access_token, f.rootId);
+    if (!token) continue;
+    for (const p of enCurso) {
+      try {
+        await d.expirarPreferencia(token, p.preferenceId);
+      } catch (e) {
+        console.error(`[barber-mp] retiro: no se pudo cerrar la liga ${p.preferenceId}: ${(e as Error).message}`);
+      }
+    }
+  }
+  return resultado;
+}
+
+/**
+ * Termina el RETIRO de la cuenta de una cadena si ya no queda ningún pedido
+ * en curso: borra el token (como «Desconectar»). Nunca lanza; devuelve si lo borró.
+ */
+export async function cerrarRetiroSiTermino(rootId: string, db: Db = prisma, ahora: Date = new Date()): Promise<boolean> {
+  try {
+    const { fila } = await leerFila(db, rootId);
+    if (!enRetiro(fila)) return false;
+    if ((await pedidosEnCurso(rootId, db, ahora)).length > 0) return false;
+    const n = await db.$executeRaw(Prisma.sql`
+      UPDATE barber_mercadopago_accounts
+         SET access_token = NULL, refresh_token = NULL, token_expires_at = NULL, updated_at = ${ahora}
+       WHERE barbershop_id = ${rootId} AND access_token IS NOT NULL AND disconnected_at IS NOT NULL
+    `);
     return n > 0;
   } catch (e) {
-    if (faltaTabla(e)) return false;
-    throw e;
+    console.error(`[barber-mp] no se pudo cerrar el retiro (barbería ${rootId}): ${(e as Error).message}`);
+    return false;
+  }
+}
+
+/**
+ * r3: reconectar con OTRA cuenta mientras la anterior está en RETIRO
+ * borraría el único token que puede verificar esos pagos. Se espera a que
+ * terminen; la MISMA cuenta sí se puede reconectar al momento.
+ */
+export class BarberMpRetiroError extends Error {
+  constructor(public readonly hasta: Date) {
+    super("Hay pedidos esperando pago con la cuenta anterior de Mercado Pago.");
+    this.name = "BarberMpRetiroError";
   }
 }
 
@@ -317,10 +454,16 @@ export interface CredencialDeCobro {
 export async function credencialDeCobro(
   rootId: string,
   over?: Partial<DepsMpBarber>,
+  /**
+   * ws6-t2 r3: `verificar` = para RELEER un pago que ya se hizo (webhook). Una
+   * cuenta en RETIRO (su dueño se eliminó) ya no cobra, pero sí verifica.
+   */
+  opts: { verificar?: boolean } = {},
 ): Promise<CredencialDeCobro | null> {
   const d = deps(over);
   const { fila } = await leerFila(d.db, rootId);
   if (!fila?.access_token || !fila.mp_user_id) return null;
+  if (enRetiro(fila) && !opts.verificar) return null;
   let token = abrir(fila.access_token, rootId);
   if (!token) return null;
   const ahora = d.ahora();
@@ -405,6 +548,8 @@ export async function estadoCuentaMp(rootId: string, over?: Partial<DepsMpBarber
   if (leida.sinTabla) return { ...ESTADO_VACIO, storageReady: false, platformReady };
   const fila = leida.fila;
   if (!fila?.access_token || !fila.mp_user_id) return { ...ESTADO_VACIO, platformReady };
+  // ws6-t2 r3: en RETIRO ya está desconectada (el token solo verifica pagos que ya se hicieron).
+  if (enRetiro(fila)) return { ...ESTADO_VACIO, platformReady };
 
   const ahora = d.ahora().getTime();
   const legible = abrir(fila.access_token, rootId) != null;
@@ -600,7 +745,8 @@ export async function aplicarPagoDePedido(
 
   const raiz = await matrizDe(pedido.barbershop_id, d.db);
   if (!raiz) return { aplicado: false, motivo: "barbería inexistente" };
-  const cred = await credencialDeCobro(raiz.id, d);
+  // ws6-t2 r3: también con la cuenta en RETIRO (un pago que ya se cobró nunca se pierde).
+  const cred = await credencialDeCobro(raiz.id, d, { verificar: true });
   if (!cred) {
     // Igual que el dental: sin token no se puede verificar, y tragarlo con un
     // 200 perdería el pago. Mercado Pago reintenta; al reconectar, se aplica.
@@ -647,5 +793,7 @@ export async function aplicarPagoDePedido(
        AND round(total::numeric, 2) = ${new Prisma.Decimal(Number(pedido.total).toFixed(2))}
   `);
   if (n !== 1) return { aplicado: false, motivo: "pago ya aplicado" };
+  // ws6-t2 r3: si era el último pago que esperaba una cuenta en retiro, su token ya se borra.
+  await cerrarRetiroSiTermino(raiz.id, d.db, ahora);
   return { aplicado: true, estado: decision.nuevoEstado };
 }

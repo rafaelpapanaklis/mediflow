@@ -363,7 +363,12 @@
       },
       "goneMp": "Their Mercado Pago is disconnected: the barbershop stops charging online with Mercado Pago (shop orders) until someone connects it again in Settings → Online payments.",
       "goneMpCobro": "It is the account the barbershop charges with.",
+      "goneMpOrders": {
+        "one": "There is {count} shop order waiting for payment with their Mercado Pago. If it was already paid, it is still recorded: their account is kept ONLY to verify that payment (it no longer charges anything new) and is deleted as soon as it is done.",
+        "other": "There are {count} shop orders waiting for payment with their Mercado Pago. If they were already paid, they are still recorded: their account is kept ONLY to verify those payments (it no longer charges anything new) and is deleted as soon as they are done."
+      },
       "doneMp": "Their Mercado Pago was disconnected: the shop no longer offers online payment until the owner connects it again.",
+      "doneMpOrders": "Their Mercado Pago no longer charges: the shop stopped offering online payment. Since some orders were waiting for that payment, their account is kept only to record them if they arrive, and is deleted as soon as they are done.",
       "doneMpPending": "Their Mercado Pago could NOT be disconnected yet; it will be retried automatically. To cut it now, the owner can disconnect it in Settings → Online payments."
     }
   },

@@ -20,6 +20,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { BASE_LOCAL as HAS_DB, skip } from "./_base-local";
 import {
@@ -745,7 +746,7 @@ async function conectarMp(por: string, token: string | null = null) {
   await ex(
     `INSERT INTO barber_mercadopago_accounts (barbershop_id, mp_user_id, mp_nickname, live_mode, access_token, refresh_token, token_expires_at, connected_at, connected_by_id)
      VALUES ($1,'777','TIENDA',true,$2,$3,now() + interval '30 days',now(),$4)
-     ON CONFLICT (barbershop_id) DO UPDATE SET access_token = EXCLUDED.access_token, refresh_token = EXCLUDED.refresh_token,
+     ON CONFLICT (barbershop_id) DO UPDATE SET mp_user_id = EXCLUDED.mp_user_id, access_token = EXCLUDED.access_token, refresh_token = EXCLUDED.refresh_token,
        token_expires_at = EXCLUDED.token_expires_at, connected_by_id = EXCLUDED.connected_by_id, disconnected_at = NULL`,
     shopA, acc, ref, por,
   );
@@ -761,12 +762,12 @@ test("r2 Mercado Pago: si la cuenta eliminada lo conectó, se DESCONECTA solo; e
 
     const g = await como("dueno", "team/members/[id]", "GET", { params: { id: uid.exdueno } });
     assert.equal(g.status, 200, JSON.stringify(g.body));
-    assert.deepEqual((g.body as { impacto: { mercadoPago: unknown } }).impacto.mercadoPago, { cobro: true });
+    assert.deepEqual((g.body as { impacto: { mercadoPago: unknown } }).impacto.mercadoPago, { cobro: true, pedidosEnCurso: 0 });
     // Quien no lo conectó: nada de Mercado Pago en su diálogo.
     const otro = await como("dueno", "team/members/[id]", "GET", { params: { id: uid.nadie } });
     assert.equal((otro.body as { impacto: { mercadoPago: unknown } }).impacto.mercadoPago, null);
     // Condicionado a connected_by_id: con OTRA cuenta no se toca.
-    assert.equal(await desconectarSiLaConecto(uid.nadie, [shopA]), false);
+    assert.equal(await desconectarSiLaConecto(uid.nadie, [shopA]), null);
     assert.ok((await filaMp()).access_token, "sigue conectada");
 
     const r = await borrar("exdueno");
@@ -783,7 +784,7 @@ test("r2 Mercado Pago: si la cuenta eliminada lo conectó, se DESCONECTA solo; e
     await persona(shopA, "exdueno2", "MANAGER");
     await conectarMp(uid.exdueno2, "v1:roto");
     const g2 = await como("dueno", "team/members/[id]", "GET", { params: { id: uid.exdueno2 } });
-    assert.deepEqual((g2.body as { impacto: { mercadoPago: unknown } }).impacto.mercadoPago, { cobro: false });
+    assert.deepEqual((g2.body as { impacto: { mercadoPago: unknown } }).impacto.mercadoPago, { cobro: false, pedidosEnCurso: 0 });
   });
   // El diálogo: destacado (Banner de peligro) solo si es la cuenta de cobro.
   const dlg = readFileSync(path.resolve(__dirname, "../../../components/barber/team/eliminar-cuenta-dialog.tsx"), "utf8");
@@ -815,6 +816,90 @@ test("r2 Mercado Pago: si la base falla al desconectarlo: 3 intentos, el aviso d
   assert.equal((await filaMp()).access_token, null, "ya desconectada");
   const es = JSON.parse(readFileSync(path.resolve(__dirname, "../../../i18n/dictionaries/barber/admin.es.json"), "utf8"));
   assert.match(es.team.delete.doneMpPending, /NO se pudo desconectar/);
+});
+
+// ── r3 (revisión de ws6-t3: m1, «un pago que ya se cobró nunca se pierde») ─
+
+async function pedidoTienda(sede: string, total: number, preferenceId: string | null): Promise<string> {
+  const id = randomUUID();
+  await ex(
+    `INSERT INTO barber_product_orders (id, barbershop_id, branch_id, folio, client_name, client_phone, items, total, status, pay_method, mp_preference_id, created_at, updated_at)
+     VALUES ($1,$2,$2,$3,'Cliente Prueba','5512345678',$4::jsonb,$5,'PENDING','MERCADOPAGO',$6,now() - interval '1 hour',now())`,
+    id, sede, `F-${id.slice(0, 6)}`, JSON.stringify([{ name: "Cera", unitPrice: total, qty: 1 }]), total, preferenceId,
+  );
+  return id;
+}
+const pagoMp = (id: string, ref: string, monto: number) =>
+  ({ id, status: "approved", externalReference: ref, transactionAmount: monto, currencyId: "MXN", transactionAmountRefunded: 0, collectorId: "777" }) as never;
+const tokensOtra = { accessToken: "APP_USR-otra", refreshToken: "TG-otra", expiresIn: 3600, userId: "888", liveMode: true };
+
+test("r3: un pago de la tienda EN CURSO al eliminar la cuenta se aplica igual: la cuenta pasa a «retiro» (no cobra, solo verifica) y se borra al terminar", { skip }, async () => {
+  await conEnvMp(async () => {
+    const { estadoCuentaMp, crearLinkDePedido, aplicarPagoDePedido, guardarConexion, BarberMpRetiroError } = await import("../mercadopago");
+    await persona(shopA, "exdueno3", "MANAGER");
+    await conectarMp(uid.exdueno3);
+    // Un cliente ya está en el checkout de Mercado Pago (liga creada con ESA cuenta), en la sucursal.
+    const enCheckout = await pedidoTienda(sucA, 250, `${RUN}-pref`);
+    const sinLiga = await pedidoTienda(shopA, 120, null); // no ha tocado «Pagar»: no cuenta
+
+    const g = await como("dueno", "team/members/[id]", "GET", { params: { id: uid.exdueno3 } });
+    assert.deepEqual((g.body as { impacto: { mercadoPago: unknown } }).impacto.mercadoPago, { cobro: true, pedidosEnCurso: 1 });
+
+    const red = fetchExternos.length;
+    const r = await borrar("exdueno3");
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal((r.body as { mercadoPago: string }).mercadoPago, "retiro");
+    // Ya NO cobra: la tienda no ofrece pagar, no hay ligas nuevas y la abierta se cierra en Mercado Pago.
+    assert.equal((await estadoCuentaMp(shopA)).connected, false);
+    const liga = await crearLinkDePedido(
+      { orderId: sinLiga },
+      { plataformaLista: () => true, baseUrl: () => "https://app.test", crearPreferencia: async () => ({ id: "nueva", initPoint: "https://mp.test/x" }) as never },
+    );
+    assert.deepEqual(liga, { ok: false, error: "sin_mp" });
+    assert.ok(fetchExternos.slice(red).some((u) => u.includes(`/checkout/preferences/${RUN}-pref`)), "se intentó cerrar la liga abierta");
+    // …pero guarda el token para verificar.
+    const f = await filaMp();
+    assert.ok(f.access_token && f.disconnected_at, "retiro: token guardado y fecha de desconexión");
+    // Mientras tanto, conectar OTRA cuenta borraría el único token que verifica ese pago: espera.
+    await assert.rejects(guardarConexion({ rootId: shopA, barberUserId: uid.dueno, tokens: tokensOtra, cuenta: null }), BarberMpRetiroError);
+
+    // El aviso del pago llega (el cliente pagó en el checkout): se verifica con el token guardado y se aplica.
+    const tokensUsados: string[] = [];
+    const ap = await aplicarPagoDePedido(
+      { orderId: enCheckout, paymentId: "9001", cuentaDelLink: "777" },
+      { consultarPago: async (token, id) => { tokensUsados.push(token); return pagoMp(id, enCheckout, 250); } },
+    );
+    assert.deepEqual(ap, { aplicado: true, estado: "PAID_ONLINE" });
+    assert.deepEqual(tokensUsados, ["APP_USR-prueba"], "verificado con SU cuenta (la que cobró)");
+    const [pedido] = (await prisma.$queryRawUnsafe(`SELECT status::text AS status, mp_payment_id FROM barber_product_orders WHERE id = $1`, enCheckout)) as Array<{ status: string; mp_payment_id: string }>;
+    assert.deepEqual(pedido, { status: "PAID_ONLINE", mp_payment_id: "9001" });
+    // Era el último: el token ya se borró, y ahora sí se puede conectar otra cuenta.
+    assert.equal((await filaMp()).access_token, null, "fin del retiro");
+    await guardarConexion({ rootId: shopA, barberUserId: uid.dueno, tokens: tokensOtra, cuenta: null });
+    assert.equal((await estadoCuentaMp(shopA)).connected, true);
+  });
+});
+
+test("r3: el retiro también termina al abrir Equipo cuando los pedidos en curso se cancelan; reconectar la MISMA cuenta se puede al momento", { skip }, async () => {
+  await conEnvMp(async () => {
+    const { estadoCuentaMp, guardarConexion } = await import("../mercadopago");
+    await persona(shopA, "exdueno4", "MANAGER");
+    await conectarMp(uid.exdueno4);
+    const p1 = await pedidoTienda(shopA, 300, `${RUN}-pref4`);
+    const r = await borrar("exdueno4");
+    assert.equal((r.body as { mercadoPago: string }).mercadoPago, "retiro");
+    // La MISMA cuenta (777) sí se reconecta ya: el token nuevo verifica igual.
+    await guardarConexion({ rootId: shopA, barberUserId: uid.dueno, tokens: { ...tokensOtra, userId: "777" }, cuenta: null });
+    assert.equal((await estadoCuentaMp(shopA)).connected, true);
+    // Otra vez en retiro (otra persona), y el pedido se cancela: al abrir Equipo, se borra.
+    await persona(shopA, "exdueno5", "MANAGER");
+    await conectarMp(uid.exdueno5);
+    assert.equal(((await borrar("exdueno5")).body as { mercadoPago: string }).mercadoPago, "retiro");
+    await ex(`UPDATE barber_product_orders SET status = 'CANCELLED' WHERE id = $1`, p1);
+    assert.ok((await filaMp()).access_token, "sigue en retiro hasta que alguien abra Equipo");
+    assert.equal((await como("dueno", "team/members", "GET")).status, 200);
+    assert.equal((await filaMp()).access_token, null, "retiro terminado");
+  });
 });
 
 test("r2 m2: el Google que una lápida dejó conectado (el proceso murió tras el commit) se desconecta al abrir Equipo; el de otra persona no", { skip }, async () => {
@@ -852,5 +937,9 @@ test("r2 m1: si otra persona reconecta ese Google entre la lectura y el UPDATE, 
 });
 
 test("a la red solo se intentó revocar el Google de Beto (y el arnés lo cortó)", () => {
-  assert.deepEqual(fetchExternos.filter((u) => !u.startsWith("https://oauth2.googleapis.com/revoke")), []);
+  // r3: más el intento de cerrar las ligas abiertas de una cuenta en retiro.
+  assert.deepEqual(
+    fetchExternos.filter((u) => !u.startsWith("https://oauth2.googleapis.com/revoke") && !u.startsWith("https://api.mercadopago.com/checkout/preferences/")),
+    [],
+  );
 });

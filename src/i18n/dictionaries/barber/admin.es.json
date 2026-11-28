@@ -363,7 +363,12 @@
       },
       "goneMp": "Su Mercado Pago se desconecta: la barbería deja de cobrar en línea con Mercado Pago (los pedidos de la tienda) hasta que alguien lo vuelva a conectar en Configuración → Pagos en línea.",
       "goneMpCobro": "Es la cuenta de cobro de la barbería.",
+      "goneMpOrders": {
+        "one": "Hay {count} pedido de la tienda esperando pago con su Mercado Pago. Si ya se pagó, se registra igual: su cuenta se guarda SOLO para verificar ese pago (ya no cobra nada nuevo) y se borra en cuanto termine.",
+        "other": "Hay {count} pedidos de la tienda esperando pago con su Mercado Pago. Si ya se pagaron, se registran igual: su cuenta se guarda SOLO para verificar esos pagos (ya no cobra nada nuevo) y se borra en cuanto terminen."
+      },
       "doneMp": "Se desconectó su Mercado Pago: la tienda ya no ofrece pagar en línea hasta que el dueño lo vuelva a conectar.",
+      "doneMpOrders": "Su Mercado Pago ya no cobra: la tienda dejó de ofrecer pagar en línea. Como había pedidos esperando ese pago, su cuenta se guarda solo para registrarlos si llegan, y se borra en cuanto terminen.",
       "doneMpPending": "Su Mercado Pago NO se pudo desconectar todavía; se volverá a intentar solo. Si quieres cortarlo ya, el dueño lo desconecta en Configuración → Pagos en línea."
     }
   },

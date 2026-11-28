@@ -116,6 +116,7 @@ export function TeamClient({
     if (hecho.barbero) partes.push(t("team.delete.doneBarber", { barber: hecho.barbero.name }));
     if (hecho.google > 0) partes.push(t("team.delete.doneGoogle", { count: hecho.google }));
     if (hecho.mercadoPago === "desconectado") partes.push(t("team.delete.doneMp"));
+    if (hecho.mercadoPago === "retiro") partes.push(t("team.delete.doneMpOrders"));
     if (hecho.mercadoPago === "pendiente") partes.push(t("team.delete.doneMpPending"));
     partes.push(
       hecho.acceso === "borrado"

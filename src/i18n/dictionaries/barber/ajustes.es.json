@@ -311,6 +311,7 @@
         "sesion": "Tu sesión cambió mientras conectabas Mercado Pago. Vuelve a intentarlo.",
         "canje": "Mercado Pago no confirmó la conexión. Vuelve a intentarlo.",
         "guardar": "No pudimos guardar la conexión con Mercado Pago. Vuelve a intentarlo más tarde.",
+        "retiro": "Todavía hay pedidos de la tienda esperando el pago en la cuenta de Mercado Pago anterior (la de una persona que se eliminó del equipo). Puedes volver a conectar esa misma cuenta ahora; otra distinta, en cuanto esos pedidos se paguen, se cancelen o venzan (a más tardar 4 días).",
         "ver_como": "No disponible en «Ver como barbería»: a dónde llegan los cobros lo decide el dueño.",
         "generic": "No se pudo conectar Mercado Pago. Vuelve a intentarlo."
       }

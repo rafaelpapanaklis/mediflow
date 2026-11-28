@@ -31,7 +31,7 @@ export interface EstadoPagosEnLinea {
 }
 
 const CONECTAR = "/api/barber/mercadopago/oauth/conectar";
-const MOTIVOS = ["permiso", "plataforma", "estado", "sesion", "canje", "guardar", "ver_como"] as const;
+const MOTIVOS = ["permiso", "plataforma", "estado", "sesion", "canje", "guardar", "retiro", "ver_como"] as const;
 
 function fechaCorta(iso: string | null, locale: string, timeZone: string): string | null {
   if (!iso) return null;
