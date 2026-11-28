@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import Link from "next/link";
 import type { EduDirInicio } from "@/lib/edu/direccion-core";
 import type { EduAlmMedidor } from "@/lib/edu/almacenamiento-core";
@@ -20,8 +21,10 @@ import { EduAlmacenamientoCard } from "@/components/edu/direccion/almacenamiento
  *
  * · con `tablero` (DIRECCIÓN): «Lo que está esperando» arriba, «Cómo va la
  *   clínica» abajo y el medidor de almacenamiento.
- * · sin `tablero` (DOCENTE, ESTUDIANTE, CAJA, o la dirección si el tablero
- *   no se pudo pintar): el saludo, con las tarjetas de la cuenta.
+ * · con `porRol` (DOCENTE, ESTUDIANTE y CAJA): lo que a cada quien le toca
+ *   hacer hoy. La cabecera trae sus propias acciones.
+ * · sin ninguno de los dos (la dirección si el tablero no se pudo pintar):
+ *   el saludo, con las tarjetas de la cuenta.
  *
  * En las dos, debajo: «Tus sedes hoy» si hay más de una y el pie con la
  * zona horaria y la vigencia del contrato.
@@ -43,6 +46,12 @@ export interface EduInicioVistaProps {
   almacenamiento: EduAlmMedidor | null;
   /** Solo para quien tiene «Mi agenda» en el menú (alcance recortado). */
   miAgenda: boolean;
+  /**
+   * El Inicio del docente, del estudiante o de caja, ya armado. `entrada` es
+   * la segunda frase de la cabecera; `acciones`, sus botones (uno lleno como
+   * mucho). Sin esto, el saludo de siempre.
+   */
+  porRol?: { entrada: string; acciones: ReactNode; cuerpo: ReactNode } | null;
   sedeActiva: { id: string; name: string; timezone: string } | null;
   sedeTodasLabel: string;
   porSede: EduCampusTodayRow[];
@@ -62,6 +71,7 @@ export function EduInicioVista({
   tablero,
   almacenamiento,
   miAgenda,
+  porRol = null,
   sedeActiva,
   sedeTodasLabel,
   porSede,
@@ -69,7 +79,7 @@ export function EduInicioVista({
   pie,
 }: EduInicioVistaProps) {
   return (
-    <div className={`edu-page ${tablero ? "edu-page--ancha" : ""}`}>
+    <div className={`edu-page ${tablero || porRol ? "edu-page--ancha" : ""}`}>
       <header className="edu-pagehead">
         <div>
           <h1 className="edu-page__title">Hola, {saludo}</h1>
@@ -77,14 +87,19 @@ export function EduInicioVista({
             Estás en {institucion} como <strong>{rol}</strong>.
             {tablero
               ? " Primero lo que espera una decisión tuya; abajo, cómo va la clínica."
-              : ""}
+              : porRol
+                ? ` ${porRol.entrada}`
+                : ""}
           </p>
         </div>
         {/* El trabajo de un docente y de un estudiante empieza en su agenda:
             el Inicio se lo pone a un toque. Es la misma pantalla y el mismo
             permiso que el ítem «Mi agenda» del menú; quien ve el día entero
             (caja, dirección) no lo tiene y aquí tampoco le sale. */}
-        {!tablero && miAgenda && (
+        {!tablero && porRol && porRol.acciones && (
+          <div className="edu-pagehead__actions">{porRol.acciones}</div>
+        )}
+        {!tablero && !porRol && miAgenda && (
           <div className="edu-pagehead__actions">
             <Link href="/instituto/mi-dia" className="edu-btn edu-btn--primary">
               Abrir mi agenda
@@ -107,10 +122,12 @@ export function EduInicioVista({
           <EduInicioTablero inicio={tablero} />
           {almacenamiento && <EduAlmacenamientoCard medidor={almacenamiento} />}
         </>
+      ) : porRol ? (
+        porRol.cuerpo
       ) : (
         /* El saludo: las tarjetas de la cuenta y la sede que se está
-           mirando. Es lo que ven DOCENTE, ESTUDIANTE y CAJA — y también la
-           dirección si el tablero no se pudo pintar. */
+           mirando. Es lo que ve la dirección si el tablero no se pudo
+           pintar, y cualquier rol que no tenga portada propia. */
         <div className="edu-grid edu-grid--auto">
           <section className="edu-card">
             <p className="edu-card__label">Instituto</p>

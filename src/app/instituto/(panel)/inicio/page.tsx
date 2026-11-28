@@ -22,6 +22,7 @@ import { getEduAlmacenamientoPanel } from "@/lib/edu/almacenamiento";
 import type { EduDirInicio } from "@/lib/edu/direccion-core";
 import type { EduAlmMedidor } from "@/lib/edu/almacenamiento-core";
 import { EduInicioVista } from "./inicio-vista";
+import { armarInicioPorRol } from "./inicio-por-rol";
 
 export const metadata: Metadata = {
   title: "Inicio · DaleControl Institucional",
@@ -42,12 +43,14 @@ export const metadata: Metadata = {
  * necesita leer para arreglarlo.
  *
  * ═══════════════════════════════════════════════════════════════════════
- * 🔴 ESTA PANTALLA ES DOS PANTALLAS, Y LA SEGUNDA ES SOLO PARA DIRECCIÓN.
+ * 🔴 CADA ROL ABRE SU PORTADA, Y EL TABLERO ES SOLO PARA DIRECCIÓN.
  *
- * · DOCENTE, ESTUDIANTE y CAJA ven el saludo de siempre, sin una línea de
- *   diferencia. Su trabajo empieza en /instituto/mi-dia o en la agenda, no
- *   en un tablero: a un docente "se cobraron $84 300 esta semana" no le
- *   dice qué hacer a continuación, y además no es asunto suyo.
+ * · DOCENTE, ESTUDIANTE y CAJA ven lo que les toca hacer hoy (inicio.ts):
+ *   firmas, calificaciones, atrasados y sillón; próxima cita y lo que falta;
+ *   llegadas, saldos y turno. Cada bloque pide el permiso de la pantalla de
+ *   la que sale (eduInicioPlan) y recorta sus filas con visibility.ts. Nunca
+ *   gráficas ni cifras de la escuela: a un docente "se cobraron $84 300 esta
+ *   semana" no le dice qué hacer a continuación, y no es asunto suyo.
  * · DIRECCIÓN ve un TABLERO: tres gráficas del día a día, lo que está
  *   esperando y el medidor de almacenamiento. Quien dirige la escuela abre
  *   el panel para saber cómo va, y hacerle dar un clic más a Dirección para
@@ -59,7 +62,7 @@ export const metadata: Metadata = {
  * entera. Hacen falta las dos porque el permiso se puede encender a mano
  * desde el equipo (permissionsOverride) y el rol no: a una cuenta de caja
  * con el permiso encendido por error, `getEduDireccionInicio` le lanza un
- * 403 y aquí se cae al Inicio de siempre.
+ * 403 y aquí se cae a la portada de su rol.
  *
  * 🔴 Y SI ALGO FALLA, EL INICIO SIGUE ABRIENDO. El tablero va dentro de un
  * try/catch que degrada al saludo. Es la PORTADA del panel: dejarla en
@@ -168,6 +171,12 @@ export default async function InstitutoInicioPage(
       "agenda.view",
     );
 
+  // ── La portada del docente, del estudiante y de caja ─────────────────
+  // Solo cuando no hay tablero. `null` = el saludo de siempre (la dirección
+  // con el tablero caído). Cada bloque se cae solo (inicio.ts), así que aquí
+  // no hace falta otro try/catch.
+  const porRol = tablero ? null : await armarInicioPorRol(ctx, sede, miAgenda);
+
   // Lo que se VE vive en inicio-vista.tsx; aquí solo se decide y se pide.
   return (
     <EduInicioVista
@@ -190,6 +199,7 @@ export default async function InstitutoInicioPage(
       tablero={tablero}
       almacenamiento={almacenamiento}
       miAgenda={miAgenda}
+      porRol={porRol}
       sedeActiva={
         sede.active
           ? { id: sede.active.id, name: sede.active.name, timezone: sede.timezone }

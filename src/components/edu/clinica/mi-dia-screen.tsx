@@ -12,6 +12,7 @@ import {
 } from "@/lib/edu/types";
 import {
   EDU_APPOINTMENT_TRANSITIONS,
+  EDU_SLOT_TAG_BY_STATUS,
   eduFormatDayShort,
   eduUtcToZoned,
   type EduAppointmentRow,
@@ -111,21 +112,10 @@ function AvisoBloqueos({
   );
 }
 
-/**
- * Diseño A · el estado de una cita se lee con DOS señales: el tono y el
- * punto. Punto hueco = «todavía no» (Agendada, En el sillón); lleno = «ya»
- * (Llegó, En tratamiento). Lo usa también Valoración, que es la misma
- * tarjeta.
- */
-export const EDU_SLOT_TAG_BY_STATUS: Record<EduAppointmentStatus, string> = {
-  SCHEDULED: "edu-tag--info edu-tag--hueca",
-  CHECKED_IN: "edu-tag--info",
-  IN_CHAIR: "edu-tag--warn edu-tag--hueca",
-  IN_PROGRESS: "edu-tag--warn",
-  COMPLETED: "edu-tag--ok",
-  CANCELLED: "edu-tag--muted",
-  NO_SHOW: "edu-tag--danger",
-};
+// El color de cada estado vive en agenda-core: lo pinta también el Inicio,
+// que es de servidor y no puede importar un valor desde este archivo de
+// cliente. Se sigue exportando desde aquí para Valoración.
+export { EDU_SLOT_TAG_BY_STATUS };
 
 /** Los estados que se pueden mover desde aquí: los CLÍNICOS. Cancelar y
  *  dar por no presentado son decisiones administrativas y viven en la
