@@ -30,6 +30,7 @@ import "../tema/lote-6-caja.css";
 import "../tema/lote-7-facturacion-catalogos.css";
 import "../tema/lote-8-academia.css";
 import "../tema/lote-9-direccion-admin.css";
+import "../tema/reporte-generacion.css";
 
 export const metadata: Metadata = {
   title: EDU_BRAND.full,
