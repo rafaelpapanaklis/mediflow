@@ -105,3 +105,16 @@ export function portalLoginPhone(iso: unknown, raw: unknown): string | null {
   if (country.iso === BARBER_DEFAULT_PHONE_COUNTRY) return barberWaPhone(raw);
   return publicBookingPhone(country.iso, raw);
 }
+
+/**
+ * El teléfono de quien escribe por WhatsApp, tal como lo manda Meta en
+ * `from` (mensajes) o `to` (ecos del celular): SIEMPRE con su lada y sin «+»
+ * (revisión r2, r2-m1). Leerlo como un número escrito a mano hacía que un
+ * noruego («4741234567»: lada 47 + 8 dígitos) pasara por mexicano, y la
+ * respuesta del bot salía a +52 474 123 4567. Con el «+» delante cuenta su
+ * lada; un mexicano llega como «521…» o «52…» y da sus mismos 10 dígitos.
+ */
+export function barberWaPhoneFromMeta(waId: unknown): string | null {
+  const digits = typeof waId === "string" || typeof waId === "number" ? String(waId).replace(/\D/g, "") : "";
+  return digits ? barberWaPhone(`+${digits}`) : null;
+}

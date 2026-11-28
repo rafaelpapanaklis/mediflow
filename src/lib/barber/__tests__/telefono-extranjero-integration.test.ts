@@ -7,6 +7,7 @@
 //     npx tsx --test src/lib/barber/__tests__/telefono-extranjero-integration.test.ts
 import {
   borrarTodo,
+  ecoDelCelular,
   crearCita,
   crearTienda,
   instalarFetch,
@@ -22,7 +23,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { createPublicBooking, resolveBookingGate } from "../booking";
 import { addIsoDays, barberTodayISO } from "../booking-core";
-import { ingestBarberInbound, scheduleBarberReminders } from "../whatsapp";
+import { ingestBarberEchoes, ingestBarberInbound, scheduleBarberReminders } from "../whatsapp";
 import { isWaitlistJoinError, joinWaitlist } from "../lista-espera";
 
 const HOY = barberTodayISO(TZ);
@@ -127,4 +128,23 @@ test("recordatorios: la visita de un turista se programa a su número", { skip }
   assert.equal(r.queued, 1);
   const fila = await prisma.barberMessage.findFirstOrThrow({ where: { barbershopId: A.id, appointmentId: c.id, direction: "OUTBOUND" } });
   assert.equal(fila.phone, "+447700900123");
+});
+
+test("r2-m1 · bot: lada + número de 10 dígitos (Noruega) se guarda con su lada, y el eco también", { skip }, async () => {
+  limpiar();
+  const value = { messaging_product: "whatsapp", metadata: { phone_number_id: A.phoneNumberId }, contacts: [{ wa_id: "4741234567", profile: { name: "Ola" } }] };
+  const msg = { from: "4741234567", id: `wamid.NO.${Date.now()}`, timestamp: String(Math.floor(Date.now() / 1000)), type: "text", text: { body: "hei" } };
+  assert.equal(await ingestBarberInbound(value, msg), true);
+  const entrantes = await prisma.barberMessage.findMany({ where: { barbershopId: A.id, direction: "INBOUND", phone: { in: ["+4741234567", "4741234567"] } } });
+  assert.deepEqual(entrantes.map((m) => m.phone), ["+4741234567"], "antes: «4741234567», un número de Jalisco");
+  // Lo que el bot le conteste sale a ese hilo, nunca a 52 474…
+  const salientes = await prisma.barberMessage.findMany({ where: { barbershopId: A.id, direction: "OUTBOUND", phone: "4741234567" } });
+  assert.equal(salientes.length, 0);
+
+  // Eco del celular (la barbería le escribe desde la app): mismo número.
+  const eco = ecoDelCelular(A, "0", { texto: "Hola Ola" }) as any;
+  eco.entry[0].changes[0].value.message_echoes[0].to = "4741234567";
+  assert.equal(await ingestBarberEchoes(eco.entry[0].changes[0].value), true);
+  const ecos = await prisma.barberMessage.findMany({ where: { barbershopId: A.id, direction: "OUTBOUND", body: "Hola Ola" } });
+  assert.deepEqual(ecos.map((m) => m.phone), ["+4741234567"]);
 });

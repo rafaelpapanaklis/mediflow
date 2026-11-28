@@ -30,7 +30,7 @@ import {
 import type { MotorChoice } from "@/lib/barber/bot-motor-core";
 import { mxTenDigits } from "@/lib/phone-mx";
 // Clientes de otros países (t1-m5): México sigue en 10 dígitos; el resto en «+E.164».
-import { barberWaPhone, barberWaTo } from "@/lib/barber/telefono-wa";
+import { barberWaPhone, barberWaPhoneFromMeta, barberWaTo } from "@/lib/barber/telefono-wa";
 import { SITE_URL } from "@/lib/seo";
 import { readAppointmentExtras } from "@/lib/barber/appointment-extras";
 import {
@@ -1390,7 +1390,8 @@ function planDelivery(
               shopName: shop.name,
               startAt: appt.startAt,
               timezone: shop.timezone,
-              url: rebookUrl(barberPublicOrigin() ?? SITE_URL, shop.slug),
+              // La misma liga que el texto (solicitudes-avisos.ts usa SITE_URL).
+              url: rebookUrl(SITE_URL, shop.slug),
             }),
           }
         : null,
@@ -3114,7 +3115,8 @@ export async function ingestBarberInbound(value: any, msg: any): Promise<boolean
   if (!shop) return false;
 
   const from = typeof msg?.from === "string" ? msg.from : "";
-  const phone = barberWaPhone(from);
+  // Meta manda el `from` con su lada y sin «+» (r2-m1): ver barberWaPhoneFromMeta.
+  const phone = barberWaPhoneFromMeta(from);
   if (!phone) return true;
 
   const wamid = typeof msg?.id === "string" && msg.id ? msg.id : null;
@@ -4224,7 +4226,7 @@ export async function ingestBarberEchoes(value: any): Promise<boolean> {
 
   for (const echo of echoes) {
     try {
-      const phone = barberWaPhone(typeof echo?.to === "string" ? echo.to : "");
+      const phone = barberWaPhoneFromMeta(typeof echo?.to === "string" ? echo.to : "");
       if (!phone) continue;
       const wamid = typeof echo?.id === "string" && echo.id ? echo.id : null;
       const text = typeof echo?.text?.body === "string" ? echo.text.body.trim() : "";

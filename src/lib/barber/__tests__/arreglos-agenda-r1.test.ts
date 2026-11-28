@@ -130,3 +130,28 @@ test("m9 · la cabecera de la agenda dice «Servicios», no «Total»", () => {
   assert.equal(dict("agenda.es.json").summary.weekTotal, "Servicios de la semana");
   assert.equal(dict("agenda.en.json").summary.dayTotal, "Services today");
 });
+
+test("r2-m1 · el `from` de Meta: México EXACTAMENTE igual que antes; lada + número de 10 dígitos ya no es México", async () => {
+  const { barberWaPhoneFromMeta } = await import("../telefono-wa");
+  // México: para miles de números, el resultado nuevo = el de antes (barberWaPhone del `from` tal cual).
+  for (let i = 0; i < 5000; i++) {
+    const n = String(2_000_000_000 + Math.floor(Math.random() * 7_999_999_999)).slice(0, 10);
+    for (const from of [`521${n}`, `52${n}`]) {
+      assert.equal(barberWaPhoneFromMeta(from), barberWaPhone(from), from);
+      assert.equal(barberWaPhoneFromMeta(from), n, from);
+    }
+  }
+  assert.equal(barberWaPhoneFromMeta("5215512345678"), "5512345678");
+  assert.equal(barberWaPhoneFromMeta(5215512345678), "5512345678");
+  assert.equal(barberWaPhoneFromMeta("52123"), barberWaPhone("52123"), "un 52 mal formado: null, como antes");
+  assert.equal(barberWaPhoneFromMeta(""), null);
+  assert.equal(barberWaPhoneFromMeta(undefined), null);
+  // Lada + número = 10 dígitos: ya no pasan por mexicanos.
+  assert.equal(barberWaPhoneFromMeta("4741234567"), "+4741234567", "Noruega");
+  assert.equal(barberWaPhoneFromMeta("4512345678"), "+4512345678", "Dinamarca");
+  assert.equal(barberWaPhoneFromMeta("6581234567"), "+6581234567", "Singapur");
+  assert.equal(barberWaTo(barberWaPhoneFromMeta("4741234567")!), "4741234567", "y la respuesta sale a Noruega, no a 52…");
+  // Los de más de 10 dígitos, igual que antes.
+  assert.equal(barberWaPhoneFromMeta("12025550123"), "+12025550123");
+  assert.equal(barberWaPhoneFromMeta("34612345678"), "+34612345678");
+});
