@@ -154,6 +154,7 @@
       "title": "Your payments",
       "vacio": "No payments recorded yet.",
       "propina": "Tip",
+      "descuento": "Discount",
       "total": "Total"
     },
     "membresia": {

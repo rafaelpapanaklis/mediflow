@@ -60,6 +60,8 @@
     "switch": "Recargar automáticamente",
     "switchOn": "Activada",
     "switchOff": "Apagada",
+    "pausedIva": "Activada, pero en pausa",
+    "pausedIvaHint": "La recarga automática está en pausa: el cobro con tarjeta no está disponible por ahora (falta configurar el IVA). Ya avisamos a soporte. Mientras tanto, recarga con otro método de esta pantalla para que el bot no se quede sin saldo.",
     "amountLabel": "Recargar (pesos, + IVA)",
     "thresholdLabel": "Cuando el saldo baje de (pesos)",
     "lastError": "Último intento: {error}"

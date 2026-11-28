@@ -22,6 +22,9 @@ import {
   refMpRecarga,
   crearPreferenciaRecarga,
   ivaDeTarjeta,
+  AUTO_RECARGA_SIN_IVA_ERROR,
+  esIvaDeConfiguracion,
+  ivaParaTarjetaConfigurado,
   paramsAuto,
   paramsCheckoutRecarga,
   registrarAvisoSpei,
@@ -29,6 +32,9 @@ import {
 } from "@/lib/barber/saldo-ia-recarga";
 import { olvidarTasasIvaVerificadas } from "@/lib/barber/billing";
 import { desgloseRecargaSaldoIa, totalACobrarDeRecarga } from "@/lib/barber/saldo-ia-iva-core";
+import { __depsAvisoCron, __olvidarAvisosCron } from "@/lib/barber/cron-avisos";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 // ws6-t5 · D2: las recargas van + IVA con la MISMA tasa que el plan. En las
 // pruebas, una tasa falsa con forma válida (txr_ + 8 alfanuméricos) que el
@@ -342,21 +348,50 @@ describe("auto-recarga", () => {
     if (sinPg(t)) return;
     const { stripe, llamadas } = stripeFalso({});
     __stripeSaldoIa(stripe);
+    // r1 m4: el aviso a DaleControl, con un correo falso (nada sale a la red).
+    const correos: string[] = [];
+    __olvidarAvisosCron();
+    __depsAvisoCron({ db: null, enviar: async (m) => void correos.push(m.subject) });
+    const ultimo = async () =>
+      (await pg.query(`SELECT "autoRechargeFailures", "autoRechargeLastError" FROM "barber_ia_wallets" WHERE "barbershopId" = 'b1'`)).rows[0];
     try {
       conIva(false);
       assert.equal(await dispararAutoRecargaSiToca("b1"), "no_toca");
+      // r1 m4: ya no en silencio. El Dueño lo ve y DaleControl recibe el aviso.
+      assert.equal((await ultimo()).autoRechargeLastError, AUTO_RECARGA_SIN_IVA_ERROR);
+      assert.deepEqual(correos, ["[DaleControl Barber] saldo-ia: la auto-recarga no cobra: falta configurar el IVA"]);
       process.env.STRIPE_IVA_TAX_RATE_ID = "txr_otraTasaQueNoExiste";
       assert.equal(await dispararAutoRecargaSiToca("b1"), "no_toca");
+      assert.equal(correos.length, 1, "el aviso no se repite en cada cobro del bot");
       assert.equal(llamadas.crear, 0, "nunca se cobra sin IVA");
-      const w = await pg.query(`SELECT "autoRechargeFailures" FROM "barber_ia_wallets" WHERE "barbershopId" = 'b1'`);
-      assert.equal(Number(w.rows[0].autoRechargeFailures), 0);
+      assert.equal(Number((await ultimo()).autoRechargeFailures), 0, "no cuenta como fallo de la tarjeta");
       assert.equal(await saldoDe(pg, "b1"), 500);
     } finally {
       conIva(true);
+      __depsAvisoCron(null);
+      __olvidarAvisosCron();
     }
-    // Contraprueba: con la tasa, la misma barbería sí se recarga (con IVA).
+    // Contraprueba: con la tasa, la misma barbería sí se recarga (con IVA) y el aviso se limpia.
     assert.equal(await dispararAutoRecargaSiToca("b1"), "abonada");
     assert.deepEqual(llamadas.montos, [23_200]);
+    assert.equal((await ultimo()).autoRechargeLastError, null);
+  });
+
+  test("r1 m4 · solo la CONFIGURACIÓN del IVA es «en pausa»; un parpadeo de Stripe no; sin IVA la tarjeta no se enseña", () => {
+    assert.equal(esIvaDeConfiguracion("IVA_NO_CONFIGURADO"), true);
+    assert.equal(esIvaDeConfiguracion("IVA_TASA_INVALIDA"), true);
+    assert.equal(esIvaDeConfiguracion("STRIPE_ERROR"), false, "502 de Stripe: se reintenta sola, no se le dice nada al Dueño");
+    assert.equal(esIvaDeConfiguracion(null), false);
+    assert.equal(ivaParaTarjetaConfigurado({}), false);
+    assert.equal(ivaParaTarjetaConfigurado({ STRIPE_IVA_TAX_RATE_ID: TASA }), true);
+    assert.equal(ivaParaTarjetaConfigurado({ BARBER_STRIPE_AUTOMATIC_TAX: "true" }), true);
+    const raiz = join(__dirname, "../../../..");
+    const panel = readFileSync(join(raiz, "src/lib/barber/saldo-ia-panel.ts"), "utf8");
+    assert.match(panel, /tarjeta: isBarberStripeConfigured\(\) && ivaTarjeta/);
+    assert.match(panel, /enPausaPorIva: Boolean\(w\?\.autoRecharge && tarjeta\) && !ivaTarjeta/);
+    const pantalla = readFileSync(join(raiz, "src/components/barber/saldo-ia/saldo-ia-screen.tsx"), "utf8");
+    assert.match(pantalla, /a\.enPausaPorIva \? t\("auto\.pausedIva"\)/, "ya no dice «Activada» a secas");
+    assert.match(pantalla, /data-auto-pausa-iva/);
   });
 
   test("D2 · la recarga guarda su desglose y el PaymentIntent lo dice", async (t) => {
@@ -392,6 +427,18 @@ describe("D2 · tarjeta, Mercado Pago y SPEI + IVA", () => {
     const auto = paramsCheckoutRecarga({ customer: "cus_1", amount: 20_000, iva: { modo: "automatico", taxRateId: null }, metadata: {}, baseUrl: "https://x" });
     assert.deepEqual(auto.automatic_tax, { enabled: true });
     assert.equal(auto.line_items![0].tax_rates, undefined, "nunca las dos (el IVA saldría doble)");
+  });
+
+  test("r1 M1 · el precio de la recarga es SIN IVA (exclusive) en los dos modos: Stripe Tax nunca lo trata como incluido", async () => {
+    const { stripe } = stripeFalso({});
+    const tasa = paramsCheckoutRecarga({ customer: "cus_1", amount: 20_000, iva: await ivaDeTarjeta(stripe), metadata: {}, baseUrl: "https://x" });
+    const auto = paramsCheckoutRecarga({ customer: "cus_1", amount: 20_000, iva: { modo: "automatico", taxRateId: null }, metadata: {}, baseUrl: "https://x" });
+    for (const p of [tasa, auto]) assert.equal(p.line_items![0].price_data?.tax_behavior, "exclusive");
+    // Contraprueba del daño que evita: con el IVA DENTRO de $200, Stripe
+    // reportaría 2,759 de impuesto y se abonarían $172.41, no $200.
+    assert.equal(recargaDeSesion(sesion({ amount_total: 20_000, total_details: { amount_tax: 2_759 } }) as never)?.cents, 17_241);
+    // Con exclusive, Stripe cobra 23,200 con 3,200 de impuesto → abona 20,000.
+    assert.equal(recargaDeSesion(sesion({ amount_total: 23_200, total_details: { amount_tax: 3_200 } }) as never)?.cents, 20_000);
   });
 
   test("Checkout sin IVA configurado o con la tasa mal: 503, no se cobra", async () => {

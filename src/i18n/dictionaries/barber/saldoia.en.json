@@ -60,6 +60,8 @@
     "switch": "Top up automatically",
     "switchOn": "On",
     "switchOff": "Off",
+    "pausedIva": "On, but paused",
+    "pausedIvaHint": "Automatic top-up is paused: card payments are not available right now (VAT is not configured yet). We have already notified support. In the meantime, top up with another method on this screen so the bot does not run out of balance.",
     "amountLabel": "Top up (MXN, + VAT)",
     "thresholdLabel": "When the balance drops below (MXN)",
     "lastError": "Last attempt: {error}"

@@ -124,6 +124,7 @@ import {
   isDepositRefundLine,
   parseSaleTag,
   membershipUseLine,
+  MEMBERSHIP_USE_PREFIX,
   parseMembershipUse,
   pickCurrentPeriod,
   saleKindOf,
@@ -1546,6 +1547,11 @@ function cleanNotes(raw: unknown, max = 500): string | null {
   // Ni la bitácora de cambios de método (la escribe solo changeSalePaymentMethod).
   if (s.includes(METHOD_CHANGE_PREFIX)) {
     throw new BarberCajaError(400, "INVALID_INPUT", `La nota no puede contener "${METHOD_CHANGE_PREFIX.trim()}"`);
+  }
+  // Ni la marca de la membresía que cubrió el corte (r1 m1: escrita a mano,
+  // movía el corte a otra membresía al cancelar y se escondía del ticket).
+  if (s.includes(MEMBERSHIP_USE_PREFIX)) {
+    throw new BarberCajaError(400, "INVALID_INPUT", `La nota no puede contener "${MEMBERSHIP_USE_PREFIX.trim()}"`);
   }
   return s;
 }

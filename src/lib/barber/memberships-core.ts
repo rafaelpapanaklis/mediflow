@@ -548,15 +548,21 @@ export function membershipUseLine(clientMembershipId: string): string {
   return `${MEMBERSHIP_USE_PREFIX}${clientMembershipId}`;
 }
 
-/** La membresía que cubrió el corte de este ticket, o null (tickets de antes de la marca). */
+/**
+ * La membresía que cubrió el corte de este ticket, o null (tickets de antes de
+ * la marca). Se queda con la ÚLTIMA marca (r1 m1): el servidor la pega al
+ * final de la nota de quien cobra, así que una escrita a mano antes (cash.ts
+ * ya la rechaza en cleanNotes, pero tickets viejos podrían traerla) nunca gana.
+ */
 export function parseMembershipUse(notes: string | null | undefined): string | null {
   if (typeof notes !== "string" || notes.indexOf(MEMBERSHIP_USE_PREFIX) < 0) return null;
+  let found: string | null = null;
   for (const line of notes.split("\n")) {
     if (!line.startsWith(MEMBERSHIP_USE_PREFIX)) continue;
     const id = line.slice(MEMBERSHIP_USE_PREFIX.length).trim();
-    if (/^[A-Za-z0-9_-]{1,64}$/.test(id)) return id;
+    if (/^[A-Za-z0-9_-]{1,64}$/.test(id)) found = id;
   }
-  return null;
+  return found;
 }
 
 export function stripSaleTag(notes: string | null | undefined): string | null {

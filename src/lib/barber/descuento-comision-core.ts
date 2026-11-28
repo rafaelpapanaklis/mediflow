@@ -54,6 +54,16 @@ export function isTicketDiscountLine(description: string | null | undefined): bo
 }
 
 /**
+ * Una línea del ticket tal como la ve el CLIENTE (portal «Mis pagos»), r1 m2:
+ * el descuento sale como «descuento» a secas, nunca con la opción de comisión
+ * («no afecta al barbero» es cosa de la barbería). `discount: true` para que
+ * la pantalla lo traduzca; la línea se guarda en español.
+ */
+export function clientFacingLine<T extends { description: string }>(item: T): T & { discount?: true } {
+  return isTicketDiscountLine(item.description) ? { ...item, description: LEGACY_DISCOUNT_LINE, discount: true } : item;
+}
+
+/**
  * Desglose del descuento del ticket para el detalle de la comisión y el recibo
  * del barbero («descuento del ticket: −$X (parte del servicio −$Y)»).
  * amount y serviceShare en pesos, positivos.

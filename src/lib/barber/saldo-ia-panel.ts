@@ -15,7 +15,7 @@ import {
   resolverRaizIa,
   saldoIaListo,
 } from "@/lib/barber/saldo-ia";
-import { cuentaSpei, mercadoPagoSaldoDisponible } from "@/lib/barber/saldo-ia-recarga";
+import { cuentaSpei, ivaParaTarjetaConfigurado, mercadoPagoSaldoDisponible } from "@/lib/barber/saldo-ia-recarga";
 import { isBarberStripeConfigured } from "@/lib/barber/billing";
 import {
   AUTO_RECARGA_FALLOS_MAX,
@@ -64,6 +64,8 @@ export interface SaldoIaPanelDTO {
     fallos: number;
     detenidaPorFallos: boolean;
     ultimoError: string | null;
+    /** r1 m4: encendida, pero no cobra porque falta configurar el IVA. */
+    enPausaPorIva: boolean;
   };
   avisoSaldoBajoCents: number;
   saldoBajo: boolean;
@@ -94,7 +96,7 @@ function vacio(rootId: string): SaldoIaPanelDTO {
     saldoCents: 0,
     status: "ACTIVE",
     regalo: { cents: REGALO_INICIAL_CENTS, dadoEn: null },
-    autoRecarga: { activa: false, montoCents: 0, umbralCents: 0, tarjeta: null, fallos: 0, detenidaPorFallos: false, ultimoError: null },
+    autoRecarga: { activa: false, montoCents: 0, umbralCents: 0, tarjeta: null, fallos: 0, detenidaPorFallos: false, ultimoError: null, enPausaPorIva: false },
     avisoSaldoBajoCents: 0,
     saldoBajo: false,
     metodos: { tarjeta: false, mercadoPago: false, spei: { ...cuentaSpei() } },
@@ -163,6 +165,7 @@ export async function estadoSaldoIa(rootId: string, opts: { crear: boolean }): P
 
   const totalCents = porConcepto.reduce((a, r) => a + (Number(r.cents) || 0), 0);
   const tarjeta = w?.stripePaymentMethodId ? { brand: w.cardBrand, last4: w.cardLast4 } : null;
+  const ivaTarjeta = ivaParaTarjetaConfigurado();
   return {
     ...base,
     listo: true,
@@ -177,10 +180,12 @@ export async function estadoSaldoIa(rootId: string, opts: { crear: boolean }): P
       fallos: w?.autoRechargeFailures ?? 0,
       detenidaPorFallos: (w?.autoRechargeFailures ?? 0) >= AUTO_RECARGA_FALLOS_MAX,
       ultimoError: w?.autoRechargeLastError ?? null,
+      enPausaPorIva: Boolean(w?.autoRecharge && tarjeta) && !ivaTarjeta,
     },
     avisoSaldoBajoCents: w?.lowBalanceCents ?? 0,
     saldoBajo: Boolean(w && w.lowBalanceCents > 0 && w.balanceCents < w.lowBalanceCents),
-    metodos: { tarjeta: isBarberStripeConfigured(), mercadoPago: mercadoPagoSaldoDisponible(), spei: cuentaSpei() },
+    // r1 m4: sin IVA configurado la tarjeta daba 503 al pulsar; ya no se enseña.
+    metodos: { tarjeta: isBarberStripeConfigured() && ivaTarjeta, mercadoPago: mercadoPagoSaldoDisponible(), spei: cuentaSpei() },
     consumo: {
       dias: DIAS_CONSUMO,
       totalCents,

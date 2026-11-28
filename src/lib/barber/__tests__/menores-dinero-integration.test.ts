@@ -138,3 +138,31 @@ test("m6 · dos membresías: cancelar devuelve el corte a la que lo cubrió, aun
   assert.equal(despues[cubrio], tocada[cubrio] - 1, "vuelve a la que lo cubrió");
   assert.equal(despues[otra], tocada[otra], "la otra no se toca");
 });
+
+// ── r1 m1 (revisión ws6-t3): la marca no se puede escribir a mano ──────────
+test("r1 m1 · si una nota trae dos marcas, gana la ÚLTIMA (la que pega el servidor)", () => {
+  const notas = `${MEMBERSHIP_USE_PREFIX}cm_escrita\nNota\n${MEMBERSHIP_USE_PREFIX}cm_servidor`;
+  assert.equal(parseMembershipUse(notas), "cm_servidor");
+  // Contraprueba: la regla anterior (la primera) devolvía la escrita.
+  assert.equal(notas.split("\n").find((l) => l.startsWith(MEMBERSHIP_USE_PREFIX))?.slice(MEMBERSHIP_USE_PREFIX.length), "cm_escrita");
+});
+
+test("r1 m1 · cobrar con la marca escrita en la nota: 400 y nada se cobra; la membresía queda igual", { skip }, async () => {
+  const antes = await usados();
+  const ventas = await prisma.barberSale.count({ where: { barbershopId: shopId } });
+  for (const nota of [`${MEMBERSHIP_USE_PREFIX}${barba}`, `Hola\n${MEMBERSHIP_USE_PREFIX}${barba}`, `ojo ${MEMBERSHIP_USE_PREFIX}x`]) {
+    await assert.rejects(
+      createSale(
+        ctx,
+        { clientId: cliente, barberId: barbero, items: [{ kind: "service", id: corte }], membershipItemIndex: 0, paymentMethod: "CASH", notes: nota },
+        FEATURES,
+      ),
+      (e: unknown) => (e as { status?: number; code?: string }).status === 400 && (e as { code?: string }).code === "INVALID_INPUT",
+    );
+  }
+  assert.equal(await prisma.barberSale.count({ where: { barbershopId: shopId } }), ventas);
+  assert.deepEqual(await usados(), antes);
+  // El motivo de cancelación pasa por la misma limpieza.
+  const src = readFileSync(join(__dirname, "../cash.ts"), "utf8");
+  assert.match(src, /if \(s\.includes\(MEMBERSHIP_USE_PREFIX\)\)/);
+});

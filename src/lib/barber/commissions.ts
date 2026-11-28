@@ -1264,10 +1264,14 @@ export interface CommissionEntryRow extends BarberCommissionEntryDTO {
  *     con % de productos, por peso.
  * El anticipo, su devolución y los bonos de estrellas no son el descuento del
  * ticket ni entran al reparto (el bono no baja la comisión).
+ *
+ * r1 m5: con la política «Servicios y productos» y SIN % de productos, la base
+ * es todo lo cobrado, así que el descuento entero (FINAL o LEGACY) le baja la
+ * base: «parte del servicio» = el descuento completo, no su peso.
  */
 export function ticketDiscountFromItems(
   items: Array<{ description: string; qty: number; unitPrice: Prisma.Decimal | number | string; serviceId: string | null; productId: string | null }>,
-  opts: { productPct: boolean },
+  opts: { productPct: boolean; policy?: CommissionPolicy },
 ): TicketDiscountInfo | null {
   let legacy = false;
   let shop = false;
@@ -1299,12 +1303,14 @@ export function ticketDiscountFromItems(
     });
   }
   if (!amount.gt(0)) return null;
+  const todoALaBase = !opts.productPct && (opts.policy ?? DEFAULT_COMMISSION_POLICY).base === "SERVICES_AND_PRODUCTS";
   if (legacy) {
     const share = opts.productPct ? splitTicketForCommission(lines).discountServices.abs() : amount;
     return { mode: "LEGACY", amount: toNum(money(amount)), serviceShare: toNum(money(share)) };
   }
   if (shop) return { mode: "SHOP_ABSORBS", amount: toNum(money(amount)), serviceShare: 0 };
-  return { mode: "FINAL_PRICE", amount: toNum(money(amount)), serviceShare: toNum(money(splitTicketForCommission(lines).discountServices.abs())) };
+  const share = todoALaBase ? splitTicketForCommission(lines).discount.abs() : splitTicketForCommission(lines).discountServices.abs();
+  return { mode: "FINAL_PRICE", amount: toNum(money(amount)), serviceShare: toNum(money(share)) };
 }
 
 export function toCommissionEntryDTO(e: {
@@ -1389,6 +1395,8 @@ export async function getCommissionEntries(
     entries.length > 0 && (await productCommissionReady(prisma))
       ? await loadEntryProductPcts(prisma, entries.map((e) => e.id))
       : new Map<string, number>();
+  // r1 m5: el desglose del descuento depende de la política (qué entra a la base).
+  const policy = entries.length > 0 ? await getCommissionPolicy(ctx.barbershopId) : DEFAULT_COMMISSION_POLICY;
   return entries.map((e) => ({
     ...toCommissionEntryDTO({ ...e, barberId: params.barberId }),
     productPct: productPcts.get(e.id) ?? null,
@@ -1402,7 +1410,7 @@ export async function getCommissionEntries(
       ? e.sale.items.map((it) => (it.qty > 1 ? `${it.qty}× ${it.description}` : it.description)).join(", ") || null
       : null,
     coveredCut: e.sale ? e.sale.items.some((it) => isMembershipLine(it.description) || isLoyaltyFreeLine(it.description)) : false,
-    ticketDiscount: e.sale ? ticketDiscountFromItems(e.sale.items, { productPct: productPcts.has(e.id) }) : null,
+    ticketDiscount: e.sale ? ticketDiscountFromItems(e.sale.items, { productPct: productPcts.has(e.id), policy }) : null,
   }));
 }
 

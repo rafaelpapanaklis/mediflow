@@ -427,7 +427,7 @@ function AutoRecarga({
       )}
       <SwitchRow
         title={t("auto.switch")}
-        hint={a.activa ? t("auto.switchOn") : t("auto.switchOff")}
+        hint={a.activa ? (a.enPausaPorIva ? t("auto.pausedIva") : t("auto.switchOn")) : t("auto.switchOff")}
         checked={a.activa}
         disabled={saving || !a.tarjeta || estado.status === "SUSPENDED"}
         onChange={(next) => guardar({ autoRecarga: next })}
@@ -466,6 +466,11 @@ function AutoRecarga({
           )}
         </Field>
       </div>
+      {a.enPausaPorIva ? (
+        <p className={s.hint} role="status" data-auto-pausa-iva>
+          {t("auto.pausedIvaHint")}
+        </p>
+      ) : null}
       {a.ultimoError && a.fallos > 0 ? <p className={s.hint}>{t("auto.lastError", { error: a.ultimoError })}</p> : null}
       <div className={s.actions}>
         <Btn disabled={saving} onClick={() => guardar()}>

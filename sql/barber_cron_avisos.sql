@@ -4,14 +4,18 @@
 -- Cuando el despacho de WhatsApp (*/5) o el cron del Saldo IA (cada hora)
 -- fallan —el corte de vencidas no corrió, una barbería no se despachó, el
 -- cron entero tronó— el código manda UN correo a DaleControl
--- (ADMIN_NOTIFY_EMAIL, o hola@dalecontrol.com), como mucho uno por hora y
--- por cron. Esta tabla es el candado de «uno por hora»: una fila por
--- (cron, hora UTC). Un cron que falla cada 5 min no manda 12 correos.
+-- (ADMIN_NOTIFY_EMAIL, o hola@dalecontrol.com). Esta tabla es el candado:
+-- una fila por aviso ya mandado. Cada tipo de fallo avisa como mucho una vez
+-- por hora («dispatch:corte:2026-11-28T09»); cada barbería sin despachar, una
+-- vez al día («dispatch:tienda:<id>:2026-11-28»). Un cron que falla cada
+-- 5 min no manda 12 correos.
 --
--- ORDEN: da igual. El código funciona ANTES y DESPUÉS de pegar esto:
---   · sin la tabla, el candado es en memoria del proceso (puede salir más de
---     un correo por hora si Vercel abre otra instancia);
---   · con la tabla, exactamente uno por hora y por cron.
+-- ORDEN: da igual (deploy o SQL primero). El código funciona con y sin esto:
+--   · SIN la tabla, las crons siguen igual y el fallo queda en el log de
+--     Vercel, pero NO sale correo (r1 m3: un candado en memoria mandaría uno
+--     por pasada, porque cada invocación puede ser otra instancia);
+--   · CON la tabla, sale el correo con el límite de arriba.
+--   · Si la base no contesta, el código cae a un candado en memoria por día.
 --
 -- Plano e idempotente: se puede pegar dos veces. Supabase → SQL Editor.
 -- No toca ninguna tabla que ya exista.
@@ -22,7 +26,8 @@
 SET lock_timeout = '5s';
 
 CREATE TABLE IF NOT EXISTS "barber_cron_alerts" (
-    -- «dispatch:2026-11-28T09» = cron + hora UTC. Es el candado.
+    -- «dispatch:corte:2026-11-28T09» (fallo, por hora) o
+    -- «dispatch:tienda:<id>:2026-11-28» (barbería, por día). Es el candado.
     "key"       TEXT        NOT NULL,
     "cron"      TEXT        NOT NULL,
     "detail"    TEXT,

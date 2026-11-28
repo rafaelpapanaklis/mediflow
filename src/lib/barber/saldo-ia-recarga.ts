@@ -36,6 +36,7 @@ import {
   BarberBillingError,
   barberIvaAutomatico,
   barberIvaLinea,
+  barberIvaParaCobro,
   barberIvaVerificada,
   ensureBarberStripeCustomer,
   getBarberStripe,
@@ -57,6 +58,7 @@ import {
   type SaldoSql,
 } from "@/lib/barber/saldo-ia";
 import { getBarberPlan } from "@/lib/barber/plans";
+import { avisarFalloCron, avisoDeAutoRecargaSinIva } from "@/lib/barber/cron-avisos";
 import { BARBER_ACTIVE_SUBSCRIPTION_STATUSES, barberPlanHasFeature } from "@/lib/barber/plan-shared";
 import {
   RECARGA_MAX_CENTS,
@@ -163,6 +165,11 @@ export function paramsCheckoutRecarga(a: {
         price_data: {
           currency: "mxn",
           unit_amount: a.amount, // ya en centavos MXN (unidad mínima de Stripe), SIN IVA
+          // r1 M1 (revisión ws6-t3): el monto es SIN IVA, siempre. Con Stripe
+          // Tax (modo automático) un precio sin tax_behavior toma el de la
+          // cuenta, que en MXN se infiere INCLUIDO: cobraría $200 con el IVA
+          // dentro y se abonarían $172.41. Igual que el plan (billing.ts).
+          tax_behavior: "exclusive",
           product_data: { name: "Recarga de Saldo IA — DaleControl Barber" },
         },
         quantity: 1,
@@ -489,6 +496,40 @@ async function marcarFallo(rootId: string, topupId: string, motivo: string, piId
   });
 }
 
+/** Lo que ve el Dueño en «Último intento» cuando la auto-recarga no cobra por el IVA (r1 m4). */
+export const AUTO_RECARGA_SIN_IVA_ERROR = "No pudimos cobrar: falta configurar el IVA. Ya avisamos a soporte.";
+
+/** IVA_NO_CONFIGURADO / IVA_TASA_INVALIDA = configuración; STRIPE_ERROR = parpadeo. */
+export function esIvaDeConfiguracion(code: string | null): boolean {
+  return code === "IVA_NO_CONFIGURADO" || code === "IVA_TASA_INVALIDA";
+}
+
+/**
+ * ¿Hay configuración de IVA para cobrar con tarjeta? (solo variables, sin ir a
+ * Stripe). La pantalla esconde la tarjeta sin ella, en vez de enseñarla y dar
+ * 503 al pulsar (r1 m4).
+ */
+export function ivaParaTarjetaConfigurado(env: Record<string, string | undefined> = process.env): boolean {
+  try {
+    barberIvaParaCobro(env);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function avisarAutoRecargaSinIva(rootId: string, code: string | null): Promise<void> {
+  try {
+    // Sin escribir si ya lo dice (el bot la llama en cada cobro con saldo bajo).
+    await baseSaldoIa().$executeRaw`
+      UPDATE "barber_ia_wallets" SET "autoRechargeLastError" = ${AUTO_RECARGA_SIN_IVA_ERROR}, "updatedAt" = now()
+       WHERE "barbershopId" = ${rootId} AND "autoRechargeLastError" IS DISTINCT FROM ${AUTO_RECARGA_SIN_IVA_ERROR}`;
+  } catch (e) {
+    console.error("[barber/saldo-ia] no se pudo guardar el aviso de IVA de la auto-recarga", { rootId, error: (e as Error)?.message ?? e });
+  }
+  await avisarFalloCron(avisoDeAutoRecargaSinIva(code));
+}
+
 /** Resuelve un PaymentIntent de auto-recarga: abona si se cobró, marca fallo si no. */
 async function resolverPiAuto(rootId: string, topupId: string, cents: number, pi: Stripe.PaymentIntent): Promise<"abonada" | "fallida" | "pendiente"> {
   if (pi.status === "succeeded") {
@@ -531,10 +572,12 @@ export async function dispararAutoRecargaSiToca(rootId: string): Promise<"abonad
     try {
       await barberIvaVerificada(stripe);
     } catch (e) {
-      console.error("[barber/saldo-ia] AUTORECARGA_SIN_IVA: no se cobra la auto-recarga sin IVA configurado", {
-        rootId,
-        code: (e as { code?: string })?.code ?? null,
-      });
+      const code = (e as { code?: string })?.code ?? null;
+      console.error("[barber/saldo-ia] AUTORECARGA_SIN_IVA: no se cobra la auto-recarga sin IVA configurado", { rootId, code });
+      // r1 m4: ya no en silencio. Si es CONFIGURACIÓN (no un parpadeo de
+      // Stripe, que se reintenta solo), el Dueño lo ve en su pantalla y
+      // DaleControl recibe el aviso de crons.
+      if (esIvaDeConfiguracion(code)) await avisarAutoRecargaSinIva(rootId, code);
       return "no_toca";
     }
     const r = await reservarAutoRecarga(rootId);

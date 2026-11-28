@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { prisma } from "@/lib/prisma";
-import { __olvidarAvisosCron, avisarFalloCron, avisoDeSaldoIa } from "../cron-avisos";
+import { __olvidarAvisosCron, avisarFalloCron, avisoDeDispatch, avisoDeSaldoIa } from "../cron-avisos";
 import { skip, BASE_LOCAL } from "./_base-local";
 
 const SQL = readFileSync(join(__dirname, "../../../../sql/barber_cron_avisos.sql"), "utf8");
@@ -30,7 +30,7 @@ before(async () => {
 });
 after(async () => {
   if (!BASE_LOCAL) return;
-  await prisma.$executeRawUnsafe(`DELETE FROM "barber_cron_alerts" WHERE "key" LIKE 'saldo-ia:2031-%'`);
+  await prisma.$executeRawUnsafe(`DELETE FROM "barber_cron_alerts" WHERE "key" LIKE '%2031-%'`);
   await prisma.$disconnect();
 });
 
@@ -52,6 +52,26 @@ test("cinco procesos distintos a la vez (sin candado en memoria): UN correo por 
   );
   assert.equal(rs.filter(Boolean).length, 1);
   assert.equal(enviados.length, 1);
-  const n = await prisma.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS "n" FROM "barber_cron_alerts" WHERE "cron" = 'saldo-ia' AND "key" LIKE 'saldo-ia:2031-%'`;
+  const n = await prisma.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS "n" FROM "barber_cron_alerts" WHERE "cron" = 'saldo-ia' AND "key" LIKE 'saldo-ia:cron:2031-%'`;
   assert.equal(n[0].n, 1);
+});
+
+test("r1 m3 · barberías sin despachar con la tabla de verdad: cada una una vez al día, aunque lleguen juntas", { skip }, async () => {
+  const enviados: Array<{ subject: string; text: string }> = [];
+  const enviar = async (m: { subject: string; text: string }) => void enviados.push(m);
+  const dia = new Date(HORA.getTime() + 3 * 3_600_000);
+  const run = `t${Date.now().toString(36)}`;
+  const tiendas = (ids: string[]) => avisoDeDispatch({ corteFallo: null, despachoFallo: null, tiendasConError: ids.map((id) => ({ id: `${run}-${id}`, error: "token roto" })) });
+  // Dos instancias a la vez con las mismas dos barberías: un correo.
+  const rs = await Promise.all([1, 2].map(() => (__olvidarAvisosCron(), avisarFalloCron(tiendas(["a", "b"]), { db: prisma as never, enviar, ahora: () => dia }))));
+  assert.equal(rs.filter(Boolean).length, 1);
+  // Más tarde ese día: a y b ya avisaron; c es nueva → un correo solo con c.
+  assert.equal(await avisarFalloCron(tiendas(["a", "b", "c"]), { db: prisma as never, enviar, ahora: () => new Date(dia.getTime() + 3_600_000) }), true);
+  assert.equal(enviados.length, 2);
+  assert.match(enviados[1].text, new RegExp(`${run}-c`));
+  assert.doesNotMatch(enviados[1].text, new RegExp(`${run}-a`));
+  assert.equal(await avisarFalloCron(tiendas(["a"]), { db: prisma as never, enviar, ahora: () => new Date(dia.getTime() + 7_200_000) }), false);
+  const n = await prisma.$queryRaw<Array<{ n: number }>>`SELECT count(*)::int AS "n" FROM "barber_cron_alerts" WHERE "key" LIKE ${`dispatch:tienda:${run}-%`}`;
+  assert.equal(n[0].n, 3);
+  await prisma.$executeRaw`DELETE FROM "barber_cron_alerts" WHERE "key" LIKE ${`dispatch:tienda:${run}-%`}`;
 });

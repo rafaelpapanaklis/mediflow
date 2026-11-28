@@ -28,6 +28,7 @@ import {
   discountLineDescription,
   parseDiscountCommissionMode,
   ticketDiscountModeOf,
+  clientFacingLine,
 } from "../descuento-comision-core";
 import { normalizeSaleDraftPayload } from "../sale-drafts-core";
 import { getBarberDict } from "@/i18n/dictionaries/barber";
@@ -153,6 +154,34 @@ test("desglose del ticket cobrado: «descuento −$100 (parte del servicio −$4
   assert.equal(dep?.amount, 20);
 });
 
+test("r1 m5 · «Servicios y productos» sin % de productos: el desglose dice lo que bajó la base (−$100, no −$40)", () => {
+  const SP = { base: "SERVICES_AND_PRODUCTS" as const };
+  const lineas = [item("Corte", 200, "service"), item("Cera", 300, "product"), item("Descuento · sobre el precio final", -100)];
+  const d = ticketDiscountFromItems(lineas, { productPct: false, policy: SP });
+  assert.deepEqual(d, { mode: "FINAL_PRICE", amount: 100, serviceShare: 100 });
+  // Cuadra con la base real del cobro: 200 + 300 − 100 = 400 = 500 − serviceShare.
+  const base = commissionBaseFor(
+    [
+      { kind: "service", qty: 1, unitPrice: D(200) },
+      { kind: "product", qty: 1, unitPrice: D(300) },
+      { kind: "adjustment", qty: 1, unitPrice: D(-100) },
+    ],
+    SP,
+  );
+  assert.equal(base.toNumber(), 500 - d!.serviceShare);
+  // Contraprueba: sin pasar la política (lo de antes) decía −$40.
+  assert.equal(ticketDiscountFromItems(lineas, { productPct: false })?.serviceShare, 40);
+  // Con «Solo servicios» sigue por peso, y con % de productos también.
+  assert.equal(ticketDiscountFromItems(lineas, { productPct: false, policy: POLICY })?.serviceShare, 40);
+  assert.equal(ticketDiscountFromItems(lineas, { productPct: true, policy: SP })?.serviceShare, 40);
+  // «No afecta al barbero» no baja nada con ninguna política.
+  const shop = [item("Corte", 200, "service"), item("Cera", 300, "product"), item("Descuento · no afecta al barbero", -100)];
+  assert.equal(ticketDiscountFromItems(shop, { productPct: false, policy: SP })?.serviceShare, 0);
+  // Y el detalle se lo pasa: getCommissionEntries lee la política.
+  const src = readFileSync(join(__dirname, "../commissions.ts"), "utf8");
+  assert.match(src, /ticketDiscountFromItems\(e\.sale\.items, \{ productPct: productPcts\.has\(e\.id\), policy \}\)/);
+});
+
 test("las comisiones guardadas NO se recalculan: el «Descuento» de antes se explica con la regla con que se guardó", () => {
   const legacy = [item("Corte", 200, "service"), item("Cera", 300, "product"), item("Descuento", -100)];
   assert.deepEqual(ticketDiscountFromItems(legacy, { productPct: false }), { mode: "LEGACY", amount: 100, serviceShare: 100 });
@@ -190,4 +219,23 @@ test("el ticket pregunta la opción y la manda al cobrar y a la nota", () => {
   assert.match(src, /data-descuento-comision/);
   assert.match(src, /discountCommission: totals\.discount > 0 && checkout\.features\.commissions \? discountCommission : null/);
   assert.match(src, /discountCommission: totals\.discount > 0 && discountCommission === "SHOP_ABSORBS"/);
+});
+
+test("r1 m2 · el cliente (portal «Mis pagos») ve «Descuento» a secas, traducido; nunca la opción de comisión", () => {
+  for (const d of ["Descuento · no afecta al barbero", "Descuento · sobre el precio final", "Descuento"]) {
+    assert.deepEqual(clientFacingLine({ description: d, qty: 1, unitPrice: -100 }), { description: "Descuento", qty: 1, unitPrice: -100, discount: true });
+  }
+  const corte = { description: "Corte", qty: 1, unitPrice: 200 };
+  assert.equal(clientFacingLine(corte), corte, "las demás líneas, iguales");
+  assert.equal(clientFacingLine({ description: "Cupón · VERANO", qty: 1, unitPrice: -20 }).description, "Cupón · VERANO");
+  const es = getBarberDict("es").barber as Dictionary;
+  const en = getBarberDict("en").barber as Dictionary;
+  const pagos = (d: Dictionary) => ((d.reserva as Dictionary).portal as Dictionary).pagos as Dictionary;
+  assert.equal(pagos(es).descuento, "Descuento");
+  assert.equal(pagos(en).descuento, "Discount");
+  const raiz = join(__dirname, "../../../..");
+  const portal = readFileSync(join(raiz, "src/lib/barber/client-portal.ts"), "utf8");
+  assert.match(portal, /clientFacingLine\(\{/);
+  const pantalla = readFileSync(join(raiz, "src/components/barber/portal/portal-client.tsx"), "utf8");
+  assert.match(pantalla, /it\.discount \? t\("barber\.reserva\.portal\.pagos\.descuento"\) : it\.description/);
 });
