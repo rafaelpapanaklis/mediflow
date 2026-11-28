@@ -215,7 +215,7 @@ export async function impactoEliminarBarbero(
       orderBy: { createdAt: "asc" },
     }),
     sueldoDe(prisma, b.id),
-    eliminadosListo(prisma),
+    eliminadosListo(prisma, { fresco: true }),
   ]);
   const costoFijo = tieneCostoFijo(b, salary);
   return {
@@ -339,7 +339,8 @@ export async function eliminarBarbero(
   // con Google (eso no se deshace) y otra vez dentro, con la fila bloqueada.
   const salary = await sueldoDe(prisma, b.id);
   const costoFijo = tieneCostoFijo(b, salary);
-  const sqlListo = await eliminadosListo(prisma);
+  // r3 n2: sin el «no» guardado de 60 s; decidir si se puede eliminar pregunta siempre al esquema.
+  const sqlListo = await eliminadosListo(prisma, { fresco: true });
   {
     const dinero = await contarDinero(prisma, b.id, sedes);
     exigirPermisoDeDinero(ctx, dinero);

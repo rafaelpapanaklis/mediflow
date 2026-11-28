@@ -848,22 +848,6 @@ export async function ejecutarRetiroDeGoogle(prep: RetiroGoogle | null, over?: P
   return quitados;
 }
 
-/**
- * Las dos cosas seguidas y luego «Desconectar» (limpia las filas). Para quien
- * no tenga una transacción en medio; eliminarBarbero usa los dos pasos.
- */
-export async function retirarBarberoDeGoogle(barberId: string, over?: Partial<DepsGoogle>): Promise<number> {
-  const quitados = await ejecutarRetiroDeGoogle(await prepararRetiroDeGoogle(barberId, over), over);
-  try {
-    const d = deps(over);
-    await d.puertos.desconectar(barberId, d.ahora());
-    await d.puertos.quitarEventosDelBarbero(barberId).catch(() => undefined);
-  } catch (e) {
-    if (!faltaTabla(e)) console.warn("[barber/google] no se pudo limpiar su Google:", (e as Error)?.message ?? e);
-  }
-  return quitados;
-}
-
 // ── Estado para la pantalla (sin secretos) ──────────────────────────────
 
 export interface EstadoGoogleBarber {

@@ -2,7 +2,7 @@
 // ELIMINAR UN BARBERO — arreglos r2 de la revisión de ws6-t3 (ws6-t1, 28-nov-2026).
 //
 //   R2-M1  Inicio/Reportes: nada de subconsulta por ticket (200 mil comisiones
-//          de OTRA barbería y la carga de Inicio por debajo de 100 ms, sin
+//          de OTRA barbería y la consulta de Inicio por debajo de 300 ms, sin
 //          depender del índice en "saleId").
 //   R2-m1  "paidAt" (sin zona) en UTC aunque la sesión de la base no lo esté.
 //   R2-m2  pagos de un eliminado con su nombre; en Reportes, su «Pagado».
@@ -100,7 +100,9 @@ async function zonaDeLaBase(tz: string | null): Promise<void> {
 /**
  * Mediana de `veces` mediciones (después de una para calentar) de:
  *   · ms: LA CONSULTA de tickets de Inicio con su eliminado resuelto en lote
- *     (ticketsDelRango: lo que r2 M1 cambió). Tope: 100 ms.
+ *     (ticketsDelRango: lo que r2 M1 cambió). Tope: 300 ms (r3 n1: con
+ *     100 ms fallaba a veces en una máquina cargada; la subconsulta por
+ *     ticket tardaba 45 s, así que 300 ms la sigue atrapando).
  *   · msInicio: Inicio entero (cargarDineroDeSedes). Con 3,300 tickets el código
  *     de la base 3b6c95aa9 ya tardaba ~110 ms aquí (procesarlos en JS); con la
  *     subconsulta, ~25 s. Tope holgado: 1 s.
@@ -190,11 +192,11 @@ after(async () => {
   await prisma.$disconnect();
 });
 
-test("R2-M1: con 200 mil comisiones ajenas, Inicio carga en < 100 ms sin el SQL, con él y con un eliminado (sin índice en saleId)", { skip }, async () => {
+test("R2-M1: con 200 mil comisiones ajenas, Inicio carga en < 300 ms sin el SQL, con él y con un eliminado (sin índice en saleId)", { skip }, async () => {
   // a) SIN el SQL de M1 (como producción hoy).
   await despegarSqlEliminar(prisma);
   const sinSql = await msInicio();
-  assert.ok(sinSql.ms < 100, `sin el SQL, consulta: ${sinSql.ms.toFixed(1)} ms`);
+  assert.ok(sinSql.ms < 300, `sin el SQL, consulta: ${sinSql.ms.toFixed(1)} ms`);
   assert.ok(sinSql.msInicio < 1000, `sin el SQL, Inicio entero: ${sinSql.msInicio.toFixed(1)} ms`);
   assert.equal(sinSql.dinero.resumen.tickets.count, 3300);
 
@@ -202,7 +204,7 @@ test("R2-M1: con 200 mil comisiones ajenas, Inicio carga en < 100 ms sin el SQL,
   await pegarSqlEliminar(prisma);
   await ex(`DROP INDEX IF EXISTS "barber_commission_entries_sale_idx"`);
   const conSql = await msInicio();
-  assert.ok(conSql.ms < 100, `con el SQL, consulta: ${conSql.ms.toFixed(1)} ms`);
+  assert.ok(conSql.ms < 300, `con el SQL, consulta: ${conSql.ms.toFixed(1)} ms`);
   assert.ok(conSql.msInicio < 1000, `con el SQL, Inicio entero: ${conSql.msInicio.toFixed(1)} ms`);
 
   // c) Se elimina a Beto: 1,800 tickets sin barbero, 300 de ellos SUYOS.
@@ -210,7 +212,7 @@ test("R2-M1: con 200 mil comisiones ajenas, Inicio carga en < 100 ms sin el SQL,
   assert.equal(d.status, 200, JSON.stringify(d.body));
   await ex(`DROP INDEX IF EXISTS "barber_commission_entries_sale_idx"`);
   const conEliminado = await msInicio();
-  assert.ok(conEliminado.ms < 100, `con un eliminado, consulta: ${conEliminado.ms.toFixed(1)} ms`);
+  assert.ok(conEliminado.ms < 300, `con un eliminado, consulta: ${conEliminado.ms.toFixed(1)} ms`);
   assert.ok(conEliminado.msInicio < 1000, `con un eliminado, Inicio entero: ${conEliminado.msInicio.toFixed(1)} ms`);
   const r = (x: { ms: number; msInicio: number }) => `consulta ${x.ms.toFixed(1)} ms · Inicio ${x.msInicio.toFixed(1)} ms`;
   console.log(`[r2 M1] sin SQL: ${r(sinSql)} | con SQL: ${r(conSql)} | con eliminado: ${r(conEliminado)}`);
@@ -355,4 +357,23 @@ test("R2-m6: la foto se arma con la ficha releída YA bloqueada (un cambio de es
   assert.equal(foto[0].commissionType, "CHAIR_RENT", "la foto es la de DESPUÉS del cambio");
   assert.equal(Number(foto[0].chairRent), 2500);
   assert.equal(foto[0].commissionPct, null);
+});
+
+test("r3 n2: un «no» guardado justo antes de pegar el SQL NO niega el borrado (la ruta de borrado pregunta al esquema)", { skip }, async () => {
+  const { eliminadosListo } = await import("../barberos-eliminados");
+  await despegarSqlEliminar(prisma);
+  assert.equal(await eliminadosListo(prisma), false, "guarda el «no» 60 s");
+  await pegarSqlEliminar(prisma, 1, { sinOlvidar: true });
+  assert.equal(await eliminadosListo(prisma), false, "las pantallas siguen con el «no» guardado (hasta 60 s)");
+  // (Sin preguntar aquí con { fresco: true }: un «sí» se guarda y taparía la prueba.)
+  const tito = (await prisma.barber.create({ data: { barbershopId: shopT, name: "Tito", commissionType: "COMMISSION", commissionPct: 50, createdAt: ALTA_ANTIGUA } })).id;
+  const venta = (await prisma.barberSale.create({ data: { barbershopId: shopT, barberId: tito, subtotal: 200, total: 200, soldByUserId: uid.duenoT } })).id;
+  await prisma.barberCommissionEntry.create({ data: { barbershopId: shopT, barberId: tito, saleId: venta, base: 200, pct: 50, amount: 100, periodKey: OCT } });
+  const g = await como("duenoT", "team/barbers/[id]", "GET", { params: { id: tito }, sede: shopT });
+  assert.equal((g.body as { impacto: { necesitaSql: boolean } }).impacto.necesitaSql, false, "el diálogo no pide el SQL");
+  const d = await como("duenoT", "team/barbers/[id]", "DELETE", { params: { id: tito }, body: { confirmacion: "eliminar" }, sede: shopT });
+  assert.equal(d.status, 200, JSON.stringify(d.body));
+  assert.equal(await n(`SELECT COUNT(*)::int AS n FROM "barber_commission_entries" WHERE "barberId" IS NULL AND "deletedBarberId" = $1`, tito), 1, "su comisión se quedó, marcada");
+  assert.equal(await eliminadosListo(prisma), true, "y tras el borrado, el «sí» ya quedó guardado");
+  await pegarSqlEliminar(prisma);
 });

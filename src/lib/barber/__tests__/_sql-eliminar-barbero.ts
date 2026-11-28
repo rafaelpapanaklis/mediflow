@@ -50,11 +50,12 @@ export function partirSql(text: string): string[] {
 }
 
 /** Pega el SQL de M1 tal cual lo pegaría Rafael (las veces que se pida: es idempotente). */
-export async function pegarSqlEliminar(db: Db, veces = 1): Promise<void> {
+export async function pegarSqlEliminar(db: Db, veces = 1, opts: { sinOlvidar?: boolean } = {}): Promise<void> {
   soloLocal();
   const sentencias = partirSql(readFileSync(ARCHIVO, "utf8"));
   for (let v = 0; v < veces; v++) for (const s of sentencias) await db.$executeRawUnsafe(s);
-  resetEliminadosListo();
+  // sinOlvidar: como otra instancia de Vercel, que guardó el «no» antes de pegarlo (r3 n2).
+  if (!opts.sinOlvidar) resetEliminadosListo();
 }
 
 /**

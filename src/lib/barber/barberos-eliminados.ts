@@ -32,8 +32,11 @@ export type EliminadosDb = {
 let visto = false;
 /**
  * r2 M1: un «todavía no» también se recuerda 60 s, para no preguntarle al
- * esquema en cada carga de Inicio/Reportes mientras el SQL no se pega. Un
- * «no» viejo solo puede NEGAR un borrado un minuto de más: nunca al revés.
+ * esquema en cada carga de Inicio/Reportes mientras el SQL no se pega.
+ * Qué hace un «no» viejo (r3 n2), hasta 60 s después de pegar el SQL y solo en
+ * la instancia que lo guardó: Inicio, Caja, Comisiones y Reportes salen SIN el
+ * renglón «Barbero eliminado» (los totales no cambian: el dinero sigue ahí).
+ * El borrado NO lo usa: pregunta siempre al esquema ({ fresco: true }).
  */
 let noHasta = 0;
 const NO_TTL_MS = 60_000;
@@ -44,9 +47,13 @@ const NO_TTL_MS = 60_000;
  * sueldos, si esa tabla existe). Nunca lanza. Una vez visto, no vuelve a
  * preguntar (el SQL no se despega).
  */
-export async function eliminadosListo(db: EliminadosDb): Promise<boolean> {
+export async function eliminadosListo(
+  db: EliminadosDb,
+  /** fresco: ignora el «no» guardado (la ruta de borrado: decide si se puede eliminar). */
+  opts: { fresco?: boolean } = {},
+): Promise<boolean> {
   if (visto) return true;
-  if (Date.now() < noHasta) return false;
+  if (!opts.fresco && Date.now() < noHasta) return false;
   try {
     const rows = await db.$queryRaw<Array<{ foto: boolean; nulo: string | null; marcas: number; sueldos: boolean; sueldoNulo: string | null }>>`
       SELECT
