@@ -145,8 +145,8 @@
       "keptTitle": "NOT deleted, just left “without a barber”:",
       "kept": "Appointments (past and upcoming), clients, sales and payments, their commissions (paid and pending), their salary payments, cash movements, walk-ins and the waitlist. Their money stays with its amount and shows up as “Deleted barber” in Commissions and Reports: past months’ numbers don’t change. Clients who had them as “Their barber” are left without one.",
       "access": {
-        "one": "Their panel login ({emails}) is NOT deleted: the account stays, just no longer linked to a barber. If they should no longer get in, deactivate it in Team.",
-        "other": "Their panel logins ({emails}) are NOT deleted: the accounts stay, just no longer linked to a barber. If they should no longer get in, deactivate them in Team."
+        "one": "Their panel login ({emails}) is NOT deleted: the account stays, just no longer linked to a barber. If they should no longer get in, delete or deactivate the account in Team.",
+        "other": "Their panel logins ({emails}) are NOT deleted: the accounts stay, just no longer linked to a barber. If they should no longer get in, delete or deactivate the accounts in Team."
       },
       "typeLabel": "To confirm, type “eliminar”",
       "typePlaceholder": "eliminar",
@@ -283,6 +283,75 @@
     "branchAccessCount": {
       "one": "1 location",
       "other": "{count} locations"
+    },
+    "delete": {
+      "deletedLabel": "Deleted user",
+      "button": "Delete account",
+      "buttonHint": "Removes it for good. If they will only stop coming in for a while, turn off «Active».",
+      "title": "Delete {name}'s account",
+      "forever": "This is permanent and cannot be undone.",
+      "loading": "Checking what they recorded…",
+      "countsTitle": "What {name} recorded:",
+      "nothing": "Nothing recorded yet.",
+      "g": {
+        "ventas": {
+          "one": "{count} sale charged",
+          "other": "{count} sales charged"
+        },
+        "cortes": {
+          "one": "{count} cash shift opened or closed",
+          "other": "{count} cash shifts opened or closed"
+        },
+        "caja": {
+          "one": "{count} cash movement",
+          "other": "{count} cash movements"
+        },
+        "porCobrar": {
+          "one": "{count} open tab",
+          "other": "{count} open tabs"
+        },
+        "diasLibres": {
+          "one": "{count} day off or calendar block",
+          "other": "{count} days off or calendar blocks"
+        },
+        "inventario": {
+          "one": "{count} inventory movement",
+          "other": "{count} inventory movements"
+        },
+        "fotos": {
+          "one": "{count} visit photo",
+          "other": "{count} visit photos"
+        },
+        "soporte": {
+          "one": "{count} support ticket or message",
+          "other": "{count} support tickets or messages"
+        },
+        "otros": {
+          "one": "{count} more record (time clock, gift cards, coupons, waitlist…)",
+          "other": "{count} more records (time clock, gift cards, coupons, waitlist…)"
+        }
+      },
+      "goneTitle": "Deleted for good:",
+      "gone": "Their panel login ({email}): they can no longer get in and, if they have it open, it closes right away. Also their personal permissions and their access to other locations.",
+      "goneBranches": {
+        "one": "They had access to {count} more location.",
+        "other": "They had access to {count} more locations."
+      },
+      "keptTitle": "NOT deleted:",
+      "kept": "Everything they recorded stays as it is (sales, cash, shifts, open tabs, appointments, inventory, notes…) and will show as «Deleted user ({name})».",
+      "keptBarber": "Their barber profile {barber} stays; it only loses the login. Its appointments, commissions and schedule remain in Barbers.",
+      "blockOWNER": "An owner cannot be deleted. If they should no longer be an owner, change their role first.",
+      "blockSELF": "You cannot delete your own account.",
+      "blockLAST_ADMIN": "They are the only person who can manage the team at this location: name someone else first.",
+      "typeLabel": "To confirm, type “eliminar”",
+      "typePlaceholder": "eliminar",
+      "confirm": "Delete for good",
+      "deleting": "Deleting…",
+      "done": "{name}'s account was deleted. What they recorded stays as «Deleted user ({name})».",
+      "doneBarber": "Their barber profile {barber} is still in Barbers.",
+      "doneEmailFree": "Their email is free again: you can add it back.",
+      "doneEmailShared": "That email is used by another DaleControl account: their access to this barbershop was removed, but the email cannot be added again here.",
+      "doneEmailPending": "Their access to this barbershop was removed. Their email will take a while to be free; if you need it, ask DaleControl support."
     }
   },
   "perms": {

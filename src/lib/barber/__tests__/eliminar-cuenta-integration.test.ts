@@ -1,0 +1,484 @@
+// ═══════════════════════════════════════════════════════════════════════
+// ELIMINAR UNA CUENTA DE EQUIPO (ws6-t2, 28-nov-2026) — la regla de Rafael.
+//
+// «botón rojo, escribir eliminar, lo registrado queda como Usuario
+// eliminado»; no al dueño ni a uno mismo; si estaba ligada a un barbero, el
+// barbero se queda; el acceso muere al momento.
+//
+// Rutas REALES con el getBarberContext REAL (solo la sesión de Supabase está
+// doblada, con Supabase Auth simulado: ver _permisos-arnes.ts) contra un
+// Postgres LOCAL con el esquema y los sql/barber*.sql pegados. Datos
+// inventados; nada sale a la red.
+//
+//   DATABASE_URL=postgresql://…@127.0.0.1:…/… DIRECT_URL=$DATABASE_URL \
+//     unshare -rn npx tsx --test src/lib/barber/__tests__/eliminar-cuenta-integration.test.ts
+//
+// Sin base local corren solo las pruebas puras.
+// ═══════════════════════════════════════════════════════════════════════
+import { sesion, llamar, fetchExternos, authCuentas, authBorradas, authSimulado, type Resp } from "./_permisos-arnes";
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import path from "node:path";
+import { readFileSync } from "node:fs";
+import { Prisma } from "@prisma/client";
+import { BASE_LOCAL as HAS_DB, skip } from "./_base-local";
+import {
+  bloqueoFijo,
+  confirmaEliminar,
+  datosLapida,
+  esCuentaEliminada,
+  PALABRA_ELIMINAR,
+  REGISTROS_CUENTA,
+  SE_BORRA_DE_LA_CUENTA,
+  SE_QUEDAN_SIN_CONTAR,
+} from "../eliminar-cuenta-core";
+
+const API = path.resolve(__dirname, "../../../app/api/barber");
+const ruta = (rel: string) => import(path.join(API, rel, "route.ts")) as Promise<Record<string, Parameters<typeof llamar>[0]>>;
+
+// ── 1. Puras ─────────────────────────────────────────────────────────────
+
+test("escribir «eliminar» habilita; cualquier otra cosa no", () => {
+  assert.equal(PALABRA_ELIMINAR, "eliminar");
+  for (const ok of ["eliminar", "Eliminar", "ELIMINAR", "  eliminar  ", "\teLiMiNaR\n"]) assert.equal(confirmaEliminar(ok), true, JSON.stringify(ok));
+  for (const no of ["", " ", "elimina", "eliminar cuenta", "borrar", "delete", "eliminár", null, undefined, 1, {}]) {
+    assert.equal(confirmaEliminar(no), false, JSON.stringify(no));
+  }
+});
+
+test("la lápida: sin login, sin correo, sin permisos, sin ficha; el nombre sale «Usuario eliminado (Beto Pérez)»", () => {
+  const l = datosLapida({ id: "u1", firstName: "Beto", lastName: " Pérez " }, "Usuario eliminado");
+  assert.equal(`${l.firstName} ${l.lastName}`, "Usuario eliminado (Beto Pérez)");
+  assert.ok(esCuentaEliminada(l.supabaseId) && l.supabaseId.endsWith("u1"));
+  assert.ok(l.email.endsWith(".invalid") && l.email.includes("u1"), "un correo que no existe y no choca");
+  assert.equal(l.isActive, false);
+  assert.equal(l.barberId, null);
+  assert.deepEqual(l.permissionsOverride, []);
+  // Un UUID de Supabase nunca es una lápida.
+  assert.equal(esCuentaEliminada("2f0b9c1e-8c1a-4a77-9d7e-1f0f6a3e9b21"), false);
+});
+
+test("dueño y uno mismo (también otra fila de la misma persona) están bloqueados", () => {
+  const yo = { barberUserId: "yo", supabaseId: "sb-yo" };
+  assert.equal(bloqueoFijo({ id: "x", role: "OWNER", supabaseId: "sb-x" }, yo), "OWNER");
+  assert.equal(bloqueoFijo({ id: "yo", role: "MANAGER", supabaseId: "sb-yo" }, yo), "SELF");
+  assert.equal(bloqueoFijo({ id: "yo-en-otra-sede", role: "RECEPTION", supabaseId: "sb-yo" }, yo), "SELF");
+  assert.equal(bloqueoFijo({ id: "x", role: "RECEPTION", supabaseId: "sb-x" }, yo), null);
+});
+
+test("«Ver como barbería» no puede eliminar cuentas (lista de bloqueos + la ruta lo revisa ANTES de eliminar)", async () => {
+  const { BLOQUEOS_VER_COMO, VER_COMO_BLOQUEADO_CODE } = await import("../ver-como-core");
+  const fila = BLOQUEOS_VER_COMO.find((b) => b.ruta === "src/app/api/barber/team/members/[id]/route.ts");
+  assert.ok(fila, "la ruta está en la lista");
+  assert.deepEqual(fila!.metodos, ["DELETE"]);
+  const { respuestaSiVerComo } = await import("../ver-como");
+  const r = respuestaSiVerComo({ verComo: { id: "insp-1" }, barbershop: { locale: "es" } });
+  assert.equal(r?.status, 403);
+  assert.equal(((await r!.json()) as { code: string }).code, VER_COMO_BLOQUEADO_CODE);
+  const fuente = readFileSync(path.join(API, "team/members/[id]/route.ts"), "utf8");
+  const del = fuente.slice(fuente.indexOf("export async function DELETE"));
+  assert.ok(del.indexOf("respuestaSiVerComo(ctx)") > 0 && del.indexOf("respuestaSiVerComo(ctx)") < del.indexOf("eliminarCuenta("));
+});
+
+// ── 2. Integración ──────────────────────────────────────────────────────
+
+const RUN = `ecta${Date.now().toString(36)}`;
+let prisma: typeof import("@/lib/prisma")["prisma"];
+const sb: Record<string, string> = {};
+const uid: Record<string, string> = {};
+let shopA: string; // matriz
+let sucA: string; // sucursal de A
+let shopB: string; // OTRA barbería
+let fichaBeto: string; // la ficha de barbero ligada a la cuenta de Beto
+let venta: string;
+let corte: string; // turno de caja que Beto abrió y cerró
+let ticket: string;
+let clinica: string;
+
+async function persona(shop: string, tag: string, role: "OWNER" | "MANAGER" | "RECEPTION" | "BARBER", o: { barberId?: string | null; supabaseId?: string } = {}) {
+  const supabaseId = o.supabaseId ?? `${RUN}-${tag}`;
+  const u = await prisma.barberUser.create({
+    data: { barbershopId: shop, supabaseId, email: `${RUN}-${tag}@test.local`, firstName: tag, lastName: "Prueba", role, barberId: o.barberId ?? null },
+  });
+  sb[tag] = supabaseId;
+  uid[tag] = u.id;
+  authCuentas.set(supabaseId, `${RUN}-${tag}@test.local`);
+  return u.id;
+}
+
+async function como(
+  tag: string | null,
+  rel: string,
+  metodo: string,
+  opts: { body?: unknown; params?: Record<string, string>; query?: string; sede?: string } = {},
+): Promise<Resp> {
+  sesion.supabaseId = tag ? sb[tag] : null;
+  sesion.pinSede = metodo === "GET" ? null : opts.sede ?? shopA;
+  const mod = await ruta(rel);
+  return llamar(mod[metodo], {
+    method: metodo,
+    url: `http://localhost/api/barber/${rel}${opts.query ? `?${opts.query}` : ""}`,
+    body: opts.body,
+    params: opts.params,
+  });
+}
+
+const ex = (sql: string, ...v: unknown[]) => prisma.$executeRawUnsafe(sql, ...v);
+const n = async (sql: string, ...v: unknown[]) => Number(((await prisma.$queryRawUnsafe(sql, ...v)) as Array<{ n: number }>)[0].n);
+const borrar = (tag: string, confirmacion: unknown = "eliminar", por = "dueno") =>
+  como(por, "team/members/[id]", "DELETE", { params: { id: uid[tag] }, body: { confirmacion } });
+
+before(async () => {
+  if (!HAS_DB) return;
+  ({ prisma } = await import("@/lib/prisma"));
+  const mk = (name: string, slug: string, parentId: string | null = null) =>
+    prisma.barbershop.create({
+      data: { name, slug: `${RUN}-${slug}`, plan: "PROFESIONAL", subscriptionStatus: "active", timezone: "America/Mexico_City", parentId, isMainBranch: parentId === null },
+    });
+  shopA = (await mk("Barbería Cuentas", "a")).id;
+  sucA = (await mk("Barbería Cuentas", "a-norte", shopA)).id;
+  shopB = (await mk("Otra Barbería", "b")).id;
+  fichaBeto = (await prisma.barber.create({ data: { barbershopId: shopA, name: "Beto Barbero", commissionType: "COMMISSION", commissionPct: new Prisma.Decimal(50) } })).id;
+
+  await persona(shopA, "dueno", "OWNER");
+  await persona(shopA, "dueno2", "OWNER");
+  await persona(shopA, "encargado", "MANAGER");
+  await persona(shopA, "recepcion", "RECEPTION");
+  await persona(shopA, "beto", "BARBER", { barberId: fichaBeto }); // auth solo suyo
+  await persona(shopA, "rita", "RECEPTION"); // auth compartido con el DENTAL
+  await persona(shopA, "memo", "RECEPTION"); // auth compartido con OTRA barbería
+  await persona(shopA, "nadie", "RECEPTION"); // sin registros
+  await persona(sucA, "gerenteNorte", "MANAGER"); // el único que administra el equipo de la sucursal
+  await persona(shopB, "duenoB", "OWNER");
+  await persona(shopB, "recepcionB", "RECEPTION");
+  // Memo también trabaja en la barbería B con el MISMO login.
+  const memoB = await prisma.barberUser.create({
+    data: { barbershopId: shopB, supabaseId: sb.memo, email: `${RUN}-memo@test.local`, firstName: "memo", lastName: "B", role: "RECEPTION" },
+  });
+  uid.memoB = memoB.id;
+  // Rita también es usuaria de una clínica dental con el MISMO login.
+  clinica = `${RUN}-cl`;
+  await ex(`INSERT INTO "clinics" ("id","name","slug","specialty","trialEndsAt","updatedAt") VALUES ($1,'Clínica Rita',$2,'DENTAL',now() + interval '30 days',now())`, clinica, `${RUN}-clinica`);
+  await ex(`INSERT INTO "users" ("id","supabaseId","clinicId","email","firstName","lastName","updatedAt") VALUES ($1,$2,$3,$4,'Rita','Dental',now())`, `${RUN}-ud`, sb.rita, clinica, `${RUN}-rita@test.local`);
+
+  // Lo que registró Beto (todo de la barbería: se tiene que quedar).
+  corte = (await prisma.barberCashSession.create({
+    data: { barbershopId: shopA, openedByUserId: uid.beto, closedByUserId: uid.beto, openingAmount: 0, closedAt: new Date(Date.now() - 86_400_000) },
+  })).id;
+  venta = (await prisma.barberSale.create({
+    data: { barbershopId: shopA, barberId: fichaBeto, subtotal: 300, total: 300, soldByUserId: uid.beto, cashSessionId: corte },
+  })).id;
+  await prisma.barberSale.create({ data: { barbershopId: shopA, subtotal: 100, total: 100, soldByUserId: uid.dueno } });
+  await ex(`INSERT INTO "barber_cash_movements" ("id","barbershopId","type","method","amount","createdByUserId","sessionId") VALUES ($1,$2,'EXPENSE','CASH',50,$3,$4)`, `${RUN}-mov`, shopA, uid.beto, corte);
+  await ex(`INSERT INTO "barber_sale_drafts" ("id","barbershopId","payload","createdByUserId") VALUES ($1,$2,'{"items":[]}'::jsonb,$3)`, `${RUN}-dr`, shopA, uid.beto);
+  await prisma.barberTimeOff.create({
+    data: { barbershopId: shopA, barberId: fichaBeto, startAt: new Date(Date.now() + 5 * 86_400_000), endAt: new Date(Date.now() + 6 * 86_400_000), createdByUserId: uid.beto },
+  });
+  ticket = (await prisma.barberSupportTicket.create({ data: { barbershopId: shopA, createdByUserId: uid.beto, subject: "No imprime" } })).id;
+  await prisma.barberSupportMessage.create({ data: { ticketId: ticket, barbershopId: shopA, authorType: "SHOP", authorUserId: uid.beto, body: "Ayuda" } });
+  // Una cita y su horario: son de la FICHA, no de la cuenta.
+  await prisma.barberSchedule.create({ data: { barbershopId: shopA, barberId: fichaBeto, dayOfWeek: 1, startMinute: 540, endMinute: 1080, isActive: true } });
+  // Acceso a la sucursal (lo único «solo suyo» en tabla).
+  await prisma.barberUserBranchAccess.create({ data: { userId: uid.beto, barbershopId: sucA } });
+  // Registro de Memo en la barbería B (no se toca nunca).
+  await prisma.barberSale.create({ data: { barbershopId: shopB, subtotal: 80, total: 80, soldByUserId: uid.memoB } });
+});
+
+after(async () => {
+  if (!HAS_DB) return;
+  const tiendas = [shopA, sucA, shopB].filter(Boolean);
+  for (const id of tiendas) {
+    await ex(`DELETE FROM "barber_cash_movements" WHERE "barbershopId" = $1`, id);
+    await ex(`DELETE FROM "barber_sale_drafts" WHERE "barbershopId" = $1`, id);
+    await prisma.barberSupportMessage.deleteMany({ where: { barbershopId: id } });
+    await prisma.barberSupportTicket.deleteMany({ where: { barbershopId: id } });
+    await prisma.barberSale.deleteMany({ where: { barbershopId: id } });
+    await prisma.barberCashSession.deleteMany({ where: { barbershopId: id } });
+    await prisma.barberTimeOff.deleteMany({ where: { barbershopId: id } });
+  }
+  await prisma.barbershop.deleteMany({ where: { id: { in: [sucA].filter(Boolean) } } }).catch(() => undefined);
+  await prisma.barbershop.deleteMany({ where: { id: { in: [shopA, shopB].filter(Boolean) } } }).catch(() => undefined);
+  await ex(`DELETE FROM "users" WHERE "clinicId" = $1`, clinica).catch(() => undefined);
+  await ex(`DELETE FROM "clinics" WHERE "id" = $1`, clinica).catch(() => undefined);
+  await prisma.$disconnect();
+});
+
+test("cobertura: TODA columna con llave a barber_users (y cada *UserId de barber) está en el plan", { skip }, async () => {
+  const fks = (await prisma.$queryRawUnsafe(`
+    SELECT conrelid::regclass::text AS t, a.attname AS c
+    FROM pg_constraint k JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = ANY (k.conkey)
+    WHERE k.contype = 'f' AND k.confrelid = 'barber_users'::regclass`)) as Array<{ t: string; c: string }>;
+  const sueltas = (await prisma.$queryRawUnsafe(`
+    SELECT table_name AS t, column_name AS c FROM information_schema.columns
+    WHERE table_schema = current_schema() AND table_name LIKE 'barber%' AND table_name <> 'barber_users'
+      AND (column_name ~ '(UserId|ByUserId)$' OR column_name IN ('userId','connected_by_id'))`)) as Array<{ t: string; c: string }>;
+  const cubiertas = new Set<string>([
+    ...REGISTROS_CUENTA.flatMap((r) => r.columnas.map((c) => `${r.tabla}.${c}`)),
+    ...SE_QUEDAN_SIN_CONTAR.map((r) => `${r.tabla}.${r.columna}`),
+    ...SE_BORRA_DE_LA_CUENTA.map((r) => `${r.tabla}.${r.columna}`),
+  ]);
+  // Ids que NO son de una cuenta de barbería (revisados): admin de DaleControl.
+  const ajenas = new Set(["barber_admin_impersonation_sessions.adminUserId"]);
+  const faltan = [...fks, ...sueltas].map((f) => `${f.t}.${f.c}`).filter((k) => !cubiertas.has(k) && !ajenas.has(k));
+  assert.deepEqual([...new Set(faltan)], [], "columnas con el id de una cuenta que nadie revisó");
+});
+
+test("GET de los conteos: lo que registró Beto y que su ficha de barbero se queda", { skip }, async () => {
+  const r = await como("dueno", "team/members/[id]", "GET", { params: { id: uid.beto } });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const imp = (r.body as { impacto: { registros: Record<string, number>; total: number; barbero: { name: string } | null; sedesExtra: number; bloqueo: unknown } }).impacto;
+  assert.equal(imp.registros.ventas, 1);
+  assert.equal(imp.registros.cortes, 1, "abrió y cerró el mismo turno: 1 turno");
+  assert.equal(imp.registros.caja, 1);
+  assert.equal(imp.registros.porCobrar, 1);
+  assert.equal(imp.registros.diasLibres, 1);
+  assert.equal(imp.registros.soporte, 2, "ticket + mensaje");
+  assert.equal(imp.total, 7);
+  assert.equal(imp.barbero?.name, "Beto Barbero");
+  assert.equal(imp.sedesExtra, 1);
+  assert.equal(imp.bloqueo, null);
+  // A la cuenta sin nada: todo en cero.
+  const vacio = await como("dueno", "team/members/[id]", "GET", { params: { id: uid.nadie } });
+  assert.equal((vacio.body as { impacto: { total: number } }).impacto.total, 0);
+});
+
+test("un rol SIN permiso de Equipo (Recepción, Barbero) da 403 y no toca nada; sin sesión 401", { skip }, async () => {
+  for (const quien of ["recepcion", "beto"]) {
+    assert.equal((await como(quien, "team/members/[id]", "GET", { params: { id: uid.nadie } })).status, 403, `${quien} GET`);
+    assert.equal((await borrar("nadie", "eliminar", quien)).status, 403, `${quien} DELETE`);
+  }
+  assert.equal((await borrar("nadie", "eliminar", null as unknown as string)).status, 401);
+  assert.equal(await prisma.barberUser.count({ where: { id: uid.nadie, supabaseId: sb.nadie, isActive: true } }), 1);
+});
+
+test("una cuenta de OTRA barbería da 404 (en los dos sentidos) y sigue ahí", { skip }, async () => {
+  assert.equal((await borrar("recepcionB")).status, 404);
+  assert.equal((await como("dueno", "team/members/[id]", "GET", { params: { id: uid.recepcionB } })).status, 404);
+  assert.equal((await como("duenoB", "team/members/[id]", "DELETE", { params: { id: uid.recepcion }, body: { confirmacion: "eliminar" }, sede: shopB })).status, 404);
+  assert.equal(await prisma.barberUser.count({ where: { id: { in: [uid.recepcionB, uid.recepcion] }, isActive: true, supabaseId: { in: [sb.recepcionB, sb.recepcion] } } }), 2);
+});
+
+test("al dueño no (409; un Encargado ni lo toca: 403) y a uno mismo tampoco (409)", { skip }, async () => {
+  const otroDueno = await borrar("dueno2");
+  assert.equal(otroDueno.status, 409, JSON.stringify(otroDueno.body));
+  assert.match((otroDueno.body as { error: string }).error, /dueño/);
+  assert.equal((await borrar("dueno", "eliminar", "encargado")).status, 403, "un Encargado no toca al dueño");
+  assert.equal((await borrar("encargado", "eliminar", "encargado")).status, 409, "a sí mismo");
+  assert.equal((await borrar("dueno", "eliminar", "dueno")).status, 409, "el dueño a sí mismo");
+  const g = await como("dueno", "team/members/[id]", "GET", { params: { id: uid.dueno2 } });
+  assert.equal((g.body as { impacto: { bloqueo: string } }).impacto.bloqueo, "OWNER");
+  assert.equal(await prisma.barberUser.count({ where: { id: { in: [uid.dueno, uid.dueno2, uid.encargado] }, isActive: true } }), 3);
+});
+
+test("el único que administra el equipo de una sede no se elimina (409), como la baja", { skip }, async () => {
+  const r = await borrar("gerenteNorte");
+  assert.equal(r.status, 409, JSON.stringify(r.body));
+  const g = await como("dueno", "team/members/[id]", "GET", { params: { id: uid.gerenteNorte } });
+  assert.equal((g.body as { impacto: { bloqueo: string } }).impacto.bloqueo, "LAST_ADMIN");
+});
+
+test("sin escribir «eliminar» el servidor no elimina (400)", { skip }, async () => {
+  // (null y no undefined: undefined tomaría el «eliminar» por defecto de borrar()).
+  const sinCuerpo = await como("dueno", "team/members/[id]", "DELETE", { params: { id: uid.nadie } });
+  assert.equal(sinCuerpo.status, 400, "DELETE sin cuerpo (lo que antes era la baja) ya no hace nada");
+  for (const c of [null, "", "borrar", "eliminar cuenta", "eliminá"]) {
+    const r = await borrar("nadie", c);
+    assert.equal(r.status, 400, `${JSON.stringify(c)}: ${JSON.stringify(r.body)}`);
+  }
+  assert.equal(await prisma.barberUser.count({ where: { id: uid.nadie, supabaseId: sb.nadie } }), 1);
+});
+
+test("ELIMINAR a Beto: su acceso muere AL MOMENTO; lo registrado sigue y sale «Usuario eliminado»; el barbero se queda; su auth (solo suyo) se borra", { skip }, async () => {
+  // Con la sesión abierta, Beto trabaja.
+  assert.equal((await como("beto", "appointments", "GET", { query: "date=2026-11-18" })).status, 200);
+  const r = await borrar("beto", "  ELIMINAR ");
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const body = r.body as { acceso: string; barbero: { id: string } | null; registros: Record<string, number> };
+  assert.equal(body.acceso, "borrado");
+  assert.equal(body.barbero?.id, fichaBeto);
+
+  // La sesión abierta ya no sirve: en la siguiente petición, 401 en todo.
+  for (const [rel, metodo] of [["appointments", "GET"], ["sales", "GET"], ["branches/current", "GET"], ["cash-sessions/open", "POST"]] as const) {
+    const s = await como("beto", rel, metodo, { body: metodo === "POST" ? { openingAmount: 0 } : undefined });
+    assert.equal(s.status, 401, `${metodo} ${rel}`);
+  }
+  const { getBarberContext } = await import("@/lib/barber-auth");
+  sesion.supabaseId = sb.beto;
+  assert.equal(await getBarberContext(), null);
+  // Su usuario de Supabase Auth se borró (nadie más lo usaba).
+  assert.deepEqual(authBorradas.filter((x) => x === sb.beto), [sb.beto]);
+
+  // La fila es una lápida: sin login, sin correo, sin permisos, sin ficha, inactiva.
+  const lap = await prisma.barberUser.findUniqueOrThrow({ where: { id: uid.beto } });
+  assert.ok(esCuentaEliminada(lap.supabaseId));
+  assert.equal(lap.isActive, false);
+  assert.equal(lap.barberId, null);
+  assert.ok(!lap.email.includes("test.local"));
+  assert.equal(`${lap.firstName} ${lap.lastName}`, "Usuario eliminado (beto Prueba)");
+  // Lo solo suyo en tabla: su acceso a la sucursal, borrado.
+  assert.equal(await prisma.barberUserBranchAccess.count({ where: { userId: uid.beto } }), 0);
+
+  // La FICHA de barbero se queda, con su horario y su venta.
+  const ficha = await prisma.barber.findUnique({ where: { id: fichaBeto }, include: { _count: { select: { schedules: true, sales: true } } } });
+  assert.ok(ficha, "el barbero se queda");
+  assert.equal(ficha!._count.schedules, 1);
+  assert.equal(ficha!._count.sales, 1);
+
+  // Lo que registró sigue, apuntando a una fila que EXISTE (ningún id muerto).
+  assert.equal(await prisma.barberSale.count({ where: { id: venta, soldByUserId: uid.beto } }), 1);
+  assert.equal(await prisma.barberCashSession.count({ where: { id: corte, openedByUserId: uid.beto, closedByUserId: uid.beto } }), 1);
+  assert.equal(await n(`SELECT COUNT(*)::int AS n FROM "barber_cash_movements" WHERE "id" = $1 AND "createdByUserId" = $2`, `${RUN}-mov`, uid.beto), 1);
+  assert.equal(await n(`SELECT COUNT(*)::int AS n FROM "barber_sale_drafts" WHERE "id" = $1 AND "createdByUserId" = $2`, `${RUN}-dr`, uid.beto), 1);
+  assert.equal(await prisma.barberTimeOff.count({ where: { createdByUserId: uid.beto } }), 1);
+  assert.equal(await prisma.barberSupportTicket.count({ where: { id: ticket, createdByUserId: uid.beto } }), 1);
+
+  // …y en las pantallas sale como «Usuario eliminado (beto Prueba)».
+  const NOMBRE = "Usuario eliminado (beto Prueba)";
+  const ventas = await como("dueno", "sales", "GET");
+  assert.equal(ventas.status, 200, JSON.stringify(ventas.body));
+  assert.ok(JSON.stringify(ventas.body).includes(NOMBRE), "Ventas");
+  const turnos = await como("dueno", "cash-sessions", "GET", { query: "limit=5" });
+  assert.equal(turnos.status, 200);
+  const t0 = (turnos.body as { sessions: Array<{ id: string; openedByName: string; closedByName: string | null }> }).sessions.find((s) => s.id === corte);
+  assert.equal(t0?.openedByName, NOMBRE, "Caja: quién abrió");
+  assert.equal(t0?.closedByName, NOMBRE, "Caja: quién cerró");
+  const notas = await como("dueno", "sales/drafts", "GET");
+  assert.ok(JSON.stringify(notas.body).includes(NOMBRE), "Por cobrar");
+  const soporte = await como("dueno", "support/tickets/[id]", "GET", { params: { id: ticket } });
+  assert.equal(soporte.status, 200, JSON.stringify(soporte.body));
+  assert.ok(JSON.stringify(soporte.body).includes(NOMBRE), "Soporte");
+
+  // Equipo ya no la lista; editarla, reactivarla o darle permisos: 404. Eliminarla otra vez: 404.
+  const equipo = await como("dueno", "team/members", "GET");
+  assert.equal(equipo.status, 200);
+  assert.ok(!(equipo.body as { members: Array<{ id: string }> }).members.some((m) => m.id === uid.beto));
+  assert.equal((await como("dueno", "team/members/[id]", "PATCH", { params: { id: uid.beto }, body: { isActive: true } })).status, 404);
+  assert.equal((await como("dueno", "team/members/[id]/permissions", "PUT", { params: { id: uid.beto }, body: { permissions: ["agenda.view"] } })).status, 404);
+  assert.equal((await borrar("beto")).status, 404);
+
+  // Su correo quedó libre: se le puede volver a dar de alta (y entra con una cuenta NUEVA).
+  const alta = await como("dueno", "team/members", "POST", { body: { email: `${RUN}-beto@test.local`, firstName: "Beto", lastName: "Otra vez", role: "BARBER", barberId: fichaBeto } });
+  assert.equal(alta.status, 201, JSON.stringify(alta.body));
+  const nueva = (alta.body as { member: { id: string; barberId: string } }).member;
+  assert.notEqual(nueva.id, uid.beto);
+  assert.equal(nueva.barberId, fichaBeto, "la ficha que se quedó se le puede volver a ligar");
+});
+
+test("auth COMPARTIDO con el dental: se quita su cuenta de la barbería, pero su usuario de Supabase NO se borra", { skip }, async () => {
+  assert.equal((await como("rita", "sales", "GET")).status, 200);
+  const r = await borrar("rita");
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal((r.body as { acceso: string }).acceso, "compartido");
+  assert.ok(!authBorradas.includes(sb.rita), "no se llamó a deleteUser con su id");
+  assert.equal(await n(`SELECT COUNT(*)::int AS n FROM "users" WHERE "supabaseId" = $1`, sb.rita), 1, "su usuario dental sigue");
+  // El panel de barbería ya no la deja pasar (aunque su sesión de Supabase sigue viva para el dental).
+  assert.equal((await como("rita", "sales", "GET")).status, 401);
+  // Y como el correo sigue con cuenta en DaleControl, volver a darlo de alta aquí no se puede.
+  const alta = await como("dueno", "team/members", "POST", { body: { email: `${RUN}-rita@test.local`, firstName: "Rita", lastName: "X", role: "RECEPTION" } });
+  assert.equal(alta.status, 409, JSON.stringify(alta.body));
+});
+
+test("auth compartido con OTRA barbería: se quita solo esta cuenta; en la otra sigue entrando", { skip }, async () => {
+  const r = await borrar("memo");
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal((r.body as { acceso: string }).acceso, "compartido");
+  assert.ok(!authBorradas.includes(sb.memo));
+  const enB = await prisma.barberUser.findUniqueOrThrow({ where: { id: uid.memoB } });
+  assert.equal(enB.supabaseId, sb.memo);
+  assert.equal(enB.isActive, true);
+  // Con el mismo login, ahora entra a SU otra barbería (la B), no a la A.
+  const { getBarberContext } = await import("@/lib/barber-auth");
+  sesion.supabaseId = sb.memo;
+  sesion.pinSede = null;
+  assert.equal((await getBarberContext())?.barbershopId, shopB);
+  assert.equal(await prisma.barberSale.count({ where: { barbershopId: shopB, soldByUserId: uid.memoB } }), 1);
+});
+
+test("si Supabase falla al borrar el auth, la cuenta igual queda eliminada (acceso muerto) y se avisa", { skip }, async () => {
+  const tag = "falla";
+  await persona(shopA, tag, "RECEPTION");
+  authSimulado.fallaBorrar = true;
+  try {
+    const r = await borrar(tag);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal((r.body as { acceso: string }).acceso, "fallo");
+  } finally {
+    authSimulado.fallaBorrar = false;
+  }
+  assert.equal((await como(tag, "sales", "GET")).status, 401);
+});
+
+test("carrera: un PATCH que leyó la cuenta ANTES de eliminarla no la revive", { skip }, async () => {
+  const tag = "carrera";
+  await persona(shopA, tag, "RECEPTION");
+  // Otra transacción tiene la fila: el DELETE y luego el PATCH forman fila detrás.
+  let soltar!: () => void;
+  const suelta = new Promise<void>((res) => (soltar = res));
+  const tenida = prisma.$transaction(async (tx) => {
+    await tx.$queryRawUnsafe(`SELECT "id" FROM "barber_users" WHERE "id" = $1 FOR UPDATE`, uid[tag]);
+    await suelta;
+  }, { timeout: 15000 });
+  const del = borrar(tag);
+  await new Promise((r) => setTimeout(r, 400));
+  const patch = como("dueno", "team/members/[id]", "PATCH", { params: { id: uid[tag] }, body: { isActive: false, firstName: "Revivida" } });
+  await new Promise((r) => setTimeout(r, 400));
+  soltar();
+  await tenida;
+  const [d, p] = await Promise.all([del, patch]);
+  assert.equal(d.status, 200, JSON.stringify(d.body));
+  assert.equal(p.status, 404, `el PATCH llegó tarde: ${JSON.stringify(p.body)}`);
+  const fila = await prisma.barberUser.findUniqueOrThrow({ where: { id: uid[tag] } });
+  assert.ok(esCuentaEliminada(fila.supabaseId));
+  assert.equal(fila.firstName, "Usuario eliminado", "nadie le cambió el nombre a la lápida");
+  assert.equal(fila.isActive, false);
+});
+
+test("rendimiento: con 200,000 ventas de OTRA barbería y 30,000 propias, contar y eliminar no recorren lo ajeno", { skip }, async () => {
+  const tag = "pesado";
+  await persona(shopA, tag, "RECEPTION");
+  await ex(`INSERT INTO "barber_sales" ("id","barbershopId","subtotal","total","soldByUserId","updatedAt")
+    SELECT $1 || g, $2, 10, 10, $3, now() FROM generate_series(1, 200000) g`, `${RUN}-ajena-`, shopB, uid.memoB);
+  await ex(`INSERT INTO "barber_sales" ("id","barbershopId","subtotal","total","soldByUserId","updatedAt")
+    SELECT $1 || g, $2, 10, 10, CASE WHEN g % 3 = 0 THEN $3 ELSE $4 END, now() FROM generate_series(1, 30000) g`, `${RUN}-propia-`, shopA, uid[tag], uid.dueno);
+  await ex(`ANALYZE "barber_sales"`);
+  const t0 = performance.now();
+  const g = await como("dueno", "team/members/[id]", "GET", { params: { id: uid[tag] } });
+  const tGet = performance.now() - t0;
+  assert.equal(g.status, 200);
+  assert.equal((g.body as { impacto: { registros: { ventas: number } } }).impacto.registros.ventas, 10000);
+  const t1 = performance.now();
+  const d = await borrar(tag);
+  const tDel = performance.now() - t1;
+  assert.equal(d.status, 200, JSON.stringify(d.body));
+  assert.equal((d.body as { registros: { ventas: number } }).registros.ventas, 10000);
+  console.log(`[rendimiento] GET ${tGet.toFixed(0)} ms · DELETE ${tDel.toFixed(0)} ms`);
+  assert.ok(tGet < 1000, `GET tardó ${tGet} ms`);
+  assert.ok(tDel < 2000, `DELETE tardó ${tDel} ms`);
+  // Las 10,000 ventas siguen, con su vendedor (la lápida).
+  assert.equal(await prisma.barberSale.count({ where: { barbershopId: shopA, soldByUserId: uid[tag] } }), 10000);
+});
+
+test("en inglés la lápida dice «Deleted user (…)»", { skip }, async () => {
+  await prisma.barbershop.update({ where: { id: shopA }, data: { locale: "en" } });
+  try {
+    const tag = "ingles";
+    await persona(shopA, tag, "RECEPTION");
+    assert.equal((await borrar(tag)).status, 200);
+    const fila = await prisma.barberUser.findUniqueOrThrow({ where: { id: uid[tag] } });
+    assert.equal(`${fila.firstName} ${fila.lastName}`, "Deleted user (ingles Prueba)");
+  } finally {
+    await prisma.barbershop.update({ where: { id: shopA }, data: { locale: "es" } });
+  }
+});
+
+test("la baja (Activo apagado) sigue siendo por PATCH y reversible", { skip }, async () => {
+  const baja = await como("dueno", "team/members/[id]", "PATCH", { params: { id: uid.nadie }, body: { isActive: false } });
+  assert.equal(baja.status, 200);
+  assert.equal((await como("nadie", "sales", "GET")).status, 401);
+  assert.equal((await como("dueno", "team/members/[id]", "PATCH", { params: { id: uid.nadie }, body: { isActive: true } })).status, 200);
+  assert.equal((await como("nadie", "sales", "GET")).status, 200);
+});
+
+test("nada salió a la red", () => {
+  assert.deepEqual(fetchExternos, []);
+});

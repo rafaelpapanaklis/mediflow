@@ -370,7 +370,8 @@ test("cambiar el ROL tiene efecto en la siguiente llamada (Recepción → Barber
 
 test("DAR DE BAJA: con la sesión abierta, la siguiente llamada ya es 401 en todo; reactivar la devuelve", { skip }, async () => {
   assert.equal((await como("rita", "appointments", "GET", { query: "date=2026-11-18" })).status, 200);
-  const baja = await como("dueno", "team/members/[id]", "DELETE", { params: { id: uid.rita } });
+  // La baja es PATCH isActive:false (desde ws6-t2, DELETE es «Eliminar cuenta» y pide escribir «eliminar»).
+  const baja = await como("dueno", "team/members/[id]", "PATCH", { params: { id: uid.rita }, body: { isActive: false } });
   assert.equal(baja.status, 200, JSON.stringify(baja.body));
   for (const [rel, metodo] of [["appointments", "GET"], ["sales", "GET"], ["branches/current", "GET"], ["cash-sessions/open", "POST"]] as const) {
     const r = await como("rita", rel, metodo, { body: metodo === "POST" ? { openingAmount: 0 } : undefined });

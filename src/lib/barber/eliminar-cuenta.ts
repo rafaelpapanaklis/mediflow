@@ -1,0 +1,366 @@
+// ═══════════════════════════════════════════════════════════════════════
+// DaleControl BARBER — ELIMINAR UNA CUENTA DE EQUIPO (ws6-t2, 28-nov-2026).
+//
+// Antes solo existía la baja (isActive:false), que se puede revertir. Esto
+// quita la CUENTA para siempre, con la regla de Rafael:
+//   · se borra su acceso al panel (al momento, también la sesión abierta);
+//   · lo que registró (ventas, caja, cortes, notas, citas…) se queda y sale
+//     como «Usuario eliminado (nombre)»;
+//   · no al dueño ni a uno mismo; siempre queda al menos un dueño activo;
+//   · si estaba ligada a una ficha de barbero, el BARBERO SE QUEDA.
+//
+// Cómo (por qué lápida y no DELETE: eliminar-cuenta-core.ts): la fila de
+// barber_users se queda como lápida (sin supabaseId de verdad, sin correo,
+// sin permisos, sin ficha, inactiva) y se borra lo que es solo suyo (acceso a
+// otras sedes). Todo en UNA transacción que empieza bloqueando FOR UPDATE las
+// cuentas activas de su sede (así dos bajas a la vez no dejan la sede sin
+// quien administre el equipo).
+//
+// Lo externo va FUERA del candado y DESPUÉS del commit: su usuario de
+// Supabase Auth se borra solo si ningún otro registro usa ese id (cuenta del
+// dental, otra barbería, otro panel de DaleControl, portal de cliente). Si
+// Supabase falla, el acceso al panel ya murió igual: getBarberContext ya no
+// encuentra la fila (busca por supabaseId).
+//
+// Tenant: la cuenta se busca en las sedes que la SESIÓN alcanza
+// (getAccessibleBranchIds); si no está ahí, 404 aunque exista en otra
+// barbería. Los conteos van acotados a las sedes de SU cadena.
+//
+// Sin "server-only" a propósito (como eliminar-barbero.ts): las pruebas de
+// tsx lo cargan sin el bundler de Next.
+// ═══════════════════════════════════════════════════════════════════════
+import { Prisma } from "@prisma/client";
+import { createClient as createAdminClient } from "@supabase/supabase-js";
+import { prisma } from "@/lib/prisma";
+import { assertBarberPermission, getAccessibleBranchIds, type BarberContext } from "@/lib/barber-auth";
+import { BarberAdminError } from "@/lib/barber/branches";
+import { resolveBarberPermissions } from "@/lib/barber/permissions";
+import { getBarberT } from "@/i18n/dictionaries/barber";
+import {
+  bloqueoFijo,
+  confirmaEliminar,
+  datosLapida,
+  esCuentaEliminada,
+  GRUPOS_REGISTRO,
+  identificadorSeguro,
+  MENSAJE_BLOQUEO,
+  PALABRA_ELIMINAR,
+  REGISTROS_CUENTA,
+  SIN_LAPIDAS,
+  type DestinoAcceso,
+  type GrupoRegistro,
+  type ImpactoEliminarCuenta,
+} from "@/lib/barber/eliminar-cuenta-core";
+
+type Db = Pick<typeof prisma, "$queryRaw">;
+
+interface CuentaEncontrada {
+  id: string;
+  barbershopId: string;
+  supabaseId: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  role: string;
+  isActive: boolean;
+  barberId: string | null;
+  permissionsOverride: string[];
+  barber: { id: string; name: string } | null;
+  barbershop: { parentId: string | null; locale: string };
+  _count: { branchAccess: number };
+}
+
+const nombreDe = (u: { firstName: string; lastName: string }) => `${u.firstName} ${u.lastName}`.replace(/\s+/g, " ").trim();
+
+/** La cuenta, SOLO si es de una sede que la sesión alcanza y no es ya una lápida; si no, 404. */
+async function cuentaDeLaSesion(ctx: BarberContext, memberId: string): Promise<CuentaEncontrada> {
+  assertBarberPermission(ctx, "team.manage");
+  if (typeof memberId !== "string" || !memberId) throw new BarberAdminError("Usuario no encontrado.", 404);
+  const ids = await getAccessibleBranchIds(ctx);
+  if (ids.length === 0) throw new BarberAdminError("Usuario no encontrado.", 404);
+  const u = await prisma.barberUser.findFirst({
+    where: { id: memberId, barbershopId: { in: ids }, ...SIN_LAPIDAS },
+    select: {
+      id: true,
+      barbershopId: true,
+      supabaseId: true,
+      email: true,
+      firstName: true,
+      lastName: true,
+      role: true,
+      isActive: true,
+      barberId: true,
+      permissionsOverride: true,
+      barber: { select: { id: true, name: true } },
+      barbershop: { select: { parentId: true, locale: true } },
+      _count: { select: { branchAccess: true } },
+    },
+  });
+  if (!u) throw new BarberAdminError("Usuario no encontrado.", 404);
+  // A un dueño solo lo toca otro dueño (mismo freno que Equipo, assertCanTouchMember).
+  if (u.role === "OWNER" && ctx.role !== "OWNER") {
+    throw new BarberAdminError("Solo un dueño puede hacer cambios en la cuenta de otro dueño.", 403);
+  }
+  return u as CuentaEncontrada;
+}
+
+/** Todas las sedes de la cadena de la cuenta (matriz + sucursales). */
+async function sedesDeLaCadena(u: CuentaEncontrada): Promise<string[]> {
+  const raiz = u.barbershop.parentId ?? u.barbershopId;
+  const sedes = await prisma.barbershop.findMany({
+    where: { OR: [{ id: raiz }, { parentId: raiz }] },
+    select: { id: true },
+  });
+  const ids = sedes.map((s) => s.id);
+  return ids.includes(u.barbershopId) ? ids : [...ids, u.barbershopId];
+}
+
+const puedeAdministrarEquipo = (u: { role: string; permissionsOverride: string[] | null }) =>
+  resolveBarberPermissions(u.role as Parameters<typeof resolveBarberPermissions>[0], u.permissionsOverride ?? []).has("team.manage");
+
+/**
+ * Conteo de lo que registró, por grupo, en UNA consulta: una subconsulta
+ * COUNT por TABLA (no por fila), cada una acotada a las sedes de la cadena
+ * ("barbershopId" tiene índice en todas). Las tablas de SQL a mano que esta
+ * base no tenga se saltan.
+ */
+export async function contarRegistros(db: Db, userId: string, sedes: string[]): Promise<Record<GrupoRegistro, number>> {
+  const out = Object.fromEntries(GRUPOS_REGISTRO.map((g) => [g, 0])) as Record<GrupoRegistro, number>;
+  if (sedes.length === 0) return out;
+  const tablas = REGISTROS_CUENTA.map((r) => r.tabla);
+  const cols = await db.$queryRaw<Array<{ table_name: string; column_name: string }>>`
+    SELECT table_name, column_name FROM information_schema.columns
+    WHERE table_schema = current_schema() AND table_name IN (${Prisma.join(tablas)})`;
+  const existe = new Set(cols.map((c) => `${c.table_name}.${c.column_name}`));
+  const partes: Prisma.Sql[] = [];
+  const grupos: GrupoRegistro[] = [];
+  for (const r of REGISTROS_CUENTA) {
+    if (!existe.has(`${r.tabla}.barbershopId`)) continue;
+    const columnas = r.columnas.filter((c) => existe.has(`${r.tabla}.${c}`));
+    if (columnas.length === 0) continue;
+    for (const id of [r.tabla, ...columnas]) {
+      if (!identificadorSeguro(id)) throw new Error(`identificador no válido: ${id}`);
+    }
+    const cond = Prisma.join(
+      columnas.map((c) => Prisma.sql`${Prisma.raw(`"${c}"`)} = ${userId}`),
+      " OR ",
+    );
+    partes.push(Prisma.sql`(SELECT COUNT(*)::int FROM ${Prisma.raw(`"${r.tabla}"`)}
+      WHERE "barbershopId" IN (${Prisma.join(sedes)}) AND (${cond}))`);
+    grupos.push(r.grupo);
+  }
+  if (partes.length === 0) return out;
+  const [fila] = await db.$queryRaw<Array<{ n: number[] }>>`SELECT ARRAY[${Prisma.join(partes)}]::int[] AS "n"`;
+  (fila?.n ?? []).forEach((n, i) => {
+    out[grupos[i]] += Number(n ?? 0);
+  });
+  return out;
+}
+
+/** ¿Queda otra cuenta activa de esa sede que pueda administrar el equipo? */
+async function hayOtroAdministrador(db: Db, barbershopId: string, exceptoId: string): Promise<boolean> {
+  const otros = await db.$queryRaw<Array<{ role: string; permissionsOverride: string[] | null }>>`
+    SELECT "role"::text AS "role", "permissionsOverride" FROM "barber_users"
+    WHERE "barbershopId" = ${barbershopId} AND "isActive" = true AND "id" <> ${exceptoId}`;
+  return otros.some(puedeAdministrarEquipo);
+}
+
+/** Conteos reales para el diálogo. Exige team.manage (como Equipo). */
+export async function impactoEliminarCuenta(ctx: BarberContext, memberId: string): Promise<ImpactoEliminarCuenta> {
+  const u = await cuentaDeLaSesion(ctx, memberId);
+  const sedes = await sedesDeLaCadena(u);
+  const registros = await contarRegistros(prisma, u.id, sedes);
+  let bloqueo = bloqueoFijo(u, { barberUserId: ctx.barberUserId, supabaseId: ctx.user?.supabaseId });
+  if (!bloqueo && u.isActive && puedeAdministrarEquipo(u) && !(await hayOtroAdministrador(prisma, u.barbershopId, u.id))) {
+    bloqueo = "LAST_ADMIN";
+  }
+  return {
+    member: { id: u.id, name: nombreDe(u), email: u.email, role: u.role, isActive: u.isActive },
+    barbero: u.barber ? { id: u.barber.id, name: u.barber.name } : null,
+    registros,
+    total: GRUPOS_REGISTRO.reduce((s, g) => s + registros[g], 0),
+    sedesExtra: u._count.branchAccess,
+    bloqueo,
+  };
+}
+
+export interface ResultadoEliminarCuenta {
+  memberId: string;
+  name: string;
+  /** Ficha de barbero que tenía ligada: se quedó. */
+  barbero: { id: string; name: string } | null;
+  /** Lo que registró (se quedó, como «Usuario eliminado»). */
+  registros: Record<GrupoRegistro, number>;
+  /** Accesos a otras sedes que se borraron. */
+  sedesBorradas: number;
+  /** Qué pasó con su usuario de Supabase Auth. */
+  acceso: DestinoAcceso;
+}
+
+/** «Usuario eliminado» en el idioma de la barbería (es / en). */
+function etiquetaEliminado(locale: string | null | undefined): string {
+  return getBarberT(locale)("barber.admin.team.delete.deletedLabel");
+}
+
+/**
+ * Elimina la cuenta. `confirmacion` es lo que escribieron en el diálogo: el
+ * servidor la vuelve a revisar (esconder el botón no basta).
+ */
+export async function eliminarCuenta(
+  ctx: BarberContext,
+  memberId: string,
+  confirmacion: unknown,
+): Promise<ResultadoEliminarCuenta> {
+  const u = await cuentaDeLaSesion(ctx, memberId);
+  const fijo = bloqueoFijo(u, { barberUserId: ctx.barberUserId, supabaseId: ctx.user?.supabaseId });
+  if (fijo) throw new BarberAdminError(MENSAJE_BLOQUEO[fijo], 409);
+  if (!confirmaEliminar(confirmacion)) {
+    throw new BarberAdminError(`Para eliminarla escribe «${PALABRA_ELIMINAR}».`, 400);
+  }
+  const sedes = await sedesDeLaCadena(u);
+  const etiqueta = etiquetaEliminado(u.barbershop.locale);
+
+  const hecho = await prisma.$transaction(
+    async (tx) => {
+      // Si una fila está ocupada, mejor fallar a los 5 s que formar en la cola a Caja.
+      await tx.$executeRaw`SET LOCAL lock_timeout = '5s'`;
+      // Las cuentas ACTIVAS de su sede, bloqueadas en orden (sin abrazos
+      // mortales): nada cambia de rol, de permisos ni de baja mientras se
+      // decide si queda quien administre el equipo. Y la suya, aunque esté de baja.
+      await tx.$queryRaw`
+        SELECT "id" FROM "barber_users"
+        WHERE "barbershopId" = ${u.barbershopId} AND ("isActive" = true OR "id" = ${u.id})
+        ORDER BY "id" FOR UPDATE`;
+      const vivas = await tx.$queryRaw<
+        Array<{
+          id: string;
+          supabaseId: string;
+          firstName: string;
+          lastName: string;
+          role: string;
+          isActive: boolean;
+          permissionsOverride: string[] | null;
+        }>
+      >`
+        SELECT "id", "supabaseId", "firstName", "lastName", "role"::text AS "role", "isActive", "permissionsOverride"
+        FROM "barber_users"
+        WHERE "id" = ${u.id} AND "barbershopId" IN (${Prisma.join(sedes)})`;
+      const viva = vivas[0];
+      // Otro la eliminó primero (o la movieron fuera de la cadena).
+      if (!viva || esCuentaEliminada(viva.supabaseId)) throw new BarberAdminError("Usuario no encontrado.", 404);
+      // Releída ya bloqueada: un cambio de rol de hace un segundo cuenta.
+      const fijoVivo = bloqueoFijo(viva, { barberUserId: ctx.barberUserId, supabaseId: ctx.user?.supabaseId });
+      if (fijoVivo) throw new BarberAdminError(MENSAJE_BLOQUEO[fijoVivo], 409);
+      if (viva.isActive && puedeAdministrarEquipo({ role: viva.role, permissionsOverride: viva.permissionsOverride ?? [] })) {
+        if (!(await hayOtroAdministrador(tx, u.barbershopId, u.id))) {
+          throw new BarberAdminError(MENSAJE_BLOQUEO.LAST_ADMIN, 409);
+        }
+      }
+      // Siempre al menos un dueño activo en la cadena (esta cuenta no es dueña,
+      // así que no lo quita; el freno se queda por si la regla de arriba cambia).
+      const [duenos] = await tx.$queryRaw<Array<{ n: number }>>`
+        SELECT COUNT(*)::int AS "n" FROM "barber_users"
+        WHERE "barbershopId" IN (${Prisma.join(sedes)}) AND "role"::text = 'OWNER' AND "isActive" = true AND "id" <> ${u.id}`;
+      if (Number(duenos?.n ?? 0) < 1) {
+        throw new BarberAdminError("Tiene que quedar al menos un dueño activo en la barbería.", 409);
+      }
+
+      // Lo que registró, con la fila bloqueada: el conteo final para el log.
+      const registros = await contarRegistros(tx, u.id, sedes);
+
+      // Lo que es solo suyo: su acceso a otras sedes.
+      const sedesBorradas = await tx.barberUserBranchAccess.deleteMany({ where: { userId: u.id } });
+
+      // La lápida: sin login, sin correo, sin permisos, sin ficha, inactiva.
+      // Desde la siguiente petición getBarberContext ya no la encuentra.
+      const lapida = datosLapida(viva, etiqueta);
+      const cambiadas = await tx.barberUser.updateMany({
+        where: { id: u.id, supabaseId: viva.supabaseId },
+        data: lapida,
+      });
+      if (cambiadas.count !== 1) throw new BarberAdminError("Usuario no encontrado.", 404);
+      return { registros, sedesBorradas: sedesBorradas.count, supabaseId: viva.supabaseId, name: nombreDe(viva) };
+    },
+    { maxWait: 5000, timeout: 20000 },
+  );
+
+  // Fuera de la transacción y después del commit: su usuario de Supabase Auth.
+  const acceso = await liberarAcceso(hecho.supabaseId);
+
+  // Bitácora: el vertical no tiene tabla de auditoría del panel. Queda en el
+  // log del servidor (sin correos ni nombres: ids y conteos).
+  console.info(
+    "[barber/eliminar-cuenta]",
+    JSON.stringify({
+      barbershopId: u.barbershopId,
+      memberId: u.id,
+      rolEliminado: u.role,
+      barberoQueSeQueda: u.barberId,
+      porUsuario: ctx.barberUserId,
+      rol: ctx.role,
+      verComo: ctx.verComo?.adminEmail ?? null,
+      registros: hecho.registros,
+      sedesBorradas: hecho.sedesBorradas,
+      acceso,
+      at: new Date().toISOString(),
+    }),
+  );
+
+  return {
+    memberId: u.id,
+    name: hecho.name,
+    barbero: u.barber ? { id: u.barber.id, name: u.barber.name } : null,
+    registros: hecho.registros,
+    sedesBorradas: hecho.sedesBorradas,
+    acceso,
+  };
+}
+
+/**
+ * ¿Algún otro registro usa ese id de Supabase Auth? Se revisan TODAS las
+ * tablas con columna "supabaseId" (dental, barberías, inmobiliarias,
+ * instituto, laboratorios, proveedores, afiliados, portal de clientes…): la
+ * lista sale del esquema, así que una tabla nueva también cuenta.
+ */
+export async function authIdEnUso(db: Db, supabaseId: string): Promise<boolean> {
+  const tablas = await db.$queryRaw<Array<{ table_name: string }>>`
+    SELECT DISTINCT table_name FROM information_schema.columns
+    WHERE table_schema = current_schema() AND column_name = 'supabaseId'
+    ORDER BY table_name`;
+  const seguras = tablas.map((t) => t.table_name).filter(identificadorSeguro);
+  if (seguras.length === 0) return false;
+  const existe = Prisma.join(
+    seguras.map((t) => Prisma.sql`EXISTS (SELECT 1 FROM ${Prisma.raw(`"${t}"`)} WHERE "supabaseId" = ${supabaseId})`),
+    " OR ",
+  );
+  const [fila] = await db.$queryRaw<Array<{ usado: boolean }>>`SELECT (${existe}) AS "usado"`;
+  return fila?.usado === true;
+}
+
+/**
+ * Su usuario de Supabase Auth: se borra (y con él TODAS sus sesiones y el
+ * correo queda libre) solo si nadie más lo usa. Nunca lanza: la cuenta del
+ * panel ya está eliminada pase lo que pase aquí.
+ */
+async function liberarAcceso(supabaseId: string): Promise<DestinoAcceso> {
+  if (!supabaseId || esCuentaEliminada(supabaseId)) return "fallo";
+  try {
+    if (await authIdEnUso(prisma, supabaseId)) return "compartido";
+  } catch (e) {
+    // Si no se puede saber, no se borra (lo seguro es no tocar otra cuenta).
+    console.warn("[barber/eliminar-cuenta] no se pudo revisar si el acceso es compartido:", (e as Error)?.message ?? e);
+    return "fallo";
+  }
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) return "sin-supabase";
+  try {
+    const sb = createAdminClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { error } = await sb.auth.admin.deleteUser(supabaseId);
+    if (error) throw error;
+    return "borrado";
+  } catch (e) {
+    console.warn("[barber/eliminar-cuenta] no se pudo borrar el usuario de Supabase Auth:", (e as Error)?.message ?? e);
+    return "fallo";
+  }
+}

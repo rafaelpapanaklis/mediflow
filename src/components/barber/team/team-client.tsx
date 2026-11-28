@@ -2,12 +2,13 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { Building2, Copy, KeyRound, Pencil, Plus, ShieldCheck, UserPlus, Users } from "lucide-react";
+import { Building2, Copy, Info, KeyRound, Pencil, Plus, ShieldCheck, Trash2, UserPlus, Users } from "lucide-react";
 import type { BarberRole } from "@/lib/barber/types";
 import type { BarberMemberRow, BarberTeamContext } from "@/lib/barber/team";
 import type { AdminBranchOption } from "./admin-nav";
 import { opcionesDeFicha } from "@/lib/barber/team-fichas";
 import { PermissionMatrix } from "./permission-matrix";
+import { EliminarCuentaDialog, type CuentaEliminada } from "./eliminar-cuenta-dialog";
 import {
   adminStyles as s,
   apiCall,
@@ -95,7 +96,29 @@ export function TeamClient({
   const [permsFor, setPermsFor] = useState<BarberMemberRow | null>(null);
   const [branchesFor, setBranchesFor] = useState<BarberMemberRow | null>(null);
   const [copied, setCopied] = useState(false);
+  // «Eliminar cuenta» (ws6-t2): a quién se está por eliminar y el aviso de después.
+  const [borrando, setBorrando] = useState<{ id: string; name: string } | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
   const { saving, error, setError, run } = useSaving();
+
+  /** Al dueño y a uno mismo no se les elimina (el servidor da 409 igual). */
+  function sePuedeEliminar(id: string): boolean {
+    const m = members.find((x) => x.id === id);
+    return Boolean(m) && m!.role !== "OWNER" && id !== team.selfUserId;
+  }
+
+  function avisoDe(hecho: CuentaEliminada): string {
+    const partes = [t("team.delete.done", { name: hecho.name })];
+    if (hecho.barbero) partes.push(t("team.delete.doneBarber", { barber: hecho.barbero.name }));
+    partes.push(
+      hecho.acceso === "borrado"
+        ? t("team.delete.doneEmailFree")
+        : hecho.acceso === "compartido"
+          ? t("team.delete.doneEmailShared")
+          : t("team.delete.doneEmailPending"),
+    );
+    return partes.join(" ");
+  }
 
   // Alta por defecto en la sede que se ve, salvo que esté cerrada (igual que Barberos).
   const openBranches = branches.filter((b) => b.isActive);
@@ -233,6 +256,12 @@ export function TeamClient({
       {!team.advancedRoles ? (
         <Banner title={t("perms.lockedTitle")} icon={<ShieldCheck size={16} />}>
           {t("perms.lockedBody", { plan: team.planName })}
+        </Banner>
+      ) : null}
+
+      {aviso ? (
+        <Banner icon={<Info size={16} />}>
+          <span role="status" data-prueba="aviso-eliminada">{aviso}</span>
         </Banner>
       ) : null}
 
@@ -487,14 +516,37 @@ export function TeamClient({
             setError(null);
           }}
           footer={
-            <>
-              <Btn variant="ghost" onClick={() => setEdit(null)} disabled={saving}>
-                {t("common.cancel")}
-              </Btn>
-              <Btn variant="primary" onClick={submitEdit} disabled={saving}>
-                {saving ? t("common.saving") : t("common.save")}
-              </Btn>
-            </>
+            // Eliminar a la izquierda; Cancelar + Guardar juntos a la derecha
+            // (mismo pie que «Editar barbero»: a 390 px bajan JUNTOS).
+            <div className={`${s.modalFootSpread} ${s.deleteFoot}`}>
+              {sePuedeEliminar(edit.id) ? (
+                // Rojo y a la izquierda, lejos de «Guardar»: eliminar no es guardar.
+                <span>
+                  <Btn
+                    variant="danger"
+                    title={t("team.delete.buttonHint")}
+                    data-accion="eliminar-cuenta"
+                    disabled={saving}
+                    onClick={() => {
+                      setBorrando({ id: edit.id, name: `${edit.firstName} ${edit.lastName}`.trim() });
+                      setEdit(null);
+                      setError(null);
+                    }}
+                  >
+                    <Trash2 size={15} aria-hidden />
+                    {t("team.delete.button")}
+                  </Btn>
+                </span>
+              ) : null}
+              <div className={s.deleteFootActions}>
+                <Btn variant="ghost" onClick={() => setEdit(null)} disabled={saving}>
+                  {t("common.cancel")}
+                </Btn>
+                <Btn variant="primary" onClick={submitEdit} disabled={saving}>
+                  {saving ? t("common.saving") : t("common.save")}
+                </Btn>
+              </div>
+            </div>
           }
         >
           <ErrorText>{error}</ErrorText>
@@ -567,6 +619,20 @@ export function TeamClient({
             onChange={(v) => setEdit({ ...edit, isActive: v })}
           />
         </Modal>
+      ) : null}
+
+      {borrando ? (
+        <EliminarCuentaDialog
+          memberId={borrando.id}
+          memberName={borrando.name}
+          t={t}
+          onClose={() => setBorrando(null)}
+          onDeleted={(hecho) => {
+            setMembers((prev) => prev.filter((m) => m.id !== hecho.id));
+            setBorrando(null);
+            setAviso(avisoDe(hecho));
+          }}
+        />
       ) : null}
 
       {branchesFor ? (

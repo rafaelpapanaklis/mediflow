@@ -1,6 +1,7 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import { createClient as createAdminClient } from "@supabase/supabase-js";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
   assertBarberPermission,
@@ -20,6 +21,7 @@ import {
   cleanMultiline,
   cleanText,
 } from "@/lib/barber/branches";
+import { SIN_LAPIDAS } from "@/lib/barber/eliminar-cuenta-core";
 import { normalizarConfigBarberWeb, turnosDesdeHorarioDelLocal } from "@/lib/barber/landing";
 import { BARBER_NON_BLOCKING_STATUSES } from "@/lib/barber/agenda";
 import { getBarberPlan } from "@/lib/barber/plans";
@@ -808,11 +810,29 @@ export async function listMembers(
   assertBarberPermission(ctx, "team.manage");
   if (branchIds.length === 0) return [];
   const rows = await prisma.barberUser.findMany({
-    where: { barbershopId: { in: branchIds } },
+    // Las cuentas ELIMINADAS (lápidas, ws6-t2) ya no son del equipo.
+    where: { barbershopId: { in: branchIds }, ...SIN_LAPIDAS },
     select: MEMBER_SELECT,
     orderBy: [{ isActive: "desc" }, { role: "asc" }, { firstName: "asc" }],
   });
   return rows.map((r) => toMemberRow(r as MemberRowRaw, ctx));
+}
+
+/**
+ * Escribe en la cuenta SOLO si no se eliminó mientras tanto (ws6-t2): un
+ * PATCH que leyó la fila antes de eliminarla no la revive ni le da permisos.
+ */
+async function actualizarCuenta(memberId: string, data: Prisma.BarberUserUncheckedUpdateInput): Promise<MemberRowRaw> {
+  try {
+    return (await prisma.barberUser.update({
+      where: { id: memberId, ...SIN_LAPIDAS },
+      data,
+      select: MEMBER_SELECT,
+    })) as MemberRowRaw;
+  } catch (e) {
+    if ((e as { code?: string })?.code === "P2025") throw new BarberAdminError("Usuario no encontrado.", 404);
+    throw e;
+  }
 }
 
 /** Carga un miembro comprobando que sea de una sede que la sesión alcanza. */
@@ -820,7 +840,8 @@ async function loadMemberInScope(ctx: BarberContext, memberId: string) {
   const ids = await getAccessibleBranchIds(ctx);
   if (ids.length === 0) throw new BarberAdminError("Usuario no encontrado.", 404);
   const member = await prisma.barberUser.findFirst({
-    where: { id: memberId, barbershopId: { in: ids } },
+    // Una cuenta eliminada (lápida) no se edita, ni se reactiva, ni recibe permisos: 404.
+    where: { id: memberId, barbershopId: { in: ids }, ...SIN_LAPIDAS },
     select: MEMBER_SELECT,
   });
   if (!member) throw new BarberAdminError("Usuario no encontrado.", 404);
@@ -1135,11 +1156,7 @@ export async function updateMember(
   const reactiva = data.isActive === true && !member.isActive;
   if (fichaFinal && activoFinal && (cambiaFicha || reactiva)) await assertFichaLibre(fichaFinal, member.id);
 
-  const updated = (await prisma.barberUser.update({
-    where: { id: memberId },
-    data,
-    select: MEMBER_SELECT,
-  })) as MemberRowRaw;
+  const updated = await actualizarCuenta(memberId, data as Prisma.BarberUserUncheckedUpdateInput);
   return toMemberRow(updated, ctx);
 }
 
@@ -1207,11 +1224,7 @@ export async function setMemberPermissions(
     await assertNotLastTeamAdmin(member, "No puedes quitarle la administración del equipo.");
   }
 
-  const updated = (await prisma.barberUser.update({
-    where: { id: memberId },
-    data: { permissionsOverride: nextOverride },
-    select: MEMBER_SELECT,
-  })) as MemberRowRaw;
+  const updated = await actualizarCuenta(memberId, { permissionsOverride: nextOverride });
   return toMemberRow(updated, ctx);
 }
 
