@@ -57,7 +57,9 @@ export function PatientPortalClient({ patient }: { patient: any }) {
   // portal una deuda que ya no debe. Reembolsada ≠ cancelada.
   const activeInvoices = patient.invoices.filter((i: any) => i.status !== "CANCELLED");
   const totalPaid = activeInvoices.reduce((s: number, i: any) => s + i.paid, 0);
-  const totalOwed = activeInvoices.reduce((s: number, i: any) => s + i.balance, 0);
+  // arreglos1 (m2 de t12): lo que se debe lo calcula el servidor (page.tsx) con la regla del portal con
+  // cuenta (`debe-en-el-portal.ts`): sin borradores y sin lo que aún no se debe.
+  const totalOwed = Number(patient.saldoQueSeDebe) || 0;
   const images    = patient.files.filter((f: any) => f.mimeType?.startsWith("image/") || f.url?.match(/\.(jpg|jpeg|png|gif|webp)/i));
 
   return (

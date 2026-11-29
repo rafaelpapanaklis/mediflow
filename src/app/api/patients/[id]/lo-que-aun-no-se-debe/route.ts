@@ -31,21 +31,28 @@ export async function GET(_req: NextRequest, props: { params: Promise<{ id: stri
   const deniedPatient = await assertPatientVisible(paciente.id, { userId: ctx.userId, role: ctx.role, clinicId: ctx.clinicId });
   if (deniedPatient) return deniedPatient;
 
-  const facturas = await prisma.invoice.findMany({
-    where: { ...receivableInvoiceWhere(ctx.clinicId), patientId: paciente.id },
-    select: { id: true },
-    take: 500,
-  });
-  const r = await loQueAunNoSeDebe(ctx.clinicId, { ids: facturas.map((f) => f.id) });
-  // v7/v8: de lo por hacer de sus notas de plan, lo ya pagado (también en las ya saldadas). «Estado de
-  // cuenta» lo dice como «Pagado por adelantado: $X» (v14; antes «De lo por hacer, $X ya están pagados») — NO como saldo a favor (t5, V1).
-  const notasDePlan = await prisma.invoice.findMany({
-    where: { clinicId: ctx.clinicId, patientId: paciente.id, status: { notIn: ["DRAFT", "CANCELLED"] }, paid: { gt: 0 } },
-    select: { id: true },
-    take: 500,
-  });
-  // v15 (t5 de la v14, M1): el de las notas con cuotas va aparte (`adelantoCuotas`): «Estado de cuenta» lo
-  // suma a «Pagado por adelantado», pero NO a «Además, $X por hacer» (con cuotas manda la mensualidad).
-  const { sinCuotas: adelanto, conCuotas: adelantoCuotas } = await adelantosEnNotasDePlan(ctx.clinicId, notasDePlan.map((f) => f.id));
+  // arreglos1 (m1 de t12): la cabecera de la ficha espera esta ruta para pintar «Cobrar $X». Son dos
+  // cadenas que no dependen una de otra — (facturas por cobrar → lo que aún no se debe) y (notas de plan
+  // pagadas → adelantos) — y van EN PARALELO: antes iban una tras otra (~8–10 viajes a la base en serie).
+  const [r, { sinCuotas: adelanto, conCuotas: adelantoCuotas }] = await Promise.all([
+    prisma.invoice
+      .findMany({
+        where: { ...receivableInvoiceWhere(ctx.clinicId), patientId: paciente.id },
+        select: { id: true },
+        take: 500,
+      })
+      .then((facturas) => loQueAunNoSeDebe(ctx.clinicId, { ids: facturas.map((f) => f.id) })),
+    // v7/v8: de lo por hacer de sus notas de plan, lo ya pagado (también en las ya saldadas). «Estado de
+    // cuenta» lo dice como «Pagado por adelantado: $X» (v14) — NO como saldo a favor (t5, V1).
+    // v15 (t5 de la v14, M1): el de las notas con cuotas va aparte (`adelantoCuotas`): «Estado de cuenta» lo
+    // suma a «Pagado por adelantado», pero NO a «Además, $X por hacer» (con cuotas manda la mensualidad).
+    prisma.invoice
+      .findMany({
+        where: { clinicId: ctx.clinicId, patientId: paciente.id, status: { notIn: ["DRAFT", "CANCELLED"] }, paid: { gt: 0 } },
+        select: { id: true },
+        take: 500,
+      })
+      .then((notasDePlan) => adelantosEnNotasDePlan(ctx.clinicId, notasDePlan.map((f) => f.id))),
+  ]);
   return NextResponse.json({ total: r.total, porHacer: r.porHacer, porVencer: r.porVencer, porVencerCuotas: r.porVencerCuotas, porFactura: r.porFactura, adelanto, adelantoCuotas });
 }

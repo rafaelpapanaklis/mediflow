@@ -1556,7 +1556,7 @@ export function PatientDetailClient({
   // del plan; lo que aún no se debe va aparte, y lo pagado de más sobre lo hecho es saldo a favor. Se
   // relee cuando cambian las facturas Y cuando cambian las cuentas de los planes («marcar hecho» no
   // cambia ninguna factura, pero sí lo que se debe — t5, N1).
-  const { total: aunNoSeDebe, adelanto: adelantoEnPlanes, adelantoCuotas: adelantoEnPlanesConCuotas, cuotas: cuotasPorVencer, porFactura: aunNoSeDebePorFactura, listo: montosListos } = useLoQueAunNoSeDebe(
+  const { total: aunNoSeDebe, adelanto: adelantoEnPlanes, adelantoCuotas: adelantoEnPlanesConCuotas, cuotas: cuotasPorVencer, porFactura: aunNoSeDebePorFactura, listo: montosListos, fallo: montosFallo, reintentar: reintentarMontos } = useLoQueAunNoSeDebe(
     patient.id,
     canViewBilling && (totalBalance > 0 || totalPaid > 0),
     `${refrescoCuentas}|${planesDelServidor.map((p: any) => p.id + p.updatedAt).join(",")}|` +
@@ -1568,6 +1568,9 @@ export function PatientDetailClient({
   // Resumen, Facturación, el punto rojo del menú, «Cobrar hoy»): sale «…». Antes pintaban el saldo entero
   // y segundos después lo que se debe, y quien miraba antes o después veía otro número.
   const saldoParaPintar: number | null = montosListos ? saldoQueSeDebe : null;
+  // arreglos1 (M1 de t12): si la lectura falla tras sus reintentos, no se espera para siempre: la cabecera
+  // cobra SIN cifra (la factura con saldo, o «Cobrar hoy») y los «Estado de cuenta» dicen «—» + «Reintentar».
+  const montosCargando = !montosListos && !montosFallo;
   // v8 (revisión t5 de la v7, V1): lo pagado por adelantado de un plan NO es saldo a favor (eso es solo el
   // libro `patient_credits`, lo que se descuenta de la siguiente factura): es parte de lo por hacer que ya
   // está pagada. «Además, $X por hacer» = lo por hacer COMPLETO (el «Por hacer» de la Cuenta del plan) y
@@ -2181,6 +2184,8 @@ export function PatientDetailClient({
           // H19: en ortodoncia, los controles firmados (aunque no tengan cita atendida) también son visitas.
           visitCount={Math.max(completedCount, orthoRedesignVM?.visitas?.total ?? 0)}
           pendingBalance={saldoParaPintar}
+          saldoNoCalculado={montosFallo}
+          haySaldoDeFacturas={totalBalance > 0}
           portalUrl={portalLink}
           portalAccountStatus={portalStatus}
           invitingPortal={invitingPortal}
@@ -2447,7 +2452,7 @@ export function PatientDetailClient({
                 pagadoDeLoPorHacer: pagadoPorAdelantado,
                 cuotasPorVencer,
                 credito: creditBalance,
-                cargando: !montosListos,
+                cargando: montosCargando, fallo: montosFallo, onReintentar: reintentarMontos,
                 plan: totalPlanesActivos,
               }}
               citas={appointments}
@@ -3970,7 +3975,7 @@ export function PatientDetailClient({
             <BillingTab
               patientId={patient.id}
               invoices={invoices}
-              summary={{ total: totalPlan, paid: totalPaid, balance: saldoQueSeDebe, aunNoSeDebe: porHacerCompleto, pagadoDeLoPorHacer: pagadoPorAdelantado, cuotasPorVencer, cargando: !montosListos }}
+              summary={{ total: totalPlan, paid: totalPaid, balance: saldoQueSeDebe, aunNoSeDebe: porHacerCompleto, pagadoDeLoPorHacer: pagadoPorAdelantado, cuotasPorVencer, cargando: montosCargando, fallo: montosFallo, onReintentar: reintentarMontos }}
               facturApiEnabled={facturApiEnabled}
               onNewInvoice={() => setShowNewInvoice(true)}
               onOpenInvoice={(inv) => setInvoiceDetailOpen(inv)}
@@ -3998,7 +4003,7 @@ export function PatientDetailClient({
               pagadoDeLoPorHacer: pagadoPorAdelantado,
               cuotasPorVencer,
               credit: creditBalance,
-              cargando: !montosListos,
+              cargando: montosCargando, fallo: montosFallo, onReintentar: reintentarMontos,
               pct: pctPaid,
               plan: totalPlanesActivos,
             }}

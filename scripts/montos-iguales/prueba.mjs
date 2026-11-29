@@ -20,6 +20,11 @@
 //   [MONTOS_CHROMIUM=/ruta/a/chrome] [MONTOS_CAPTURAS=/carpeta] [MONTOS_ANCHOS=390,1440] [MONTOS_DISENOS=clasico] \
 //   [MONTOS_PANTALLAS=ficha-resumen,caja] \
 //     node scripts/montos-iguales/prueba.mjs
+//  3. (arreglos1) Pestaña Ortodoncia: el riel dice «Saldo del tratamiento» (neutro) y no «Saldo» a secas (m3).
+//     Portal viejo por enlace (/portal/<token>): «Saldo pendiente»/«Pendiente» = lo que se debe ($5,000) (m2).
+//  4. (arreglos1, M1) Si «lo que aún no se debe» responde 500 o se CUELGA: la cabecera queda en «Cobrar»
+//     ACTIVO sin cifra, «Saldo pendiente —» y «No se pudo calcular lo que se debe · Reintentar»; nunca se ve
+//     un monto que luego cambie; con la ruta ya sana, «Reintentar» trae $5,000. (MONTOS_PANTALLAS=fallo solo esto.)
 // Sale con 1 si algún monto cambia con el ancho o si la cabecera enseña una cifra que luego cambia.
 import fs from "node:fs";
 import path from "node:path";
@@ -51,6 +56,8 @@ const PANTALLAS = [
   { id: "inicio", url: "/dashboard" },
   { id: "agenda", url: "/dashboard/agenda" },
   { id: "pacientes", url: "/dashboard/patients" },
+  { id: "ficha-ortodoncia", url: `${FICHA}?tab=ortodoncia`, ficha: true, orto: true },
+  { id: "portal-enlace", url: `/portal/${QA.portalToken}`, portal: true },
 ];
 
 // ── En la página ──────────────────────────────────────────────────────────
@@ -82,7 +89,7 @@ function montosVisibles(ambito) {
  */
 function cifrasDeLaFicha() {
   const boton = [...document.querySelectorAll("button")].map((b) => b.innerText.trim()).find((t) => /^Cobrar(\s|$)/.test(t) && t !== "Cobrar hoy" && t !== "Cobrar") ?? null;
-  const cifra = /([−-]?\$[\d,]+(?:\.\d{2})?|…)/;
+  const cifra = /([−-]?\$[\d,]+(?:\.\d{2})?|…|—)/;
   const marcados = [...document.querySelectorAll("[data-saldo-pendiente]")].filter((el) => el.getBoundingClientRect().height > 0);
   let saldos;
   if (marcados.length) saldos = marcados.map((el) => (el.innerText.match(cifra) ?? [null, null])[1]).filter(Boolean);
@@ -178,12 +185,79 @@ async function medir(browser, pantalla, ancho, diseno) {
   const montos = await page.evaluate(montosVisibles, ambito);
   const fin = await page.evaluate(cifrasDeLaFicha);
   const esRediseno = await page.evaluate(() => !!document.querySelector("[class*='heroRediseno'], [class*='menuFijos']"));
+  const texto = await page.evaluate(() => document.body?.innerText ?? "");
+  const portal = [...texto.matchAll(/(?:Saldo pendiente|Pendiente)\s*\n?\s*(\$[\d,]+(?:\.\d{2})?)/gi)].map((m) => m[1]);
+  const riel = {
+    saldoDelTratamiento: /Saldo del tratamiento\s*\n?\s*(\$[\d,]+(?:\.\d{2})?)/.exec(texto)?.[1] ?? null,
+    vencido: /(?:^|\n)Vencido\s*\n?\s*(\$[\d,]+(?:\.\d{2})?)/.exec(texto)?.[1] ?? null,
+    saldoASecas: /(?:^|\n)Saldo\s*\n\s*\$/.test(texto),
+  };
   if (CAPTURAS) {
     fs.mkdirSync(CAPTURAS, { recursive: true });
     await page.screenshot({ path: path.join(CAPTURAS, `${diseno}-${pantalla.id}-${ancho}.png`), fullPage: true }).catch(() => {});
   }
   await ctx.close();
-  return { montos, fin, vistos: [...vistos], errores, esRediseno };
+  return { montos, fin, vistos: [...vistos], errores, esRediseno, portal, riel };
+}
+
+// ── M1: la lectura falla (500) o se cuelga ────────────────────────────────
+async function probarFallo(browser, diseno, pantalla, ancho, modo) {
+  const ctx = await browser.newContext({ viewport: { width: ancho, height: ancho < 800 ? 844 : 900 }, timezoneId: "America/Mexico_City", locale: "es-MX" });
+  await ctx.addCookies([cookieDeSesion(SUPABASE, BASE)]);
+  let sana = false;
+  let lecturasSanas = 0;
+  await ctx.route("**/lo-que-aun-no-se-debe", async (r) => {
+    if (sana) { lecturasSanas++; return r.continue(); }
+    if (modo === "500") return r.fulfill({ status: 500, contentType: "application/json", body: '{"error":"prueba de fallo"}' });
+    await new Promise(() => {}); // colgada: ni respuesta ni error; el navegador la corta por su tope
+  });
+  const page = await ctx.newPage();
+  const fallos = [];
+  const montosVistos = new Set();
+  const estado = () => page.evaluate(() => {
+    const b = document.querySelector("[data-cobrar-cabecera]");
+    const aviso = [...document.querySelectorAll("[data-debe-sin-calcular]")].find((el) => el.getBoundingClientRect().height > 0);
+    const saldos = [...document.querySelectorAll("[data-saldo-pendiente]")].filter((el) => el.getBoundingClientRect().height > 0).map((el) => el.innerText.replace(/\s+/g, " "));
+    return { boton: b ? b.innerText.trim() : null, activo: b ? !b.disabled : false, aviso: aviso ? aviso.innerText.replace(/\s+/g, " ") : null, saldos };
+  }).catch(() => null);
+  await page.goto(BASE + pantalla.url, { waitUntil: "commit", timeout: 300_000 });
+  const t0 = Date.now();
+  let e = null;
+  while (Date.now() - t0 < 120_000) {
+    e = await estado();
+    if (e) for (const x of [e.boton ?? "", ...e.saldos]) for (const m of x.match(/\$[\d,]+(?:\.\d{2})?/g) ?? []) montosVistos.add(m);
+    if (e && e.boton === "Cobrar" && e.activo && e.aviso) break;
+    await page.waitForTimeout(150);
+  }
+  const tardo = Date.now() - t0;
+  if (!(e && e.boton === "Cobrar" && e.activo)) fallos.push(`${diseno}/${pantalla.id}@${ancho} [${modo}]: la cabecera no quedó en «Cobrar» activo sin cifra (${JSON.stringify(e)})`);
+  if (!(e && e.aviso && e.aviso.includes("No se pudo calcular lo que se debe") && e.aviso.includes("Reintentar"))) fallos.push(`${diseno}/${pantalla.id}@${ancho} [${modo}]: sin «No se pudo calcular lo que se debe · Reintentar»`);
+  if (e && e.saldos.some((x) => !/—/.test(x))) fallos.push(`${diseno}/${pantalla.id}@${ancho} [${modo}]: «Saldo pendiente» no dice «—»: ${e.saldos.join(" | ")}`);
+  if (montosVistos.size) fallos.push(`${diseno}/${pantalla.id}@${ancho} [${modo}]: con la lectura fallida se vio ${[...montosVistos].join(", ")}`);
+  if (CAPTURAS) await page.screenshot({ path: path.join(CAPTURAS, `fallo-${modo}-${diseno}-${pantalla.id}-${ancho}.png`), fullPage: true }).catch(() => {});
+  // La ruta vuelve a estar sana: «Reintentar» trae la cifra de verdad.
+  sana = true;
+  const reintentar = page.locator("[data-debe-sin-calcular] button").filter({ hasText: "Reintentar" });
+  // Con `next dev` la ruta a veces tarda más que el tope (8–10 s al compilar): si el aviso vuelve, se pulsa
+  // «Reintentar» otra vez (hasta 3), como haría la recepcionista. El aviso también se va solo si la ficha
+  // relee al refrescar sus facturas: entonces solo se espera.
+  let despues = null;
+  let clics = 0;
+  const t1 = Date.now();
+  while (Date.now() - t1 < 120_000) {
+    despues = await estado();
+    if (despues && despues.boton === "Cobrar $5,000" && !despues.aviso) break;
+    if (despues && despues.aviso && clics < 3 && (await reintentar.count()) > 0) {
+      clics++;
+      await reintentar.first().click({ timeout: 10_000 }).catch(() => {});
+    }
+    await page.waitForTimeout(300);
+  }
+  if (!(despues && despues.boton === "Cobrar $5,000" && despues.saldos.every((x) => x.includes("$5,000")) && !despues.aviso)) {
+    fallos.push(`${diseno}/${pantalla.id}@${ancho} [${modo}]: tras «Reintentar» no quedó en $5,000 (${JSON.stringify(despues)}; lecturas tras sanar: ${lecturasSanas}; clics en «Reintentar»: ${clics})`);
+  }
+  await ctx.close();
+  return { fallos, tardo, final: despues };
 }
 
 // ── Todo ───────────────────────────────────────────────────────────────────
@@ -196,6 +270,15 @@ for (const diseno of DISENOS) {
   await ponerRediseno(p, diseno === "rediseno");
   console.log(`\n== ${diseno}: espero 65 s a que el panel relea el interruptor (caché de 60 s)…`);
   await new Promise((ok) => setTimeout(ok, 65_000));
+  if (!SOLO || SOLO.has("fallo")) {
+    const porId = Object.fromEntries(PANTALLAS.map((x) => [x.id, x]));
+    for (const [id, ancho, modo] of [["ficha-resumen", 390, "500"], ["ficha-facturacion", 1440, "500"], ["ficha-facturacion", 1440, "colgada"]]) {
+      const r = await probarFallo(browser, diseno, porId[id], ancho, modo);
+      fallos.push(...r.fallos);
+      informe.push({ diseno, pantalla: `fallo-${modo}-${id}`, ancho, tardoMs: r.tardo, fallos: r.fallos, final: r.final });
+      console.log(`${diseno}/fallo-${modo}/${id}@${ancho}: ${r.fallos.length ? "FALLA" : "ok"} (cabecera sin cifra a los ${Math.round(r.tardo / 1000)} s; tras Reintentar: ${r.final?.boton})`);
+    }
+  }
   for (const pantalla of PANTALLAS.filter((x) => !SOLO || SOLO.has(x.id))) {
     const porAncho = {};
     for (const ancho of ANCHOS) porAncho[ancho] = await medir(browser, pantalla, ancho, diseno);
@@ -244,6 +327,23 @@ for (const diseno of DISENOS) {
           const n = pesos(v.split(":").slice(1).join(":"));
           if (n !== null && n !== QA.debeHoy) fallos.push(`${diseno}/${pantalla.id}@${a}: mientras cargaba se vio «${v}» (luego cambia a $${QA.debeHoy})`);
         }
+      }
+    }
+    // 3) m2: portal por enlace = lo que se debe. m3: riel de Ortodoncia con «Saldo del tratamiento».
+    if (pantalla.portal) {
+      for (const a of ANCHOS) {
+        const r = porAncho[a];
+        fila.portal = { ...(fila.portal ?? {}), [a]: r.portal };
+        if (!r.portal.length) fallos.push(`${diseno}/${pantalla.id}@${a}: no se ve «Saldo pendiente»`);
+        for (const x of r.portal) if (pesos(x) !== QA.debeHoy) fallos.push(`${diseno}/${pantalla.id}@${a}: el portal dice ${x}, no $${QA.debeHoy}`);
+      }
+    }
+    if (pantalla.orto) {
+      for (const a of ESCRITORIO) {
+        const r = porAncho[a];
+        fila.riel = { ...(fila.riel ?? {}), [a]: r.riel };
+        if (!r.riel.saldoDelTratamiento) fallos.push(`${diseno}/${pantalla.id}@${a}: el riel no dice «Saldo del tratamiento»`);
+        if (r.riel.saldoASecas) fallos.push(`${diseno}/${pantalla.id}@${a}: el riel sigue diciendo «Saldo» a secas`);
       }
     }
     informe.push(fila);

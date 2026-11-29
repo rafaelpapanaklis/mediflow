@@ -27,6 +27,8 @@ export const QA = {
   inv2: "qa-montos-inv-02",
   /** Lo que se debe hoy del paciente con plan (2 cuotas vencidas de $2,500). */
   debeHoy: 5000,
+  /** El enlace de su portal viejo (`/portal/<token>`, arreglos1 m2). */
+  portalToken: "qa-montos-portal-01",
   /** Su saldo entero (lo que pintaba la ficha mientras cargaba). */
   saldoEntero: 25000,
 };
@@ -53,13 +55,38 @@ export async function ponerRediseno(p, encendido) {
   });
 }
 
+/** El módulo de Ortodoncia activo en la clínica de QA (sin él la pestaña ni se pinta). Solo base local. */
+export async function activarOrtodoncia(p) {
+  const modulo = await p.module.upsert({
+    where: { key: "orthodontics" },
+    create: { key: "orthodontics", name: "Ortodoncia", category: "specialty", description: "QA local", iconKey: "smile", iconBg: "#eee", iconColor: "#333", features: [], priceMxnMonthly: 0 },
+    update: {},
+  });
+  const hoy = new Date();
+  await p.clinicModule.upsert({
+    where: { clinicId_moduleId: { clinicId: QA.clinic, moduleId: modulo.id } },
+    create: { clinicId: QA.clinic, moduleId: modulo.id, status: "active", billingCycle: "monthly", currentPeriodStart: hoy, currentPeriodEnd: new Date(hoy.getTime() + 365 * 864e5), paymentMethod: "qa-local", pricePaidMxn: 0 },
+    update: { status: "active", currentPeriodEnd: new Date(hoy.getTime() + 365 * 864e5) },
+  });
+}
+
 export async function sembrar(p) {
-  if (await p.clinic.findUnique({ where: { id: QA.clinic } })) return false;
+  await sembrarPacientes(p);
+  await activarOrtodoncia(p);
+}
+
+async function sembrarPacientes(p) {
+  if (await p.clinic.findUnique({ where: { id: QA.clinic } })) {
+    // Bases sembradas antes de arreglos1: la clínica no era DENTAL (sin Ortodoncia) y el portal no tenía enlace.
+    await p.clinic.update({ where: { id: QA.clinic }, data: { category: "DENTAL" } });
+    await p.patient.updateMany({ where: { id: QA.pac, portalToken: null }, data: { portalToken: QA.portalToken, portalTokenExpiry: new Date(Date.now() + 365 * 864e5) } });
+    return false;
+  }
   const hoy = new Date();
   const primerPago = new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth() - 2, hoy.getUTCDate() - 5, 12));
-  await p.clinic.create({ data: { id: QA.clinic, name: "Clínica QA Montos", slug: "qa-montos", specialty: "dental", timezone: "America/Mexico_City", trialEndsAt: new Date(Date.now() + 30 * 864e5) } });
+  await p.clinic.create({ data: { id: QA.clinic, name: "Clínica QA Montos", slug: "qa-montos", specialty: "dental", category: "DENTAL", timezone: "America/Mexico_City", trialEndsAt: new Date(Date.now() + 30 * 864e5) } });
   await p.user.create({ data: { id: QA.user, supabaseId: QA.supabaseId, clinicId: QA.clinic, email: "qa-montos@example.com", firstName: "Dra", lastName: "QA", role: "ADMIN", canAccessCaja: true } });
-  await p.patient.create({ data: { id: QA.pac, clinicId: QA.clinic, patientNumber: "QA-01", firstName: "QA Orto – Diego", lastName: "Montos", gender: "M", dob: new Date("1995-05-05") } });
+  await p.patient.create({ data: { id: QA.pac, clinicId: QA.clinic, patientNumber: "QA-01", firstName: "QA Orto – Diego", lastName: "Montos", gender: "M", dob: new Date("1995-05-05"), portalToken: QA.portalToken, portalTokenExpiry: new Date(Date.now() + 365 * 864e5) } });
   await p.invoice.create({ data: {
     id: QA.inv, clinicId: QA.clinic, patientId: QA.pac, invoiceNumber: "QA-ORTO-0001",
     items: [{ description: "Tratamiento de ortodoncia — brackets metálicos", quantity: 1, unitPrice: 35000, total: 35000 }],
@@ -86,6 +113,7 @@ export async function sembrar(p) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const p = clientePrisma();
-  console.log((await sembrar(p)) ? "sembrada" : "ya estaba sembrada");
+  await sembrar(p);
+  console.log("sembrada (o ya estaba)");
   await p.$disconnect();
 }

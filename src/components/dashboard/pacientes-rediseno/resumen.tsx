@@ -72,7 +72,8 @@ export interface ResumenProps {
    * pagado por adelantado. `credito` = saldo a favor: solo el libro (`patient_credits`).
    */
   /** ws1-t11 (28-nov): `cargando` = lo que se debe aún no es el de las facturas de ahora: «…» y nada de «Además…»; nunca un número que segundos después cambia. */
-  finanzas: { total: number; pagado: number; saldo: number; credito: number; plan?: number; aunNoSeDebe?: number; pagadoDeLoPorHacer?: number; cuotasPorVencer?: number; cargando?: boolean };
+  finanzas: { total: number; pagado: number; saldo: number; credito: number; plan?: number; aunNoSeDebe?: number; pagadoDeLoPorHacer?: number; cuotasPorVencer?: number; cargando?: boolean; fallo?: boolean; onReintentar?: () => void };
+  /* arreglos1 (M1 de t12): `fallo` = la lectura de lo que se debe falló tras sus reintentos: «—» y «No se pudo calcular lo que se debe · Reintentar» (`onReintentar`). */
   citas: any[];
   facturas: any[];
   tratamientos: any[];
@@ -378,7 +379,7 @@ export function Resumen({
         {/* ── 2. Estado de cuenta ─────────────────────────────────── */}
         <Tarjeta
           icono={Wallet}
-          tonoIcono={finanzas.cargando ? undefined : finanzas.saldo > 0 ? s.tarjetaIconoPeligro : s.tarjetaIconoExito}
+          tonoIcono={finanzas.cargando || finanzas.fallo ? undefined : finanzas.saldo > 0 ? s.tarjetaIconoPeligro : s.tarjetaIconoExito}
           titulo={t("pacientesRediseno.resumen.estadoCuenta")}
           enlace={
             canViewBilling
@@ -391,36 +392,46 @@ export function Resumen({
               <div
                 className={[
                   s.importeGrande,
-                  finanzas.cargando ? "" : finanzas.saldo > 0 ? s.importeDeuda : s.importePagado,
+                  finanzas.cargando || finanzas.fallo ? "" : finanzas.saldo > 0 ? s.importeDeuda : s.importePagado,
                 ].join(" ")}
                 aria-busy={finanzas.cargando || undefined}
                 data-saldo-pendiente
               >
                 {/* v15 (t5 de la v14, M2): todas las cifras del bloque con centavos, como la Cuenta del plan. */}
-                {finanzas.cargando ? "…" : fmtMXNdec(finanzas.saldo)}
+                {finanzas.fallo ? "—" : finanzas.cargando ? "…" : fmtMXNdec(finanzas.saldo)}
               </div>
               <div className={s.pie} style={{ marginTop: 3 }}>
                 <span>
-                  {finanzas.cargando || finanzas.saldo > 0
+                  {finanzas.cargando || finanzas.fallo || finanzas.saldo > 0
                     ? t("pacientesRediseno.resumen.saldoPendiente")
                     : t("pacientesRediseno.resumen.sinSaldo")}
                 </span>
               </div>
-              {!finanzas.cargando && (finanzas.aunNoSeDebe ?? 0) > 0.005 && (
+              {finanzas.fallo && (
+                <div className={s.pie} style={{ marginTop: 3 }} data-debe-sin-calcular>
+                  <span>
+                    {t("patients.sideCards.noSeCalculoDebe")}
+                    {finanzas.onReintentar && (
+                      <> · <button type="button" className="underline" onClick={finanzas.onReintentar}>{t("patients.sideCards.reintentar")}</button></>
+                    )}
+                  </span>
+                </div>
+              )}
+              {!finanzas.cargando && !finanzas.fallo && (finanzas.aunNoSeDebe ?? 0) > 0.005 && (
                 <div className={s.pie} style={{ marginTop: 3 }} data-aun-no-se-debe>
                   <span>{t("patients.sideCards.aunNoSeDebe", { monto: fmtMXNdec(finanzas.aunNoSeDebe ?? 0) })}</span>
                 </div>
               )}
               {/* v12 (t5, m1): con cuotas acordadas manda la mensualidad: aparte, lo que aún no vence (lo que falta pagar).
                   v15: su adelanto ya va sumado en «Pagado por adelantado» de arriba, como en la tarjeta. */}
-              {!finanzas.cargando && (finanzas.cuotasPorVencer ?? 0) > 0.005 && (
+              {!finanzas.cargando && !finanzas.fallo && (finanzas.cuotasPorVencer ?? 0) > 0.005 && (
                 <div className={s.pie} style={{ marginTop: 3 }} data-cuotas-por-vencer>
                   <span>{t("patients.sideCards.cuotasPorVencer", { monto: fmtMXNdec(finanzas.cuotasPorVencer ?? 0) })}</span>
                 </div>
               )}
               {/* v16 (t5 de la v15, m1): después de las cuotas, en su línea (no es parte de «Además…»); con Debe, el
                   texto de la tarjeta («… sobre lo hecho»). */}
-              {!finanzas.cargando && (finanzas.pagadoDeLoPorHacer ?? 0) > 0.005 && (
+              {!finanzas.cargando && !finanzas.fallo && (finanzas.pagadoDeLoPorHacer ?? 0) > 0.005 && (
                 <div className={s.pie} style={{ marginTop: 3 }} data-pagado-de-lo-por-hacer>
                   <span>{textoPagadoPorAdelantado(t, finanzas.pagadoDeLoPorHacer ?? 0, finanzas.saldo)}</span>
                 </div>

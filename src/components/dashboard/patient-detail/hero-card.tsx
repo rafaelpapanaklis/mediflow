@@ -46,6 +46,7 @@ import { useT } from "@/i18n/i18n-provider";
 import { CLASE_CON_FOTO, FotoSobreIniciales } from "@/components/dashboard/paciente-foto/foto-sobre-iniciales";
 import fotoStyles from "@/components/dashboard/paciente-foto/paciente-foto.module.css";
 import styles from "./patient-detail.module.css";
+import { botonCobrarCabecera } from "./boton-cobrar-cabecera";
 
 // ws1-t5: la ventana de la foto (cámara, recorte) se descarga solo cuando alguien toca el avatar.
 const EditorFotoPaciente = dynamic(
@@ -83,6 +84,13 @@ export interface HeroCardProps {
    * dice «Cobrar …» sin cifra, en vez del saldo entero que luego cambiaría a lo que se debe.
    */
   pendingBalance: number | null;
+  /**
+   * arreglos1 (M1 de t12): la lectura de lo que se debe FALLÓ tras sus reintentos. Con `pendingBalance` en
+   * null, el botón queda ACTIVO y sin cifra (ver `botonCobrarCabecera`), nunca gris para siempre.
+   */
+  saldoNoCalculado?: boolean;
+  /** Hay saldo en las facturas (aunque no se sepa cuánto se debe ya): con fallo, «Cobrar» cobra la factura. */
+  haySaldoDeFacturas?: boolean;
   /** Link LEGACY de solo lectura (portalToken). Independiente de la cuenta real. */
   portalUrl: string | null;
   /** Estado del portal con CUENTA REAL: "none" sin cuenta, "invited" invitación
@@ -209,6 +217,8 @@ export function HeroCard({
   lastVisitDate,
   visitCount,
   pendingBalance,
+  saldoNoCalculado,
+  haySaldoDeFacturas,
   portalUrl,
   portalAccountStatus = "none",
   invitingPortal = false,
@@ -251,8 +261,7 @@ export function HeroCard({
   const initials = patientInitials(patient.firstName, patient.lastName);
   const genderShort = patient.gender === "F" ? "F" : patient.gender === "M" ? "M" : "O";
 
-  const saldoCargando = pendingBalance === null;
-  const hasBalance = (pendingBalance ?? 0) > 0;
+  const boton = botonCobrarCabecera({ pendingBalance, saldoNoCalculado, haySaldoDeFacturas, hayCobrarHoy: !!onCobrarHoy });
   const hasNextAppt = nextAppointment !== null;
   // H18: «N/A», «Ninguna», «Niega» y vacíos no son alergias (no van en rojo).
   const alergias = alergiasReales(patient.allergies);
@@ -381,14 +390,14 @@ export function HeroCard({
       {puedeCobrar && (
       <button
         type="button"
-        className={`${styles.btn} ${hasBalance ? styles.btnSuccess : ""}`}
-        onClick={hasBalance ? onCharge : onCobrarHoy}
-        // Sin la cifra todavía no se sabe si hay algo que cobrar: el botón espera (1–3 s), no adivina.
-        disabled={saldoCargando || (!hasBalance && !onCobrarHoy)}
-        aria-busy={saldoCargando || undefined}
+        className={`${styles.btn} ${boton.destacado ? styles.btnSuccess : ""}`}
+        onClick={boton.accion === "cobrar" ? onCharge : boton.accion === "cobrarHoy" ? onCobrarHoy : undefined}
+        // Mientras llega la cifra (1–3 s) no se sabe qué ofrecer: espera. Si no llega (falló), cobra sin cifra.
+        disabled={boton.desactivado}
+        aria-busy={boton.texto === "cargando" || undefined}
         data-cobrar-cabecera
       >
-        <CreditCard size={13} strokeWidth={1.75} aria-hidden /> {saldoCargando ? `${t("patients.heroCard.charge")} …` : hasBalance ? t("patients.heroCard.chargeAmount", { amount: formatCurrency(pendingBalance ?? 0) }) : onCobrarHoy ? t("cobrarHoy.abrir") : t("patients.heroCard.charge")}
+        <CreditCard size={13} strokeWidth={1.75} aria-hidden /> {boton.texto === "cargando" ? `${t("patients.heroCard.charge")} …` : boton.texto === "monto" ? t("patients.heroCard.chargeAmount", { amount: formatCurrency(pendingBalance ?? 0) }) : boton.texto === "cobrarHoy" ? t("cobrarHoy.abrir") : t("patients.heroCard.charge")}
       </button>
       )}
 

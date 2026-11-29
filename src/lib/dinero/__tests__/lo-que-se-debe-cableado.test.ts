@@ -54,9 +54,11 @@ test("v7 (QA de t12): «Estado de cuenta» (Resumen, lateral y Facturación) dic
   const ficha = leer("src/app/dashboard/patients/[id]/patient-detail-client.tsx");
   assert.match(ficha, /saldo: saldoQueSeDebe,\n\s*aunNoSeDebe: porHacerCompleto,\n\s*pagadoDeLoPorHacer: pagadoPorAdelantado,\n\s*cuotasPorVencer,\n\s*credito: creditBalance,/, "Resumen");
   assert.match(ficha, /balance: saldoQueSeDebe,\n\s*aunNoSeDebe: porHacerCompleto,\n\s*pagadoDeLoPorHacer: pagadoPorAdelantado,\n\s*cuotasPorVencer,\n\s*credit: creditBalance,/, "lateral");
-  assert.match(ficha, /summary=\{\{ total: totalPlan, paid: totalPaid, balance: saldoQueSeDebe, aunNoSeDebe: porHacerCompleto, pagadoDeLoPorHacer: pagadoPorAdelantado, cuotasPorVencer, cargando: !montosListos \}\}/, "Facturación");
+  assert.match(ficha, /summary=\{\{ total: totalPlan, paid: totalPaid, balance: saldoQueSeDebe, aunNoSeDebe: porHacerCompleto, pagadoDeLoPorHacer: pagadoPorAdelantado, cuotasPorVencer, cargando: montosCargando, fallo: montosFallo, onReintentar: reintentarMontos \}\}/, "Facturación");
   // ws1-t11: los otros dos «Estado de cuenta» también esperan la cifra («…» mientras carga).
-  assert.equal((ficha.match(/credito?: creditBalance,\n\s*cargando: !montosListos,/g) ?? []).length, 2, "Resumen y lateral");
+  assert.equal((ficha.match(/credito?: creditBalance,\n\s*cargando: montosCargando, fallo: montosFallo, onReintentar: reintentarMontos,/g) ?? []).length, 2, "Resumen y lateral");
+  // arreglos1 (M1 de t12): «cargando» es solo mientras llega; si falla, «fallo» + «Reintentar», no «…» eterno.
+  assert.match(ficha, /const montosCargando = !montosListos && !montosFallo;/);
   assert.doesNotMatch(ficha, /saldo: totalBalance|balance: totalBalance/, "ningún «Estado de cuenta» con la suma de saldos");
   assert.doesNotMatch(ficha, /hasBalance=\{totalBalance > 0\}/, "la pestaña Facturación no se pinta «con deuda» por lo que aún no se debe");
   // v8 (t5, V1): saldo a favor = SOLO el libro; lo adelantado de un plan es «de lo por hacer, ya pagado».
@@ -114,7 +116,7 @@ test("v7 (QA de t12): «Completar consulta» guarda antes lo escrito en «Nueva 
 
 test("v4 · N1: la cabecera se relee también cuando cambian las cuentas de los planes («marcar hecho»)", () => {
   const ficha = leer("src/app/dashboard/patients/[id]/patient-detail-client.tsx");
-  const desde = ficha.indexOf("porFactura: aunNoSeDebePorFactura, listo: montosListos } = useLoQueAunNoSeDebe(");
+  const desde = ficha.indexOf("porFactura: aunNoSeDebePorFactura, listo: montosListos, fallo: montosFallo, reintentar: reintentarMontos } = useLoQueAunNoSeDebe(");
   assert.ok(desde >= 0, "la llamada a useLoQueAunNoSeDebe");
   const llamada = ficha.slice(desde, ficha.indexOf(");", desde));
   assert.match(llamada, /refrescoCuentas/);
@@ -384,11 +386,11 @@ test("v12 · m2: con cuotas (o sin ver dinero) la ayuda de «Procedimientos» no
 
 test("v12 · m1: con cuotas, «Además» de la ficha dice solo las cuotas que aún no vencen, sin «ya pagados»; sin cuotas, como v8", () => {
   const ficha = leer("src/app/dashboard/patients/[id]/patient-detail-client.tsx");
-  assert.match(ficha, /const \{ total: aunNoSeDebe, adelanto: adelantoEnPlanes, adelantoCuotas: adelantoEnPlanesConCuotas, cuotas: cuotasPorVencer, porFactura: aunNoSeDebePorFactura, listo: montosListos \} = useLoQueAunNoSeDebe\(/);
+  assert.match(ficha, /const \{ total: aunNoSeDebe, adelanto: adelantoEnPlanes, adelantoCuotas: adelantoEnPlanesConCuotas, cuotas: cuotasPorVencer, porFactura: aunNoSeDebePorFactura, listo: montosListos, fallo: montosFallo, reintentar: reintentarMontos \} = useLoQueAunNoSeDebe\(/);
   assert.match(ficha, /const porHacerCompleto = Math\.round\(\(aunNoSeDebe - cuotasPorVencer \+ adelantoEnPlanes\) \* 100\) \/ 100;/);
   // Los tres sitios que lo pintan reciben las cuotas aparte.
   assert.equal((ficha.match(/pagadoDeLoPorHacer: pagadoPorAdelantado,\n\s*cuotasPorVencer,/g) ?? []).length, 2);
-  assert.match(ficha, /pagadoDeLoPorHacer: pagadoPorAdelantado, cuotasPorVencer, cargando: !montosListos \}\}/);
+  assert.match(ficha, /pagadoDeLoPorHacer: pagadoPorAdelantado, cuotasPorVencer, cargando: montosCargando, fallo: montosFallo, onReintentar: reintentarMontos \}\}/);
   for (const archivo of [
     "src/components/dashboard/pacientes-rediseno/resumen.tsx",
     "src/components/dashboard/patient-detail/side-cards.tsx",
@@ -515,7 +517,9 @@ test("v15 · M1 (b): «Pagado por adelantado» de «Estado de cuenta» suma tamb
   const servidor = leer("src/lib/dinero/lo-que-se-debe.server.ts");
   assert.match(servidor, /if \(esPlanAPlazos\(condiciones\.get\(id\)\)\) con \+= centavos;\n\s*else sin \+= centavos;/);
   const ruta = leer("src/app/api/patients/[id]/lo-que-aun-no-se-debe/route.ts");
-  assert.match(ruta, /const \{ sinCuotas: adelanto, conCuotas: adelantoCuotas \} = await adelantosEnNotasDePlan\(/);
+  // arreglos1 (m1 de t12): en paralelo con la otra cadena; la forma del resultado no cambia.
+  assert.match(ruta, /const \[r, \{ sinCuotas: adelanto, conCuotas: adelantoCuotas \}\] = await Promise\.all\(\[/);
+  assert.match(ruta, /\.then\(\(notasDePlan\) => adelantosEnNotasDePlan\(ctx\.clinicId, notasDePlan\.map/);
   assert.match(ruta, /porFactura: r\.porFactura, adelanto, adelantoCuotas \}/);
   const ficha = leer("src/app/dashboard/patients/[id]/patient-detail-client.tsx");
   // Lo por hacer sigue SIN el adelanto con cuotas; el rótulo lo suma.
@@ -523,7 +527,7 @@ test("v15 · M1 (b): «Pagado por adelantado» de «Estado de cuenta» suma tamb
   assert.match(ficha, /const pagadoPorAdelantado = Math\.round\(\(adelantoEnPlanes \+ adelantoEnPlanesConCuotas\) \* 100\) \/ 100;/);
   assert.equal((ficha.match(/pagadoDeLoPorHacer: pagadoPorAdelantado/g) ?? []).length, 3, "Resumen, lateral y Facturación");
   // Facturación ya no lo cuelga de «Además…»: sale aunque no haya nada por hacer sin pagar (v16: en su propia línea).
-  assert.match(leer("src/components/dashboard/patient-detail/billing-tab.tsx"), /\{!redesignOn && !summary\.cargando && \(summary\.pagadoDeLoPorHacer \?\? 0\) > 0\.005 && \(/);
+  assert.match(leer("src/components/dashboard/patient-detail/billing-tab.tsx"), /\{!redesignOn && !summary\.cargando && !summary\.fallo && \(summary\.pagadoDeLoPorHacer \?\? 0\) > 0\.005 && \(/);
 });
 
 test("v15 · M2: todas las cifras de «Estado de cuenta» (Resumen, lateral, Facturación) con centavos, como la tarjeta", () => {
@@ -545,9 +549,10 @@ test("v15 · M2: todas las cifras de «Estado de cuenta» (Resumen, lateral, Fac
     assert.match(x, /textoPagadoPorAdelantado\(t, /, `${nombre}: pagado por adelantado`);
   }
   // ws1-t11: «…» mientras la cifra no es la de las facturas de ahora; luego, con centavos.
-  assert.match(resumen, /\{finanzas\.cargando \? "…" : fmtMXNdec\(finanzas\.saldo\)\}/, "Debe");
-  assert.match(lateral, /<strong>\{finance\.cargando \? "…" : fmtMXNdec\(finance\.balance\)\}<\/strong>/, "Debe");
-  assert.match(facturacion, /value=\{summary\.cargando \? "…" : fmtMXNdec\(summary\.balance\)\}/, "Debe");
+  // arreglos1 (M1 de t12): «—» si la lectura falló (con «Reintentar» al lado).
+  assert.match(resumen, /\{finanzas\.fallo \? "—" : finanzas\.cargando \? "…" : fmtMXNdec\(finanzas\.saldo\)\}/, "Debe");
+  assert.match(lateral, /<strong>\{finance\.fallo \? "—" : finance\.cargando \? "…" : fmtMXNdec\(finance\.balance\)\}<\/strong>/, "Debe");
+  assert.match(facturacion, /value=\{summary\.fallo \? "—" : summary\.cargando \? "…" : fmtMXNdec\(summary\.balance\)\}/, "Debe");
   assert.match(leer("src/lib/dinero/pagado-por-adelantado-texto.ts"), /monto: fmtMXNdec\(monto\)/);
   // v16 (t5 de la v15, m2): «Costo del plan» y «+N planes · total activos» de «Tratamiento activo» (la misma
   // cifra que «Planes activos» del bloque), también con centavos.

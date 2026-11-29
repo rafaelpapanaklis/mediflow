@@ -14,8 +14,18 @@
 // segundos después lo que se debe de verdad ($5,000), y según cuándo se mirara (en el teléfono o en la
 // computadora) salía un número u otro. Rafael: «no importa si abres tablet, teléfono o computadora: no
 // debe cambiar los datos, números, facturas ni nada».
+//
+// arreglos1 (M1 de t12): cada lectura tiene tope (8 s; un cuelgue cuenta como fallo) y se reintenta a 1 s y
+// a 3 s. Si las tres fallan, `fallo` = true: la ficha deja «Cobrar» ACTIVO sin cifra y los «Estado de
+// cuenta» dicen «—» + «No se pudo calcular lo que se debe · Reintentar» (`reintentar()`). Nunca un número
+// que luego cambie, y nunca el cobro gris para siempre.
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { leerConReintentos } from "@/lib/dinero/leer-con-reintentos";
+
+/** Tope de cada lectura y esperas antes de cada reintento (ms). */
+export const TOPE_LECTURA_MS = 8000;
+export const ESPERAS_REINTENTO_MS = [1000, 3000];
 
 export interface LoQueAunNoSeDebeDelPaciente {
   total: number;
@@ -31,9 +41,14 @@ export interface LoQueAunNoSeDebeDelPaciente {
    * lectura falló: quien las pinta enseña «…» en vez de un número que luego cambiaría.
    */
   listo: boolean;
+  /** true = las tres lecturas de las facturas de ahora fallaron (o se colgaron). `listo` es false. */
+  fallo: boolean;
+  /** Vuelve a leer (el «Reintentar» de los «Estado de cuenta»). */
+  reintentar: () => void;
 }
 
-const CERO: Omit<LoQueAunNoSeDebeDelPaciente, "listo"> = { total: 0, adelanto: 0, cuotas: 0, adelantoCuotas: 0, porFactura: {} };
+type Cifras = Omit<LoQueAunNoSeDebeDelPaciente, "listo" | "fallo" | "reintentar">;
+const CERO: Cifras = { total: 0, adelanto: 0, cuotas: 0, adelantoCuotas: 0, porFactura: {} };
 const pesos = (x: unknown) => {
   const n = Number(x);
   return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0;
@@ -42,35 +57,41 @@ const pesos = (x: unknown) => {
 /** `clave` cambia cuando cambian las facturas (un cobro, una nota nueva): se relee. */
 export function useLoQueAunNoSeDebe(patientId: string, activo: boolean, clave: unknown): LoQueAunNoSeDebeDelPaciente {
   // `de`: la clave (facturas) para la que se leyeron estas cifras. Solo valen para esa.
-  const [leido, setLeido] = useState<{ valor: Omit<LoQueAunNoSeDebeDelPaciente, "listo">; de: string | null }>({ valor: CERO, de: null });
+  const [leido, setLeido] = useState<{ valor: Cifras; de: string | null }>({ valor: CERO, de: null });
+  // La clave cuyas lecturas fallaron todas (null = ninguna).
+  const [falloDe, setFalloDe] = useState<string | null>(null);
+  const [vuelta, setVuelta] = useState(0);
   const deAhora = `${patientId}|${String(clave)}`;
   const necesario = activo && !!patientId;
   useEffect(() => {
     if (!necesario) return;
-    let vivo = true;
-    let espera: ReturnType<typeof setTimeout> | null = null;
-    const leer = (intento: number) => {
-      fetch(`/api/patients/${encodeURIComponent(patientId)}/lo-que-aun-no-se-debe`, { cache: "no-store" })
-        .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-        .then((d: { total?: unknown; adelanto?: unknown; adelantoCuotas?: unknown; porVencerCuotas?: unknown; porFactura?: unknown } | null) => {
-          if (!vivo) return;
-          const porFactura: Record<string, number> = {};
-          if (d?.porFactura && typeof d.porFactura === "object") {
-            for (const [id, monto] of Object.entries(d.porFactura as Record<string, unknown>)) if (pesos(monto) > 0) porFactura[id] = pesos(monto);
-          }
-          const total = pesos(d?.total);
-          setLeido({ valor: { total, adelanto: pesos(d?.adelanto), cuotas: Math.min(total, pesos(d?.porVencerCuotas)), adelantoCuotas: pesos(d?.adelantoCuotas), porFactura }, de: deAhora });
-        })
-        // Si falla, NO se finge un 0 (eso pintaba el saldo entero como deuda): se reintenta (1 s y 3 s) y,
-        // si sigue sin responder, la ficha se queda sin esa cifra («…»). Cobrar sigue a mano desde la factura.
-        .catch(() => {
-          if (vivo && intento < 2) espera = setTimeout(() => leer(intento + 1), intento === 0 ? 1000 : 3000);
-        });
-    };
-    leer(0);
-    return () => { vivo = false; if (espera) clearTimeout(espera); };
-  }, [patientId, necesario, deAhora]);
-  if (!necesario) return { ...CERO, listo: true };
+    const ctrl = new AbortController();
+    setFalloDe((f) => (f === deAhora ? null : f));
+    void leerConReintentos(
+      (signal) =>
+        fetch(`/api/patients/${encodeURIComponent(patientId)}/lo-que-aun-no-se-debe`, { cache: "no-store", signal })
+          .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))),
+      { topeMs: TOPE_LECTURA_MS, esperasMs: ESPERAS_REINTENTO_MS, cancelado: ctrl.signal },
+    ).then((r) => {
+      if (ctrl.signal.aborted) return;
+      if (!r.ok) {
+        // Si falla, NO se finge un 0 (eso pintaba el saldo entero como deuda): se dice que falló.
+        if (!("cancelado" in r && r.cancelado)) setFalloDe(deAhora);
+        return;
+      }
+      const d = r.valor as { total?: unknown; adelanto?: unknown; adelantoCuotas?: unknown; porVencerCuotas?: unknown; porFactura?: unknown } | null;
+      const porFactura: Record<string, number> = {};
+      if (d?.porFactura && typeof d.porFactura === "object") {
+        for (const [id, monto] of Object.entries(d.porFactura as Record<string, unknown>)) if (pesos(monto) > 0) porFactura[id] = pesos(monto);
+      }
+      const total = pesos(d?.total);
+      setLeido({ valor: { total, adelanto: pesos(d?.adelanto), cuotas: Math.min(total, pesos(d?.porVencerCuotas)), adelantoCuotas: pesos(d?.adelantoCuotas), porFactura }, de: deAhora });
+    });
+    return () => ctrl.abort();
+  }, [patientId, necesario, deAhora, vuelta]);
+  const reintentar = useCallback(() => setVuelta((n) => n + 1), []);
+  if (!necesario) return { ...CERO, listo: true, fallo: false, reintentar };
   // Mientras se relee tras un cambio, las cifras viejas no se usan: serían de otras facturas.
-  return leido.de === deAhora ? { ...leido.valor, listo: true } : { ...CERO, listo: false };
+  if (leido.de === deAhora) return { ...leido.valor, listo: true, fallo: false, reintentar };
+  return { ...CERO, listo: false, fallo: falloDe === deAhora, reintentar };
 }

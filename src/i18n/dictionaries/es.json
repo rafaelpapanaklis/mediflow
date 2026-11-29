@@ -3479,6 +3479,8 @@
       "activePlans": "Plan de tratamiento activo",
       "paid": "Pagado",
       "pendingBalance": "Saldo pendiente",
+      "noSeCalculoDebe": "No se pudo calcular lo que se debe",
+      "reintentar": "Reintentar",
       "creditBalance": "Saldo a favor",
       "pctCovered": "{pct}% de lo facturado está pagado",
       "chargeNow": "Cobrar ahora",
