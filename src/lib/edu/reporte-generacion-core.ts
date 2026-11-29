@@ -407,7 +407,7 @@ export function eduRepGenCsv(enc: EduRepGenEncabezado, reporte: EduRepGenReporte
 
   const delPie = new Map(totales.porTipo.map((t) => [t.key, t.n]));
   fila([
-    `TOTALES DE LA GENERACIÓN (${totales.estudiantes} estudiantes)`,
+    `TOTALES DE LA GENERACIÓN (${totales.estudiantes} ${totales.estudiantes === 1 ? "estudiante" : "estudiantes"})`,
     "",
     "",
     "",
@@ -425,7 +425,9 @@ export function eduRepGenCsv(enc: EduRepGenEncabezado, reporte: EduRepGenReporte
     totales.gradesCount,
     totales.gradesIgnored,
     eduRepGenSemaforoTexto(totales.semaforo).join(" · "),
-    `El semáforo cuenta a los ${totales.semaforo.activos} estudiantes activos.`,
+    totales.semaforo.activos === 1
+      ? "El semáforo cuenta al único estudiante activo."
+      : `El semáforo cuenta a los ${totales.semaforo.activos} estudiantes activos.`,
   ]);
 
   if (totales.fuera > 0) {

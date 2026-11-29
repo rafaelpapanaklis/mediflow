@@ -510,7 +510,13 @@ export function eduRequirementProgress(
     ? `Cumplido: ${done} de ${required} ${comoCuenta} ${queCuenta}.`
     : aunNoExigible
       ? `Se exige a partir de ${req.semesterFrom}º semestre. Llevas ${done} de ${required} ${comoCuenta} ${queCuenta}.`
-      : `Te faltan ${missing} de ${required}. Llevas ${done} ${comoCuenta} ${queCuenta}.`;
+      : `Te faltan ${missing} de ${required}. Llevas ${done} ${
+          done === 1
+            ? req.onlyCompleted
+              ? "caso terminado"
+              : "caso abierto o terminado"
+            : comoCuenta
+        } ${queCuenta}.`;
 
   return {
     requirementId: req.id,
