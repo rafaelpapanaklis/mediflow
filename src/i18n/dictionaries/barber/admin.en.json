@@ -70,6 +70,11 @@
     "photoRemove": "Remove photo",
     "photoLink": "Photo link",
     "photoLinkHint": "This photo is a link you pasted earlier. To change it, upload a photo.",
+    "inheritedSchedule": {
+      "local": "We gave {name} the shop's opening hours, please review them.",
+      "barber": "We gave {name} the same hours as your longest-serving barber, please review them.",
+      "review": "Review hours"
+    },
     "photoSavedNoUpload": "The barber's details were saved, but the photo could not be uploaded: {error} Pick it again and save once more.",
     "bio": "Bio and specialties",
     "bioPlaceholder": "Fades, classic beard, designs…",
@@ -108,7 +113,64 @@
     "salarySavedOff": "Saved salary: {salary}. It doesn't count while they aren't paid by Salary; it counts again if they go back to Salary.",
     "payHint": "The register uses these numbers. Here you only maintain them.",
     "activeLabel": "Can take appointments",
-    "inactiveNote": "Inactive: hidden from the calendar and your page."
+    "inactiveNote": "Inactive: hidden from the calendar and your page.",
+    "delete": {
+      "button": "Delete barber",
+      "buttonHint": "Deletes them for good. If they are only taking time off, turn off “Can take appointments” instead.",
+      "title": "Delete {name}",
+      "forever": "This is permanent and cannot be undone.",
+      "loading": "Checking what is linked to them…",
+      "countsTitle": "What {name} has today:",
+      "upcoming": {
+        "one": "{count} upcoming appointment",
+        "other": "{count} upcoming appointments"
+      },
+      "past": {
+        "one": "{count} past appointment",
+        "other": "{count} past appointments"
+      },
+      "clients": {
+        "one": "{count} client has them as “Their barber”",
+        "other": "{count} clients have them as “Their barber”"
+      },
+      "sales": {
+        "one": "{count} sale",
+        "other": "{count} sales"
+      },
+      "commissions": {
+        "one": "{count} commission record",
+        "other": "{count} commission records"
+      },
+      "upcomingWarn": {
+        "one": "They have {count} upcoming appointment; it will be left without a barber, assign it in the Calendar.",
+        "other": "They have {count} upcoming appointments; they will be left without a barber, assign them in the Calendar."
+      },
+      "goneTitle": "Permanently DELETED:",
+      "gone": "The barber, their schedule, their days off, their photo, their own prices and durations, their time clock punches and their Google Calendar connection.",
+      "keptTitle": "NOT deleted, just left “without a barber”:",
+      "kept": "Appointments (past and upcoming), clients, sales and payments, their commissions (paid and pending), their salary payments, cash movements, walk-ins and the waitlist. Their money stays with its amount and shows up as “Deleted barber” in Commissions and Reports: past months’ numbers don’t change. Clients who had them as “Their barber” are left without one.",
+      "access": {
+        "one": "Their panel login ({emails}) is NOT deleted: the account stays, just no longer linked to a barber. If they should no longer get in, delete or deactivate the account in Team.",
+        "other": "Their panel logins ({emails}) are NOT deleted: the accounts stay, just no longer linked to a barber. If they should no longer get in, delete or deactivate the accounts in Team."
+      },
+      "typeLabel": "To confirm, type “eliminar”",
+      "typePlaceholder": "eliminar",
+      "confirm": "Delete for good",
+      "deleting": "Deleting…",
+      "done": "{name} was deleted. Their appointments and clients are now without a barber.",
+      "doneWithUpcoming": {
+        "one": "{name} was deleted. Their {count} upcoming appointment has no barber now: assign it in the Calendar.",
+        "other": "{name} was deleted. Their {count} upcoming appointments have no barber now: assign them in the Calendar."
+      },
+      "goAgenda": "Go to the Calendar",
+      "salaries": {
+        "one": "{count} salary payment",
+        "other": "{count} salary payments"
+      },
+      "pendingCommission": "They have {amount} in unpaid commission (commission only: no tips, salary, rent or advances; the exact amount owed is “To pay” in Commissions). It isn’t lost: you’ll see it in Commissions as “Deleted barber ({name})” and can mark it paid later.",
+      "needsSql": "They have commissions, a salary, chair rent or payments on record, and deleting them without changing past months’ numbers needs a system update first. Ask DaleControl support for it. In the meantime, turn off “Can take appointments”.",
+      "needsCommissions": "They have commissions or salary payments on record: to delete them you also need the “Manage commissions” permission. Ask the owner."
+    }
   },
   "checador": {
     "title": "Time clock",
@@ -143,7 +205,7 @@
     "toleranceNow": "Grace period: {min} min",
     "emptyWeek": "Nobody clocked in this week.",
     "emptyBarberWeek": "No punches or schedule this week.",
-    "lateCount": "{n} late ({min} min)",
+    "lateCount": { "one": "1 late ({min} min)", "other": "{count} late ({min} min)" },
     "incompleteCount": "{n} not closed",
     "stillIn": "still in",
     "scheduleFrom": "schedule from {time}",
@@ -216,6 +278,7 @@
     "confirmDeactivate": "Deactivate {name}? They lose access, but everything they recorded stays.",
     "onlyOwnerAssignsOwner": "Only the owner can name another owner.",
     "roleChangeResetsOverrides": "Changing the role resets their permissions to the new role defaults.",
+    "roleOwnerOnlyManager": "Only the owner can change a Manager’s role.",
     "branchAccessTitle": "Locations for {name}",
     "branchAccessBody": "Check which locations they can enter besides their own.",
     "branchAccessHome": "Their location (always included)",
@@ -226,6 +289,92 @@
     "branchAccessCount": {
       "one": "1 location",
       "other": "{count} locations"
+    },
+    "delete": {
+      "deletedLabel": "Deleted user",
+      "button": "Delete account",
+      "buttonHint": "Removes it for good. If they will only stop coming in for a while, turn off «Active».",
+      "title": "Delete {name}'s account",
+      "forever": "This is permanent and cannot be undone.",
+      "loading": "Checking what they recorded…",
+      "countsTitle": "What {name} recorded:",
+      "nothing": "Nothing recorded yet.",
+      "g": {
+        "ventas": {
+          "one": "{count} sale charged",
+          "other": "{count} sales charged"
+        },
+        "cortes": {
+          "one": "{count} cash shift opened or closed",
+          "other": "{count} cash shifts opened or closed"
+        },
+        "caja": {
+          "one": "{count} cash movement",
+          "other": "{count} cash movements"
+        },
+        "porCobrar": {
+          "one": "{count} open tab",
+          "other": "{count} open tabs"
+        },
+        "diasLibres": {
+          "one": "{count} day off or calendar block",
+          "other": "{count} days off or calendar blocks"
+        },
+        "inventario": {
+          "one": "{count} inventory movement",
+          "other": "{count} inventory movements"
+        },
+        "fotos": {
+          "one": "{count} visit photo",
+          "other": "{count} visit photos"
+        },
+        "soporte": {
+          "one": "{count} support ticket or message",
+          "other": "{count} support tickets or messages"
+        },
+        "otros": {
+          "one": "{count} more record (time clock, gift cards, coupons, waitlist…)",
+          "other": "{count} more records (time clock, gift cards, coupons, waitlist…)"
+        }
+      },
+      "goneTitle": "Deleted for good:",
+      "gone": "Their panel login ({email}): they can no longer get in and, if they have it open, it closes right away. Also their personal permissions and their access to other locations.",
+      "goneBranches": {
+        "one": "They had access to {count} more location.",
+        "other": "They had access to {count} more locations."
+      },
+      "keptTitle": "NOT deleted:",
+      "kept": "Everything they recorded stays as it is (sales, cash, shifts, open tabs, appointments, inventory, notes…) and will show as «Deleted user ({name})».",
+      "keptBarber": "Their barber profile {barber} stays; it only loses the login. Its appointments, commissions and schedule remain in Barbers.",
+      "blockOWNER": "An owner cannot be deleted. If they should no longer be an owner, change their role first.",
+      "blockSELF": "You cannot delete your own account.",
+      "blockLAST_ADMIN": "They are the only person who can manage the team at this location: name someone else first.",
+      "typeLabel": "To confirm, type “eliminar”",
+      "typePlaceholder": "eliminar",
+      "confirm": "Delete for good",
+      "deleting": "Deleting…",
+      "done": "{name}'s account was deleted. What they recorded stays as «Deleted user ({name})».",
+      "doneBarber": "Their barber profile {barber} is still in Barbers.",
+      "doneEmailFree": "Their email is free again: you can add it back.",
+      "doneEmailShared": "That email is used by another DaleControl account: their access to this barbershop was removed, but the email cannot be added again here.",
+      "doneEmailPending": "Their access to this barbershop was removed, but their email is NOT free (their login could not be deleted). If you add it again and it is refused, ask DaleControl support.",
+      "goneGoogle": {
+        "one": "Their Google Calendar connected to the {barbers} profile is disconnected: appointments will no longer be copied to their personal calendar.",
+        "other": "Their Google Calendar connected to the {barbers} profiles is disconnected: appointments will no longer be copied to their personal calendar."
+      },
+      "doneGoogle": {
+        "one": "The Google Calendar they had connected was disconnected.",
+        "other": "The {count} Google Calendars they had connected were disconnected."
+      },
+      "goneMp": "Their Mercado Pago is disconnected: the barbershop stops charging online with Mercado Pago (shop orders) until someone connects it again in Settings → Online payments.",
+      "goneMpCobro": "It is the account the barbershop charges with.",
+      "goneMpOrders": {
+        "one": "There is {count} shop order waiting for payment with their Mercado Pago. If it was already paid, it is still recorded: their account is kept ONLY to verify that payment (it no longer charges anything new) and is deleted as soon as it is done.",
+        "other": "There are {count} shop orders waiting for payment with their Mercado Pago. If they were already paid, they are still recorded: their account is kept ONLY to verify those payments (it no longer charges anything new) and is deleted as soon as they are done."
+      },
+      "doneMp": "Their Mercado Pago was disconnected: the shop no longer offers online payment until the owner connects it again.",
+      "doneMpOrders": "Their Mercado Pago no longer charges: the shop stopped offering online payment. Since some orders were waiting for that payment, their account is kept only to record them if they arrive, and is deleted as soon as they are done.",
+      "doneMpPending": "Their Mercado Pago could NOT be disconnected yet; it will be retried automatically. To cut it now, the owner can disconnect it in Settings → Online payments."
     }
   },
   "perms": {
@@ -317,8 +466,8 @@
     "hoursTitle": "Opening hours",
     "hoursBody": "Who works and when is set per barber in the Calendar: a location is open when someone has a schedule. The hours clients see on your page are set in My website (copy them from your barbers in one click).",
     "hoursLink": "Go to the calendar",
-    "barbersCount": "{count} barbers",
-    "usersCount": "{count} in the panel",
+    "barbersCount": { "one": "1 barber", "other": "{count} barbers" },
+    "usersCount": { "one": "1 in the panel", "other": "{count} in the panel" },
     "publicUrl": "Public page",
     "formNew": "New location",
     "formEdit": "Edit location",
@@ -334,7 +483,8 @@
     "confirmOpen": "Reopen {name}? It takes bookings on its page again and can be picked in the Location selector. Its barbers and history stay as they were.",
     "cannotCloseMain": "The main shop cannot be closed from here.",
     "consolidatedTitle": "Whole chain",
-    "consolidatedBody": "{branches} locations · {barbers} barbers · {users} people in the panel",
+    "consolidatedBody": "{branches} locations · {barbers} · {users}",
+    "peopleCount": { "one": "1 person in the panel", "other": "{count} people in the panel" },
     "switchWarning": "Switching location reloads the whole panel so nothing from the previous one stays on screen.",
     "consolidatedCta": "See the whole chain"
   },
@@ -342,6 +492,8 @@
     "title": "Support",
     "subtitle": "Write to the DaleControl team. We answer right here.",
     "new": "New ticket",
+    "whatsapp": "Message us on WhatsApp",
+    "whatsappMessage": "Hi, I'm from the barbershop {shop} and I need help with DaleControl Barber.",
     "empty": "You have not opened any tickets.",
     "emptyBody": "If something breaks or you have a question, tell us: it is the fastest way.",
     "emptyThread": "Pick a ticket from the list.",

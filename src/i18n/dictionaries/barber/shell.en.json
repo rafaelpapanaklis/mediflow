@@ -57,6 +57,8 @@
   "unreadChat": "1 unread chat",
   "pendingOrders": "{count} shop orders to handle",
   "pendingOrder": "1 shop order to handle",
+  "supportReplies": "{count} support replies to read",
+  "supportReply": "1 support reply to read",
   "placeholder": {
     "soon": "Coming soon",
     "body": "This section is under construction. You will be able to manage it from here very soon.",

@@ -139,7 +139,7 @@
       "cashHint": "A {amount} ticket is recorded in the open shift in Cash: it shows in the cash count, on Home and in Reports. You cannot sell without an open shift."
     },
     "nextPeriod": "Next period: {from} – {to} · {cuts}",
-    "nextPeriodCuts": "{count} cuts",
+    "nextPeriodCuts": { "one": "1 cut", "other": "{count} cuts" },
     "nextPeriodUnlimited": "unlimited cuts"
   },
   "payment": {

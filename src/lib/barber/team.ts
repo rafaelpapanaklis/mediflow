@@ -1,6 +1,7 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import { createClient as createAdminClient } from "@supabase/supabase-js";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
   assertBarberPermission,
@@ -20,6 +21,13 @@ import {
   cleanMultiline,
   cleanText,
 } from "@/lib/barber/branches";
+import {
+  MARCA_CUENTA_ELIMINADA,
+  MENSAJE_SOLO_DUENO_ROL_ENCARGADO,
+  puedeCambiarRolDe,
+  SIN_LAPIDAS,
+} from "@/lib/barber/eliminar-cuenta-core";
+import { reintentarAuthPendientes, reintentarDesconexionesPendientes } from "@/lib/barber/eliminar-cuenta";
 import { normalizarConfigBarberWeb, turnosDesdeHorarioDelLocal } from "@/lib/barber/landing";
 import { BARBER_NON_BLOCKING_STATUSES } from "@/lib/barber/agenda";
 import { getBarberPlan } from "@/lib/barber/plans";
@@ -245,6 +253,12 @@ export interface BarberProfileRow {
    * no le dan comisión, como hoy (o el SQL no está pegado).
    */
   productCommissionPct?: number | null;
+  /**
+   * Solo en la respuesta del alta (m1 de ws6-t1): de dónde salió el horario que
+   * se le copió al nacer. «local» = el de Mi web; «barber» = el del barbero más
+   * antiguo de la sede; null/ausente = no heredó nada.
+   */
+  inheritedSchedule?: "local" | "barber" | null;
 }
 
 export interface BarberProfileInput {
@@ -539,18 +553,30 @@ export async function createBarberProfile(
     },
     select: BARBER_SELECT,
   });
-  await heredarHorarioDelLocal(barbershopId, created.id, created.isActive === true);
-  return saveAndReturn(toBarberRow(created as BarberRowRaw), salary, productPct);
+  const heredado = await heredarHorarioDelLocal(barbershopId, created.id, created.isActive === true);
+  // La fila se lee DESPUÉS de heredar: si no, «noSchedule» sale en true para un
+  // barbero que ya aparece en la reserva (m1 de ws6-t1).
+  const fila = heredado
+    ? (await prisma.barber.findUnique({ where: { id: created.id }, select: BARBER_SELECT })) ?? created
+    : created;
+  const row = await saveAndReturn(toBarberRow(fila as BarberRowRaw), salary, productPct);
+  return { ...row, inheritedSchedule: heredado };
 }
 
 /**
  * Un barbero nuevo sin horario no aparece para reservar y el dueño no se entera.
  * Hereda el horario del local de SU sede (el de Mi web), editable después en Horarios.
  * Si la sede no publicó horario, o la tabla no existe, no pasa nada.
+ * Devuelve de dónde lo copió («local» o «barber»), o null si no copió nada.
  */
-async function heredarHorarioDelLocal(barbershopId: string, barberId: string, activo: boolean): Promise<void> {
-  if (!activo) return;
+async function heredarHorarioDelLocal(
+  barbershopId: string,
+  barberId: string,
+  activo: boolean,
+): Promise<"local" | "barber" | null> {
+  if (!activo) return null;
   try {
+    let origen: "local" | "barber" = "local";
     const fila = await prisma.barberLandingConfig.findUnique({ where: { barbershopId }, select: { config: true } });
     let turnos = turnosDesdeHorarioDelLocal(normalizarConfigBarberWeb(fila?.config));
     if (turnos.length === 0) {
@@ -566,14 +592,17 @@ async function heredarHorarioDelLocal(barbershopId: string, barberId: string, ac
           select: { dayOfWeek: true, startMinute: true, endMinute: true },
         });
         turnos = filas;
+        origen = "barber";
       }
     }
-    if (turnos.length === 0) return;
+    if (turnos.length === 0) return null;
     await prisma.barberSchedule.createMany({
       data: turnos.map((t) => ({ barbershopId, barberId, ...t, isActive: true })),
     });
+    return origen;
   } catch (e) {
     console.warn("[barber team] no se pudo heredar el horario del local:", (e as Error)?.message ?? e);
+    return null;
   }
 }
 
@@ -807,12 +836,81 @@ export async function listMembers(
 ): Promise<BarberMemberRow[]> {
   assertBarberPermission(ctx, "team.manage");
   if (branchIds.length === 0) return [];
-  const rows = await prisma.barberUser.findMany({
-    where: { barbershopId: { in: branchIds } },
-    select: MEMBER_SELECT,
-    orderBy: [{ isActive: "desc" }, { role: "asc" }, { firstName: "asc" }],
-  });
+  const [rows] = await Promise.all([
+    prisma.barberUser.findMany({
+      // Las cuentas ELIMINADAS (lápidas, ws6-t2) ya no son del equipo.
+      where: { barbershopId: { in: branchIds }, ...SIN_LAPIDAS },
+      select: MEMBER_SELECT,
+      orderBy: [{ isActive: "desc" }, { role: "asc" }, { firstName: "asc" }],
+    }),
+    // r2 m2-r2: si al eliminar una cuenta su Google o su Mercado Pago no se
+    // pudo desconectar (Google caído, el proceso murió tras el commit), se
+    // reintenta cada vez que alguien abre Equipo. En paralelo: no suma espera.
+    reintentarDesconexionesPendientes(branchIds),
+  ]);
   return rows.map((r) => toMemberRow(r as MemberRowRaw, ctx));
+}
+
+/** Las cuentas activas de una sede (y la propia), bloqueadas en orden de id. */
+async function bloquearCuentasDeSede(tx: Prisma.TransactionClient, barbershopId: string, memberId: string): Promise<void> {
+  await tx.$executeRaw`SET LOCAL lock_timeout = '5s'`;
+  await tx.$queryRaw`
+    SELECT "id" FROM "barber_users"
+    WHERE "barbershopId" = ${barbershopId} AND ("isActive" = true OR "id" = ${memberId})
+    ORDER BY "id" FOR UPDATE`;
+}
+
+/**
+ * Escribe en la cuenta SOLO si no se eliminó mientras tanto (ws6-t2): un
+ * PATCH que leyó la fila antes de eliminarla no la revive ni le da permisos.
+ * Con updateMany (r1 m3): «no existe» es un 404 limpio, sin prisma:error en el log.
+ *
+ * `freno` (r1 m3): el cambio le quita a la persona administrar el equipo
+ * (rol, baja o permisos). Entonces se toma el MISMO candado que «Eliminar
+ * cuenta» —las cuentas activas de su sede, FOR UPDATE en orden— y se vuelve a
+ * mirar que quede otra: dos cambios a la vez ya no dejan la sede sin nadie.
+ */
+async function actualizarCuenta(
+  memberId: string,
+  data: Prisma.BarberUserUncheckedUpdateManyInput,
+  freno?: { barbershopId: string; reason: string },
+  /**
+   * r2: el rol que se LEYÓ, cuando el cambio de rol lo hace alguien que no es
+   * dueño. Si mientras tanto lo subieron a Encargado, no se escribe (409): la
+   * regla «el rol de un Encargado lo cambia solo el dueño» vale también en la carrera.
+   */
+  rolLeido?: BarberRole,
+): Promise<MemberRowRaw> {
+  const escribir = async (db: Pick<Prisma.TransactionClient, "barberUser">): Promise<MemberRowRaw> => {
+    const where: Prisma.BarberUserWhereInput = { id: memberId, ...SIN_LAPIDAS, ...(rolLeido ? { role: rolLeido } : {}) };
+    const n = await db.barberUser.updateMany({ where, data });
+    if (n.count !== 1 && rolLeido && (await db.barberUser.count({ where: { id: memberId, ...SIN_LAPIDAS } })) === 1) {
+      throw new BarberAdminError("Su rol cambió mientras lo editabas. Vuelve a abrir la cuenta.", 409);
+    }
+    if (n.count !== 1) throw new BarberAdminError("Usuario no encontrado.", 404);
+    return (await db.barberUser.findUniqueOrThrow({ where: { id: memberId }, select: MEMBER_SELECT })) as MemberRowRaw;
+  };
+  // Sin freno no hace falta transacción (un viaje menos a la base).
+  if (!freno) return escribir(prisma);
+  return prisma.$transaction(
+    async (tx) => {
+      {
+        await bloquearCuentasDeSede(tx, freno.barbershopId, memberId);
+        const otros = await tx.barberUser.findMany({
+          where: { barbershopId: freno.barbershopId, isActive: true, id: { not: memberId } },
+          select: { role: true, permissionsOverride: true },
+        });
+        if (!otros.some((u) => resolveBarberPermissions(u.role, u.permissionsOverride).has("team.manage"))) {
+          throw new BarberAdminError(
+            `${freno.reason} Es la única persona que puede administrar el equipo de esta sede: nombra a alguien más antes.`,
+            409,
+          );
+        }
+      }
+      return escribir(tx);
+    },
+    { maxWait: 5000, timeout: 15000 },
+  );
 }
 
 /** Carga un miembro comprobando que sea de una sede que la sesión alcanza. */
@@ -820,7 +918,8 @@ async function loadMemberInScope(ctx: BarberContext, memberId: string) {
   const ids = await getAccessibleBranchIds(ctx);
   if (ids.length === 0) throw new BarberAdminError("Usuario no encontrado.", 404);
   const member = await prisma.barberUser.findFirst({
-    where: { id: memberId, barbershopId: { in: ids } },
+    // Una cuenta eliminada (lápida) no se edita, ni se reactiva, ni recibe permisos: 404.
+    where: { id: memberId, barbershopId: { in: ids }, ...SIN_LAPIDAS },
     select: MEMBER_SELECT,
   });
   if (!member) throw new BarberAdminError("Usuario no encontrado.", 404);
@@ -831,7 +930,9 @@ async function loadMemberInScope(ctx: BarberContext, memberId: string) {
  * Solo un dueño reparte el rol de dueño (freno a la escalada de privilegios),
  * y desde el 16-nov (D1, auditoría de permisos) también el de Encargado: un
  * Encargado ya no da de alta ni sube a otro Encargado, aunque tenga todos sus
- * permisos. Bajarlo de rol sí puede (quitar no es repartir).
+ * permisos. Desde el 28-nov (r2 de «Eliminar cuenta», decisión de Rafael)
+ * tampoco lo BAJA: el rol de un Encargado lo cambia solo el dueño
+ * (puedeCambiarRolDe, en updateMember). Darlo de baja sí sigue abierto.
  */
 function assertCanAssignRole(ctx: BarberContext, role: BarberRole): void {
   if (role === "OWNER" && ctx.role !== "OWNER") {
@@ -897,6 +998,11 @@ async function hasAnotherTeamAdmin(
   return others.some((u) =>
     resolveBarberPermissions(u.role, u.permissionsOverride).has("team.manage"),
   );
+}
+
+/** ¿Hoy administra el equipo? */
+function esAdministrador(member: { role: BarberRole; permissionsOverride: string[] }): boolean {
+  return resolveBarberPermissions(member.role, member.permissionsOverride).has("team.manage");
 }
 
 async function assertNotLastTeamAdmin(
@@ -1002,16 +1108,26 @@ export async function inviteMember(
   }
 
   const password = tempPassword();
-  const { data: created, error } = await adminSupabase().auth.admin.createUser({
-    email,
-    password,
-    email_confirm: true,
-    user_metadata: { firstName, lastName, barbershopName: ctx.barbershop.name },
-    // La temporal la conoce quien dio de alta: en su primer acceso la persona
-    // tiene que poner la suya (el panel la manda a /barber/cambiar-contrasena).
-    // En app_metadata, que solo escribe la service role (ver contrasena.ts).
-    app_metadata: { [BARBER_MUST_CHANGE_KEY]: true },
-  });
+  const crear = () =>
+    adminSupabase().auth.admin.createUser({
+      email,
+      password,
+      email_confirm: true,
+      user_metadata: { firstName, lastName, barbershopName: ctx.barbershop.name },
+      // La temporal la conoce quien dio de alta: en su primer acceso la persona
+      // tiene que poner la suya (el panel la manda a /barber/cambiar-contrasena).
+      // En app_metadata, que solo escribe la service role (ver contrasena.ts).
+      app_metadata: { [BARBER_MUST_CHANGE_KEY]: true },
+    });
+  let { data: created, error } = await crear();
+  // ws6-t2 r1 m1: «ya tiene cuenta» puede ser el usuario de Auth de una cuenta
+  // ELIMINADA de esta cadena cuyo borrado en Supabase falló. Se reintenta ese
+  // borrado y, si se liberó algo, se vuelve a intentar el alta una vez.
+  if (error && /already been registered|already exists/.test(error.message ?? "")) {
+    const raiz = chainRootId(ctx);
+    const sedes = (await prisma.barbershop.findMany({ where: { OR: [{ id: raiz }, { parentId: raiz }] }, select: { id: true } })).map((x) => x.id);
+    if ((await reintentarAuthPendientes(sedes)) > 0) ({ data: created, error } = await crear());
+  }
 
   if (error || !created?.user) {
     const msg = error?.message ?? "";
@@ -1078,6 +1194,8 @@ export async function updateMember(
   const isSelf = member.id === ctx.barberUserId;
 
   const data: Record<string, unknown> = {};
+  // r1 m3: si el cambio le quita administrar el equipo, se revisa otra vez bajo candado.
+  let freno: { barbershopId: string; reason: string } | undefined;
 
   if (input.firstName !== undefined) {
     const v = cleanText(input.firstName, 60);
@@ -1093,6 +1211,8 @@ export async function updateMember(
   if (input.role !== undefined && input.role !== member.role) {
     if (!isRole(input.role)) throw new BarberAdminError("Rol inválido.");
     if (isSelf) throw new BarberAdminError("No puedes cambiarte el rol a ti mismo.", 409);
+    // r2 (decisión de Rafael, M1-r2): el rol de un Encargado lo cambia solo el dueño.
+    if (!puedeCambiarRolDe(member.role, ctx.role)) throw new BarberAdminError(MENSAJE_SOLO_DUENO_ROL_ENCARGADO, 403);
     assertCanAssignRole(ctx, input.role);
     if (member.role === "OWNER") assertCanAssignRole(ctx, "OWNER");
     // Cambiar de rol con override guardado dejaría el override viejo mandando
@@ -1106,6 +1226,7 @@ export async function updateMember(
     );
     if (!nextGrants.has("team.manage")) {
       await assertNotLastTeamAdmin(member, "No puedes quitarle la administración del equipo.");
+      if (esAdministrador(member)) freno = { barbershopId: member.barbershopId, reason: "No puedes quitarle la administración del equipo." };
     }
     data.role = input.role;
     data.permissionsOverride = [];
@@ -1122,6 +1243,7 @@ export async function updateMember(
     if (!next) {
       if (isSelf) throw new BarberAdminError("No puedes darte de baja a ti mismo.", 409);
       await assertNotLastTeamAdmin(member, "No puedes darle de baja.");
+      if (esAdministrador(member)) freno = { barbershopId: member.barbershopId, reason: "No puedes darle de baja." };
     }
     data.isActive = next;
   }
@@ -1135,11 +1257,13 @@ export async function updateMember(
   const reactiva = data.isActive === true && !member.isActive;
   if (fichaFinal && activoFinal && (cambiaFicha || reactiva)) await assertFichaLibre(fichaFinal, member.id);
 
-  const updated = (await prisma.barberUser.update({
-    where: { id: memberId },
-    data,
-    select: MEMBER_SELECT,
-  })) as MemberRowRaw;
+  const cambiaRol = data.role !== undefined;
+  const updated = await actualizarCuenta(
+    memberId,
+    data as Prisma.BarberUserUncheckedUpdateManyInput,
+    freno,
+    cambiaRol && ctx.role !== "OWNER" ? member.role : undefined,
+  );
   return toMemberRow(updated, ctx);
 }
 
@@ -1206,12 +1330,13 @@ export async function setMemberPermissions(
     }
     await assertNotLastTeamAdmin(member, "No puedes quitarle la administración del equipo.");
   }
+  const quitaAdmin = !nextGrants.has("team.manage") && esAdministrador(member);
 
-  const updated = (await prisma.barberUser.update({
-    where: { id: memberId },
-    data: { permissionsOverride: nextOverride },
-    select: MEMBER_SELECT,
-  })) as MemberRowRaw;
+  const updated = await actualizarCuenta(
+    memberId,
+    { permissionsOverride: nextOverride },
+    quitaAdmin ? { barbershopId: member.barbershopId, reason: "No puedes quitarle la administración del equipo." } : undefined,
+  );
   return toMemberRow(updated, ctx);
 }
 
@@ -1248,17 +1373,24 @@ export async function setMemberBranchAccess(
     // sede propia del usuario no se guarda (ya la trae su fila BarberUser).
     .filter((id) => accessible.includes(id) && id !== member.barbershopId);
 
-  await prisma.$transaction([
-    prisma.barberUserBranchAccess.deleteMany({ where: { userId: memberId } }),
-    ...(wanted.length > 0
-      ? [
-          prisma.barberUserBranchAccess.createMany({
-            data: wanted.map((barbershopId) => ({ userId: memberId, barbershopId })),
-            skipDuplicates: true,
-          }),
-        ]
-      : []),
-  ]);
+  // r1 m3 (ws6-t2): la fila de la cuenta se bloquea y se revisa que NO sea
+  // una lápida dentro de la misma transacción; si «Eliminar cuenta» ganó la
+  // carrera, esto da 404 y la lápida no recibe accesos.
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SET LOCAL lock_timeout = '5s'`;
+    const fila = await tx.$queryRaw<Array<{ supabaseId: string }>>`
+      SELECT "supabaseId" FROM "barber_users" WHERE "id" = ${memberId} FOR UPDATE`;
+    if (!fila[0] || fila[0].supabaseId.startsWith(MARCA_CUENTA_ELIMINADA)) {
+      throw new BarberAdminError("Usuario no encontrado.", 404);
+    }
+    await tx.barberUserBranchAccess.deleteMany({ where: { userId: memberId } });
+    if (wanted.length > 0) {
+      await tx.barberUserBranchAccess.createMany({
+        data: wanted.map((barbershopId) => ({ userId: memberId, barbershopId })),
+        skipDuplicates: true,
+      });
+    }
+  });
 
   const updated = (await prisma.barberUser.findUniqueOrThrow({
     where: { id: memberId },

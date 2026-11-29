@@ -1,4 +1,5 @@
 import { Gift, Star } from "lucide-react";
+import { formatoPesos } from "@/lib/barber/pesos";
 import type { Dictionary, TVars } from "@/i18n/t";
 import { makeBarberT } from "@/lib/barber/i18n";
 // `import type`: se borra al compilar, no arrastra nada del servidor.
@@ -24,13 +25,9 @@ export function starsT(dict: Dictionary): StarsT {
 /** Más de esto no se dibuja estrella por estrella: barra de avance. */
 const MAX_DRAWN = 30;
 
-function moneyFmt(locale: string): Intl.NumberFormat {
-  return new Intl.NumberFormat(locale === "en" ? "en-US" : "es-MX", {
-    style: "currency",
-    currency: "MXN",
-    maximumFractionDigits: 2,
-    minimumFractionDigits: 0,
-  });
+/** El formateador único de barber (m9): «$50» · «$49.50», nunca «$49.5». */
+function moneyFmt(locale: string): { format: (n: number) => string } {
+  return { format: (n: number) => formatoPesos(n, locale) };
 }
 
 /** «Corte gratis», «$50 de descuento», «10% de descuento» o el texto libre. */

@@ -169,7 +169,10 @@ test("una sola sede elegible por pantalla: la barra de Administración ya no tra
   const nav = leer("src/components/barber/team/admin-nav.tsx");
   assert.doesNotMatch(nav, /role="listbox"|branchPicker|switchTo\(/);
   const frame = leer("src/components/barber/team/admin-frame.tsx");
-  assert.match(frame, /<AdminNav tabs=\{tabs\} active=\{active\} supportBadge=\{supportBadge\} \/>/);
+  assert.match(frame, /<AdminNav tabs=\{tabs\} active=\{active\} \/>/);
+  // m15 (ws6-t1): Soporte ya no es pestaña del grupo Barberos · Equipo · Sucursales.
+  assert.doesNotMatch(frame, /tabs\.push\("soporte"\)/);
+  assert.match(frame, /active === "soporte" \? null :/);
   // El de arriba sigue saliendo en esas pantallas: lo pinta el layout del panel para todas.
   const layout = leer("src/app/barber/(panel)/layout.tsx");
   assert.match(layout, /<BarberBranchBadge/);

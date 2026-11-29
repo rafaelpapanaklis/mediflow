@@ -137,7 +137,9 @@ function DayRowView({
             : s.kind === "giftcard"
               ? t("regalo.kind")
               : t("day.kind.ticket");
-    const detail = [s.clientName, s.barberName, s.itemsSummary].filter(Boolean).join(" · ");
+    // ws6-t1 M1: el ticket de un barbero eliminado lo dice (antes salía sin barbero).
+    const barbero = s.barberName ?? (s.deletedBarberId ? t("common.deletedBarber", { name: s.deletedBarberName ?? "—" }) : null);
+    const detail = [s.clientName, barbero, s.itemsSummary].filter(Boolean).join(" · ");
     return (
       <tr className={s.cancelled ? "bcaja-strike" : undefined} data-renglon="ticket" data-grupo={row.group}>
         <td data-label={t("caja.colTime")}>{fmtTime(s.createdAt, tz)}</td>

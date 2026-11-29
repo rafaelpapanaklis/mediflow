@@ -161,7 +161,7 @@
     "lead": "These are promotional messages: they cost about 4x a reminder and your client can block them. That's why they never go out on their own.",
     "birthday": "This month's birthdays",
     "winback": "Clients who haven't come back",
-    "recipients": "{count} clients with WhatsApp",
+    "recipients": { "one": "1 client with WhatsApp", "other": "{count} clients with WhatsApp" },
     "estimated": "Estimated cost: {usd} USD ({unit} USD per message)",
     "promoLabel": "What are you offering them?",
     "promoHint": "One line. It's added at the end of the message.",

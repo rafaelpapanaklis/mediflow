@@ -17,6 +17,7 @@ import { adminStyles as s, useT } from "./admin-ui";
 // el gate real vive en cada endpoint con assertBarberPermission).
 // ═══════════════════════════════════════════════════════════════════════
 
+/** «soporte» solo como pantalla que usa el marco: ya no es pestaña (m15 de ws6-t1). */
 export type AdminTabKey = "barberos" | "equipo" | "sucursales" | "soporte";
 
 const TAB_ICONS: Record<AdminTabKey, React.ComponentType<{ size?: number | string }>> = {
@@ -79,11 +80,9 @@ export async function switchBranchAndReload(value: string): Promise<void> {
 export function AdminNav({
   tabs,
   active,
-  supportBadge,
 }: {
   tabs: AdminTabKey[];
   active: AdminTabKey;
-  supportBadge?: number;
 }) {
   const t = useT();
   return (
@@ -101,9 +100,6 @@ export function AdminNav({
             >
               <Icon size={15} />
               <span>{t(`nav.${key}`)}</span>
-              {key === "soporte" && supportBadge ? (
-                <span className={s.tabBadge}>{supportBadge}</span>
-              ) : null}
             </Link>
           );
         })}

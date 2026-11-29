@@ -9,7 +9,8 @@
     "marca": "DaleControl Barber",
     "inicio": "Inicio",
     "comparar": "Comparativas",
-    "cta": "Crear mi cuenta"
+    "cta": "Crear mi cuenta",
+    "ctaCorto": "Empezar"
   },
   "indice": {
     "kicker": "Comparativas",
@@ -35,7 +36,7 @@
     "titulo": "Lado a lado",
     "colEje": "Qué comparamos",
     "colNosotros": "DaleControl Barber",
-    "notaComparabilidad": "Cada precio se muestra tal como lo publica cada empresa. Sólo AgendaPro especifica que los suyos van + IVA; en los demás casos no verificamos el tratamiento fiscal, así que no lo afirmamos."
+    "notaComparabilidad": "Cada precio se muestra tal como lo publica cada empresa. Los nuestros van + IVA (16 %), igual que los de AgendaPro, que lo especifica; en los demás casos no verificamos el tratamiento fiscal, así que no lo afirmamos."
   },
   "escenarios": {
     "titulo": "El cálculo, a la vista",

@@ -40,8 +40,9 @@ test("sin % de productos (null/ausente) = EXACTAMENTE lo de hoy", () => {
     assert.equal(r.amount.toString(), hoy.amount.toString());
     assert.equal(r.pct?.toString(), "40");
   }
-  // 320 − 20 = 300 × 40% = 120; la cera no comisiona.
-  assert.equal(hoy.amount.toNumber(), 120);
+  // ws6-t5 · M1: 320 − 13.62 (su parte de los 20) = 306.38 × 40% = 122.55; la cera no comisiona.
+  // La MISMA parte de servicios que con % de productos (antes: 300 × 40% = 120).
+  assert.equal(hoy.amount.toNumber(), 122.55);
 });
 
 test("con % de productos: cada parte con su %; el descuento se reparte por peso", () => {

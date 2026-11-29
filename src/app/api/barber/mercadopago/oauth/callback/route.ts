@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getBarberContext } from "@/lib/barber-auth";
 import { canjearCodigo, leerCuenta } from "@/lib/anticipos/mp-oauth";
 import { mismoState } from "@/lib/anticipos/oauth-cookie";
-import { configOAuthBarber, guardarConexion, urlBaseApp } from "@/lib/barber/mercadopago";
+import { BarberMpRetiroError, configOAuthBarber, guardarConexion, urlBaseApp } from "@/lib/barber/mercadopago";
 import {
   BARBER_MP_COOKIE,
   BARBER_MP_COOKIE_PATH,
@@ -64,6 +64,8 @@ export async function GET(req: NextRequest) {
   try {
     await guardarConexion({ rootId, barberUserId: ctx.barberUserId, tokens, cuenta });
   } catch (e) {
+    // ws6-t2 r3: la cuenta anterior (de una persona eliminada) aún verifica pagos de pedidos en curso.
+    if (e instanceof BarberMpRetiroError) return volver("mp=error&motivo=retiro");
     console.error(`[barber-mp-oauth] no se guardó la conexión (barbería ${rootId}): ${(e as Error).message}`);
     return volver("mp=error&motivo=guardar");
   }

@@ -490,6 +490,12 @@ export const FOOTER = {
     label: PRODUCTO_MODULES[slug].name,
     href: `/${slug}`,
   })),
+  // «Otros productos» (ws1-t2, 28-nov, Rafael): la línea bajo el blurb que liga
+  // a DaleControl Barber. Sale en TODAS las páginas con SalesFooter, portada
+  // incluida (excepción pedida al ajuste 6), para que Google encuentre
+  // /barberias: antes ninguna página pública la enlazaba. Enlace normal, sin
+  // nofollow y en la misma pestaña.
+  otrosProductos: [{ label: 'Barberías', href: '/barberias' }],
   legal: [
     { label: 'Aviso de privacidad', href: '/privacidad' },
     { label: 'Términos y condiciones', href: '/terminos' },

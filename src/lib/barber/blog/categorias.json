@@ -1,0 +1,9 @@
+[
+  { "slug": "negocio", "label": "Negocio", "descripcion": "Abrir, ordenar y hacer crecer una barbería: local, permisos, números y decisiones de dueño." },
+  { "slug": "clientes", "label": "Clientes", "descripcion": "Que vuelvan, que lleguen a su hora y que te recomienden: agenda, recordatorios y trato." },
+  { "slug": "marketing", "label": "Marketing", "descripcion": "Redes, Google, WhatsApp y boca a boca para llenar la agenda sin regalar el corte." },
+  { "slug": "finanzas", "label": "Finanzas", "descripcion": "Precios, caja, gastos e impuestos explicados en pesos y sin rodeos." },
+  { "slug": "equipo", "label": "Equipo", "descripcion": "Contratar, pagar comisiones, repartir turnos y mantener a tus barberos." },
+  { "slug": "tecnicas", "label": "Técnicas", "descripcion": "Cortes, barba, higiene y oficio: lo que pasa en la silla." },
+  { "slug": "herramientas", "label": "Herramientas", "descripcion": "Máquinas, productos y software: qué sirve en una barbería de verdad." }
+]

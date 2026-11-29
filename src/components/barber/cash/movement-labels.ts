@@ -13,7 +13,12 @@ export function categoryLabel(t: T, category: string | null): string {
 }
 
 /** Título corto de un movimiento para la lista y los diálogos. */
-export function movementTitle(t: T, m: Pick<CashMovementRow, "type" | "category" | "payoutKind" | "barberName">): string {
+export function movementTitle(
+  t: T,
+  m: Pick<CashMovementRow, "type" | "category" | "payoutKind" | "barberName"> & Partial<Pick<CashMovementRow, "deletedBarberId" | "deletedBarberName">>,
+): string {
+  // ws6-t1 r2 m2: el pago de un barbero ELIMINADO dice de quién era.
+  const quien = m.barberName ?? (m.deletedBarberId ? t("common.deletedBarber", { name: m.deletedBarberName ?? "—" }) : "—");
   switch (m.type) {
     case "EXPENSE":
       return `${t("mov.type.EXPENSE")} · ${categoryLabel(t, m.category)}`;
@@ -22,6 +27,6 @@ export function movementTitle(t: T, m: Pick<CashMovementRow, "type" | "category"
     case "DEPOSIT":
       return t("mov.type.DEPOSIT");
     default:
-      return `${t(`mov.payout.${m.payoutKind ?? "OTHER"}`)} · ${m.barberName ?? "—"}`;
+      return `${t(`mov.payout.${m.payoutKind ?? "OTHER"}`)} · ${quien}`;
   }
 }

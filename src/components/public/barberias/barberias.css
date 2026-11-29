@@ -121,7 +121,12 @@
   list-style: none;
   padding: 0;
 }
-.dcbl a {
+/* :where() deja el reinicio en especificidad (0,0,1): cualquier clase de
+   botón o enlace le gana. Con `.dcbl a` (0,1,1) el reinicio le ganaba a
+   `.dcbl-btn--primary { color: #fff }` y el texto heredaba: «Empezar con
+   Avanzado» salía en tinta sobre caramelo (3.8:1). Blanco sobre caramel-600
+   = 4.9:1 (ws6-t1, ronda 2). */
+:where(.dcbl) a {
   color: inherit;
   text-decoration: none;
 }
@@ -488,6 +493,25 @@
 }
 .dcbl-nav .dcbl-tape {
   height: 3px;
+}
+/* «Blog» suelto junto a «Entrar»: solo donde las anclas no caben (400–899). */
+.dcbl-nav__blog {
+  display: none;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: rgba(250, 245, 238, 0.8);
+  transition: color 0.15s ease;
+}
+.dcbl-nav__blog:hover {
+  color: var(--c300);
+}
+@container dcbl (min-width: 400px) and (max-width: 899px) {
+  .dcbl-nav__blog {
+    display: inline-flex;
+  }
 }
 
 /* ── Portada ────────────────────────────────────────────────────────── */
@@ -1335,6 +1359,98 @@
   font-size: 13px;
   color: var(--text-3);
 }
+.dcbl-plan__yearly--total {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+/* ── Precios: interruptor Mensual | Anual (ws6-t2) ───────────────────
+   pricing-ciclo.tsx solo cambia `data-ciclo`; las tarjetas traen los dos
+   modos ya pintados y marcados con `data-ciclo-solo`. Aquí se esconde el
+   que no toca (display: none también lo saca del árbol de accesibilidad). */
+.dcbl-ciclo[data-ciclo="month"] [data-ciclo-solo="year"],
+.dcbl-ciclo[data-ciclo="year"] [data-ciclo-solo="month"] {
+  display: none !important;
+}
+.dcbl-ciclo__bar {
+  display: flex;
+  justify-content: center;
+  margin: -6px 0 26px;
+}
+.dcbl-ciclo__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 4px;
+  background: var(--white);
+  border: 1px solid var(--c200);
+  border-radius: 999px;
+  box-shadow: 0 14px 30px -22px rgba(94, 55, 32, 0.55);
+}
+.dcbl-ciclo__btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--text-2);
+  min-height: 44px;
+  padding: 0 20px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+.dcbl-ciclo__btn:hover {
+  color: var(--ink);
+}
+.dcbl-ciclo__btn[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--cream);
+}
+.dcbl-ciclo__btn:focus-visible {
+  outline: 2px solid var(--c600);
+  outline-offset: 2px;
+}
+.dcbl-ciclo__pill {
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: var(--c100);
+  color: var(--c700);
+  border: 1px solid var(--c200);
+  font-variant-numeric: tabular-nums;
+}
+.dcbl-ciclo__btn[aria-pressed="true"] .dcbl-ciclo__pill {
+  background: var(--c300);
+  border-color: var(--c300);
+  color: var(--ink);
+}
+/* Celular angosto (< 360): con «hasta −25 %» el botón Anual no cabía en la
+   cápsula a 320 px (revisión ws6-t3, m1). Menos relleno y menos hueco: cabe
+   en es y en sin partir la línea, y los botones siguen midiendo 44 px de alto. */
+@container dcbl (max-width: 359px) {
+  .dcbl-ciclo__toggle {
+    gap: 2px;
+    padding: 4px 3px;
+  }
+  .dcbl-ciclo__btn {
+    padding: 0 13px;
+    gap: 6px;
+  }
+  .dcbl-ciclo__pill {
+    padding: 5px 6px;
+  }
+}
 .dcbl-plan__limits {
   display: flex;
   flex-direction: column;
@@ -1574,6 +1690,132 @@
 .dcbl-footer__col a:hover {
   color: var(--cream);
 }
+/* ── WhatsApp a DaleControl (contact-whatsapp.tsx) ───────────────────
+   Los equivalentes de la portada dental: enlace bajo cada plan, banda de
+   contacto entre Precios y Preguntas, y la columna Contacto del pie. El
+   verde es el del dental (#128C7E): el #25D366 de marca con texto blanco no
+   llega a 2:1. El botón flotante vive aparte (whatsapp-widget.css) porque va
+   fuera de .dcbl. Van con `.dcbl` delante: `.dcbl a { color: inherit }`
+   le gana a una clase sola y el texto salía negro. */
+.dcbl .dcbl-btn--wa {
+  background: #128c7e;
+  color: #fff;
+  box-shadow: 0 14px 30px -14px rgba(18, 140, 126, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+.dcbl .dcbl-btn--wa:hover {
+  background: #0e7566;
+  color: #fff;
+}
+.dcbl .dcbl-btn--wa:focus-visible,
+.dcbl .dcbl-plan__wa:focus-visible,
+.dcbl .dcbl-footer__wa:focus-visible {
+  outline: 2px solid var(--c600);
+  outline-offset: 2px;
+}
+/* Secundario de la portada: vidrio con el glifo en el verde de marca (sobre
+   el negro cálido sí contrasta); el texto sigue en crema. */
+.dcbl .dcbl-hero__wa svg {
+  color: var(--wa);
+}
+.dcbl .dcbl-plan__wa {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  align-self: center;
+  margin-top: -6px;
+  min-height: 40px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+  color: #0f766e;
+  text-decoration: none;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+.dcbl .dcbl-plan__wa:hover {
+  background: #ecfdf5;
+  color: #0e7566;
+}
+.dcbl-contact {
+  background: var(--cream);
+  padding-top: 0;
+}
+.dcbl-contact__card {
+  max-width: 780px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 22px;
+  padding: 24px 20px;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  box-shadow: 0 24px 48px -32px rgba(20, 17, 16, 0.35);
+}
+.dcbl-contact__lead {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  min-width: 0;
+}
+.dcbl-contact__icon {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 999px;
+  background: #dcfce7;
+  color: #128c7e;
+}
+.dcbl-contact__eyebrow {
+  display: block;
+  font-family: var(--sign);
+  font-size: 15px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  line-height: 1;
+  color: var(--c700);
+}
+.dcbl-contact__title {
+  margin-top: 8px;
+  font-size: clamp(21px, 2.6vw, 28px);
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+.dcbl-contact__body {
+  margin-top: 8px;
+  font-size: 15.5px;
+  line-height: 1.55;
+  color: var(--text-2);
+  text-wrap: pretty;
+}
+.dcbl-contact__btn {
+  padding: 0 16px;
+}
+/* Fuera del celular no hay barra fija y el botón flotante (58 px a 20 px del
+   borde) se queda a la vista al pie. Entre 761 y 1339 px el renglón final del
+   pie llega hasta debajo de él: se le deja ese hueco a la derecha. (En celular
+   la barra fija esconde el flotante y su espaciador cuida el pie.) */
+@container dcbl (min-width: 761px) and (max-width: 1339px) {
+  .dcbl-footer__bottom {
+    padding-right: 72px;
+  }
+}
+.dcbl .dcbl-footer__wa {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+
 .dcbl-footer__bottom {
   margin-top: 28px;
   padding-top: 18px;
@@ -1695,7 +1937,17 @@
     letter-spacing: 0.16em;
   }
   .dcbl-footer__grid {
-    grid-template-columns: 1.4fr 1fr 1fr;
+    grid-template-columns: 1.4fr 1fr 1fr 1.2fr;
+  }
+  .dcbl-contact__card {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 30px 32px;
+  }
+  .dcbl-contact__btn {
+    flex: 0 0 auto;
+    padding: 0 26px;
   }
   .dcbl-card {
     padding: 16px;

@@ -64,6 +64,8 @@ export interface MiTarjetaLabels {
   errorGeneric: string;
   errorNetwork: string;
   errorTooMany: string;
+  /** Sin llave del portal: «Mi tarjeta» no está disponible (503 code "closed"). */
+  errorClosed: string;
   captchaError: string;
   captchaRetry: string;
 }
@@ -136,7 +138,12 @@ export function MiTarjetaForm({
           view?: StarsView;
           link?: string;
           error?: string;
+          code?: string;
         } | null;
+        if (data?.code === "closed") {
+          setError(labels.errorClosed);
+          return;
+        }
         if (res.status === 429) {
           setError(data?.error ?? labels.errorTooMany);
           return;
@@ -163,7 +170,7 @@ export function MiTarjetaForm({
         setBusy(false);
       }
     },
-    [slug, website, labels.errorPhone, labels.errorTooMany, labels.errorGeneric, labels.errorNetwork],
+    [slug, website, labels.errorPhone, labels.errorTooMany, labels.errorGeneric, labels.errorNetwork, labels.errorClosed],
   );
 
   // Si este navegador recuerda un número, la tarjeta aparece sola (una vez).

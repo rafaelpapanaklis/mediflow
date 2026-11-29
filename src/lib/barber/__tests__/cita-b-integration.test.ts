@@ -308,6 +308,20 @@ test("2 · «Ya llegó»: solo pendiente/confirmada de hoy; se quita; Barbero so
   assert.equal((await arrived.DELETE(req("/x", "DELETE"), params(hoy.id))).status, 200);
   assert.equal(await readArrived(hoy.id), null, "se quita");
 
+  // LLEGAR CONFIRMA (Rafael, 28-nov; t1-m3): una visita PENDIENTE pasa a
+  // CONFIRMADA en el mismo paso; quitar «Ya llegó» no la regresa.
+  const pendiente = await appt(A, leo, "PENDING", todayMs + 2 * HOUR);
+  const llego = await arrived.POST(req("/x", "POST"), params(pendiente.id));
+  assert.equal(llego.status, 200);
+  assert.equal(((await llego.json()) as { confirmed: boolean }).confirmed, true);
+  assert.equal((await prisma.barberAppointment.findUniqueOrThrow({ where: { id: pendiente.id } })).status, "CONFIRMED", "llegar confirma");
+  assert.equal((await arrived.DELETE(req("/x", "DELETE"), params(pendiente.id))).status, 200);
+  assert.equal((await prisma.barberAppointment.findUniqueOrThrow({ where: { id: pendiente.id } })).status, "CONFIRMED", "quitarlo no la regresa");
+  // Una confirmada no cambia y lo dice.
+  const otraVez = await arrived.POST(req("/x", "POST"), params(hoy.id));
+  assert.equal(((await otraVez.json()) as { confirmed: boolean }).confirmed, false);
+  assert.equal((await arrived.DELETE(req("/x", "DELETE"), params(hoy.id))).status, 200);
+
   const manana = await appt(A, leo, "CONFIRMED", 2 * DAY + 2 * HOUR);
   assert.equal(((await (await arrived.POST(req("/x", "POST"), params(manana.id))).json()) as { code: string }).code, "NOT_TODAY");
   const enSilla = await appt(A, leo, "IN_PROGRESS", todayMs + HOUR); // misma mañana/noche, otra hora
@@ -323,6 +337,50 @@ test("2 · «Ya llegó»: solo pendiente/confirmada de hoy; se quita; Barbero so
   // Otra barbería: 404.
   session = B.ctx;
   assert.equal((await arrived.POST(req("/x", "POST"), params(hoy.id))).status, 404);
+  session = null;
+});
+
+// ── 2b. Ya llegó en un GRUPO (revisión r1, M2) ─────────────────────────
+
+test("2b · «Ya llegó» de quien reservó un grupo confirma también a sus acompañantes; el de un acompañante, solo a él", { skip }, async () => {
+  const arrived = await import("@/app/api/barber/appointments/[id]/arrived/route");
+  const { startOfDayInTz } = await import("@/lib/barber/commissions");
+  const { resetGruposReadyCache } = await import("@/lib/barber/grupo");
+  const grupoSql = fs.readFileSync(abs("sql/barber_reserva_grupo.sql"), "utf8").replace(/^\s*--.*$/gm, "");
+  for (const stmt of grupoSql.split(/;\s*\n/).map((x) => x.trim()).filter(Boolean)) await prisma.$executeRawUnsafe(stmt);
+  resetGruposReadyCache();
+  const todayMs = startOfDayInTz(new Date(T0), TZ_SEDE).getTime() + HORA_HOY * HOUR - T0;
+  // Cada pieza con su barbero (en «juntos» van a la misma hora).
+  const mkBarber = async (n: string) =>
+    (await prisma.barber.create({ data: { barbershopId: A.id, name: `${n} ${RUN}`, commissionType: "COMMISSION", commissionPct: new Prisma.Decimal(40) } })).id;
+  const [g1, g2] = [await mkBarber("Grupo1"), await mkBarber("Grupo2")];
+  const grupo = async (offset: number) => {
+    const head = await appt(A, null, "PENDING", todayMs + offset, { barberId: g1, source: "PUBLIC", clientName: "Quien reservó" });
+    const comp = await appt(A, null, "PENDING", todayMs + offset, { barberId: g2, source: "PUBLIC", clientName: "Acompañante" });
+    const gid = `g-${RUN}-${seq++}`;
+    await prisma.$executeRaw`INSERT INTO "barber_appointment_groups" ("id","barbershopId","mode","size") VALUES (${gid}, ${A.id}, 'juntos', 2)`;
+    await prisma.$executeRaw`INSERT INTO "barber_appointment_group_items" ("appointmentId","groupId","barbershopId","position") VALUES (${head.id}, ${gid}, ${A.id}, 0), (${comp.id}, ${gid}, ${A.id}, 1)`;
+    return { head, comp };
+  };
+  const status = async (id: string) => (await prisma.barberAppointment.findUniqueOrThrow({ where: { id } })).status;
+  session = A.ctx;
+
+  const uno = await grupo(0);
+  const res = await arrived.POST(req("/x", "POST"), params(uno.head.id));
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as { confirmed: boolean; groupConfirmed: number };
+  assert.equal(body.confirmed, true);
+  assert.equal(body.groupConfirmed, 1);
+  assert.equal(await status(uno.head.id), "CONFIRMED");
+  assert.equal(await status(uno.comp.id), "CONFIRMED", "el acompañante ya no queda como solicitud colgada");
+
+  // Marcar al acompañante: solo él; quien reservó sigue esperando su respuesta.
+  const dos = await grupo(HOUR);
+  const r2 = (await (await arrived.POST(req("/x", "POST"), params(dos.comp.id))).json()) as { confirmed: boolean; groupConfirmed: number };
+  assert.equal(r2.confirmed, true);
+  assert.equal(r2.groupConfirmed, 0);
+  assert.equal(await status(dos.comp.id), "CONFIRMED");
+  assert.equal(await status(dos.head.id), "PENDING");
   session = null;
 });
 

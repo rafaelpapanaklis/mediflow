@@ -18,6 +18,8 @@ import "./v2/landing-v2.css";
  * secundarias. Producto se queda solo con las anclas de la propia página (sin
  * Blog, Casos de uso, Herramientas ni Afiliados), la columna Funciones (las 8
  * páginas de módulo) no se pinta, y Legal y Contacto se quedan tal cual.
+ * Excepción (ws1-t2, Rafael): la línea «Otros productos: Barberías» bajo el
+ * blurb sale también en la portada.
  */
 const colTitle = { fontSize: 12, fontWeight: 700, letterSpacing: "0.1em", color: "#cbd5e1", textTransform: "uppercase" as const };
 const col = { marginTop: 14, display: "flex", flexDirection: "column" as const, gap: 9, fontSize: 14 };
@@ -35,6 +37,16 @@ export function SalesFooter({ portada = false }: { portada?: boolean } = {}) {
             </span>
           </span>
           <p style={{ marginTop: 14, fontSize: 14, lineHeight: 1.6, color: "#94a3b8", maxWidth: "34ch" }}>{FOOTER.blurb}</p>
+          {/* «Otros productos»: también en la portada (excepción al ajuste 6, ws1-t2). */}
+          <p style={{ marginTop: 12, fontSize: 14, lineHeight: 1.6, color: "#cbd5e1" }}>
+            Otros productos:{" "}
+            {FOOTER.otrosProductos.map((l, i) => (
+              <span key={l.href}>
+                {i > 0 && " · "}
+                <Link href={l.href} className="dcv2-footer-link" style={{ textDecoration: "underline", textUnderlineOffset: 3 }}>{l.label}</Link>
+              </span>
+            ))}
+          </p>
         </div>
 
         <nav aria-label="Producto" style={{ flex: "1 1 150px", minWidth: 0 }}>

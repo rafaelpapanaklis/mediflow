@@ -72,7 +72,7 @@ const ERROR_UI: Record<BookingErrorCode, { status: number; message: string; code
   planOff: { status: 403, message: "Esta barbería no está recibiendo reservas en línea." },
   badRequest: { status: 400, message: "Revisa los datos e intenta de nuevo." },
   badName: { status: 400, message: "Escribe tu nombre solo con letras." },
-  badPhone: { status: 400, message: "Escribe un WhatsApp de México a 10 dígitos." },
+  badPhone: { status: 400, message: "Escribe tu WhatsApp: 10 dígitos si es de México, o elige tu país y escríbelo con su número completo." },
   noServices: { status: 400, message: "Elige al menos un servicio disponible." },
   badBarber: { status: 409, message: "Ese barbero ya no está disponible. Elige otro, porfa." },
   pastDate: { status: 400, message: "Ese horario ya pasó. Elige otro, porfa." },
@@ -145,6 +145,8 @@ export async function POST(req: NextRequest, props: { params: Promise<{ slug: st
       time: typeof body.time === "string" ? body.time : "",
       clientName: typeof body.name === "string" ? body.name : "",
       phone: typeof body.phone === "string" ? body.phone : "",
+      // País del teléfono (ISO-2). Vacío = México, como siempre (t1-m5).
+      phoneCountry: typeof body.phoneCountry === "string" ? body.phoneCountry : null,
       notes:
         typeof body.notes === "string" && body.notes.trim()
           ? body.notes.trim().slice(0, 500)

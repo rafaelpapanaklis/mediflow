@@ -182,7 +182,8 @@ export function CashFlowCard({
                   </div>
                   <div className="bdash-bar__meta">
                     <span>
-                      {fmtInt(row.count, locale)} {t("payments.colTickets").toLowerCase()}
+                      {/* «1 ticket» / «3 tickets»: la misma llave con plural que «Métodos de pago» (QA push10 f1). */}
+                      {t("payments.ticketsCount", { count: row.count, n: fmtInt(row.count, locale) })}
                     </span>
                   </div>
                 </div>

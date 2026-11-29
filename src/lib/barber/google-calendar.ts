@@ -74,6 +74,8 @@ export interface FilaCuentaGoogle {
   last_error: string | null;
   last_error_at: Date | null;
   last_sync_at: Date | null;
+  /** barber_users.id de quien conectó (ws6-t2 r2). Opcional: los dobles viejos no lo traen. */
+  connected_by_id?: string | null;
 }
 
 export interface CitaConTienda {
@@ -104,8 +106,12 @@ export interface NuevaConexion {
 export interface PuertosGoogle {
   leerCuenta(barberId: string): Promise<FilaCuentaGoogle | null>;
   guardarConexion(c: NuevaConexion, ahora: Date): Promise<void>;
-  /** Pone tokens en NULL; devuelve si había algo conectado. */
-  desconectar(barberId: string, ahora: Date): Promise<boolean>;
+  /**
+   * Pone tokens en NULL; devuelve si había algo conectado. Con `solo` (ws6-t2
+   * r2 m1), únicamente si la conexión sigue siendo la que se leyó: la conectó
+   * esa cuenta y con ese refresh token (si otra persona la rehízo, no se toca).
+   */
+  desconectar(barberId: string, ahora: Date, solo?: { connectedById: string; refreshLeido: string }): Promise<boolean>;
   /** Guarda el access token renovado SOLO si el refresh token sigue siendo el leído. */
   guardarAccessToken(barberId: string, refreshLeido: string, access: string, expiresAt: Date, ahora: Date): Promise<boolean>;
   marcarError(barberId: string, error: string | null, ahora: Date): Promise<void>;
@@ -117,6 +123,11 @@ export interface PuertosGoogle {
   quitarEventosDelBarbero(barberId: string): Promise<void>;
   /** Citas futuras (no canceladas) de ese barbero en esa sede, por orden. */
   citasFuturas(barbershopId: string, barberId: string, desde: Date, hasta: Date, max: number): Promise<string[]>;
+  /**
+   * Eventos guardados de ese barbero cuya cita EMPIEZA desde `desde` (ws6-t1,
+   * eliminar barbero). Opcional para no romper los dobles que ya existen.
+   */
+  eventosFuturosDelBarbero?(barberId: string, desde: Date, max: number): Promise<Array<{ googleEventId: string; calendarId: string }>>;
 }
 
 type Db = typeof prisma;
@@ -127,7 +138,7 @@ export function puertosPrisma(db: Db = prisma): PuertosGoogle {
       if (!barberId) return null;
       const filas = await db.$queryRaw<FilaCuentaGoogle[]>(Prisma.sql`
         SELECT barber_id, barbershop_id, google_email, access_token, refresh_token, token_expires_at,
-               connected_at, last_error, last_error_at, last_sync_at
+               connected_at, last_error, last_error_at, last_sync_at, connected_by_id
           FROM barber_google_calendar_accounts
          WHERE barber_id = ${barberId}
       `);
@@ -158,12 +169,13 @@ export function puertosPrisma(db: Db = prisma): PuertosGoogle {
       `);
     },
 
-    async desconectar(barberId, ahora) {
+    async desconectar(barberId, ahora, solo) {
       const n = await db.$executeRaw(Prisma.sql`
         UPDATE barber_google_calendar_accounts
            SET access_token = NULL, refresh_token = NULL, token_expires_at = NULL,
                disconnected_at = ${ahora}, last_error = NULL, last_error_at = NULL, updated_at = ${ahora}
          WHERE barber_id = ${barberId} AND refresh_token IS NOT NULL
+           ${solo ? Prisma.sql`AND connected_by_id = ${solo.connectedById} AND refresh_token = ${solo.refreshLeido}` : Prisma.empty}
       `);
       return n > 0;
     },
@@ -274,6 +286,19 @@ export function puertosPrisma(db: Db = prisma): PuertosGoogle {
         take: max,
       });
       return filas.map((f) => f.id);
+    },
+
+    async eventosFuturosDelBarbero(barberId, desde, max) {
+      if (!barberId) return [];
+      const filas = await db.$queryRaw<Array<{ google_event_id: string; calendar_id: string | null }>>(Prisma.sql`
+        SELECT e.google_event_id, e.calendar_id
+          FROM barber_google_calendar_events e
+          JOIN barber_appointments a ON a.id = e.appointment_id
+         WHERE e.barber_id = ${barberId} AND a."startAt" >= ${desde}
+         ORDER BY a."startAt" ASC
+         LIMIT ${max}
+      `);
+      return filas.map((f) => ({ googleEventId: f.google_event_id, calendarId: f.calendar_id || BARBER_GOOGLE_CALENDAR_ID }));
     },
   };
 }
@@ -731,7 +756,12 @@ export async function guardarConexionGoogle(
  * están en su Google SE QUEDAN (son suyos); los cambios nuevos ya no llegan.
  * Devuelve si había algo conectado.
  */
-export async function desconectarGoogle(barberId: string, over?: Partial<DepsGoogle>): Promise<boolean> {
+export async function desconectarGoogle(
+  barberId: string,
+  over?: Partial<DepsGoogle>,
+  /** ws6-t2 r2 m1: solo si la conectó ESTA cuenta (barber_users.id); si no, no se toca. */
+  soloSiLaConecto?: string,
+): Promise<boolean> {
   const d = deps(over);
   if (!barberId) return false;
   let fila: FilaCuentaGoogle | null;
@@ -742,6 +772,7 @@ export async function desconectarGoogle(barberId: string, over?: Partial<DepsGoo
     throw e;
   }
   if (!fila?.refresh_token) return false;
+  if (soloSiLaConecto && fila.connected_by_id !== soloSiLaConecto) return false;
   const refresh = abrir(fila.refresh_token, barberId);
   if (refresh) {
     try {
@@ -755,9 +786,84 @@ export async function desconectarGoogle(barberId: string, over?: Partial<DepsGoo
     }
   }
   const ahora = d.ahora();
-  const habia = await d.puertos.desconectar(barberId, ahora);
-  await d.puertos.quitarEventosDelBarbero(barberId).catch(() => undefined);
+  const habia = await d.puertos.desconectar(
+    barberId,
+    ahora,
+    soloSiLaConecto ? { connectedById: soloSiLaConecto, refreshLeido: fila.refresh_token } : undefined,
+  );
+  // Si la conexión ya era otra (la rehízo alguien entre la lectura y aquí), sus eventos no se tocan.
+  if (habia || !soloSiLaConecto) await d.puertos.quitarEventosDelBarbero(barberId).catch(() => undefined);
   return habia;
+}
+
+/** Tope de eventos que se quitan de su Google al eliminarlo (cada uno es una llamada). */
+export const BARBER_GOOGLE_RETIRAR_MAX = 100;
+
+/** Lo que hace falta para retirar a un barbero de Google DESPUÉS de borrarlo (r2 m5). */
+export interface RetiroGoogle {
+  fila: FilaCuentaGoogle;
+  /** Eventos de sus citas FUTURAS (las pasadas se quedan en su calendario). */
+  eventos: Array<{ googleEventId: string; calendarId: string }>;
+}
+
+/**
+ * Al ELIMINAR a un barbero, paso 1 (ws6-t1 r2 m5): SOLO lee de la base su
+ * conexión y los eventos de sus citas futuras, ANTES de la transacción (en ella
+ * se borran esas filas). No habla con Google: si el borrado falla después, el
+ * barbero se queda con su Google intacto. null = no tiene conexión. Nunca lanza.
+ */
+export async function prepararRetiroDeGoogle(barberId: string, over?: Partial<DepsGoogle>): Promise<RetiroGoogle | null> {
+  const d = deps(over);
+  if (!barberId) return null;
+  try {
+    const fila = await d.puertos.leerCuenta(barberId);
+    if (!fila?.refresh_token) return null;
+    const eventos =
+      cuentaUtil(fila) && d.puertos.eventosFuturosDelBarbero
+        ? await d.puertos.eventosFuturosDelBarbero(barberId, d.ahora(), BARBER_GOOGLE_RETIRAR_MAX)
+        : [];
+    return { fila, eventos };
+  } catch (e) {
+    if (!faltaTabla(e)) console.warn("[barber/google] no se pudo leer su Google:", (e as Error)?.message ?? e);
+    return null;
+  }
+}
+
+/**
+ * Paso 2, DESPUÉS del commit: quita de su Google Calendar las citas futuras
+ * (llevan nombre y teléfono del cliente) y revoca el acceso (r1 m4). Nunca
+ * lanza: si Google falla, el barbero ya está eliminado. Devuelve cuántos
+ * eventos se quitaron allá.
+ */
+export async function ejecutarRetiroDeGoogle(prep: RetiroGoogle | null, over?: Partial<DepsGoogle>): Promise<number> {
+  if (!prep) return 0;
+  const d = deps(over);
+  let quitados = 0;
+  if (cuentaUtil(prep.fila)) {
+    for (const ev of prep.eventos) {
+      try {
+        await llamarCalendar(d, prep.fila, "DELETE", urlEvento(ev.calendarId, ev.googleEventId) + SIN_AVISOS);
+        quitados++;
+      } catch (e) {
+        if (esNoExiste(e)) continue; // ya no estaba: nada que quitar
+        if (e instanceof GoogleReconectarError) break; // sin permiso ya: no insistir
+        // Otro fallo de Google en uno: se intenta el siguiente.
+      }
+    }
+  }
+  const refresh = abrir(prep.fila.refresh_token, prep.fila.barber_id);
+  if (refresh) {
+    try {
+      await d.fetch(GOOGLE_REVOKE_URL, conTope(d, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ token: refresh }).toString(),
+      }));
+    } catch {
+      /* Google caído: sus filas ya se borraron con él */
+    }
+  }
+  return quitados;
 }
 
 // ── Estado para la pantalla (sin secretos) ──────────────────────────────

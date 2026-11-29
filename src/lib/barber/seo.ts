@@ -18,42 +18,34 @@
    superficie: en todo el vertical, jamás `MedicalBusiness`,
    `MedicalClinic`, `Dentist`, `Physician` ni `MedicalSpecialty`.
 
-   La landing y las comparativas NO son un negocio: son el PRODUCTO de
+   La landing NO es un negocio: son el PRODUCTO de
    software que se le vende a la barbería. Su tipo es
    `SoftwareApplication`, igual que el dental.
    ═══════════════════════════════════════════════════════════════════════ */
 
 import { SITE_URL } from "@/lib/seo";
-import { COMPETIDOR_SLUGS } from "@/lib/barber/comparativas";
+import { BARBER_BLOG_RESUMENES } from "@/lib/barber/blog/datos";
+import { publicados } from "@/lib/barber/blog/publicados";
+import {
+  BARBER_BLOG_PATH,
+  rutaArticuloBlog,
+  rutaCategoriaBlog,
+  type BarberBlogResumen,
+} from "@/lib/barber/blog/tipos";
 
 /* ── 1. Las rutas públicas del vertical ─────────────────────────────── */
 
 /** La landing del producto. La construye la terminal de landing. */
 export const BARBER_LANDING_PATH = "/barberias";
 
-/** La base de las comparativas. La construye la terminal de comparativas. */
-export const BARBER_COMPARAR_PATH = "/barberias/comparar";
+// /barberias/comparar y /barberias/comparar/* se RETIRARON el 28-nov-2026
+// (regla de Rafael: nunca se nombra a la competencia ante clientes). Hoy
+// solo redirigen 308 a la landing y no se anuncian en el sitemap.
 
 /** La mini-web de una barbería. Punto ÚNICO: `rutaWebBarberia` en landing.ts. */
 export function rutaSitemapBarberia(slug: string): string {
   return `/b/${slug}`;
 }
-
-/**
- * Los slugs de comparativa que se publican en el sitemap.
- *
- * NO es una lista a mano: es exactamente `COMPETIDOR_SLUGS`, la misma
- * fuente de la que `/barberias/comparar/[competidor]` saca su
- * `generateStaticParams`. Así no puede existir una comparativa que se
- * genere y no se anuncie, ni una URL anunciada que dé 404: la página y
- * el sitemap leen el MISMO array.
- *
- * Publicar una comparativa nueva es añadir su competidor en
- * `src/lib/barber/comparativas.ts` y nada más. En particular **no hay
- * que volver a tocar `src/app/sitemap.ts`**, que es un archivo
- * COMPARTIDO con el dental y está vivo en producción.
- */
-export const BARBER_COMPARATIVA_SLUGS: readonly string[] = COMPETIDOR_SLUGS;
 
 export type BarberChangeFrequency =
   | "always"
@@ -76,23 +68,55 @@ export interface BarberSitemapPath {
  *
  * Prioridades alineadas con el criterio que ya usa el dental en
  * `src/app/sitemap.ts`: una landing de producto vale 0.9 (como
- * `/software-agenda-dental`), y el contenido editorial de apoyo
- * —comparativas— vale 0.7 (como `/casos-de-uso/*`).
+ * `/software-agenda-dental`). Añadir una ruta aquí NO vuelve a tocar
+ * `src/app/sitemap.ts`, que es COMPARTIDO con el dental.
  *
  * Lo que NO está aquí está explicado en `BARBER_RUTAS_NO_INDEXADAS`.
  */
-export function barberStaticSitemapPaths(): BarberSitemapPath[] {
+export function barberStaticSitemapPaths(ahora: Date = new Date()): BarberSitemapPath[] {
+  return [
+    ...barberSitemapComercial(),
+    ...barberBlogSitemapPaths(ahora),
+  ];
+}
+
+/**
+ * El blog (/barberias/blog). Sin base: los artículos son JSON del repo
+ * (src/lib/barber/blog/posts) y aquí entran SOLO los publicados
+ * (`publishAt <= ahora`, la misma regla que la página: un programado da
+ * 404 y no se anuncia). Las categorías entran solo con algún artículo
+ * publicado: vacía se sirve con noindex. Las páginas /pagina/<n> no
+ * entran: son listados que ya cubre el rastreo desde el índice.
+ *
+ * Añadir artículos NO toca `src/app/sitemap.ts`. Ojo: el sitemap solo ve
+ * un artículo nuevo cuando se vuelve a generar (ver REPORTE ws6-t6).
+ */
+export function barberBlogSitemapPaths(
+  ahora: Date = new Date(),
+  todos: readonly BarberBlogResumen[] = BARBER_BLOG_RESUMENES,
+): BarberSitemapPath[] {
+  const posts = publicados(todos, ahora);
+  if (posts.length === 0) return [];
+  const categorias = Array.from(new Set(posts.map((p) => p.category))).sort();
+  return [
+    { path: BARBER_BLOG_PATH, changeFrequency: "daily", priority: 0.7 },
+    ...categorias.map((c) => ({
+      path: rutaCategoriaBlog(c),
+      changeFrequency: "weekly" as const,
+      priority: 0.5,
+    })),
+    ...posts.map((p) => ({
+      path: rutaArticuloBlog(p.slug),
+      changeFrequency: "monthly" as const,
+      priority: 0.6,
+    })),
+  ];
+}
+
+/** La landing (las comparativas se retiraron el 28-nov). */
+function barberSitemapComercial(): BarberSitemapPath[] {
   return [
     { path: BARBER_LANDING_PATH, changeFrequency: "monthly", priority: 0.9 },
-    // El índice de comparativas vale más que cada comparativa suelta: es
-    // el que captura "alternativas a X" en genérico y reparte hacia las
-    // tres, igual que /casos-de-uso vale más que un caso concreto.
-    { path: BARBER_COMPARAR_PATH, changeFrequency: "monthly", priority: 0.8 },
-    ...BARBER_COMPARATIVA_SLUGS.map((slug) => ({
-      path: `${BARBER_COMPARAR_PATH}/${slug}`,
-      changeFrequency: "monthly" as const,
-      priority: 0.7,
-    })),
   ];
 }
 
@@ -233,7 +257,9 @@ export function barberiasIndexables(
   return out;
 }
 
-/* ── 3. Datos estructurados de las comparativas ─────────────────────── */
+/* ── 3. Datos estructurados de una página de producto ──────────────────
+   SIN USO desde que se retiraron las comparativas (28-nov-2026): se deja
+   para que Rafael decida. No nombra a nadie por sí mismo. */
 
 export interface BarberBreadcrumbItem {
   name: string;
@@ -245,7 +271,7 @@ export interface BarberComparativaLdOptions {
   /** Nombre del producto ("DaleControl Barber"). */
   producto: string;
   descripcion: string;
-  /** Ruta de ESTA página ("/barberias/comparar/booksy"). */
+  /** Ruta de ESTA página ("/barberias/…"). */
   path: string;
   /** Precios mensuales REALES, ya resueltos con `getBarberPlans()`. */
   precios: number[];
@@ -303,6 +329,13 @@ export function barberComparativaLd(opts: BarberComparativaLdOptions): object {
       highPrice: Math.max(...validos).toFixed(2),
       offerCount: validos.length,
       availability: "https://schema.org/InStock",
+      // Los precios de la tabla son SIN IVA (ws6-t2), igual que en el JSON-LD de
+      // la landing: se cobra + 16 % (revisión ws6-t3, m7).
+      priceSpecification: {
+        "@type": "PriceSpecification",
+        priceCurrency: "MXN",
+        valueAddedTaxIncluded: false,
+      },
     };
   }
 

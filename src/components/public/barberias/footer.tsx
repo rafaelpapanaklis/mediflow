@@ -1,13 +1,16 @@
 import Link from "next/link";
 import type { TFunction } from "@/i18n/t";
+import { BARBER_BLOG_PATH } from "@/lib/barber/blog/tipos";
 import {
   BARBER_LANDING_ANCHORS,
   BARBER_LOGIN_PATH,
   BARBER_REGISTER_PATH,
 } from "@/lib/barber/marketing";
 import { BrandName } from "./nav";
+import { BarberFooterWhatsapp } from "./contact-whatsapp";
 
-export function BarberFooter({ t, year }: { t: TFunction; year: number }) {
+/** `base`: igual que en la barra — "/barberias" fuera de la landing. */
+export function BarberFooter({ t, year, base = "" }: { t: TFunction; year: number; base?: string }) {
   const a = BARBER_LANDING_ANCHORS;
   return (
     <footer className="dcbl-footer">
@@ -29,13 +32,16 @@ export function BarberFooter({ t, year }: { t: TFunction; year: number }) {
             <h3>{t("footer.product")}</h3>
             <ul>
               <li>
-                <a href={`#${a.features}`}>{t("nav.features")}</a>
+                <a href={`${base}#${a.features}`}>{t("nav.features")}</a>
               </li>
               <li>
-                <a href={`#${a.pricing}`}>{t("nav.pricing")}</a>
+                <a href={`${base}#${a.pricing}`}>{t("nav.pricing")}</a>
               </li>
               <li>
-                <a href={`#${a.faq}`}>{t("nav.faq")}</a>
+                <a href={`${base}#${a.faq}`}>{t("nav.faq")}</a>
+              </li>
+              <li>
+                <Link href={BARBER_BLOG_PATH}>{t("footer.blog")}</Link>
               </li>
               <li>
                 <Link href={BARBER_REGISTER_PATH}>{t("footer.register")}</Link>
@@ -53,6 +59,14 @@ export function BarberFooter({ t, year }: { t: TFunction; year: number }) {
               </li>
               <li>
                 <Link href="/privacidad">{t("footer.privacy")}</Link>
+              </li>
+            </ul>
+          </div>
+          <div className="dcbl-footer__col">
+            <h3>{t("contact.footerTitle")}</h3>
+            <ul>
+              <li>
+                <BarberFooterWhatsapp t={t} />
               </li>
             </ul>
           </div>

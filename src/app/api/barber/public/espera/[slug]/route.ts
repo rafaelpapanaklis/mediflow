@@ -28,7 +28,7 @@ const ERROR_UI: Record<WaitlistJoinErrorCode, { status: number; message: string 
   badRequest: { status: 400, message: "Revisa los datos e intenta de nuevo." },
   badDate: { status: 400, message: "Elige un día de hoy en adelante (hasta 60 días)." },
   badName: { status: 400, message: "Escribe tu nombre solo con letras." },
-  badPhone: { status: 400, message: "Escribe un WhatsApp de México a 10 dígitos." },
+  badPhone: { status: 400, message: "Escribe tu WhatsApp: 10 dígitos si es de México, o elige tu país y escríbelo con su número completo." },
   noServices: { status: 400, message: "Elige al menos un servicio disponible." },
   badBarber: { status: 409, message: "Ese barbero ya no está disponible. Elige otro, porfa." },
   phoneUnavailable: {
@@ -72,6 +72,8 @@ export async function POST(req: NextRequest, props: { params: Promise<{ slug: st
         : [],
       clientName: typeof body.name === "string" ? body.name : "",
       phone: typeof body.phone === "string" ? body.phone : "",
+      // País del teléfono (ISO-2). Vacío = México, como siempre (t1-m5).
+      phoneCountry: typeof body.phoneCountry === "string" ? body.phoneCountry : null,
       source: "PUBLIC",
       humanVerified: captcha.verified,
     });

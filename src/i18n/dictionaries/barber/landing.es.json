@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "DaleControl Barber · Software para barberías con WhatsApp",
-    "description": "Agenda por barbero, recordatorios por WhatsApp desde tu propio número, fila virtual con QR, reservas sin app y caja con comisiones. Sin comisiones por cliente. Desde {from} al mes, en pesos.",
+    "description": "Agenda por barbero, recordatorios por WhatsApp desde tu propio número, fila virtual con QR, reservas sin app y caja con comisiones. Sin comisiones por cliente. Desde {from} + IVA al mes, en pesos.",
     "ogTitle": "Agenda, WhatsApp y caja para tu barbería.",
     "ogSub": "Sin comisiones por cliente · En pesos · Hecho en México",
     "ogAlt": "DaleControl Barber: agenda, WhatsApp y caja para tu barbería, sin comisiones por cliente",
@@ -17,15 +17,15 @@
     "faq": "Preguntas",
     "login": "Entrar",
     "cta": "Registra tu barbería",
-    "ctaShort": "Empezar"
+    "ctaShort": "Empezar",
+    "blog": "Blog"
   },
   "hero": {
     "eyebrow": "Software para barberías · Hecho en México",
     "title": "Agenda, WhatsApp y caja para tu barbería.",
     "titleAccent": "Sin comisiones por cliente.",
-    "sub": "Los recordatorios salen de tu propio número. El cliente reserva sin descargar nada. La caja te dice cuánto le toca a cada barbero. Desde {from} al mes, en pesos.",
+    "sub": "Los recordatorios salen de tu propio número. El cliente reserva sin descargar nada. La caja te dice cuánto le toca a cada barbero. Desde {from} + IVA al mes, en pesos.",
     "cta": "Registra tu barbería",
-    "ctaSecondary": "Ver precios",
     "trust": {
       "fees": "Sin comisión por cita",
       "cancel": "Cancelas cuando quieras",
@@ -253,12 +253,25 @@
   "pricing": {
     "eyebrow": "Precios",
     "title": "Tres planes. En pesos. Sin letra chica.",
-    "sub": "Lo que ves es lo que pagas. Ni comisión por cita, ni por cliente nuevo, ni porcentaje sobre lo que cobras.",
+    "sub": "Precios en pesos, más IVA. Ni comisión por cita, ni por cliente nuevo, ni porcentaje sobre lo que cobras.",
     "recommended": "El más elegido",
-    "perMonth": "al mes",
-    "yearly": "o {price} al año ({perMonth} al mes)",
-    "firstMonth": "Tu primer mes por {price}",
+    "perMonth": "al mes + IVA",
+    "withTax": "{total} al mes con IVA incluido",
+    "cycle": {
+      "label": "Cómo quieres pagar",
+      "monthly": "Mensual",
+      "yearly": "Anual",
+      "pill": "−{pct} %",
+      "pillUpTo": "hasta −{pct} %"
+    },
+    "yearlyPerMonth": "al mes + IVA, pagando el año",
+    "yearlyTotal": "Un pago de {price} + IVA al año",
+    "yearlyWithTax": "{total} al año con IVA incluido",
+    "yearlySave": "Ahorras {amount} + IVA al año ({pct} %) frente a pagar mes a mes",
+    "yearlyOnlyMonthly": "Este plan se paga mes a mes.",
+    "firstMonth": "Tu primer mes por {price} + IVA",
     "cta": "Empezar con {plan}",
+    "ctaYearly": "Empezar con {plan} anual",
     "includes": "Incluye",
     "plus": "Todo lo de {plan}, y además:",
     "limits": {
@@ -306,7 +319,7 @@
       "cobro": "Cero porcentaje sobre lo que cobras: anticipos, membresías y tickets son tuyos.",
       "cancel": "Cancelas desde el panel cuando quieras. El plan sigue activo hasta el último día que ya pagaste."
     },
-    "footnote": "Precios en pesos mexicanos (MXN). Pago con tarjeta, mes a mes, sin permanencia."
+    "footnote": "Precios en pesos mexicanos (MXN), más IVA (16 %). Pago con tarjeta, mensual o anual, sin permanencia."
   },
   "faq": {
     "eyebrow": "Preguntas frecuentes",
@@ -314,7 +327,7 @@
     "items": {
       "commission": {
         "q": "¿Me cobran comisión por cliente o por cita?",
-        "a": "No. Pagas tu plan mensual y ya. Ni por cita agendada, ni por cliente nuevo, ni por reserva desde tu página. Tampoco hay un marketplace que te «mande» clientes a cambio de un porcentaje: los clientes llegan por tu liga, tu QR y tu WhatsApp."
+        "a": "No. Pagas tu plan mensual (más IVA) y ya. Ni por cita agendada, ni por cliente nuevo, ni por reserva desde tu página. Tampoco hay un marketplace que te «mande» clientes a cambio de un porcentaje: los clientes llegan por tu liga, tu QR y tu WhatsApp."
       },
       "whatsapp": {
         "q": "¿El WhatsApp cuesta aparte?",
@@ -328,7 +341,7 @@
       },
       "solo": {
         "q": "¿Sirve si soy uno solo?",
-        "a": "Sí. El plan {basicPlan} incluye {basicLimit}: agenda, reservas por tu liga, recordatorios, caja con propinas y tarjeta de lealtad. El día que contrates a alguien, subes de plan desde el panel y solo pagas la diferencia de los días que faltan."
+        "a": "Sí. El plan {basicPlan} incluye {basicLimit}: agenda, reservas por tu liga, recordatorios, caja con propinas y tarjeta de lealtad. El día que contrates a alguien, subes de plan desde el panel y solo pagas lo proporcional a los días que faltan, más IVA."
       },
       "owner": {
         "q": "¿Mis clientes son míos?",
@@ -342,6 +355,48 @@
         "q": "¿Qué pasa si se me acaban los mensajes del mes?",
         "a": "Nada se pierde. Los recordatorios que queden en cola salen en cuanto empiece el siguiente periodo, o subes de plan al momento si los necesitas ya."
       }
+    }
+  },
+  "contact": {
+    "eyebrow": "Habla con nosotros",
+    "title": "¿Tienes dudas? Escríbenos por WhatsApp",
+    "body": "Cuéntanos de tu barbería y te ayudamos a ver si DaleControl Barber es para ti. Sin compromiso.",
+    "button": "Chatear por WhatsApp",
+    "priceLink": "¿Dudas? Pregúntanos por WhatsApp",
+    "heroButton": "Escríbenos por WhatsApp",
+    "barStart": "Empezar",
+    "barWhatsapp": "WhatsApp",
+    "barLabel": "Acciones rápidas",
+    "footerTitle": "Contacto",
+    "footerWhatsapp": "WhatsApp {number}",
+    "messages": {
+      "start": "Hola, me interesa DaleControl Barber",
+      "band": "Hola, me interesa DaleControl Barber para mi barbería. ¿Me pueden dar más información?",
+      "price": "Hola, estoy viendo los planes de DaleControl Barber y tengo una duda sobre el plan {plan}.",
+      "bar": "Hola, me interesa DaleControl Barber para mi barbería. ¿Me pueden orientar?"
+    },
+    "widget": {
+      "open": "Escríbenos por WhatsApp",
+      "close": "Cerrar WhatsApp",
+      "closeShort": "Cerrar",
+      "title": "DaleControl Barber por WhatsApp",
+      "sub": "Te respondemos en cuanto podemos.",
+      "start": "Iniciar conversación",
+      "or": "o",
+      "legend": "Te escribimos nosotros",
+      "name": "Nombre",
+      "numberMx": "Número de WhatsApp en México (+52, 10 dígitos)",
+      "numberIntl": "Número de WhatsApp con lada de país",
+      "otherCountry": "¿Otro país?",
+      "useMx": "Usar un número de México",
+      "send": "Enviar",
+      "sending": "Enviando…",
+      "done": "Listo, te escribimos por WhatsApp en breve.",
+      "fine": "Usamos tu nombre y número solo para escribirte.",
+      "privacy": "Aviso de privacidad",
+      "honeypot": "Sitio web",
+      "errorGeneric": "No pudimos enviar tu solicitud. Toca «Iniciar conversación» para escribirnos directo.",
+      "errorNetwork": "No hay conexión. Revisa tu internet o toca «Iniciar conversación»."
     }
   },
   "final": {
@@ -360,6 +415,7 @@
     "login": "Entrar",
     "register": "Registra tu barbería",
     "dental": "DaleControl también hace software para dentistas",
+    "blog": "Blog",
     "rights": "© {year} DaleControl"
   }
 }

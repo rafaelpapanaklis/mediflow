@@ -75,6 +75,9 @@
     },
     "money": {
       "title": "Today's money",
+      "titleSold": "Sold today",
+      "sold": "Sales and services charged today",
+      "soldHint": "before expenses, salaries, chair rent or commissions",
       "profit": "You keep today",
       "profitHint": "Income − expenses − what the barbers earned",
       "income": "Income",
@@ -220,7 +223,8 @@
       "colTips": "Tips",
       "colCommission": "Commission",
       "empty": "No barbers with activity in the period.",
-      "inactive": "Inactive"
+      "inactive": "Inactive",
+      "deleted": "Deleted barber ({name})"
     },
     "items": {
       "servicesTitle": "Top services",
@@ -241,6 +245,7 @@
       "closed": "Closed",
       "dead": "Open, no visits",
       "deadSummary": { "one": "1 open hour without visits, out of {open}", "other": "{count} open hours without visits, out of {open}" },
+      "noneYet": "No open hour of this period has gone by yet.",
       "peak": "Peak hours",
       "noSchedule": "No schedule set: showing {from}:00 to {to}:00 every day.",
       "legendLow": "Fewer",
@@ -272,6 +277,7 @@
       "title": "Payment methods",
       "colMethod": "Method",
       "colTickets": "Tickets",
+      "ticketsCount": { "one": "1 ticket", "other": "{n} tickets" },
       "colTotal": "Collected",
       "colShare": "Split",
       "empty": "No charges in the period."

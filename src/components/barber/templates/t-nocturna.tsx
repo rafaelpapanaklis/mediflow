@@ -7,7 +7,7 @@
        — el negro azulado con `lighten` (se lleva las sombras) y el acento
        claro con `multiply` (se lleva las luces). La barbería sube la foto
        que tenga y sale entintada; nadie procesa la imagen.
-     · EL RELOJ: "Abierto hasta las 10:00 pm" sale del HORARIO real — el
+     · EL RELOJ: "Abierto hasta las 10:00 p. m." sale del HORARIO real — el
        cierre más tardío de la semana y los días que cierran a esa hora.
        Nada de "hoy": la página se cachea por ISR y no corre JS, así que
        un "hoy" calculado en el servidor se congelaría con la caché. Son

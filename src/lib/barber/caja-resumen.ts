@@ -79,6 +79,12 @@ export interface ResumenTicket {
   kind: ResumenTicketKind;
   barberId: string | null;
   barberName?: string | null;
+  /**
+   * Ticket de un barbero ELIMINADO (ws6-t1 M1): barberId null y el id de su
+   * foto. Cuenta en el renglón «Barbero eliminado (nombre)», no se pierde.
+   */
+  deletedBarberId?: string | null;
+  deletedBarberName?: string | null;
   /** Descuento del ticket (positivo). Sin él, se deriva de `items` si vienen. */
   discount?: MoneyIn;
   items?: Array<{ description: string; qty: number; unitPrice: MoneyIn }>;
@@ -92,6 +98,9 @@ export interface ResumenMovement {
   category: string | null;
   barberId: string | null;
   barberName?: string | null;
+  /** Pago/adelanto de un barbero ELIMINADO (ws6-t1 M1). */
+  deletedBarberId?: string | null;
+  deletedBarberName?: string | null;
   payoutKind: BarberPayoutKind | null;
   /** Anulado = no cuenta (se acepta la fecha o un booleano). */
   voided?: boolean;
@@ -146,6 +155,8 @@ export interface EsperadoDesglose {
 export interface ResumenBarbero {
   barberId: string;
   barberName: string;
+  /** Es un barbero ELIMINADO (barberId = el id de su foto): la pantalla lo rotula «Barbero eliminado». */
+  deleted?: boolean;
   /** Tickets de venta (visitas) atendidos. */
   tickets: number;
   /** Σ subtotal (sin propina) de sus tickets. */
@@ -167,7 +178,7 @@ export interface CajaResumen {
     /** Σ subtotal de los tickets de venta (sin propinas). */
     sales: number;
   };
-  tips: { total: number; cash: number; byBarber: Array<{ barberId: string; barberName: string; total: number }> };
+  tips: { total: number; cash: number; byBarber: Array<{ barberId: string; barberName: string; total: number; deleted?: boolean }> };
   discounts: number;
   tickets: {
     /** Tickets de VENTA vivos (las membresías y anticipos de mostrador van en income.byKind). */
@@ -297,11 +308,11 @@ export function cajaResumen(input: ResumenInput): CajaResumen {
   let refundsAll = Z();
   let refundCount = 0;
   let discounts = Z();
-  const barbers = new Map<string, { name: string; tickets: number; produced: Dec; tips: Dec; paidOut: Dec }>();
-  const barberRow = (id: string, name: string | null | undefined) => {
+  const barbers = new Map<string, { name: string; deleted: boolean; tickets: number; produced: Dec; tips: Dec; paidOut: Dec }>();
+  const barberRow = (id: string, name: string | null | undefined, deleted = false) => {
     let b = barbers.get(id);
     if (!b) {
-      b = { name: name || "—", tickets: 0, produced: Z(), tips: Z(), paidOut: Z() };
+      b = { name: name || "—", deleted, tickets: 0, produced: Z(), tips: Z(), paidOut: Z() };
       barbers.set(id, b);
     } else if ((b.name === "—" || !b.name) && name) {
       b.name = name;
@@ -356,8 +367,10 @@ export function cajaResumen(input: ResumenInput): CajaResumen {
     discounts = discounts.plus(
       t.discount !== undefined && t.discount !== null ? D(t.discount).abs() : t.items ? discountFromItems(t.items) : Z(),
     );
-    if (t.barberId) {
-      const b = barberRow(t.barberId, t.barberName);
+    // ws6-t1 M1: el de un eliminado va a SU renglón (no se pierde de la tabla).
+    const tBarber = t.barberId ?? t.deletedBarberId ?? null;
+    if (tBarber) {
+      const b = t.barberId ? barberRow(t.barberId, t.barberName) : barberRow(tBarber, t.deletedBarberName, true);
       if (t.kind === "sale") b.tickets += 1;
       b.produced = b.produced.plus(sub);
       b.tips = b.tips.plus(tip);
@@ -414,8 +427,9 @@ export function cajaResumen(input: ResumenInput): CajaResumen {
         if (cash) payCash = payCash.plus(amount);
         const kind = m.payoutKind ?? "OTHER";
         payByKind[kind] = (payByKind[kind] ?? Z()).plus(amount);
-        if (m.barberId) {
-          const b = barberRow(m.barberId, m.barberName);
+        const mBarber = m.barberId ?? m.deletedBarberId ?? null;
+        if (mBarber) {
+          const b = m.barberId ? barberRow(m.barberId, m.barberName) : barberRow(mBarber, m.deletedBarberName, true);
           b.paidOut = b.paidOut.plus(amount);
         }
         break;
@@ -437,6 +451,7 @@ export function cajaResumen(input: ResumenInput): CajaResumen {
     .map(([barberId, b]) => ({
       barberId,
       barberName: b.name,
+      ...(b.deleted ? { deleted: true } : {}),
       tickets: b.tickets,
       produced: out(b.produced),
       tips: out(b.tips),
@@ -457,7 +472,9 @@ export function cajaResumen(input: ResumenInput): CajaResumen {
     tips: {
       total: out(tipsTotal),
       cash: out(cashTips),
-      byBarber: barberList.filter((b) => b.tips !== 0).map((b) => ({ barberId: b.barberId, barberName: b.barberName, total: b.tips })),
+      byBarber: barberList
+        .filter((b) => b.tips !== 0)
+        .map((b) => ({ barberId: b.barberId, barberName: b.barberName, total: b.tips, ...(b.deleted ? { deleted: true } : {}) })),
     },
     discounts: out(discounts),
     tickets: {

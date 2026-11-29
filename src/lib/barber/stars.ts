@@ -38,6 +38,7 @@ import {
   type BonusInput,
   type StarsView,
 } from "@/lib/barber/stars-core";
+import { portalAbierto } from "@/lib/barber/portal-core";
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -268,9 +269,17 @@ export interface CardLink {
   version: number;
 }
 
+/** Sin la llave del portal no hay enlace que dar (revisión 28-nov, m2). */
+function assertCardLinksOn(): void {
+  if (!portalAbierto()) {
+    throw new StarsError(503, "CARD_LINK_OFF", "El enlace de la tarjeta no está disponible por ahora. Escríbenos a soporte.");
+  }
+}
+
 export async function getClientCardLink(ctx: BarberContext, clientId: string): Promise<CardLink> {
   assertBarberPermission(ctx, "cash.manage");
   await assertClientInScope(ctx, clientId);
+  assertCardLinksOn();
   const row = await prisma.barberClient.findFirst({
     where: { id: clientId, barbershopId: ctx.barbershopId },
     select: { preferences: true },
@@ -287,6 +296,8 @@ export async function getClientCardLink(ctx: BarberContext, clientId: string): P
 export async function revokeClientCard(ctx: BarberContext, clientId: string): Promise<CardLink> {
   assertBarberPermission(ctx, "cash.manage");
   await assertClientInScope(ctx, clientId);
+  // Antes de subir la versión: sin llave el enlace viejo moriría sin nuevo.
+  assertCardLinksOn();
   const barbershopId = ctx.barbershopId;
   const version = await prisma.$transaction(async (tx) => {
     const row = await lockClient(tx, barbershopId, clientId);

@@ -194,6 +194,10 @@ export const BLOQUEOS_VER_COMO: ReadonlyArray<{ ruta: string; metodos: string[];
   { ruta: "src/app/api/barber/saldo-ia/stripe/confirmar/route.ts", metodos: ["POST"], que: "confirmar una recarga o tarjeta del Saldo IA" },
   { ruta: "src/app/api/barber/saldo-ia/mercadopago/checkout/route.ts", metodos: ["POST"], que: "recargar el Saldo IA con Mercado Pago" },
   { ruta: "src/app/api/barber/saldo-ia/spei/route.ts", metodos: ["POST"], que: "avisar una transferencia SPEI del Saldo IA" },
+  // Eliminar un barbero (ws6-t1, r1 m2): para siempre, se lleva comisiones y sueldos pagados.
+  { ruta: "src/app/api/barber/team/barbers/[id]/route.ts", metodos: ["DELETE"], que: "eliminar un barbero para siempre" },
+  // Eliminar una cuenta de Equipo (ws6-t2, 28-nov): para siempre, borra su acceso y quizá su usuario de Supabase.
+  { ruta: "src/app/api/barber/team/members/[id]/route.ts", metodos: ["DELETE"], que: "eliminar una cuenta de Equipo para siempre" },
 ];
 
 export const VER_COMO_BLOQUEADO_CODE = "VER_COMO_BLOQUEADO";

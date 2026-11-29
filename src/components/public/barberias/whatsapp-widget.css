@@ -1,0 +1,310 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   Botón flotante de WhatsApp de /barberias (whatsapp-widget.tsx).
+
+   Calca medidas y comportamiento del de la portada dental (.dcv4-wawidget en
+   src/components/public/landing/sales/v2/landing-v2.css) con la piel del
+   vertical: el círculo y «Iniciar conversación» se quedan en el verde de
+   WhatsApp (#128C7E, el del dental: el #25D366 de marca con texto blanco no
+   llega a 2:1), y la cabecera, el «Enviar» y los focos van en negro cálido y
+   caramelo, como la landing.
+
+   NO cuelga de .dcbl: ese contenedor lleva container-type y atraparía el
+   position: fixed. Todo en px (la raíz mide 13px en celular).
+   ═══════════════════════════════════════════════════════════════════════ */
+
+.dcbw {
+  --bw-ink: #141110;
+  --bw-cream: #faf5ee;
+  --bw-text-2: #4a4138;
+  --bw-line: rgba(20, 17, 16, 0.14);
+  --bw-field: #fffdf9;
+  --bw-c600: #a2612f;
+  --bw-c700: #814a28;
+  --bw-wa: #128c7e;
+  --bw-wa-hover: #0e7566;
+
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 70;
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: flex-end;
+  gap: 12px;
+  font-family: var(--font-inter, system-ui), "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 16px;
+  line-height: 1.45;
+}
+.dcbw *,
+.dcbw *::before,
+.dcbw *::after {
+  box-sizing: border-box;
+}
+.dcbw p {
+  margin: 0;
+}
+
+.dcbw__fab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 58px;
+  height: 58px;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  background: var(--bw-wa);
+  color: #fff;
+  box-shadow: 0 10px 26px -8px rgba(20, 17, 16, 0.55), 0 0 0 3px rgba(250, 245, 238, 0.9);
+  transition: transform 0.16s ease, background-color 0.16s ease;
+}
+.dcbw__fab:hover {
+  background: var(--bw-wa-hover);
+  transform: translateY(-2px);
+}
+.dcbw__fab:focus-visible,
+.dcbw__send:focus-visible,
+.dcbw__close:focus-visible,
+.dcbw__start:focus-visible {
+  outline: 2px solid var(--bw-c600);
+  outline-offset: 2px;
+}
+
+.dcbw__card {
+  width: min(360px, calc(100vw - 32px));
+  max-height: calc(100dvh - 120px);
+  overflow-y: auto;
+  background: var(--bw-cream);
+  color: var(--bw-ink);
+  border: 1px solid var(--bw-line);
+  border-radius: 18px;
+  box-shadow: 0 24px 56px -20px rgba(20, 17, 16, 0.5);
+}
+.dcbw__card:focus {
+  outline: none;
+}
+.dcbw__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 14px 14px 16px;
+  background: var(--bw-ink);
+  color: var(--bw-cream);
+  border-radius: 17px 17px 0 0;
+  border-bottom: 2px solid var(--bw-c600);
+}
+.dcbw__avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background: var(--bw-wa);
+  color: #fff;
+}
+.dcbw__title {
+  font-size: 15.5px;
+  font-weight: 700;
+}
+.dcbw__sub {
+  margin-top: 2px !important;
+  font-size: 13px;
+  opacity: 0.85;
+}
+.dcbw__close {
+  margin-left: auto;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--bw-cream);
+  font-size: 26px;
+  line-height: 1;
+  cursor: pointer;
+}
+.dcbw__close:hover {
+  background: rgba(250, 245, 238, 0.14);
+}
+.dcbw__body {
+  padding: 16px;
+}
+.dcbw__start {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  border-radius: 12px;
+  background: var(--bw-wa);
+  color: #fff;
+  font-size: 15.5px;
+  font-weight: 700;
+  text-decoration: none;
+  transition: background-color 0.16s ease;
+}
+.dcbw__start:hover {
+  background: var(--bw-wa-hover);
+  color: #fff;
+}
+.dcbw__or {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0 6px !important;
+  color: var(--bw-text-2);
+  font-size: 13px;
+}
+.dcbw__or::before,
+.dcbw__or::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--bw-line);
+}
+.dcbw__legend {
+  margin-bottom: 8px !important;
+  font-size: 15px;
+  font-weight: 700;
+}
+.dcbw__label {
+  display: block;
+  margin: 10px 0 4px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--bw-text-2);
+}
+.dcbw__input {
+  width: 100%;
+  min-height: 46px;
+  padding: 0 12px;
+  border: 1px solid var(--bw-line);
+  border-radius: 10px;
+  background: var(--bw-field);
+  color: var(--bw-ink);
+  font: inherit;
+  font-size: 16px;
+}
+.dcbw__input:focus-visible {
+  outline: 2px solid var(--bw-c600);
+  outline-offset: 1px;
+}
+.dcbw__input[aria-invalid="true"] {
+  border-color: #b91c1c;
+}
+.dcbw__tel {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+.dcbw__prefijo {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 12px;
+  border: 1px solid var(--bw-line);
+  border-radius: 10px;
+  background: var(--bw-field);
+  color: var(--bw-text-2);
+  font-size: 16px;
+  font-weight: 600;
+}
+.dcbw__otro {
+  margin: 6px 0 0;
+  padding: 6px 0;
+  min-height: 32px;
+  border: 0;
+  background: none;
+  color: var(--bw-c700);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.dcbw__err {
+  margin-top: 6px !important;
+  font-size: 13px;
+  color: #b91c1c;
+}
+.dcbw__send {
+  width: 100%;
+  min-height: 48px;
+  margin-top: 14px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--bw-c600);
+  color: #fff;
+  font: inherit;
+  font-size: 15.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.dcbw__send:hover:not(:disabled) {
+  background: var(--bw-c700);
+}
+.dcbw__send:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.dcbw__fine {
+  margin-top: 10px !important;
+  font-size: 12.5px;
+  color: var(--bw-text-2);
+}
+.dcbw__fine a {
+  color: inherit;
+  text-decoration: underline;
+}
+.dcbw__ok {
+  margin-top: 8px !important;
+  padding: 14px;
+  border-radius: 12px;
+  background: #dcfce7;
+  color: #14532d;
+  font-weight: 600;
+  text-align: center;
+}
+/* Honeypot fuera de pantalla (no display:none: algunos robots lo saltan). */
+.dcbw__hp {
+  position: absolute;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+
+@media (max-width: 760px) {
+  .dcbw {
+    right: 14px;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  }
+  .dcbw__fab {
+    width: 52px;
+    height: 52px;
+  }
+  .dcbw__fab:hover {
+    transform: none;
+  }
+  .dcbw__card {
+    max-height: calc(100dvh - 170px);
+  }
+  /* Con la barra fija a la vista (barra-movil.tsx pone data-dcbw-barra en
+     <body>) el botón se esconde —su «WhatsApp» abre esta tarjeta— y la
+     tarjeta se asienta encima de la barra: un solo WhatsApp a la vista. */
+  body[data-dcbw-barra] .dcbw {
+    bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+  }
+  body[data-dcbw-barra] .dcbw__fab {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dcbw__fab {
+    transition: none;
+  }
+  .dcbw__fab:hover {
+    transform: none;
+  }
+}

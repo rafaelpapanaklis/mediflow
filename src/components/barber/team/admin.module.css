@@ -999,3 +999,56 @@
   .switch { position: relative; }
   .switch::before { content: ""; position: absolute; inset: -10px -4px; }
 }
+
+/* ── Rojo lleno: la acción que NO se deshace (ws6-t1, Eliminar barbero) ──
+   Sale del token del tema (--danger), igual en claro y en oscuro. */
+.btnDangerSolid,
+:global(.dark) .btnDangerSolid {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--bg-elev);
+}
+.btnDangerSolid:hover:not(:disabled),
+:global(.dark) .btnDangerSolid:hover:not(:disabled) {
+  filter: brightness(0.92);
+}
+/* Pie de «Editar barbero»: Eliminar a la izquierda; Cancelar + Guardar en un
+   grupo a la derecha (.modalFootSpread > div lo empuja). A 390 px el grupo
+   baja entero, nunca «Guardar» solo (r1 m9). */
+.deleteFoot {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 8px;
+}
+.deleteFootActions {
+  display: flex;
+  gap: 8px;
+}
+.deleteAgendaLink {
+  color: var(--brand-ink, var(--brand));
+  font-weight: 600;
+}
+.deleteList {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 2px;
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+.deleteBlock {
+  display: grid;
+  gap: 4px;
+  margin-top: 12px;
+}
+.deleteBlockTitle {
+  font-weight: 600;
+  font-size: 13.5px;
+  color: var(--text-1);
+}
+
+/* Icono del Banner: marca en los avisos normales, ROJO en los de peligro
+   (r1 m10; antes salía caramelo hasta en «Esto es para siempre»). */
+.bannerIcon { flex-shrink: 0; color: var(--brand); }
+.bannerDanger .bannerIcon { color: var(--danger); }

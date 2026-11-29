@@ -163,22 +163,27 @@ test("/barber/registro con sesión de barbería no registra otra", () => {
   const pagina = sinComentarios(leer(REGISTRO));
   assert.match(pagina, /const ctx = await getBarberContext\(\);\s*if \(ctx\) redirect\(/);
   assert.match(pagina, /: "\/barber"\)/);
-  assert.match(pagina, /barberPathWithPlan\(BARBER_BILLING_PATH, plan\)/, "con plan elegido va directo a Suscripción");
+  assert.match(pagina, /barberPathWithPlan\(BARBER_BILLING_PATH, plan, ciclo\)/, "con plan elegido va directo a Suscripción (con su ciclo)");
 });
 
 test("el registro termina en la entrada del vertical y lleva el plan", () => {
   const pagina = sinComentarios(leer(REGISTRO));
-  assert.match(pagina, /loginHref=\{barberPathWithPlan\(BARBER_LOGIN_PATH, plan\)\}/);
+  assert.match(pagina, /loginHref=\{barberPathWithPlan\(BARBER_LOGIN_PATH, plan, ciclo\)\}/);
   const form = sinComentarios(leer(REGISTRO_FORM));
-  assert.match(form, /window\.location\.href = loginHref/);
+  // Ya no se va sola (m3, 28-nov): hay que leer que llegó un correo. La
+  // pantalla de «listo» lleva el botón a la entrada del vertical.
+  assert.match(form, /if \(success\) \{[\s\S]*?href=\{loginHref\}[\s\S]*?Ir a iniciar sesión/);
 });
 
-test("correo repetido: el servidor lo marca y el formulario da las dos salidas", () => {
+test("correo repetido: el servidor NO lo dice (m3) y la pantalla de «listo» trae las dos salidas", () => {
   const ruta = sinComentarios(leer("src/app/api/barber/auth/register/route.ts"));
-  assert.match(ruta, /code: "EMAIL_TAKEN"/);
+  assert.doesNotMatch(ruta, /EMAIL_TAKEN/, "decir «ese correo ya existe» es enumeración");
+  assert.match(ruta, /if \(esCorreoYaRegistrado\(createError\)\) \{[\s\S]*?await avisarCuentaExistente\(email, origin\);\s*return registroListo\(\);/);
+  assert.match(ruta, /if \(pedirConfirmacion\) await enviarLigaDeConfirmacion\(email, origin\);\s*[\s\S]*?return registroListo\(\);\s*\}\s*$/);
   const form = sinComentarios(leer(REGISTRO_FORM));
-  assert.match(form, /data\?\.code === "EMAIL_TAKEN"/);
-  assert.match(form, /emailTaken && \([\s\S]*?href=\{loginHref\}[\s\S]*?Iniciar sesión[\s\S]*?href=\{forgotHref\}[\s\S]*?Recuperar contraseña/);
+  assert.doesNotMatch(form, /EMAIL_TAKEN/);
+  assert.match(form, /if \(success\) \{[\s\S]*?href=\{loginHref\}[\s\S]*?iniciar sesión[\s\S]*?href=\{forgotHref\}[\s\S]*?Recuperar contraseña/);
+  assert.match(form, /Si ya tienes cuenta, te mandamos instrucciones/);
 });
 
 test("el alta usa el freno PERSISTENTE y no devuelve errores crudos de Supabase", () => {
@@ -211,7 +216,7 @@ test("los botones de plan de la portada llevan ?plan= y Suscripción lo recibe",
   assert.match(precios, /href=\{barberPathWithPlan\(BARBER_REGISTER_PATH, c\.id\)\}/);
 
   const entrar = sinComentarios(leer(PAGINA));
-  assert.match(entrar, /barberPathWithPlan\(BARBER_BILLING_PATH, plan\)/);
+  assert.match(entrar, /barberPathWithPlan\(BARBER_BILLING_PATH, plan, ciclo\)/);
 
   const suscripcion = sinComentarios(leer("src/app/barber/(panel)/suscripcion/page.tsx"));
   assert.match(suscripcion, /chosenPlanId=\{isBarberPlanId\(searchParams\?\.plan\) \? searchParams\.plan : null\}/);

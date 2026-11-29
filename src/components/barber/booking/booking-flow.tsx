@@ -1,6 +1,8 @@
 "use client";
 
-import { soloDigitosTelefono } from "@/lib/barber/phone-format";
+import { TelefonoConPais } from "@/components/barber/telefono-con-pais";
+import { publicBookingPhone } from "@/lib/barber/telefono-wa";
+import { horaCliente, NBSP } from "@/lib/barber/hora-cliente";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CalendarOff, Check, ChevronLeft, MapPin, MessageCircle, Phone, Scissors } from "lucide-react";
 import { getBarberT } from "@/i18n/dictionaries/barber";
@@ -19,7 +21,7 @@ import {
   totalConBarbero,
   type AjusteBarbero,
 } from "@/lib/barber/precio-barbero-core";
-import { GRUPO_MAX_PERSONAS, type ModoGrupo } from "@/lib/barber/grupo-core";
+import { GRUPO_MAX_PERSONAS, qsGrupo, type ModoGrupo } from "@/lib/barber/grupo-core";
 import { BookingDone, type BookingConfirmation } from "./booking-done";
 import { WaitlistJoin } from "./waitlist-join";
 import { BarberCaptcha, type BarberCaptchaHandle } from "@/components/barber/captcha/barber-captcha";
@@ -197,6 +199,9 @@ export function BookingFlow({
 
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
+  const [phoneIso, setPhoneIso] = useState("MX");
+  // Lo mismo que validará el servidor (telefono-wa.ts): México o «+lada».
+  const phoneOk = publicBookingPhone(phoneIso, phone);
   const [notes, setNotes] = useState("");
   const [website, setWebsite] = useState(""); // campo trampa
   const [sending, setSending] = useState(false);
@@ -232,7 +237,7 @@ export function BookingFlow({
     setCouponError(null);
     try {
       const qs = new URLSearchParams({ code, services: servicesKey });
-      if (phone.replace(/\D/g, "").length >= 10) qs.set("phone", phone);
+      if (phoneOk) qs.set("phone", phoneOk);
       // Con barbero elegido, el descuento sale sobre SU precio (idea 9); con «cualquiera», sobre el del catálogo.
       if (barberId !== ANY) qs.set("barber", barberId);
       const res = await fetch(`/api/barber/public/booking/${slug}/coupon?${qs.toString()}`, { cache: "no-store" });
@@ -295,8 +300,8 @@ export function BookingFlow({
   /** En grupo: «$150 × 3» (cada quien paga lo de su barbero; el total llega al confirmar). */
   const precioTotal = (list: PublicServiceDTO[]): string =>
     enGrupo ? t("barber.agendaplus.grupo.porPersonas", { price: precioDe(list), n: personas }) : precioDe(list);
-  const grupoQs = (): Record<string, string> =>
-    enGrupo ? { personas: String(personas), modo: modoEfectivo } : {};
+  // El modo del grupo va en `grupo`: en `modo` pisaba el «dias»/«horas» de la petición (QA push10 F1).
+  const grupoQs = (): Record<string, string> => qsGrupo(enGrupo, personas, modoEfectivo);
 
   // ── Carga de días con lugar ────────────────────────────────────────────
   const loadDays = useCallback(async () => {
@@ -398,7 +403,7 @@ export function BookingFlow({
   const submit = async () => {
     setError(null);
     if (name.trim().length < 2) return setError(t("barber.reserva.errores.nombreCorto"));
-    if (phone.replace(/\D/g, "").length < 10) {
+    if (!phoneOk) {
       return setError(t("barber.reserva.errores.telefonoInvalido"));
     }
     if (!dateISO || !time) return setError(t("barber.reserva.errores.sinHora"));
@@ -427,6 +432,7 @@ export function BookingFlow({
           time,
           name: name.trim(),
           phone,
+          phoneCountry: phoneIso,
           notes: notes.trim() || null,
           website,
           captchaToken,
@@ -789,7 +795,9 @@ export function BookingFlow({
                       className={"dcb-time" + (time === s.time ? " dcb-time--on" : "")}
                       onClick={() => setTime(s.time)}
                     >
-                      {s.time}
+                      {/* m16: la forma del panel. En el botón SÍ puede bajar «p. m.» al segundo
+                          renglón (a 320 px no cabe en uno); dentro de «p. m.» nunca. */}
+                      {horaCliente(s.time, shop.locale).replace(NBSP, " ")}
                       {s.available === 1 && barberId === ANY ? (
                         <span className="dcb-time__tag">{t("barber.reserva.fecha.ultimo")}</span>
                       ) : null}
@@ -932,25 +940,25 @@ export function BookingFlow({
               />
             </label>
 
-            <label className="dcb-field">
-              <span className="dcb-label">{t("barber.reserva.datos.telefono")}</span>
-              <input
-                className="dcb-input"
-                type="tel"
-                name="phone"
-                inputMode="numeric"
-                autoComplete="tel"
-                enterKeyHint="done"
-                maxLength={20}
-                placeholder={t("barber.reserva.datos.telefonoPlaceholder")}
+            <div className="dcb-field">
+              <label className="dcb-label" htmlFor="dcb-telefono">{t("barber.reserva.datos.telefono")}</label>
+              {/* El mismo selector de país que el panel, la fila y «Mi tarjeta» (t1-m5). México por omisión. */}
+              <TelefonoConPais
+                iso={phoneIso}
+                onIsoChange={setPhoneIso}
                 value={phone}
-                onChange={(e) => setPhone(soloDigitosTelefono(e.target.value))}
-                required
+                onValueChange={setPhone}
+                selectClassName="dcb-input"
+                inputClassName="dcb-input"
+                inputId="dcb-telefono"
+                countryLabel={t("barber.reserva.datos.telefonoPais")}
+                placeholderMx={t("barber.reserva.datos.telefonoPlaceholder")}
+                placeholderOther={t("barber.reserva.datos.telefonoPlaceholderOtro")}
               />
               <span className="dcb-help">{whatsappConnected
                   ? t("barber.reserva.datos.telefonoAyuda")
                   : t("barber.reserva.datos.telefonoAyudaSinWa")}</span>
-            </label>
+            </div>
 
             {/* Acompañantes (idea 12): solo el nombre; el teléfono es el tuyo. */}
             {enGrupo
@@ -1136,5 +1144,5 @@ function whenLabel(dateISO: string | null, time: string | null, locale: string):
     month: "long",
     timeZone: "UTC",
   }).format(dateAtNoonUtc(dateISO));
-  return `${day} · ${time}`;
+  return `${day} · ${horaCliente(time, locale)}`;
 }

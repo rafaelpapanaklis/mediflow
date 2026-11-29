@@ -40,6 +40,8 @@ export function BarberSidebar({
   unreadLabelOne,
   ordersLabel,
   ordersLabelOne,
+  supportLabel,
+  supportLabelOne,
   loginHref,
 }: {
   shopName: string;
@@ -56,6 +58,9 @@ export function BarberSidebar({
   /** «{count} pedidos por atender» / «1 pedido por atender», para el contador de Productos. */
   ordersLabel: string;
   ordersLabelOne: string;
+  /** «{count} respuestas de soporte» / «1 respuesta de soporte», para el contador de Soporte. */
+  supportLabel: string;
+  supportLabelOne: string;
   /** A dónde ir al cerrar sesión: la entrada del vertical (/barber/entrar). */
   loginHref: string;
 }) {
@@ -85,10 +90,13 @@ export function BarberSidebar({
     ruta: pathname,
   });
   const avisoPedidos = porAtender === 1 ? ordersLabelOne : ordersLabel.replace("{count}", String(porAtender));
+  // «Soporte te contestó»: lo cuenta el servidor con el menú (resolveBarberNav), se renueva al navegar.
+  const respuestasSoporte = items.find((i) => i.key === "soporte")?.count ?? 0;
   // Cada entrada con contador: cuánto y cómo se le dice a un lector de pantalla.
   const cuentas: Record<string, { n: number; uno: string; varios: string }> = {
     mensajes: { n: sinLeer, uno: unreadLabelOne, varios: unreadLabel },
     productos: { n: porAtender, uno: ordersLabelOne, varios: ordersLabel },
+    soporte: { n: respuestasSoporte, uno: supportLabelOne, varios: supportLabel },
   };
   const navRef = useRef<HTMLElement | null>(null);
 

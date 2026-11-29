@@ -75,6 +75,9 @@
     },
     "money": {
       "title": "Dinero de hoy",
+      "titleSold": "Vendido hoy",
+      "sold": "Ventas y servicios cobrados hoy",
+      "soldHint": "sin restar gastos, sueldos, renta de silla ni comisiones",
       "profit": "Te queda hoy",
       "profitHint": "Ingresos − gastos − lo que les toca a los barberos",
       "income": "Ingresos",
@@ -220,7 +223,8 @@
       "colTips": "Propinas",
       "colCommission": "Comisión",
       "empty": "Sin barberos con actividad en el periodo.",
-      "inactive": "Inactivo"
+      "inactive": "Inactivo",
+      "deleted": "Barbero eliminado ({name})"
     },
     "items": {
       "servicesTitle": "Servicios más vendidos",
@@ -241,6 +245,7 @@
       "closed": "Cerrado",
       "dead": "Abierto sin visitas",
       "deadSummary": { "one": "1 hora abierta sin visitas, de {open} en total", "other": "{count} horas abiertas sin visitas, de {open} en total" },
+      "noneYet": "Todavía no pasa ninguna hora abierta del periodo.",
       "peak": "Horas pico",
       "noSchedule": "Sin horario cargado: se muestra de {from}:00 a {to}:00 todos los días.",
       "legendLow": "Menos",
@@ -272,6 +277,7 @@
       "title": "Métodos de pago",
       "colMethod": "Método",
       "colTickets": "Tickets",
+      "ticketsCount": { "one": "1 ticket", "other": "{n} tickets" },
       "colTotal": "Cobrado",
       "colShare": "Reparto",
       "empty": "Sin cobros en el periodo."

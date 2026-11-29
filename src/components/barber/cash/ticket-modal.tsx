@@ -20,6 +20,9 @@ import { TicketNewClient } from "./ticket-new-client";
 import { TicketGiftCard, giftCentsOf, type GiftPick } from "./ticket-regalo";
 import { TicketCoupon, couponCentsOf, type CouponPick } from "./ticket-cupon";
 import { indexarAjustes, precioConBarbero } from "@/lib/barber/precio-barbero-core";
+import { DEFAULT_DISCOUNT_COMMISSION_MODE, type DiscountCommissionMode } from "@/lib/barber/descuento-comision-core";
+
+const DISCOUNT_COMMISSION_MODES: DiscountCommissionMode[] = ["FINAL_PRICE", "SHOP_ABSORBS"];
 
 interface Line {
   key: string;
@@ -179,6 +182,10 @@ export function TicketModal({
   const [discountText, setDiscountText] = useState(draft?.payload.discountPct ?? draft?.payload.discount ?? "");
   // Descuento en pesos o en %: el SERVIDOR hace la cuenta (createSale, discountPct); aquí solo se ve y se valida.
   const [discountMode, setDiscountMode] = useState<TicketDiscountMode>(draft?.payload.discountPct ? "pct" : "amount");
+  // ¿A quién le pega el descuento? (ws6-t5 · M1): por defecto «Sobre el precio final».
+  const [discountCommission, setDiscountCommission] = useState<DiscountCommissionMode>(
+    draft?.payload.discountCommission === "SHOP_ABSORBS" ? "SHOP_ABSORBS" : DEFAULT_DISCOUNT_COMMISSION_MODE,
+  );
   // «10%» escrito con el selector en $: el selector pasa solo a % y el texto se queda sin el signo, así se manda
   // discountPct y el % lo convierte el servidor (unión pase 8, opción (a) del gerente: un solo cálculo).
   function onDiscountText(value: string) {
@@ -350,6 +357,7 @@ export function TicketModal({
         // En % viaja el porcentaje: el servidor lo convierte con su redondeo.
         discount: discountMode === "amount" ? fromCents(totals.discount) : null,
         discountPct: discountMode === "pct" && totals.discount > 0 ? discountText.trim() : null,
+        discountCommission: totals.discount > 0 && checkout.features.commissions ? discountCommission : null,
         tip: fromCents(totals.tip),
         paymentMethod: method,
         redeemBonusId: bonus ? bonus.id : null,
@@ -357,6 +365,9 @@ export function TicketModal({
         membershipItemIndex: membershipKey ? lines.findIndex((l) => l.key === membershipKey) : null,
         // La nota «Por cobrar» que este ticket salda (se marca en la misma transacción).
         draftId: draft?.id ?? appointment?.draft?.id ?? null,
+        // Versión de la nota de la visita que se cargó: si alguien la cambia
+        // mientras se cobra, el servidor no cobra lo viejo (ws6-t6 r1, m4).
+        draftVersion: draft?.id ? null : (appointment?.draft?.version ?? null),
         // El pedido de la tienda que este ticket entrega (ídem, una sola vez).
         productOrderId: productOrder?.id ?? null,
         // La parte que paga la tarjeta de regalo (el servidor la gasta con la tarjeta bloqueada).
@@ -405,6 +416,7 @@ export function TicketModal({
             barberId: barberId || null,
             discount: discountMode === "amount" && totals.discount > 0 ? fromCents(totals.discount).toFixed(2) : null,
             discountPct: discountMode === "pct" && totals.discount > 0 ? discountText.trim() : null,
+            discountCommission: totals.discount > 0 && discountCommission === "SHOP_ABSORBS" ? "SHOP_ABSORBS" : null,
             notes: notes.trim() || null,
           },
         }),
@@ -445,7 +457,7 @@ export function TicketModal({
 
   if (result) {
     const out = result.stars ?? null;
-    const cardUrl = out && typeof window !== "undefined" ? `${window.location.origin}${out.cardPath}` : null;
+    const cardUrl = out?.cardPath && typeof window !== "undefined" ? `${window.location.origin}${out.cardPath}` : null;
     // ws6-t1: ¿le llegó sola por WhatsApp, o queda el botón para mandarla a mano?
     const envio = result.starsCard ?? null;
     // La tarjeta dibujada con lo que dijo el servidor (sin otra llamada).
@@ -809,6 +821,20 @@ export function TicketModal({
                 {discountMode === "pct" && totals.discount > 0
                   ? t("ticket.discountPctApplied", { amount: fmtMoney(fromCents(totals.discount)) })
                   : t("ticket.discountHint")}
+              </div>
+            )}
+            {/* Sin Comisiones en el plan no hay a quién le pegue: no se pregunta (va «Sobre el precio final»). */}
+            {checkout.features.commissions && totals.discount > 0 && !totals.discountInvalid && (
+              <div data-descuento-comision style={{ marginTop: 8 }}>
+                <div className="field-new__label" id="ticket-discount-commission">{t("ticket.discountCommission")}</div>
+                <div className="bcaja-chips" role="radiogroup" aria-labelledby="ticket-discount-commission">
+                  {DISCOUNT_COMMISSION_MODES.map((m) => (
+                    <button key={m} type="button" role="radio" aria-checked={discountCommission === m} className={`bcaja-chip ${discountCommission === m ? "bcaja-chip--on" : ""}`} onClick={() => setDiscountCommission(m)}>
+                      {t(`ticket.discountCommission${m}`)}
+                    </button>
+                  ))}
+                </div>
+                <div className="bcaja-hint">{t(`ticket.discountCommissionHint${discountCommission}`)}</div>
               </div>
             )}
           </div>

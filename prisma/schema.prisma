@@ -10363,11 +10363,14 @@ model BarberCashSession {
 
 /// Comisión devengada de un barbero. periodKey = "YYYY-MM" (o quincena
 /// "YYYY-MM-Q1/Q2", lo decide la ola de comisiones). paidAt null = pendiente.
-/// barberId NoAction: no se puede borrar un barbero con comisiones (dinero).
+/// barberId NULL = de un barbero ELIMINADO (ws6-t1 M1, sql/barber_eliminar_barbero.sql):
+/// la comisión se queda con su dinero. La columna "deletedBarberId" (la foto en
+/// barber_deleted_barbers) NO va en el modelo a propósito: el cliente la pediría
+/// en cada SELECT antes de que el SQL esté pegado. Se lee con SQL crudo.
 model BarberCommissionEntry {
   id            String    @id @default(cuid())
   barbershopId  String
-  barberId      String
+  barberId      String?
   saleId        String?
   appointmentId String?
   base          Decimal   @db.Decimal(10, 2)
@@ -10378,7 +10381,7 @@ model BarberCommissionEntry {
   createdAt     DateTime  @default(now())
 
   barbershop  Barbershop         @relation(fields: [barbershopId], references: [id], onDelete: Cascade)
-  barber      Barber             @relation(fields: [barberId], references: [id], onDelete: NoAction)
+  barber      Barber?            @relation(fields: [barberId], references: [id], onDelete: SetNull)
   sale        BarberSale?        @relation(fields: [saleId], references: [id], onDelete: SetNull)
   appointment BarberAppointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
 

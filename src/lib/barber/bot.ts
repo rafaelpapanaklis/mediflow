@@ -3,7 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { isMissingTableError } from "@/lib/barber/db-errors";
 import { sumMoneyBy } from "@/lib/barber/money";
-import { mxTenDigits } from "@/lib/phone-mx";
+import { barberWaPhone } from "@/lib/barber/telefono-wa";
 import { getBarberPlan } from "@/lib/barber/plans";
 import { barberPlanHasFeature, isBarbershopSubscriptionActive } from "@/lib/barber/plan-shared";
 import { getBarberWaQuota } from "@/lib/barber/whatsapp";
@@ -310,7 +310,7 @@ export async function pauseBarberBotThread(args: {
   by?: "staff" | "bot";
 }): Promise<void> {
   const shopId = requireShop(args.barbershopId);
-  const phone = mxTenDigits(args.phone);
+  const phone = barberWaPhone(args.phone);
   if (!phone) return;
   try {
     if (args.by === "bot") {
@@ -371,7 +371,7 @@ export async function resumeBarberBotThread(args: {
   phone: string;
 }): Promise<void> {
   const shopId = requireShop(args.barbershopId);
-  const phone = mxTenDigits(args.phone);
+  const phone = barberWaPhone(args.phone);
   if (!phone) return;
   try {
     await prisma.barberBotPause.deleteMany({ where: { barbershopId: shopId, phone } });
@@ -1267,6 +1267,44 @@ interface BotGateState {
   inHours: boolean;
   /** Había una pausa del bot que ya caducó: hay que quitarla. */
   stalePause: boolean;
+  /** El teléfono del hilo (10 dígitos): para el tope de IA por número. */
+  phone: string;
+}
+
+/**
+ * Tope de mensajes con IA POR TELÉFONO y por día de la barbería (revisión de
+ * seguridad 28-nov-2026, m1). Sin él, un solo número que escribe sin parar
+ * —texto o notas de voz, que también se pagan— se acababa en minutos el tope
+ * diario de la sede (`aiDailyCapMxn`) y el resto del día ningún cliente tenía
+ * IA. Pasado el tope ese hilo pasa a una persona (fallbackToPerson); el motor
+ * sin IA (agendar, preguntas frecuentes) le sigue contestando.
+ *
+ * Se cuentan los mensajes que ESE número mandó hoy (barber_messages INBOUND:
+ * texto, botones y notas de voz), incluido el que se está atendiendo, que
+ * ingestBarberInbound guarda antes del turno. Es un techo de lo que la IA pudo
+ * gastar en ese número: una ráfaga que el turno junta en una sola respuesta
+ * cuenta por cada mensaje. Sin tabla nueva y sin SQL.
+ */
+export const BARBER_BOT_AI_TURNS_PER_PHONE_DAY = 30;
+
+/** Lo que ve la barbería en la bandeja al pausar el hilo por el tope. */
+const PHONE_CAP_HANDOFF_REASON = `Este número pasó ${BARBER_BOT_AI_TURNS_PER_PHONE_DAY} mensajes con IA hoy`;
+
+async function phoneAiCapReached(gate: BotGateState): Promise<boolean> {
+  const shop = gate.shop;
+  if (!shop || !gate.phone || !gate.todayISO) return false;
+  try {
+    const desde = barberTzLocalToUtc(gate.todayISO, 0, 0, shop.timezone);
+    const hoy = await prisma.barberMessage.count({
+      where: { barbershopId: shop.id, phone: gate.phone, direction: "INBOUND", createdAt: { gte: desde } },
+    });
+    return hoy > BARBER_BOT_AI_TURNS_PER_PHONE_DAY;
+  } catch (err) {
+    // Sin poder contar no se le quita la IA a un cliente: el tope diario de
+    // la sede (readSpendMicros, que sí falla cerrado) sigue cuidando el gasto.
+    console.warn("[barber/bot] no se pudo contar los mensajes del número:", (err as Error).message);
+    return false;
+  }
 }
 
 /**
@@ -1308,6 +1346,7 @@ async function evaluateGate(shopId: string, phone: string, now: Date): Promise<B
     todayISO: "",
     inHours: true,
     stalePause: false,
+    phone,
   };
   const block = (reason: BarberBotSkipReason): BotGateState => ({ ...state, blocked: reason });
 
@@ -1353,7 +1392,7 @@ async function evaluateGate(shopId: string, phone: string, now: Date): Promise<B
   return state;
 }
 
-type AiState = "ok" | "iaOff" | "aiUnavailable" | "aiCapReached" | "sinSaldo";
+type AiState = "ok" | "iaOff" | "aiUnavailable" | "aiCapReached" | "phoneCapReached" | "sinSaldo";
 
 /**
  * ¿Hay con qué contestar con IA libre? Cuatro cosas, en orden: el interruptor
@@ -1370,6 +1409,8 @@ async function aiState(gate: BotGateState, opts: { voice?: boolean } = {}): Prom
   if (!shop) return "aiUnavailable";
   if (!opts.voice && !gate.settings.abilities.iaLibre) return "iaOff";
   if (!aiApiKey()) return "aiUnavailable";
+  // Antes de mirar el gasto: ESTE número ya usó lo suyo de hoy (m1).
+  if (await phoneAiCapReached(gate)) return "phoneCapReached";
   const capMicros = Math.max(0, gate.settings.aiDailyCapMxn) * MICROS_PER_MXN;
   const spentMicros = await readSpendMicros(shop.id, gate.todayISO);
   if (capMicros <= 0 || spentMicros >= capMicros) return "aiCapReached";
@@ -1394,7 +1435,7 @@ export async function barberBotGate(
   now: Date = new Date(),
 ): Promise<{ open: boolean; reason: BarberBotSkipReason | null }> {
   try {
-    const phone = mxTenDigits(rawPhone);
+    const phone = barberWaPhone(rawPhone);
     if (!phone) return { open: false, reason: "error" };
     const gate = await evaluateGate(requireShop(barbershopId), phone, now);
     if (gate.blocked) return { open: false, reason: gate.blocked };
@@ -1431,7 +1472,7 @@ export async function barberBotVoiceFallback(
 ): Promise<BarberBotTurnResult | null> {
   try {
     const shopId = requireShop(barbershopId);
-    const phone = mxTenDigits(rawPhone);
+    const phone = barberWaPhone(rawPhone);
     if (!phone) return null;
     const gate = await evaluateGate(shopId, phone, now);
     if (gate.stalePause) await resumeBarberBotThread({ barbershopId: shopId, phone });
@@ -1444,6 +1485,9 @@ export async function barberBotVoiceFallback(
     if (abilities.agendar) options.push({ id: encodeId("nb"), title: "📅 Agendar cita" });
     if (abilities.handoff) options.push({ id: encodeId("hp"), title: "🙋 Con una persona" });
 
+    if (skipped === "phoneCapReached") {
+      return await fallbackToPerson(shopId, phone, abilities.handoff, skipped, PHONE_CAP_HANDOFF_REASON);
+    }
     if (insists || options.length === 0) {
       return await fallbackToPerson(
         shopId,
@@ -1560,7 +1604,7 @@ async function offHoursNoticeSentToday(
 
 async function runTurnInner(input: BarberBotTurnInput): Promise<BarberBotTurnResult> {
   const shopId = requireShop(input.barbershopId);
-  const phone = mxTenDigits(input.phone);
+  const phone = barberWaPhone(input.phone);
   const text = (input.text ?? "").trim();
   if (!phone || !text) return NO_REPLY(null);
 
@@ -1660,12 +1704,18 @@ async function runTurnInner(input: BarberBotTurnInput): Promise<BarberBotTurnRes
     // Sin saldo, sin llave, sin tope o con la IA libre apagada el bot NO se
     // calla: agenda y FAQ ya contestaron arriba; lo demás pasa a una persona.
     const skipped: BarberBotSkipReason | null =
-      ai === "aiCapReached" || ai === "sinSaldo"
+      ai === "aiCapReached" || ai === "sinSaldo" || ai === "phoneCapReached"
         ? ai
         : ai === "aiUnavailable" || !apiKey
           ? "aiUnavailable"
           : null;
-    return await fallbackToPerson(shopId, phone, abilities.handoff, skipped, "No tengo con qué contestar eso");
+    return await fallbackToPerson(
+      shopId,
+      phone,
+      abilities.handoff,
+      skipped,
+      ai === "phoneCapReached" ? PHONE_CAP_HANDOFF_REASON : "No tengo con qué contestar eso",
+    );
   }
   const model = aiModel();
 

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { TFunction } from "@/i18n/t";
+import { BARBER_BLOG_PATH } from "@/lib/barber/blog/tipos";
 import {
   BARBER_LANDING_ANCHORS,
   BARBER_LANDING_PATH,
@@ -24,8 +25,13 @@ export function BrandName({ brand }: { brand: string }) {
  * móvil quedan la marca y los dos botones que importan (entrar / empezar),
  * y las anclas aparecen a partir de 900px de ancho del contenedor. Debajo,
  * la cinta del poste (3px) es la firma del vertical.
+ *
+ * `base`: en la landing las anclas son «#precios»; desde otra página del
+ * vertical (el blog) pasa `base="/barberias"` y salen «/barberias#precios».
+ * «Blog» va en las anclas y, entre 400 y 899 px (donde las anclas no caben),
+ * como enlace suelto junto a «Entrar».
  */
-export function BarberLandingNav({ t }: { t: TFunction }) {
+export function BarberLandingNav({ t, base = "" }: { t: TFunction; base?: string }) {
   const a = BARBER_LANDING_ANCHORS;
   return (
     <header className="dcbl-nav">
@@ -45,13 +51,17 @@ export function BarberLandingNav({ t }: { t: TFunction }) {
         </Link>
 
         <nav className="dcbl-nav__links" aria-label={t("nav.ariaMain")}>
-          <a href={`#${a.features}`}>{t("nav.features")}</a>
-          <a href={`#${a.whatsapp}`}>{t("nav.whatsapp")}</a>
-          <a href={`#${a.pricing}`}>{t("nav.pricing")}</a>
-          <a href={`#${a.faq}`}>{t("nav.faq")}</a>
+          <a href={`${base}#${a.features}`}>{t("nav.features")}</a>
+          <a href={`${base}#${a.whatsapp}`}>{t("nav.whatsapp")}</a>
+          <a href={`${base}#${a.pricing}`}>{t("nav.pricing")}</a>
+          <a href={`${base}#${a.faq}`}>{t("nav.faq")}</a>
+          <Link href={BARBER_BLOG_PATH}>{t("nav.blog")}</Link>
         </nav>
 
         <div className="dcbl-nav__right">
+          <Link href={BARBER_BLOG_PATH} className="dcbl-nav__blog">
+            {t("nav.blog")}
+          </Link>
           <Link href={BARBER_LOGIN_PATH} className="dcbl-btn dcbl-btn--ghost dcbl-btn--sm dcbl-nav__login">
             {t("nav.login")}
           </Link>

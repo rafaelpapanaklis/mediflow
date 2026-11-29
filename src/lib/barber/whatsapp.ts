@@ -5,7 +5,6 @@ import { decryptField, encryptField } from "@/lib/crypto/envelope";
 import {
   getWhatsAppMediaMeta,
   markWhatsAppMessageRead,
-  normalizeMxWhatsAppPhone,
 } from "@/lib/whatsapp";
 import { parseWaError, WA_ERROR_CODE, WhatsAppApiError } from "@/lib/whatsapp/errors";
 // Del WhatsApp del dental se IMPORTA (no se edita) solo lo que es puro: el
@@ -30,6 +29,17 @@ import {
 } from "@/lib/barber/bot-core";
 import type { MotorChoice } from "@/lib/barber/bot-motor-core";
 import { mxTenDigits } from "@/lib/phone-mx";
+// Clientes de otros países (t1-m5): México sigue en 10 dígitos; el resto en «+E.164».
+import { barberWaPhone, barberWaPhoneFromMeta, barberWaTo } from "@/lib/barber/telefono-wa";
+import { SITE_URL } from "@/lib/seo";
+import { readAppointmentExtras } from "@/lib/barber/appointment-extras";
+import {
+  REQUEST_EXPIRED_ROW_MARK,
+  REQUEST_EXPIRED_TEMPLATE_ON,
+  REQUEST_EXPIRED_WA_TEMPLATE,
+  rebookUrl,
+  requestExpiredTemplateParams,
+} from "@/lib/barber/solicitudes-avisos-core";
 import { saleStarsOutcome, type SaleStarsOutcome } from "@/lib/barber/stars-core";
 import {
   STARS_CARD_MARK_PREFIX,
@@ -154,10 +164,8 @@ import { sincronizarCitaGoogleEnSegundoPlano } from "@/lib/barber/google-calenda
    DaleControl BARBER — WhatsApp (SERVIDOR).
    ═══════════════════════════════════════════════════════════════════════
 
-   Es EL diferenciador del producto: en México WhatsApp es el canal y la
-   competencia no lo resuelve (Booksy/Squire/Vagaro no lo tienen, Fresha da
-   20 mensajes al mes, AgendaPro lo revende, Amyra cobra $2,499/mes).
-   Nosotros lo incluimos.
+   Es EL diferenciador del producto: en México WhatsApp es el canal, y
+   nosotros lo incluimos.
 
    ── AISLAMIENTO DEL DENTAL (lo más importante de este archivo) ─────────
    DaleControl Dental está VIVO en producción con clínicas pagando y su
@@ -786,7 +794,7 @@ async function postGraph(
 async function sendText(creds: BarberWaCredentials, to: string, body: string) {
   return postGraph(creds, {
     messaging_product: "whatsapp",
-    to: normalizeMxWhatsAppPhone(to),
+    to: barberWaTo(to),
     type: "text",
     text: { body },
   });
@@ -852,7 +860,7 @@ async function sendTemplate(
 
   return postGraph(creds, {
     messaging_product: "whatsapp",
-    to: normalizeMxWhatsAppPhone(to),
+    to: barberWaTo(to),
     type: "template",
     template: {
       name: tpl.name,
@@ -1188,7 +1196,7 @@ export interface EnqueueInput {
 
 /** Mete una fila OUTBOUND / PENDING. El drenaje la manda. */
 export async function enqueueBarberMessage(input: EnqueueInput): Promise<string | null> {
-  const phone = mxTenDigits(input.phone);
+  const phone = barberWaPhone(input.phone);
   if (!phone) return null;
   const row = await prisma.barberMessage.create({
     data: {
@@ -1250,6 +1258,8 @@ function outboxKindOf(templateName: string | null): BarberOutboxKind {
   if (isWaitlistOfferRow(templateName)) return "waitlistOffer";
   // Reseña en Google y demás automáticos (ws6-t4 automáticos): auto:msg:…
   if (isAutoMsgRow(templateName)) return "autoMessage";
+  // Solicitud que venció sin respuesta (solicitudes-avisos.ts).
+  if (templateName === REQUEST_EXPIRED_ROW_MARK) return "requestExpired";
   return "other";
 }
 
@@ -1320,7 +1330,7 @@ function planDelivery(
       },
     };
   }
-  if (kind === "starsCard" && stars) {
+  if (kind === "starsCard" && stars?.cardPath) {
     // Las estrellas se RECUENTAN al mandar (como la cita del recordatorio):
     // el mensaje dice lo que la tarjeta dice AHORA. El dominio sale del
     // enlace que se escribió al encolar (la petición de Caja lo conocía);
@@ -1362,6 +1372,27 @@ function planDelivery(
     return {
       text: renderBookingText(params),
       template: { tpl: barberWaTemplate("bookingConfirmed"), params },
+    };
+  }
+  if (kind === "requestExpired" && appt) {
+    // Con la ventana abierta, el texto que se encoló. Fuera de ella, la
+    // plantilla «reserva vencida» SOLO si ya está encendida
+    // (REQUEST_EXPIRED_TEMPLATE_ON, solicitudes-avisos-core.ts); si no,
+    // caduca como cualquier texto fuera de la ventana.
+    return {
+      text: (row.body ?? "").trim() || null,
+      template: REQUEST_EXPIRED_TEMPLATE_ON
+        ? {
+            tpl: REQUEST_EXPIRED_WA_TEMPLATE,
+            params: requestExpiredTemplateParams({
+              shopName: shop.name,
+              startAt: appt.startAt,
+              timezone: shop.timezone,
+              // La misma liga que el texto (solicitudes-avisos.ts usa SITE_URL).
+              url: rebookUrl(SITE_URL, shop.slug),
+            }),
+          }
+        : null,
     };
   }
   if (kind === "ownerOrder") {
@@ -1434,7 +1465,7 @@ async function processOutboxRow(
     // ── ¿Todavía tiene sentido mandarla? ──────────────────────────────
     const kind = outboxKindOf(row.templateName);
     const appt =
-      (kind === "reminder" || kind === "bookingConfirmed") && row.appointmentId
+      (kind === "reminder" || kind === "bookingConfirmed" || kind === "requestExpired") && row.appointmentId
         ? await loadAppt(shop.id, row.appointmentId)
         : null;
     // La tarjeta de estrellas: el número fresco del ticket (null = el ticket
@@ -1487,7 +1518,7 @@ async function processOutboxRow(
           }
         : null;
     const stale =
-      kind === "starsCard" && !stars
+      kind === "starsCard" && !stars?.cardPath
         ? "la tarjeta de estrellas de ese ticket ya no aplica"
         : kind === "waitlistOffer" && !waitlist
         ? "el aviso de lista de espera ya no aplica (reservó, la quitaron o el hueco pasó)"
@@ -1852,7 +1883,7 @@ export async function notifyBarberWalkIn(args: {
   /** El aviso ya redactado por walkInNotifyBody() (agenda.ts). */
   body: string;
 }): Promise<WalkInNotifyResult> {
-  const phone = mxTenDigits(args.phone);
+  const phone = barberWaPhone(args.phone);
   if (!phone) {
     return {
       outcome: "failed",
@@ -2197,6 +2228,15 @@ export async function scheduleBarberReminders(barbershopId: string): Promise<{ q
   });
   if (appointments.length === 0) return { queued: 0 };
 
+  // Ni a quien YA LLEGÓ (ws6-t6 r1, m8): «Ya llegó» confirma una solicitud
+  // web, y la pasada siguiente le mandaba la plantilla de recordatorio (la
+  // cobra Meta) a quien ya está en la sala. Sin la columna, como antes.
+  const extras = await readAppointmentExtras(prisma, barbershopId, appointments.map((a) => a.id)).catch(
+    () => new Map<string, { arrivedAt: string | null }>(),
+  );
+  const pending = appointments.filter((a) => !extras.get(a.id)?.arrivedAt);
+  if (pending.length === 0) return { queued: 0 };
+
   const template = barberWaTemplate("reminder");
 
   // 🔴 SIN DUPLICADOS AUNQUE EL CRON SE ENCIME. "¿Ya tiene recordatorio?" y
@@ -2216,7 +2256,7 @@ export async function scheduleBarberReminders(barbershopId: string): Promise<{ q
         where: {
           barbershopId,
           templateName: template.name,
-          appointmentId: { in: appointments.map((a) => a.id) },
+          appointmentId: { in: pending.map((a) => a.id) },
         },
         select: { appointmentId: true, status: true, errorMessage: true },
       });
@@ -2239,9 +2279,9 @@ export async function scheduleBarberReminders(barbershopId: string): Promise<{ q
       }
 
       const data: Prisma.BarberMessageCreateManyInput[] = [];
-      for (const appt of appointments) {
+      for (const appt of pending) {
         if (handled.has(appt.id)) continue;
-        const phone = mxTenDigits(appt.client?.phone ?? appt.clientPhone ?? "");
+        const phone = barberWaPhone(appt.client?.phone ?? appt.clientPhone ?? "");
         if (!phone) continue;
         data.push({
           barbershopId,
@@ -2366,8 +2406,8 @@ export async function sendBarberReminderNow(args: {
     if (appt.startAt.getTime() > now.getTime() + REMINDER_MAX_LEAD_MS) {
       return skipped("TOO_EARLY", "Falta más de un día: el recordatorio se manda dentro de las 24 h antes de la visita.");
     }
-    const phone = mxTenDigits(appt.client?.phone ?? appt.clientPhone ?? "");
-    if (!phone) return skipped("NO_PHONE", "Esta visita no tiene un WhatsApp a 10 dígitos.");
+    const phone = barberWaPhone(appt.client?.phone ?? appt.clientPhone ?? "");
+    if (!phone) return skipped("NO_PHONE", "Esta visita no tiene un WhatsApp válido.");
 
     const template = barberWaTemplate("reminder");
     const [lockA, lockB] = advisoryLockKey(`barber:wa:reminders:${shop.id}`);
@@ -2457,6 +2497,23 @@ export const DISPATCH_BUDGET_MS = 240_000;
  *     vez por una barbería distinta para que el corte no deje siempre a las
  *     mismas al final.
  */
+/**
+ * Qué barberías ve el despacho (ws6-t5 · m2). Las de número propio siempre;
+ * con BARBER_WA_PLATFORM_SENDER encendida, también las que mandan por el
+ * número de la PLATAFORMA (resolveSenderCredentials les da esas
+ * credenciales): antes el `where` exigía número y token propios y esas
+ * barberías nunca recibían recordatorios. Con la bandera apagada (hoy) es
+ * EXACTAMENTE la consulta de antes.
+ */
+export function dispatchShopsWhere(only: string | undefined, platformOn: boolean = platformSenderEnabled()): Prisma.BarbershopWhereInput {
+  const own: Prisma.BarbershopWhereInput = { phoneNumberId: { not: null }, whatsappToken: { not: null } };
+  return {
+    isActive: true,
+    ...(platformOn ? { OR: [own, { whatsappSenderMode: { not: "OWN_WABA" } }] } : own),
+    ...(only ? { id: only } : {}),
+  };
+}
+
 export async function runBarberWaDispatch(
   only?: string,
   opts: { budgetMs?: number } = {},
@@ -2466,17 +2523,14 @@ export async function runBarberWaDispatch(
   sent: number;
   failed: number;
   partial: boolean;
+  /** Barberías que no se pudieron despachar (ws6-t5 · m1): la cron avisa a DaleControl. */
+  tiendasConError: Array<{ id: string; error: string }>;
 }> {
   const started = Date.now();
   const deadline = started + (opts.budgetMs ?? DISPATCH_BUDGET_MS);
 
   const found = await prisma.barbershop.findMany({
-    where: {
-      isActive: true,
-      phoneNumberId: { not: null },
-      whatsappToken: { not: null },
-      ...(only ? { id: only } : {}),
-    },
+    where: dispatchShopsWhere(only),
     select: { id: true },
     orderBy: { id: "asc" },
     take: 500,
@@ -2488,6 +2542,7 @@ export async function runBarberWaDispatch(
   let sent = 0;
   let failed = 0;
   let partial = false;
+  const tiendasConError: Array<{ id: string; error: string }> = [];
   for (const shop of shops) {
     if (Date.now() >= deadline) {
       partial = true;
@@ -2507,9 +2562,10 @@ export async function runBarberWaDispatch(
     } catch (e) {
       // Una barbería con un problema no puede dejar sin mensajes a las demás.
       console.error(`[barber/wa] barbería ${shop.id} no despachada:`, e);
+      tiendasConError.push({ id: shop.id, error: String((e as Error)?.message ?? e).slice(0, 200) });
     }
   }
-  return { shops: shops.length, queued, sent, failed, partial };
+  return { shops: shops.length, queued, sent, failed, partial, tiendasConError };
 }
 
 /**
@@ -2578,15 +2634,35 @@ async function scheduleAutoMessagesFor(barbershopId: string): Promise<number> {
  * minuto ya no sirve para entrar. El código NUNCA se guarda: la fila del
  * Inbox deja constancia del envío con un cuerpo neutro.
  */
+/**
+ * ¿Puede salir el código de entrada a «Mi cuenta» de esta barbería? La MISMA
+ * regla que usa sendBarberPortalCode (aquí abajo): hay credenciales con las
+ * que mandar (resolveSenderCredentials), sean de la barbería o, con el emisor
+ * de plataforma encendido, de DaleControl. «Mi cuenta» la usa para decir
+ * «esta barbería todavía no tiene portal» (m6 de ws6-t1; r1 de ws6-t4: antes
+ * miraba solo el número propio y se habría equivocado al encender la
+ * plataforma). El cupo del mes NO cuenta: agotarlo es pasajero, no «no hay
+ * portal». Ante cualquier error, false: no se promete un código.
+ */
+export async function barberiaPuedeMandarCodigoPortal(barbershopId: string): Promise<boolean> {
+  try {
+    const shop = await loadShop(barbershopId);
+    return shop ? resolveSenderCredentials(shop) !== null : false;
+  } catch {
+    return false;
+  }
+}
+
 export async function sendBarberPortalCode(args: {
   barbershopId: string;
   phone: string;
   code: string;
 }): Promise<boolean> {
-  const phone = mxTenDigits(args.phone);
+  const phone = barberWaPhone(args.phone);
   if (!phone) return false;
   const shop = await loadShop(args.barbershopId);
   if (!shop) return false;
+  // Misma regla que barberiaPuedeMandarCodigoPortal (lo que pinta «Mi cuenta»).
   const creds = resolveSenderCredentials(shop);
   if (!creds) return false;
 
@@ -2675,7 +2751,7 @@ export async function queueBarberBookingConfirmation(args: {
   if (isBarberUnacceptedRequest(appt)) return null;
   if (appt.status !== "PENDING" && appt.status !== "CONFIRMED") return null;
 
-  const phone = mxTenDigits(appt.clientPhone ?? "");
+  const phone = barberWaPhone(appt.clientPhone ?? "");
   if (!phone) return null;
 
   const tpl = barberWaTemplate("bookingConfirmed");
@@ -2811,7 +2887,7 @@ export async function notifyBarberBookingRejected(args: {
     // Solo se avisa de un rechazo que YA ocurrió.
     if (appt.status !== "CANCELLED") return { sent: false, reason: "not_applicable" };
 
-    const phone = mxTenDigits(appt.clientPhone ?? appt.client?.phone ?? "");
+    const phone = barberWaPhone(appt.clientPhone ?? appt.client?.phone ?? "");
     if (!phone) return { sent: false, reason: "no_phone" };
 
     if (!barberWaWindowOpen(await lastInboundAt(shop.id, phone))) {
@@ -2888,7 +2964,7 @@ export async function sendBarberCampaign(args: {
   let stop: "quota" | null = null;
 
   for (const client of clients) {
-    const phone = mxTenDigits(client.phone);
+    const phone = barberWaPhone(client.phone);
     if (!phone) continue;
     // 🔴 LA BAJA SE RESPETA AQUÍ, EN EL EMISOR. La pantalla nueva de campañas
     // ya filtra a los que pidieron no recibir promociones, pero la de
@@ -3073,7 +3149,8 @@ export async function ingestBarberInbound(value: any, msg: any): Promise<boolean
   if (!shop) return false;
 
   const from = typeof msg?.from === "string" ? msg.from : "";
-  const phone = mxTenDigits(from);
+  // Meta manda el `from` con su lada y sin «+» (r2-m1): ver barberWaPhoneFromMeta.
+  const phone = barberWaPhoneFromMeta(from);
   if (!phone) return true;
 
   const wamid = typeof msg?.id === "string" && msg.id ? msg.id : null;
@@ -3310,7 +3387,7 @@ async function understandBarberVoice(
   // Motivos por los que el bot no atendería NI un mensaje escrito.
   const botOff = ["disabled", "planLocked", "subscriptionInactive", "storageMissing", "offHours", "notConnected", "error"];
   // Motivos por los que sí atendería, pero no hay con qué pagar la IA.
-  const noBudget = ["aiCapReached", "sinSaldo", "aiUnavailable", "quotaExhausted"];
+  const noBudget = ["aiCapReached", "phoneCapReached", "sinSaldo", "aiUnavailable", "quotaExhausted"];
 
   const deps: DepsNotaDeVoz = {
     botEncendido: async () => !botOff.includes(gate.reason ?? ""),
@@ -3408,7 +3485,10 @@ async function answerUntranscribedVoice(
 ): Promise<void> {
   try {
     const { barberBotVoiceFallback } = await import("@/lib/barber/bot");
-    const skipped = gateReason === "sinSaldo" || gateReason === "aiCapReached" ? gateReason : "aiUnavailable";
+    const skipped =
+      gateReason === "sinSaldo" || gateReason === "aiCapReached" || gateReason === "phoneCapReached"
+        ? gateReason
+        : "aiUnavailable";
     const turn = await barberBotVoiceFallback(shop.id, phone, skipped);
     if (!turn?.reply) return;
     await replyInline(shop, creds, phone, turn.reply, { options: turn.options });
@@ -4023,7 +4103,7 @@ async function sendInteractive(
 ) {
   return postGraph(creds, {
     messaging_product: "whatsapp",
-    to: normalizeMxWhatsAppPhone(to),
+    to: barberWaTo(to),
     type: "interactive",
     interactive,
   });
@@ -4183,7 +4263,7 @@ export async function ingestBarberEchoes(value: any): Promise<boolean> {
 
   for (const echo of echoes) {
     try {
-      const phone = mxTenDigits(typeof echo?.to === "string" ? echo.to : "");
+      const phone = barberWaPhoneFromMeta(typeof echo?.to === "string" ? echo.to : "");
       if (!phone) continue;
       const wamid = typeof echo?.id === "string" && echo.id ? echo.id : null;
       const text = typeof echo?.text?.body === "string" ? echo.text.body.trim() : "";
@@ -4511,7 +4591,7 @@ export async function listBarberThreadMessages(
   phone: string,
   limit = 200,
 ): Promise<{ messages: BarberWaMessageDTO[]; windowOpen: boolean; clientId: string | null; clientName: string | null }> {
-  const clean = mxTenDigits(phone);
+  const clean = barberWaPhone(phone);
   if (!clean) return { messages: [], windowOpen: false, clientId: null, clientName: null };
 
   const rows = await prisma.barberMessage.findMany({
@@ -4552,7 +4632,7 @@ export async function setBarberThreadArchived(
   phone: string,
   archived: boolean,
 ): Promise<boolean> {
-  const clean = mxTenDigits(phone);
+  const clean = barberWaPhone(phone);
   if (!clean) return false;
   const exists = await prisma.barberMessage.findFirst({
     where: { barbershopId, phone: clean },
@@ -4606,8 +4686,8 @@ export async function sendBarberManualMessage(args: {
   phone: string;
   body: string;
 }): Promise<ManualSendResult> {
-  const phone = mxTenDigits(args.phone);
-  if (!phone) return { ok: false, error: "El número debe tener 10 dígitos." };
+  const phone = barberWaPhone(args.phone);
+  if (!phone) return { ok: false, error: "El número debe tener 10 dígitos (o su lada de país)." };
   const body = args.body.trim();
   if (!body) return { ok: false, error: "Escribe un mensaje." };
   if (body.length > 4000) return { ok: false, error: "El mensaje es demasiado largo." };

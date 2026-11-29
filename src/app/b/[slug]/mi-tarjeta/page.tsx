@@ -170,6 +170,7 @@ export default async function MiTarjetaPage(props: PageProps) {
             errorGeneric: t("barber.tarjeta.errors.generic"),
             errorNetwork: t("barber.tarjeta.errors.network"),
             errorTooMany: t("barber.tarjeta.errors.tooMany"),
+            errorClosed: t("barber.tarjeta.errors.closed"),
             captchaError: t("barber.reserva.captcha.error"),
             captchaRetry: t("barber.reserva.captcha.reintentar"),
           }}

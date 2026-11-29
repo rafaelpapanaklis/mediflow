@@ -33,9 +33,21 @@ import { prisma } from "@/lib/prisma";
 import {
   BARBER_BILLING_SHOP_SELECT,
   BARBER_STRIPE_VERTICAL,
+  BarberBillingError,
+  barberIvaAutomatico,
+  barberIvaLinea,
+  barberIvaParaCobro,
+  barberIvaVerificada,
   ensureBarberStripeCustomer,
   getBarberStripe,
+  type BarberIva,
 } from "@/lib/barber/billing";
+import {
+  desgloseRecargaSaldoIa,
+  metadataIvaRecarga,
+  saldoDeSesionPagada,
+  totalACobrarDeRecarga,
+} from "@/lib/barber/saldo-ia-iva-core";
 import { depsReales as mpReal, urlBaseApp } from "@/lib/barber/mercadopago";
 import {
   abonarSaldoIa,
@@ -46,6 +58,7 @@ import {
   type SaldoSql,
 } from "@/lib/barber/saldo-ia";
 import { getBarberPlan } from "@/lib/barber/plans";
+import { avisarFalloCron, avisoDeAutoRecargaSinIva } from "@/lib/barber/cron-avisos";
 import { BARBER_ACTIVE_SUBSCRIPTION_STATUSES, barberPlanHasFeature } from "@/lib/barber/plan-shared";
 import {
   RECARGA_MAX_CENTS,
@@ -97,6 +110,20 @@ function stripeOError(): Stripe {
   return s;
 }
 
+/**
+ * IVA de un cobro con tarjeta (ws6-t5 · D2): la MISMA tasa y la misma regla
+ * que el plan (barberIvaVerificada: tasa 16 % exclusiva y activa, o Stripe
+ * Tax). Sin IVA configurado → 503 y no se crea nada: nunca se cobra sin IVA.
+ */
+export async function ivaDeTarjeta(stripe: Pick<Stripe, "taxRates">): Promise<BarberIva> {
+  try {
+    return await barberIvaVerificada(stripe);
+  } catch (e) {
+    if (e instanceof BarberBillingError) throw new SaldoIaError(e.status, e.code, e.message);
+    throw e;
+  }
+}
+
 async function customerDeLaRaiz(stripe: Stripe, rootId: string): Promise<string> {
   const shop = await prisma.barbershop.findUnique({ where: { id: rootId }, select: BARBER_BILLING_SHOP_SELECT });
   if (!shop) throw new SaldoIaError(404, "SHOP_NOT_FOUND", "Barbería no encontrada.");
@@ -117,6 +144,49 @@ async function nuevaRecarga(
 
 /* ═══════════════════════════════ TARJETA ═══════════════════════════════ */
 
+/**
+ * La sesión de Checkout de una recarga (puro, para la prueba): el monto es el
+ * SALDO, sin IVA; el IVA 16 % va encima con la misma tasa del plan (o Stripe
+ * Tax), así Stripe lo desglosa en el recibo (ws6-t5 · D2).
+ */
+export function paramsCheckoutRecarga(a: {
+  customer: string;
+  amount: number;
+  iva: BarberIva;
+  metadata: Record<string, string>;
+  baseUrl: string;
+}): Stripe.Checkout.SessionCreateParams {
+  return {
+    mode: "payment",
+    customer: a.customer,
+    payment_method_types: ["card"],
+    line_items: [
+      {
+        price_data: {
+          currency: "mxn",
+          unit_amount: a.amount, // ya en centavos MXN (unidad mínima de Stripe), SIN IVA
+          // r1 M1 (revisión ws6-t3): el monto es SIN IVA, siempre. Con Stripe
+          // Tax (modo automático) un precio sin tax_behavior toma el de la
+          // cuenta, que en MXN se infiere INCLUIDO: cobraría $200 con el IVA
+          // dentro y se abonarían $172.41. Igual que el plan (billing.ts).
+          tax_behavior: "exclusive",
+          product_data: { name: "Recarga de Saldo IA — DaleControl Barber" },
+        },
+        quantity: 1,
+        ...barberIvaLinea(a.iva),
+      },
+    ],
+    ...barberIvaAutomatico(a.iva),
+    // Stripe Tax necesita la dirección del cliente para calcular el impuesto.
+    ...(a.iva.modo === "automatico" ? { customer_update: { address: "auto" as const } } : {}),
+    // Guarda la tarjeta para la auto-recarga (no cambia la de la suscripción).
+    payment_intent_data: { setup_future_usage: "off_session", metadata: a.metadata },
+    metadata: a.metadata,
+    success_url: `${a.baseUrl}/barber/saldo-ia?recarga=ok&sesion={CHECKOUT_SESSION_ID}`,
+    cancel_url: `${a.baseUrl}/barber/saldo-ia?recarga=cancelada`,
+  };
+}
+
 /** Checkout de Stripe (hosted, MXN) para recargar. Devuelve la URL a la que ir. */
 export async function crearCheckoutRecarga(args: {
   rootId: string;
@@ -127,38 +197,30 @@ export async function crearCheckoutRecarga(args: {
   await exigirSql();
   const amount = exigirMonto(args.amountCents);
   const stripe = stripeOError();
+  // ANTES de crear nada: sin IVA configurado no hay cobro (ws6-t5 · D2).
+  const iva = await ivaDeTarjeta(stripe);
   const customer = await customerDeLaRaiz(stripe, args.rootId);
   const db = baseSaldoIa();
-  const topupId = await nuevaRecarga(db, { rootId: args.rootId, provider: "STRIPE", cents: amount, userId: args.userId });
+  const desglose = desgloseRecargaSaldoIa(amount);
+  const topupId = await nuevaRecarga(db, {
+    rootId: args.rootId,
+    provider: "STRIPE",
+    cents: amount,
+    userId: args.userId,
+    metadata: { ...metadataIvaRecarga(desglose), ivaModo: iva.modo },
+  });
   const metadata = {
     dc_vertical: BARBER_STRIPE_VERTICAL,
     dc_kind: SALDO_IA_TOPUP_KIND,
     barbershopId: args.rootId,
     topupId,
+    // El SALDO que se abona; Stripe suma el IVA encima (tasa exclusiva).
     amountCents: String(amount),
+    dc_iva: iva.modo,
   };
   try {
     const session = await stripe.checkout.sessions.create(
-      {
-        mode: "payment",
-        customer,
-        payment_method_types: ["card"],
-        line_items: [
-          {
-            price_data: {
-              currency: "mxn",
-              unit_amount: amount, // ya en centavos MXN (unidad mínima de Stripe)
-              product_data: { name: "Recarga de Saldo IA — DaleControl Barber" },
-            },
-            quantity: 1,
-          },
-        ],
-        // Guarda la tarjeta para la auto-recarga (no cambia la de la suscripción).
-        payment_intent_data: { setup_future_usage: "off_session", metadata },
-        metadata,
-        success_url: `${args.baseUrl}/barber/saldo-ia?recarga=ok&sesion={CHECKOUT_SESSION_ID}`,
-        cancel_url: `${args.baseUrl}/barber/saldo-ia?recarga=cancelada`,
-      },
+      paramsCheckoutRecarga({ customer, amount, iva, metadata, baseUrl: args.baseUrl }),
       { idempotencyKey: `barber-ia-topup:${topupId}` },
     );
     await db.$executeRaw`
@@ -213,7 +275,9 @@ export function esSesionDeSaldoIa(event: { type: string; data?: { object?: unkno
   return obj.metadata?.dc_vertical === BARBER_STRIPE_VERTICAL && (kind === SALDO_IA_TOPUP_KIND || kind === SALDO_IA_SETUP_KIND);
 }
 
-type SesionLeida = Pick<Stripe.Checkout.Session, "id" | "mode" | "status" | "metadata" | "payment_status" | "payment_intent" | "amount_total" | "currency" | "setup_intent" | "customer">;
+type SesionLeida = Pick<Stripe.Checkout.Session, "id" | "mode" | "status" | "metadata" | "payment_status" | "payment_intent" | "amount_total" | "currency" | "setup_intent" | "customer"> & {
+  total_details?: { amount_tax?: number | null } | null;
+};
 
 /**
  * Lo que una sesión de Checkout dice de una RECARGA, o null si no es una
@@ -229,7 +293,11 @@ export function recargaDeSesion(s: SesionLeida): { rootId: string; cents: number
   if ((s.currency ?? "").toLowerCase() !== "mxn") return null;
   const pi = typeof s.payment_intent === "string" ? s.payment_intent : s.payment_intent?.id ?? null;
   if (!pi) return null;
-  const cents = Number(s.amount_total);
+  // Se abona lo cobrado SIN el IVA (ws6-t5 · D2): amount_total − amount_tax.
+  // Una sesión de antes, sin impuesto, abona su total como siempre.
+  const total = Number(s.amount_total);
+  if (!Number.isInteger(total) || total <= 0) return null;
+  const cents = saldoDeSesionPagada(total, s.total_details?.amount_tax);
   if (!Number.isInteger(cents) || cents <= 0) return null;
   return { rootId, cents, paymentIntentId: pi, topupId: s.metadata?.topupId || null };
 }
@@ -375,27 +443,37 @@ async function reservarAutoRecarga(rootId: string): Promise<null | { topupId: st
       rootId,
       provider: "STRIPE_AUTO",
       cents,
-      metadata: { pm: w.stripePaymentMethodId, customer: w.stripeCustomerId },
+      metadata: { pm: w.stripePaymentMethodId, customer: w.stripeCustomerId, ...metadataIvaRecarga(desgloseRecargaSaldoIa(cents)) },
     });
     return { topupId, cents, pm: w.stripePaymentMethodId, customer: w.stripeCustomerId };
   });
 }
 
-function paramsAuto(rootId: string, r: { topupId: string; cents: number; pm: string; customer: string }): Stripe.PaymentIntentCreateParams {
+/**
+ * El cobro de la auto-recarga (ws6-t5 · D2): saldo + IVA 16 %. Un
+ * PaymentIntent no acepta tasas de Stripe: el total sale de la misma cuenta
+ * que hace Stripe con la tasa exclusiva del plan (desgloseRecargaSaldoIa), y
+ * solo se llega aquí con esa tasa configurada y revisada.
+ */
+export function paramsAuto(rootId: string, r: { topupId: string; cents: number; pm: string; customer: string }): Stripe.PaymentIntentCreateParams {
+  const d = desgloseRecargaSaldoIa(r.cents);
   return {
-    amount: r.cents,
+    amount: d.totalCents,
     currency: "mxn",
     customer: r.customer,
     payment_method: r.pm,
     off_session: true,
     confirm: true,
-    description: "Auto-recarga de Saldo IA — DaleControl Barber",
+    description: `Auto-recarga de Saldo IA — DaleControl Barber (saldo ${(d.saldoCents / 100).toFixed(2)} + IVA ${(d.ivaCents / 100).toFixed(2)} MXN)`,
     metadata: {
       dc_vertical: BARBER_STRIPE_VERTICAL,
       dc_kind: SALDO_IA_TOPUP_KIND,
       barbershopId: rootId,
       topupId: r.topupId,
+      // El SALDO que se abona; el PaymentIntent cobra amountCents + ivaCents.
       amountCents: String(r.cents),
+      ivaCents: String(d.ivaCents),
+      totalCents: String(d.totalCents),
       trigger: "auto",
     },
   };
@@ -418,12 +496,47 @@ async function marcarFallo(rootId: string, topupId: string, motivo: string, piId
   });
 }
 
+/** Lo que ve el Dueño en «Último intento» cuando la auto-recarga no cobra por el IVA (r1 m4). */
+export const AUTO_RECARGA_SIN_IVA_ERROR = "No pudimos cobrar: falta configurar el IVA. Ya avisamos a soporte.";
+
+/** IVA_NO_CONFIGURADO / IVA_TASA_INVALIDA = configuración; STRIPE_ERROR = parpadeo. */
+export function esIvaDeConfiguracion(code: string | null): boolean {
+  return code === "IVA_NO_CONFIGURADO" || code === "IVA_TASA_INVALIDA";
+}
+
+/**
+ * ¿Hay configuración de IVA para cobrar con tarjeta? (solo variables, sin ir a
+ * Stripe). La pantalla esconde la tarjeta sin ella, en vez de enseñarla y dar
+ * 503 al pulsar (r1 m4).
+ */
+export function ivaParaTarjetaConfigurado(env: Record<string, string | undefined> = process.env): boolean {
+  try {
+    barberIvaParaCobro(env);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function avisarAutoRecargaSinIva(rootId: string, code: string | null): Promise<void> {
+  try {
+    // Sin escribir si ya lo dice (el bot la llama en cada cobro con saldo bajo).
+    await baseSaldoIa().$executeRaw`
+      UPDATE "barber_ia_wallets" SET "autoRechargeLastError" = ${AUTO_RECARGA_SIN_IVA_ERROR}, "updatedAt" = now()
+       WHERE "barbershopId" = ${rootId} AND "autoRechargeLastError" IS DISTINCT FROM ${AUTO_RECARGA_SIN_IVA_ERROR}`;
+  } catch (e) {
+    console.error("[barber/saldo-ia] no se pudo guardar el aviso de IVA de la auto-recarga", { rootId, error: (e as Error)?.message ?? e });
+  }
+  await avisarFalloCron(avisoDeAutoRecargaSinIva(code));
+}
+
 /** Resuelve un PaymentIntent de auto-recarga: abona si se cobró, marca fallo si no. */
 async function resolverPiAuto(rootId: string, topupId: string, cents: number, pi: Stripe.PaymentIntent): Promise<"abonada" | "fallida" | "pendiente"> {
   if (pi.status === "succeeded") {
+    // Se abona el SALDO de la recarga, no lo cobrado (que trae el IVA encima).
     await abonarSaldoIa({
       rootId,
-      cents: pi.amount_received || cents,
+      cents,
       fuente: "STRIPE",
       referencia: pi.id,
       topupId,
@@ -454,6 +567,19 @@ export async function dispararAutoRecargaSiToca(rootId: string): Promise<"abonad
     // Solo a quien sigue pagando y tiene el bot: una barbería impaga o que bajó
     // de plan no puede ni abrir la pantalla para apagarla.
     if (!(await barberiaPuedeAutoRecargar(rootId))) return "no_toca";
+    // Sin IVA configurado (o con la tasa mal) NO se toca la tarjeta: nunca se
+    // cobra sin IVA (ws6-t5 · D2). No cuenta como fallo de la tarjeta.
+    try {
+      await barberIvaVerificada(stripe);
+    } catch (e) {
+      const code = (e as { code?: string })?.code ?? null;
+      console.error("[barber/saldo-ia] AUTORECARGA_SIN_IVA: no se cobra la auto-recarga sin IVA configurado", { rootId, code });
+      // r1 m4: ya no en silencio. Si es CONFIGURACIÓN (no un parpadeo de
+      // Stripe, que se reintenta solo), el Dueño lo ve en su pantalla y
+      // DaleControl recibe el aviso de crons.
+      if (esIvaDeConfiguracion(code)) await avisarAutoRecargaSinIva(rootId, code);
+      return "no_toca";
+    }
     const r = await reservarAutoRecarga(rootId);
     if (!r) return "no_toca";
     let customer = r.customer;
@@ -628,11 +754,19 @@ export async function crearPreferenciaRecarga(args: { rootId: string; amountCent
   const base = urlBaseApp();
   if (!token || !base) throw new SaldoIaError(503, "MP_NO_DISPONIBLE", "Mercado Pago no está disponible por ahora.");
   const db = baseSaldoIa();
-  const topupId = await nuevaRecarga(db, { rootId: args.rootId, provider: "MERCADOPAGO", cents: amount, userId: args.userId });
+  // Saldo + IVA 16 % (ws6-t5 · D2): MP cobra el total; se abona el saldo.
+  const desglose = desgloseRecargaSaldoIa(amount);
+  const topupId = await nuevaRecarga(db, {
+    rootId: args.rootId,
+    provider: "MERCADOPAGO",
+    cents: amount,
+    userId: args.userId,
+    metadata: metadataIvaRecarga(desglose),
+  });
   const ref = refMpRecarga(topupId);
   try {
     const pref = await mp().crearPreferencia(token, {
-      items: [{ title: "Recarga de Saldo IA — DaleControl Barber", quantity: 1, unit_price: amount / 100 }],
+      items: [{ title: "Recarga de Saldo IA — DaleControl Barber (incluye IVA 16 %)", quantity: 1, unit_price: desglose.totalCents / 100 }],
       externalReference: ref,
       notificationUrl: `${base}${SALDO_IA_MP_WEBHOOK_PATH}?recarga=${encodeURIComponent(topupId)}`,
       backUrls: {
@@ -669,15 +803,16 @@ export async function aplicarPagoMpRecarga(topupId: string, paymentId: string): 
   if (sondeo === "no") return { abonado: false, motivo: "sin_sql" };
   const token = process.env.MERCADOPAGO_ACCESS_TOKEN?.trim();
   if (!token) throw new Error("MERCADOPAGO_ACCESS_TOKEN no configurado");
-  const filas = await baseSaldoIa().$queryRaw<Array<{ barbershopId: string; amountCents: number; provider: string }>>`
-    SELECT "barbershopId", "amountCents", "provider" FROM "barber_ia_topups" WHERE "id" = ${topupId}`;
+  const filas = await baseSaldoIa().$queryRaw<Array<{ barbershopId: string; amountCents: number; provider: string; metadata: unknown }>>`
+    SELECT "barbershopId", "amountCents", "provider", "metadata" FROM "barber_ia_topups" WHERE "id" = ${topupId}`;
   const t = filas[0];
   if (!t || t.provider !== "MERCADOPAGO") return { abonado: false, motivo: "no_es_recarga" };
   const pago = await mp().consultarPago(token, paymentId);
   if (!pago || pago.externalReference !== refMpRecarga(topupId)) return { abonado: false, motivo: "referencia" };
   if (pago.status !== "approved") return { abonado: false, motivo: `estado:${pago.status}` };
   const pagado = pago.transactionAmount != null ? Math.round(pago.transactionAmount * 100) : null;
-  if (pagado == null || pagado < Number(t.amountCents) || pago.currencyId !== "MXN") {
+  // Lo pagado tiene que cubrir el TOTAL con IVA (las de antes: el monto pelado).
+  if (pagado == null || pagado < totalACobrarDeRecarga(Number(t.amountCents), t.metadata) || pago.currencyId !== "MXN") {
     console.error("[barber/saldo-ia] pago de MP que no cubre la recarga; no se abona", { topupId, paymentId, pagado, moneda: pago.currencyId });
     return { abonado: false, motivo: "monto" };
   }
@@ -718,7 +853,7 @@ export async function registrarAvisoSpei(args: {
   amountCents: unknown;
   referencia: unknown;
   userId: string | null;
-}): Promise<{ id: string }> {
+}): Promise<{ id: string; totalCents: number }> {
   await exigirSql();
   const amount = exigirMonto(args.amountCents);
   const ref = typeof args.referencia === "string" ? args.referencia.trim().slice(0, 60) : "";
@@ -739,8 +874,18 @@ export async function registrarAvisoSpei(args: {
   if (repetida.length > 0) {
     throw new SaldoIaError(409, "SPEI_REPETIDO", "Ya nos avisaste de esa transferencia. Si es otra, revisa la clave de rastreo.");
   }
-  const id = await nuevaRecarga(db, { rootId: args.rootId, provider: "SPEI", cents: amount, userId: args.userId, speiReference: ref });
-  return { id };
+  // Se transfiere saldo + IVA 16 % (ws6-t5 · D2); se abona el saldo. El total
+  // queda en la recarga para que DaleControl compare el depósito al confirmar.
+  const desglose = desgloseRecargaSaldoIa(amount);
+  const id = await nuevaRecarga(db, {
+    rootId: args.rootId,
+    provider: "SPEI",
+    cents: amount,
+    userId: args.userId,
+    speiReference: ref,
+    metadata: metadataIvaRecarga(desglose),
+  });
+  return { id, totalCents: desglose.totalCents };
 }
 
 /** DaleControl confirma un aviso SPEI: se abona UNA vez (referencia = el aviso). */

@@ -1,5 +1,6 @@
 "use client";
 
+import { partirBase } from "@/lib/barber/comisiones-bases-core";
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -16,6 +17,7 @@ import { useBarberT } from "@/components/barber/cash/use-barber-t";
 import { fmtDateTime, fmtMoney, fmtPct, fmtPeriod, fmtSigned } from "@/components/barber/cash/money";
 import { splitPaid, splitToPay } from "./split-to-pay";
 import { fmtHireDay } from "./hire-day";
+import { entryDiscountText } from "./entry-discount-text";
 import { salaryLabel } from "@/lib/barber/sueldo-texto";
 import "./comisiones.css";
 
@@ -30,6 +32,7 @@ export function ComisionesClient({
   dict,
   locale,
   summary,
+  productBases = {},
   maxPeriod,
   canManage,
   noBarberLinked,
@@ -39,6 +42,8 @@ export function ComisionesClient({
   dict: Dictionary;
   locale: string;
   summary: CommissionSummary;
+  /** m11 (ws6-t1): Σ base de productos por barbero (vacío = una sola base, como antes). */
+  productBases?: Record<string, number>;
   maxPeriod: string;
   canManage: boolean;
   noBarberLinked: boolean;
@@ -227,8 +232,11 @@ export function ComisionesClient({
                     <RowGroup key={r.barberId}>
                       <tr className="bcom-row">
                         <td className="bcom-name">
-                          <strong>{r.nickname || r.barberName}</strong>
-                          {!r.isActive && <span className="bcaja-muted"> · {t("comisiones.inactive")}</span>}
+                          {/* ws6-t1 M1: un eliminado sigue aquí con su dinero (su pendiente se puede pagar). */}
+                          <strong data-eliminado={r.deleted ? "" : undefined}>
+                            {r.deleted ? t("common.deletedBarber", { name: r.nickname || r.barberName }) : r.nickname || r.barberName}
+                          </strong>
+                          {!r.isActive && !r.deleted && <span className="bcaja-muted"> · {t("comisiones.inactive")}</span>}
                         </td>
                         <td data-label={t("comisiones.colScheme")}>
                           {schemeLabel(r)}
@@ -243,7 +251,20 @@ export function ComisionesClient({
                         </td>
                         <td className="bcaja-num" data-label={t("comisiones.colTickets")}>{r.ticketCount}</td>
                         <td className="bcaja-num" data-label={t("comisiones.colProduced")}>{fmtMoney(r.produced)}</td>
-                        <td className="bcaja-num" data-label={t("comisiones.colBase")}>{fmtMoney(r.commissionBase)}</td>
+                        <td className="bcaja-num" data-label={t("comisiones.colBase")}>
+                          {fmtMoney(r.commissionBase)}
+                          {/* m11 (ws6-t1): $300 con comisión $110 no se entendía; se parte en servicios y productos. */}
+                          {(() => {
+                            const partes = partirBase(r.commissionBase, productBases[r.barberId]);
+                            return partes ? (
+                              <span className="bcaja-hint" style={{ display: "block", marginTop: 2 }} data-base-partida>
+                                {t("comisiones.baseServices", { amount: fmtMoney(partes.servicios) })}
+                                <br />
+                                {t("comisiones.baseProducts", { amount: fmtMoney(partes.productos) })}
+                              </span>
+                            ) : null;
+                          })()}
+                        </td>
                         <td className="bcaja-num" data-label={t("comisiones.colCommission")}>
                           {fmtMoney(r.commissionTotal)}
                           {/* Idea 25: la parte de productos YA está dentro del total; solo se enseña. */}
@@ -337,6 +358,8 @@ export function ComisionesClient({
                                         {e.itemsSummary ?? "—"}
                                         {/* Corte cubierto: el ticket vale $0 pero comisiona sobre el precio normal. */}
                                         {e.coveredCut && <div className="bcaja-hint">{t("comisiones.entryCovered")}</div>}
+                                        {/* ws6-t5 · M1: cuánto le bajó el descuento del ticket a su base. */}
+                                        {e.ticketDiscount && <div className="bcaja-hint" data-comision-descuento={e.ticketDiscount.mode}>{entryDiscountText(e.ticketDiscount, t)}</div>}
                                       </td>
                                       <td className="bcaja-num">{fmtMoney(e.base)}</td>
                                       <td className="bcaja-num">{fmtPct(e.pct)}{e.productPct != null ? <div className="bcaja-hint">{t("comisiones.entryProductPct", { pct: fmtPct(e.productPct) })}</div> : null}</td>
@@ -375,8 +398,8 @@ export function ComisionesClient({
         >
           <p style={{ margin: "0 0 12px", fontSize: 13.5, lineHeight: 1.6, color: "var(--text-2)" }}>
             {payRow.totalToPay < 0
-              ? t("comisiones.markOwedBody", { name: payRow.nickname || payRow.barberName, amount: fmtMoney(-payRow.totalToPay), period: fmtPeriod(summary.periodKey, locale) })
-              : t("comisiones.markPaidBody", { name: payRow.nickname || payRow.barberName, period: fmtPeriod(summary.periodKey, locale) })}
+              ? t("comisiones.markOwedBody", { name: payRow.deleted ? t("common.deletedBarber", { name: payRow.nickname || payRow.barberName }) : payRow.nickname || payRow.barberName, amount: fmtMoney(-payRow.totalToPay), period: fmtPeriod(summary.periodKey, locale) })
+              : t("comisiones.markPaidBody", { name: payRow.deleted ? t("common.deletedBarber", { name: payRow.nickname || payRow.barberName }) : payRow.nickname || payRow.barberName, period: fmtPeriod(summary.periodKey, locale) })}
           </p>
           {/* La MISMA cifra de la columna «A pagar» y del recibo, con su desglose. */}
           <div className="bcaja-totals">

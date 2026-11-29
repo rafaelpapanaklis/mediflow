@@ -69,16 +69,37 @@ export async function saveSalary(db: SalaryDb, barberId: string, salary: BarberS
 /** Sueldo YA PAGADO por barbero en el periodo (monto congelado al pagar). */
 export async function loadSalaryPaid(
   db: SalaryDb,
-  args: { barbershopId: string; barberIds: string[]; periodKey: string },
+  args: {
+    barbershopId: string;
+    barberIds: string[];
+    periodKey: string;
+    /**
+     * ws6-t1 M1: además, los de estos barberos ELIMINADOS (barberId null,
+     * "deletedBarberId" = su foto), con la llave = el id de la foto. Solo con
+     * sql/barber_eliminar_barbero.sql pegado (lo comprueba quien llama).
+     */
+    deletedIds?: string[];
+  },
 ): Promise<Map<string, { amount: Prisma.Decimal; paidAt: Date }>> {
   const out = new Map<string, { amount: Prisma.Decimal; paidAt: Date }>();
-  if (args.barberIds.length === 0) return out;
-  const rows = await db.$queryRaw<Array<{ barberId: string; amount: Prisma.Decimal | string | number; paidAt: Date }>>`
-    SELECT "barberId", "amount", "paidAt" FROM "barber_salary_payments"
-    WHERE "barbershopId" = ${args.barbershopId} AND "periodKey" = ${args.periodKey}
-      AND "barberId" = ANY(${args.barberIds}::text[])
-  `;
-  for (const r of rows) out.set(r.barberId, { amount: new Prisma.Decimal(r.amount), paidAt: new Date(r.paidAt) });
+  const eliminados = args.deletedIds ?? [];
+  type Fila = { barberId: string; amount: Prisma.Decimal | string | number; paidAt: Date };
+  if (args.barberIds.length > 0) {
+    const rows = await db.$queryRaw<Fila[]>`
+      SELECT "barberId", "amount", "paidAt" FROM "barber_salary_payments"
+      WHERE "barbershopId" = ${args.barbershopId} AND "periodKey" = ${args.periodKey}
+        AND "barberId" = ANY(${args.barberIds}::text[])
+    `;
+    for (const r of rows) out.set(r.barberId, { amount: new Prisma.Decimal(r.amount), paidAt: new Date(r.paidAt) });
+  }
+  if (eliminados.length > 0) {
+    const rows = await db.$queryRaw<Fila[]>`
+      SELECT "deletedBarberId" AS "barberId", "amount", "paidAt" FROM "barber_salary_payments"
+      WHERE "barbershopId" = ${args.barbershopId} AND "periodKey" = ${args.periodKey}
+        AND "barberId" IS NULL AND "deletedBarberId" = ANY(${eliminados}::text[])
+    `;
+    for (const r of rows) out.set(r.barberId, { amount: new Prisma.Decimal(r.amount), paidAt: new Date(r.paidAt) });
+  }
   return out;
 }
 
@@ -98,8 +119,21 @@ export async function insertSalaryPayment(
     salary: BarberSalary;
     paidAt: Date;
     paidByUserId: string | null;
+    /** ws6-t1 M1: barberId es el id de la FOTO de un barbero eliminado. */
+    deleted?: boolean;
   },
 ): Promise<boolean> {
+  if (p.deleted) {
+    // Sin barbero, con su foto; uno por eliminado y periodo (índice parcial del SQL de M1).
+    const n = await db.$executeRaw`
+      INSERT INTO "barber_salary_payments"
+        ("id", "barbershopId", "barberId", "deletedBarberId", "periodKey", "amount", "approx", "salaryAmount", "salaryPeriod", "paidAt", "paidByUserId")
+      VALUES (${p.id}, ${p.barbershopId}, NULL, ${p.barberId}, ${p.periodKey}, ${p.amount.toFixed(2)}::numeric, ${p.approx},
+              ${new Prisma.Decimal(p.salary.amount).toFixed(2)}::numeric, ${p.salary.period}, ${p.paidAt}, ${p.paidByUserId})
+      ON CONFLICT ("deletedBarberId", "periodKey") WHERE "deletedBarberId" IS NOT NULL DO NOTHING
+    `;
+    return n > 0;
+  }
   const n = await db.$executeRaw`
     INSERT INTO "barber_salary_payments"
       ("id", "barbershopId", "barberId", "periodKey", "amount", "approx", "salaryAmount", "salaryPeriod", "paidAt", "paidByUserId")

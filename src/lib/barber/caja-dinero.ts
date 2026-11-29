@@ -59,6 +59,7 @@ import {
 } from "@/lib/barber/caja-resumen";
 import type { BarberPaymentMethod } from "@/lib/barber/types";
 import { activeSalary, chairRentForRange, dayKeyOf, rangeSince, salaryForRange, type BarberSalary } from "@/lib/barber/sueldo-core";
+import { cargarFotos, eliminadoDeTickets, hastaDe } from "@/lib/barber/barberos-eliminados";
 import { loadSalaries, salaryReady } from "@/lib/barber/sueldo";
 
 type Dec = Prisma.Decimal;
@@ -150,12 +151,14 @@ export interface DineroPeriodo {
 
 /** Adelantos (ADVANCE) vivos por barbero: lo que cajaResumen no separa por persona. */
 export function adelantosPorBarbero(
-  movements: Array<Pick<CashMovementRow, "type" | "payoutKind" | "barberId" | "amount" | "voidedAt">>,
+  movements: Array<Pick<CashMovementRow, "type" | "payoutKind" | "barberId" | "amount" | "voidedAt" | "deletedBarberId">>,
 ): Map<string, number> {
   const acc = new Map<string, Dec>();
   for (const m of movements) {
-    if (m.voidedAt || m.type !== "BARBER_PAYOUT" || m.payoutKind !== "ADVANCE" || !m.barberId) continue;
-    acc.set(m.barberId, D(acc.get(m.barberId)).plus(D(m.amount).abs()));
+    // ws6-t1 M1: el de un eliminado va con el id de su foto.
+    const quien = m.barberId ?? m.deletedBarberId ?? null;
+    if (m.voidedAt || m.type !== "BARBER_PAYOUT" || m.payoutKind !== "ADVANCE" || !quien) continue;
+    acc.set(quien, D(acc.get(quien)).plus(D(m.amount).abs()));
   }
   return new Map([...acc.entries()].map(([k, v]) => [k, out(v)]));
 }
@@ -176,7 +179,7 @@ export interface PagosPartidos {
  * drawer + outside = payouts.total de cajaResumen (mismos movimientos).
  */
 export function pagosPartidos(
-  movements: Array<Pick<CashMovementRow, "type" | "method" | "sessionId" | "barberId" | "amount" | "voidedAt">>,
+  movements: Array<Pick<CashMovementRow, "type" | "method" | "sessionId" | "barberId" | "amount" | "voidedAt" | "deletedBarberId">>,
 ): PagosPartidos {
   let drawer = new Prisma.Decimal(0);
   let outside = new Prisma.Decimal(0);
@@ -187,11 +190,12 @@ export function pagosPartidos(
     const enCaja = m.method === "CASH" && Boolean(m.sessionId);
     if (enCaja) drawer = drawer.plus(amount);
     else outside = outside.plus(amount);
-    if (!m.barberId) continue;
-    const b = acc.get(m.barberId) ?? { drawer: new Prisma.Decimal(0), outside: new Prisma.Decimal(0) };
+    const quien = m.barberId ?? m.deletedBarberId ?? null;
+    if (!quien) continue;
+    const b = acc.get(quien) ?? { drawer: new Prisma.Decimal(0), outside: new Prisma.Decimal(0) };
     if (enCaja) b.drawer = b.drawer.plus(amount);
     else b.outside = b.outside.plus(amount);
-    acc.set(m.barberId, b);
+    acc.set(quien, b);
   }
   return {
     drawer: out(drawer),
@@ -212,6 +216,12 @@ export interface CostoBarberoInput {
    * sueldo cuentan desde ese día (decisión 3 del QA E). null/ausente = sin dato.
    */
   since?: string | null;
+  /**
+   * Barbero ELIMINADO (ws6-t1 M1): el día siguiente al que se eliminó (fin
+   * exclusivo). Su renta y su sueldo cuentan desde su alta HASTA ese día, de
+   * su foto en barber_deleted_barbers. null/ausente = sigue en la barbería.
+   */
+  until?: string | null;
 }
 
 /**
@@ -240,13 +250,13 @@ export function costoBarberos(args: {
   for (const b of args.barbers) {
     if (!b.isActive) continue;
     if (b.commissionType === "CHAIR_RENT" && b.chairRent !== null && D(b.chairRent).gt(0)) {
-      const r = chairRentForRange(b.chairRent, args.fromDay, args.toDay, b.since);
+      const r = chairRentForRange(b.chairRent, args.fromDay, args.toDay, b.since, b.until);
       rent = rent.plus(r.amount);
       approx = approx || r.approx;
     }
     const s = activeSalary(b.commissionType, b.salary);
     if (s) {
-      const desde = rangeSince(args.fromDay, args.toDay, b.since);
+      const desde = rangeSince(args.fromDay, args.toDay, b.since, b.until);
       const r = salaryForRange(s, desde.from, desde.to);
       salary = salary.plus(r.amount);
       approx = approx || r.approx;
@@ -317,7 +327,8 @@ export function cambioPct(current: number, previous: number): number | null {
 
 // ── Con base ────────────────────────────────────────────────────────────
 
-interface TicketSql {
+export interface TicketSql {
+  id: string;
   paymentMethod: string;
   subtotal: Prisma.Decimal | string | number;
   tip: Prisma.Decimal | string | number;
@@ -325,6 +336,14 @@ interface TicketSql {
   notes: string | null;
   barberId: string | null;
   barber_name: string | null;
+  /**
+   * ws6-t1 M1: ticket de un barbero ELIMINADO (por su entrada de comisión); null si no.
+   * NO sale del SELECT (r2 M1: una subconsulta por ticket recorría las comisiones de
+   * todas las barberías): se llena después, en lote, con eliminadoDeTickets.
+   */
+  deleted_barber_id?: string | null;
+  /** Se llena al cargar, con el nombre de su foto. */
+  deleted_barber_name?: string | null;
   barbershopId: string;
   cashSessionId: string | null;
 }
@@ -340,6 +359,8 @@ function ticketOf(r: TicketSql): ResumenTicket {
     kind: saleKindOf(r.notes),
     barberId: r.barberId,
     barberName: r.barber_name,
+    deletedBarberId: r.barberId ? null : r.deleted_barber_id ?? null,
+    deletedBarberName: r.barberId ? null : r.deleted_barber_name ?? null,
     // Sin `discount` ni `items`: el descuento no se enseña aquí (sale 0).
   };
 }
@@ -350,11 +371,47 @@ function utcTs(d: Date): Prisma.Sql {
 }
 
 const SELECT_TICKET = Prisma.sql`
-  SELECT s."paymentMethod"::text AS "paymentMethod", s."subtotal", s."tip", s."total", s."notes", s."barberId",
+  SELECT s."id", s."paymentMethod"::text AS "paymentMethod", s."subtotal", s."tip", s."total", s."notes", s."barberId",
          COALESCE(NULLIF(b."nickname", ''), b."name") AS barber_name, s."barbershopId", s."cashSessionId"
   FROM "barber_sales" s
   LEFT JOIN "barber_barbers" b ON b."id" = s."barberId"
 `;
+
+/**
+ * ws6-t1 M1 + r2 M1: de qué barbero ELIMINADO es cada ticket sin barbero. En
+ * UNA consulta para todos (eliminadoDeTickets, por "deletedBarberId" IS NOT
+ * NULL) y solo si hay tickets así y el SQL de M1 está pegado. Antes era una
+ * subconsulta POR TICKET que recorría las comisiones de todas las barberías
+ * (Inicio y Reportes en ~25 s). No depende de ningún índice en "saleId".
+ */
+async function resolverEliminados(tickets: TicketSql[], sedes: string[]): Promise<void> {
+  const sinBarbero = tickets.filter((t) => !t.barberId).map((t) => t.id);
+  if (sinBarbero.length === 0) return;
+  const dueno = await eliminadoDeTickets(prisma, sedes, sinBarbero);
+  if (dueno.size === 0) return;
+  const fotos = await cargarFotos(prisma, sedes, Array.from(new Set(dueno.values())));
+  const nombres = new Map(fotos.map((f) => [f.id, f.nickname || f.name]));
+  for (const t of tickets) {
+    const id = t.barberId ? undefined : dueno.get(t.id);
+    if (!id) continue;
+    t.deleted_barber_id = id;
+    t.deleted_barber_name = nombres.get(id) ?? null;
+  }
+}
+
+/**
+ * Los tickets de las sedes en [from, to) para Inicio y Reportes, con su
+ * eliminado ya resuelto. Exportada para la prueba de rendimiento (r2 M1).
+ */
+export async function ticketsDelRango(ids: string[], range: { from: Date; to: Date }): Promise<TicketSql[]> {
+  const tickets = await prisma.$queryRaw<TicketSql[]>`
+    ${SELECT_TICKET}
+    WHERE s."barbershopId" IN (${Prisma.join(ids)})
+      AND s."createdAt" >= ${utcTs(range.from)} AND s."createdAt" < ${utcTs(range.to)}
+  `;
+  await resolverEliminados(tickets, ids);
+  return tickets;
+}
 
 function assertCashView(ctx: BarberContext): void {
   if (!hasBarberPermission({ role: ctx.role, permissionsOverride: ctx.user.permissionsOverride }, "cash.view")) {
@@ -474,11 +531,7 @@ export async function cargarDineroDeSedes(
   const tz = opts.tz;
   const withProfit = opts.withProfit !== false;
   const [tickets, mov, apartTickets, apartMovements, entryGroups, barbers] = await Promise.all([
-    prisma.$queryRaw<TicketSql[]>`
-      ${SELECT_TICKET}
-      WHERE s."barbershopId" IN (${Prisma.join(ids)})
-        AND s."createdAt" >= ${utcTs(range.from)} AND s."createdAt" < ${utcTs(range.to)}
-    `,
+    ticketsDelRango(ids, range),
     movementsOf(ids, range),
     apart
       ? prisma.$queryRaw<TicketSql[]>`
@@ -488,14 +541,17 @@ export async function cargarDineroDeSedes(
       : Promise.resolve([] as TicketSql[]),
     apart ? loadMovements(prisma, { barbershopId: open.barbershopId, sessionIds: [open.id] }) : Promise.resolve([] as CashMovementRow[]),
     // Comisión devengada del periodo: la misma suma que la columna «Comisión» de Reportes.
-    // Sin «Ver comisiones» ni se lee.
+    // Sin «Ver comisiones» ni se lee. En SQL crudo (ws6-t1 M1): las de un barbero
+    // ELIMINADO tienen barberId NULL y un cliente de Prisma anterior a esta rama
+    // (el que sigue sirviendo si se regresa un deploy) truena al leerlas.
     withProfit
-      ? prisma.barberCommissionEntry.groupBy({
-          by: ["barberId"],
-          where: { barbershopId: { in: ids }, createdAt: { gte: range.from, lt: range.to } },
-          _sum: { amount: true },
-        })
-      : Promise.resolve([] as Array<{ barberId: string; _sum: { amount: Prisma.Decimal | null } }>),
+      ? prisma.$queryRaw<Array<{ barberId: string | null; amount: Prisma.Decimal | null }>>`
+          SELECT "barberId", SUM("amount") AS "amount" FROM "barber_commission_entries"
+          WHERE "barbershopId" IN (${Prisma.join(ids)})
+            AND "createdAt" >= ${utcTs(range.from)} AND "createdAt" < ${utcTs(range.to)}
+          GROUP BY "barberId"
+        `
+      : Promise.resolve([] as Array<{ barberId: string | null; amount: Prisma.Decimal | null }>),
     withProfit
       ? prisma.barber.findMany({
           where: { barbershopId: { in: ids } },
@@ -504,20 +560,38 @@ export async function cargarDineroDeSedes(
       : Promise.resolve([] as Array<{ id: string; commissionType: string; isActive: boolean; chairRent: Prisma.Decimal | null; createdAt: Date }>),
   ]);
   const movements = mov.rows;
+  // Los del turno abierto de OTRA sede (ticketsDelRango ya resolvió los del rango).
+  if (apartTickets.length > 0) await resolverEliminados(apartTickets, [open!.barbershopId]);
 
   // Sueldo: solo si alguien cobra por Sueldo y sql/barber_sueldo.sql está pegado.
   const salaried = barbers.filter((b) => b.isActive && b.commissionType === "SALARY").map((b) => b.id);
   const salaries = salaried.length > 0 && (await salaryReady(prisma)) ? await loadSalaries(prisma, salaried) : new Map<string, BarberSalary | null>();
+  // ws6-t1 M1: los ELIMINADOS siguen costando lo que devengaron mientras
+  // trabajaron (su foto: renta y sueldo de su alta al día en que se eliminó).
+  // Su comisión ya viene en entryGroups (barberId null, se quedó con su dinero).
+  const fotos = withProfit ? await cargarFotos(prisma, ids) : [];
   const barberCost = costoBarberos({
-    entries: new Map(entryGroups.map((g) => [g.barberId, g._sum.amount ?? 0])),
-    barbers: barbers.map((b) => ({
-      id: b.id,
-      commissionType: b.commissionType,
-      isActive: b.isActive,
-      chairRent: b.chairRent,
-      salary: salaries.get(b.id) ?? null,
-      since: dayKeyOf(b.createdAt, tz),
-    })),
+    // barberId null = comisiones de eliminados: cuentan igual (la suma es la del periodo).
+    entries: new Map(entryGroups.map((g) => [g.barberId ?? "__eliminados", g.amount ?? 0])),
+    barbers: [
+      ...barbers.map((b) => ({
+        id: b.id,
+        commissionType: b.commissionType,
+        isActive: b.isActive,
+        chairRent: b.chairRent,
+        salary: salaries.get(b.id) ?? null,
+        since: dayKeyOf(b.createdAt, tz),
+      })),
+      ...fotos.map((f) => ({
+        id: f.id,
+        commissionType: f.commissionType,
+        isActive: f.isActive,
+        chairRent: f.chairRent,
+        salary: f.salary,
+        since: dayKeyOf(f.hiredAt, tz),
+        until: hastaDe(f.deletedAt, tz),
+      })),
+    ],
     fromDay: dayKey(range.from, tz),
     toDay: dayKey(range.to, tz),
   });

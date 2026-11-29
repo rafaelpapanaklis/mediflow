@@ -32,6 +32,8 @@ import type { BarberContext } from "@/lib/barber-auth";
 import { BarberForbiddenError, hasBarberPermission } from "@/lib/barber/permissions";
 import { FALLBACK_BARBER_PLAN_CONFIG } from "@/lib/barber/plan-shared";
 import { BASE_LOCAL as HAS_DB, skip } from "./_base-local";
+// Sin llave el portal y la tarjeta quedan CERRADOS (revisión 28-nov, m2): la prueba trae la suya.
+process.env.BARBER_PORTAL_SECRET ??= "llave-de-prueba-del-portal-barber";
 
 const ROOT = path.resolve(__dirname, "../../../..");
 const abs = (rel: string) => path.join(ROOT, rel);
@@ -438,4 +440,34 @@ test("cableado del ticket impreso: QR solo con ruta y sin cancelar; texto es/en;
     const d = JSON.parse(fs.readFileSync(path.join(ROOT, `src/i18n/dictionaries/barber/caja.${l}.json`), "utf8"));
     assert.ok(d.print.starsCardQr, l);
   }
+});
+
+// ── Revisión r1 de seguridad (28-nov), m1: sin llave del portal ──
+
+test("🔴 sin llave del portal: Caja sigue diciendo las estrellas (sin QR) y no se encola ningún WhatsApp", { skip }, async () => {
+  const guardadas = { p: process.env.BARBER_PORTAL_SECRET, c: process.env.COOKIE_SECRET };
+  delete process.env.BARBER_PORTAL_SECRET;
+  delete process.env.COOKIE_SECRET;
+  try {
+    const c = await cliente(CON);
+    await escribio(CON, c.phone); // ventana abierta: con llave, aquí SÍ saldría
+    const sale = await cobrar(CON, c.id);
+    assert.ok(sale.stars, "el resumen «★ +1 estrella» no se pierde por la firma");
+    assert.equal(sale.stars.gained, 1);
+    assert.ok(sale.stars.stars >= 1);
+    assert.equal(sale.stars.cardPath, null, "sin llave no hay enlace que firmar");
+    assert.equal(sale.starsCard?.status ?? "none", "none");
+    assert.equal(mensajes().length, 0);
+    assert.equal((await filasDe(CON, sale.id)).length, 0, "nada encolado con un enlace que no abriría");
+  } finally {
+    if (guardadas.p === undefined) delete process.env.BARBER_PORTAL_SECRET;
+    else process.env.BARBER_PORTAL_SECRET = guardadas.p;
+    if (guardadas.c !== undefined) process.env.COOKIE_SECRET = guardadas.c;
+  }
+});
+
+test("sin llave: una tarjeta ya encolada no sale (caduca) en vez de mandar un enlace viejo", () => {
+  const wa = fs.readFileSync(path.join(ROOT, "src/lib/barber/whatsapp.ts"), "utf8");
+  assert.match(wa, /kind === "starsCard" && stars\?\.cardPath\) \{/);
+  assert.match(wa, /kind === "starsCard" && !stars\?\.cardPath\s*\? "la tarjeta de estrellas de ese ticket ya no aplica"/);
 });

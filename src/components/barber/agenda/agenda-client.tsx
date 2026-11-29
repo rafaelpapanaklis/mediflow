@@ -21,7 +21,7 @@ import Link from "next/link";
 import { CalendarClock, CalendarDays, ChevronLeft, ChevronRight, Plus, RefreshCw } from "lucide-react";
 import { type Dictionary } from "@/i18n/t";
 import { makeBarberT } from "@/lib/barber/i18n";
-import { sumMoney } from "@/lib/barber/money";
+import { resumenDelDia } from "@/lib/barber/agenda-resumen";
 import type { SaleRow } from "@/lib/barber/cash";
 import {
   BARBER_APPOINTMENT_STATUS_UI,
@@ -34,6 +34,7 @@ import {
   type BarberTimeOffDTO,
 } from "@/lib/barber/types";
 import type { AjusteBarbero } from "@/lib/barber/precio-barbero-core";
+import type { CitaVenta } from "@/lib/barber/cita-total";
 import {
   addDaysISO,
   formatMXN,
@@ -46,6 +47,8 @@ import {
 } from "@/lib/barber/agenda";
 import { Toast, agendaCss as css, barberColor } from "./agenda-ui";
 import { DayBoard } from "./day-board";
+import { citasSinBarbero } from "./sin-barbero";
+import { SinBarberoTira } from "./sin-barbero-tira";
 import { WeekBoard } from "./week-board";
 import { AppointmentDialog, type AppointmentDialogFocus } from "./appointment-dialog";
 import { AppointmentDetail } from "./appointment-detail";
@@ -67,7 +70,7 @@ interface AgendaPayload {
   schedules: BarberScheduleDTO[];
   timeOff: BarberTimeOffDTO[];
   appointments: BarberAppointmentDTO[];
-  charged: Record<string, { saleId: string; total: number }>;
+  charged: Record<string, CitaVenta>;
   /** Precio y minutos por barbero (idea 9). Ausente en respuestas viejas. */
   barberPrices?: AjusteBarbero[];
   can: {
@@ -463,20 +466,18 @@ export function AgendaClient(props: AgendaClientProps) {
     [dayAppointments, chair],
   );
 
+  // Citas cuyo barbero se eliminó: en el día no caen en ninguna columna, así
+  // que van en una tira arriba de la rejilla (ws6-t1). La semana ya las pinta.
+  const unassigned = useMemo(() => citasSinBarbero(dayAppointments, chair), [dayAppointments, chair]);
+
   // Si la silla filtrada desaparece (se dio de baja), se vuelve a "todas".
   useEffect(() => {
     if (chair && !activeBarbers.some((b) => b.id === chair)) setChair(null);
   }, [chair, activeBarbers]);
 
-  const dayTotal = useMemo(
-    () =>
-      sumMoney(
-        visibleAppointments
-          .filter((a) => a.status !== "CANCELLED" && a.status !== "NO_SHOW")
-          .reduce<number[]>((acc, a) => acc.concat(a.services.map((x) => x.priceAtBooking)), []),
-      ),
-    [visibleAppointments],
-  );
+  // Número y dinero de la MISMA lista: sin canceladas ni «no llegó» (t1-m10).
+  const daySummary = useMemo(() => resumenDelDia(visibleAppointments), [visibleAppointments]);
+  const dayTotal = daySummary.total;
 
   const step = (delta: number) => setDateISO((prev) => addDaysISO(prev, delta * days));
   const canEdit = data?.can.edit ?? false;
@@ -686,7 +687,7 @@ export function AgendaClient(props: AgendaClientProps) {
             <div className={css.dateBlock}>
               <h1 className={css.dateTitle}>{title}</h1>
               <p className={css.dateSub}>
-                {t("barber.agenda.summary.appointments", { count: visibleAppointments.length })}
+                {t("barber.agenda.summary.appointments", { count: daySummary.visitas })}
                 {dayTotal > 0
                   ? // En Semana suma los 7 días: decía «Total del día» (QA A, 15-nov).
                     ` · ${t(days > 1 ? "barber.agenda.summary.weekTotal" : "barber.agenda.summary.dayTotal")} ${formatMXN(dayTotal)}`
@@ -782,6 +783,8 @@ export function AgendaClient(props: AgendaClientProps) {
             <div className={css.empty}>{t("barber.agenda.state.loading")}</div>
           </div>
         ) : data && view === "day" ? (
+          <>
+          <SinBarberoTira citas={unassigned} timezone={timezone} t={t} onOpen={openDetail} />
           <DayBoard
             dateISO={dateISO}
             timezone={timezone}
@@ -806,6 +809,7 @@ export function AgendaClient(props: AgendaClientProps) {
             onResize={(appt, minutes) => void handleResize(appt, minutes)}
             onDropRejected={(message) => setToast({ message, tone: "bad" })}
           />
+          </>
         ) : data ? (
           <WeekBoard
             dateISO={dateISO}
@@ -901,6 +905,7 @@ export function AgendaClient(props: AgendaClientProps) {
             void load(true);
           }}
           onToast={(message, tone) => setToast({ message, tone })}
+          onReload={() => void load(true)}
           onCharge={() => openCharge(detail)}
           canAcceptRequests={data?.can.requests ?? false}
           onAcceptRequest={() => void acceptRequest(detail)}

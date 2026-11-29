@@ -24,7 +24,7 @@
 // Node pelado—, el portal y la página pública de la tarjeta.
 // ═══════════════════════════════════════════════════════════════════════
 import { createHmac, timingSafeEqual } from "crypto";
-import { portalSecret } from "@/lib/barber/portal-core";
+import { portalAbierto, portalSecretOrThrow, portalVerifySecrets } from "@/lib/barber/portal-core";
 import { BARBER_SALE_TAG_PREFIX } from "@/lib/barber/memberships-core";
 import {
   APPOINTMENT_GIVES_STAR,
@@ -676,15 +676,17 @@ export function cardVersion(preferences: unknown): number {
   return Number.isInteger(v) && v >= 0 ? v : 0;
 }
 
-function cardMac(barbershopId: string, clientId: string, version: number): string {
-  return createHmac("sha256", portalSecret())
+// La llave es la del portal (portal-core.ts): sin ella NO se firma (lanza
+// BarberPortalCerradoError) y ningún enlace cuadra. Revisión 28-nov, m2.
+function cardMac(key: string, barbershopId: string, clientId: string, version: number): string {
+  return createHmac("sha256", key)
     .update(`dcb-card-v1|${barbershopId}|${clientId}|${version}`)
     .digest("base64url")
     .slice(0, 32);
 }
 
 export function signCardToken(barbershopId: string, clientId: string, version: number): string {
-  return `${clientId}.${version}.${cardMac(barbershopId, clientId, version)}`;
+  return `${clientId}.${version}.${cardMac(portalSecretOrThrow(), barbershopId, clientId, version)}`;
 }
 
 export function parseCardToken(token: unknown): { clientId: string; version: number; mac: string } | null {
@@ -700,9 +702,15 @@ export function parseCardToken(token: unknown): { clientId: string; version: num
 
 /** ¿La firma cuadra para ESA barbería? (la versión vigente se compara aparte). */
 export function cardSignatureOk(token: { clientId: string; version: number; mac: string }, barbershopId: string): boolean {
-  const expected = Buffer.from(cardMac(barbershopId, token.clientId, token.version));
   const given = Buffer.from(token.mac);
-  return expected.length === given.length && timingSafeEqual(expected, given);
+  // La actual y, si está puesta, la ANTERIOR: un enlace viejo sigue abriendo
+  // mientras se cambia de llave. Sin llave, ninguno cuadra.
+  let ok = false;
+  for (const key of portalVerifySecrets()) {
+    const expected = Buffer.from(cardMac(key, barbershopId, token.clientId, token.version));
+    if (expected.length === given.length && timingSafeEqual(expected, given)) ok = true;
+  }
+  return ok;
 }
 
 /** Ruta de la tarjeta (sin dominio; la pantalla le pone el origin). */
@@ -745,8 +753,12 @@ export interface SaleStarsOutcome {
   reached: string[];
   /** Bono aplicado en este ticket (si hubo). */
   used: { name: string; stars: number } | null;
-  /** Ruta del enlace personal de su tarjeta (para el QR de «cobrado»). */
-  cardPath: string;
+  /**
+   * Ruta del enlace personal de su tarjeta (para el QR de «cobrado»). null =
+   * no hay llave del portal para firmarlo (m1 de la revisión r1, 28-nov): el
+   * resumen de estrellas sale igual, solo sin QR ni enlace.
+   */
+  cardPath: string | null;
 }
 
 /**
@@ -794,7 +806,9 @@ export async function saleStarsOutcome(
     next: next ? { name: next.bonus.name, cost: next.bonus.cost, remaining: next.remaining } : null,
     reached,
     used,
-    cardPath: cardPath(args.slug, signCardToken(barbershopId, sale.clientId, cardVersion(sale.client.preferences))),
+    cardPath: portalAbierto()
+      ? cardPath(args.slug, signCardToken(barbershopId, sale.clientId, cardVersion(sale.client.preferences)))
+      : null,
   };
 }
 

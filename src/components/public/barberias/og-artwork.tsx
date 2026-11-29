@@ -13,11 +13,16 @@ export function BarberOgArtwork({
   vertical,
   title,
   sub,
+  titleSize = 68,
+  footer = "dalecontrol.com/barberias",
 }: {
   brand: string;
   vertical: string;
   title: string;
   sub: string;
+  /** px del título; los del blog son más largos que el de la landing. */
+  titleSize?: number;
+  footer?: string;
 }) {
   return (
     <div
@@ -62,7 +67,7 @@ export function BarberOgArtwork({
       </div>
 
       <div style={{ display: "flex", flexDirection: "column", gap: "22px", maxWidth: "980px" }}>
-        <div style={{ display: "flex", fontSize: "68px", fontWeight: 700, lineHeight: 1.05, letterSpacing: "-2px" }}>
+        <div style={{ display: "flex", fontSize: `${titleSize}px`, fontWeight: 700, lineHeight: 1.05, letterSpacing: "-2px" }}>
           {title}
         </div>
         <div style={{ display: "flex", fontSize: "30px", color: "#DDB587", fontWeight: 600 }}>{sub}</div>
@@ -77,7 +82,7 @@ export function BarberOgArtwork({
           color: "rgba(250,245,238,0.72)",
         }}
       >
-        <span>dalecontrol.com/barberias</span>
+        <span>{footer}</span>
         <span>✂️ 💈</span>
       </div>
     </div>

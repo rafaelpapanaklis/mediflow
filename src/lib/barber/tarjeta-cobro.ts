@@ -56,6 +56,8 @@ export async function sendStarsCardAfterCharge(args: {
   const none: StarsCardChargeResult = { status: "none", manualHref: null, reason: "noStars" };
   const { barbershopId, saleId, origin, outcome } = args;
   if (!barbershopId || !saleId || !outcome) return none;
+  // Sin llave del portal no hay enlace que mandar (cardPath null): no se encola nada.
+  if (!outcome.cardPath) return none;
   // «Tras cada cobro CON estrellas»: el ticket ganó una o usó un bono. Una
   // venta solo de productos no mueve la tarjeta y no merece un mensaje.
   if (!starsCardChargeMoves(outcome)) return none;
@@ -64,7 +66,7 @@ export async function sendStarsCardAfterCharge(args: {
     firstName: outcome.firstName,
     stars: outcome.stars,
     total: starsCardTotal(outcome.stars, outcome.next),
-    url: absoluteCardUrl(origin, outcome.cardPath),
+    url: absoluteCardUrl(origin, outcome.cardPath ?? ""),
   });
   const text = renderStarsCardText(params);
   let phone: string | null = null;

@@ -20,6 +20,7 @@ import {
 } from "@/lib/barber/whatsapp-core";
 import { sendBarberCampaign, CAMPAIGN_BATCH_MAX } from "@/lib/barber/whatsapp";
 import { clientIdsWithTag } from "@/lib/barber/etiquetas";
+import { shopDateISO } from "@/lib/barber/agenda";
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -1140,6 +1141,13 @@ export interface CampaignHistory {
 
 export const HISTORY_WINDOW_DAYS = 120;
 
+const DEFAULT_TZ_CAMPANAS = "America/Mexico_City";
+
+/** Día («YYYY-MM-DD») del historial de campañas: en la zona de la barbería (ws6-t5 · m3). */
+export function campaignHistoryDay(createdAt: Date, timezone: string): string {
+  return shopDateISO(createdAt, timezone || DEFAULT_TZ_CAMPANAS);
+}
+
 /**
  * El recibo de las campañas. Sale de las filas REALES de BarberMessage que
  * creó el emisor — no de una bitácora paralela que podría mentir.
@@ -1211,8 +1219,11 @@ export async function listBarberCampaignHistory(
   const unit = BARBER_WA_PRICE_USD.MARKETING;
   const byKey = new Map<string, CampaignHistoryRow>();
 
+  // ws6-t5 · m3: el día es el de la BARBERÍA, no el de UTC (una campaña de las
+  // 19:00 en CDMX es 01:00 UTC del día siguiente y salía con esa fecha).
+  const tz = ctx.barbershop.timezone || DEFAULT_TZ_CAMPANAS;
   for (const msg of messages) {
-    const day = msg.createdAt.toISOString().slice(0, 10);
+    const day = campaignHistoryDay(msg.createdAt, tz);
     const key = `${day}|${msg.templateName ?? ""}`;
     let row = byKey.get(key);
     if (!row) {

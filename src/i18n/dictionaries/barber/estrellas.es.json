@@ -73,7 +73,7 @@
     "removed": "Listo: se quitó 1 estrella.",
     "deliver": "Marcar como entregado",
     "deliverTitle": "Entregar «{bonus}»",
-    "deliverBody": "Se descuentan {count} estrellas de la tarjeta de {name}. Úsalo para lo que no pasa por caja; si lo vas a cobrar, aplícalo desde Caja.",
+    "deliverBody": { "one": "Se descuenta 1 estrella de la tarjeta de {name}. Úsalo para lo que no pasa por caja; si lo vas a cobrar, aplícalo desde Caja.", "other": "Se descuentan {count} estrellas de la tarjeta de {name}. Úsalo para lo que no pasa por caja; si lo vas a cobrar, aplícalo desde Caja." },
     "deliverNote": "Nota (opcional)",
     "delivered": "Bono entregado. Ya está en su historial.",
     "by": "Por {name}",

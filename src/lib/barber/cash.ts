@@ -86,6 +86,7 @@ import {
 import {
   loadAppointmentDraftLines,
   markSaleDraftChargedTx,
+  saleDraftStillOpenTx,
   reopenSaleDraftOfCancelledSaleTx,
   saleDraftsReady,
 } from "@/lib/barber/sale-drafts-core";
@@ -123,6 +124,9 @@ import {
   isDepositLine,
   isDepositRefundLine,
   parseSaleTag,
+  membershipUseLine,
+  MEMBERSHIP_USE_PREFIX,
+  parseMembershipUse,
   pickCurrentPeriod,
   saleKindOf,
   stripSaleTag,
@@ -154,6 +158,8 @@ import {
   type SaleCouponPlan,
 } from "@/lib/barber/cupones-tx";
 import { couponLineDescription, isCouponLine } from "@/lib/barber/cupones-core";
+import { discountLineDescription, parseDiscountCommissionMode, ticketDiscountModeOf } from "@/lib/barber/descuento-comision-core";
+import { cargarFotos, eliminadoDeTickets } from "@/lib/barber/barberos-eliminados";
 import {
   cashMovementsReady,
   forgetIfCajaSqlGone,
@@ -185,7 +191,9 @@ export const POS_PAYMENT_METHODS: BarberPaymentMethod[] = ["CASH", "CARD", "SPEI
 export { LOYALTY_SUFFIX };
 export const MEMBERSHIP_SUFFIX = " · Membresía";
 
-const DISCOUNT_DESCRIPTION = "Descuento";
+// La línea «Descuento» lleva en su texto a quién le pega (ws6-t5 · M1):
+// «Descuento · sobre el precio final» o «Descuento · no afecta al barbero».
+// Ver descuento-comision-core.ts.
 
 /**
  * ¿El descuento de un BONO de estrellas (en pesos o en %) baja la comisión
@@ -280,6 +288,12 @@ export interface SaleRow {
   clientPhone: string | null;
   barberId: string | null;
   barberName: string | null;
+  /**
+   * Ticket de un barbero ELIMINADO (ws6-t1 M1): barberId null, el id de su
+   * foto y su nombre. Lo llena conEliminados(); ausente = no lo es.
+   */
+  deletedBarberId?: string | null;
+  deletedBarberName?: string | null;
   subtotal: number;
   tip: number;
   total: number;
@@ -422,7 +436,12 @@ export interface PendingAppointment {
    * desde la cita. El ticket los trae y, al cobrar, la nota queda saldada.
    * Solo productos activos del catálogo de hoy (con su precio de hoy).
    */
-  draft?: { id: string; items: Array<{ productId: string; name: string; qty: number; unitPrice: number }> } | null;
+  draft?: {
+    id: string;
+    /** md5 del payload de la nota: el cobro la compara (r1, m4). */
+    version?: string;
+    items: Array<{ productId: string; name: string; qty: number; unitPrice: number }>;
+  } | null;
   /** Cupón que el cliente apartó al reservar (ws6-t1 regalo): se aplica solo al cobrar. */
   coupon?: CouponPublicRule | null;
 }
@@ -612,7 +631,7 @@ async function salesOfSession(barbershopId: string, sessionId: string, db: Tx | 
     orderBy: { createdAt: "desc" },
     include: saleInclude,
   });
-  return rows.map(toSaleRow);
+  return conEliminados(db, barbershopId, rows.map(toSaleRow));
 }
 
 /** Un ticket del turno → lo que pide cajaResumen (el descuento sale de sus líneas). */
@@ -626,8 +645,30 @@ export function resumenTicketOf(s: SaleRow): ResumenTicket {
     kind: s.kind,
     barberId: s.barberId,
     barberName: s.barberName,
+    deletedBarberId: s.deletedBarberId ?? null,
+    deletedBarberName: s.deletedBarberName ?? null,
     items: s.items,
   };
+}
+
+/**
+ * ws6-t1 M1: a los tickets SIN barbero que eran de un barbero eliminado les
+ * pone su foto (id y nombre), para que el corte y Caja los cuenten en SU
+ * renglón. Sin el SQL de M1 o sin tickets así, no consulta nada.
+ */
+async function conEliminados(db: Tx | typeof prisma, barbershopId: string, rows: SaleRow[]): Promise<SaleRow[]> {
+  const sin = rows.filter((r) => !r.barberId && r.kind === "sale").map((r) => r.id);
+  if (sin.length === 0) return rows;
+  const dueno = await eliminadoDeTickets(db, [barbershopId], sin);
+  if (dueno.size === 0) return rows;
+  const nombres = new Map((await cargarFotos(db, [barbershopId], Array.from(new Set(dueno.values())))).map((f) => [f.id, f.nickname || f.name]));
+  for (const r of rows) {
+    const id = dueno.get(r.id);
+    if (!id) continue;
+    r.deletedBarberId = id;
+    r.deletedBarberName = nombres.get(id) ?? null;
+  }
+  return rows;
 }
 
 /**
@@ -949,10 +990,10 @@ async function listCortesOnce(ctx: BarberContext, periodKey: string): Promise<Co
     ? await Promise.all([loadMovements(prisma, { barbershopId, sessionIds: ids }), loadSessionExtras(prisma, barbershopId, ids)])
     : [[] as CashMovementRow[], new Map<string, SessionExtras>()];
   const salesBy = new Map<string, SaleRow[]>();
-  for (const s of sales) {
-    const list = salesBy.get(s.cashSessionId!) ?? [];
-    list.push(toSaleRow(s));
-    salesBy.set(s.cashSessionId!, list);
+  for (const row of await conEliminados(prisma, barbershopId, sales.map(toSaleRow))) {
+    const list = salesBy.get(row.cashSessionId!) ?? [];
+    list.push(row);
+    salesBy.set(row.cashSessionId!, list);
   }
   const movBy = new Map<string, CashMovementRow[]>();
   for (const m of movements) {
@@ -1168,7 +1209,9 @@ export async function getCheckoutContext(
   const windowStart = new Date(todayStart.getTime() - PENDING_LOOKBACK_DAYS * 24 * 60 * 60 * 1000);
   const windowEnd = new Date(todayStart.getTime() + 2 * 24 * 60 * 60 * 1000);
 
-  const [services, products, barbers, appointments] = await Promise.all([
+  // Primera tanda: los catálogos, las citas por cobrar, y lo que no depende de
+  // ellas (precio por barbero y las dos comprobaciones de SQL). Ver abajo.
+  const [services, products, barbers, appointments, barberPrices, readyFlags] = await Promise.all([
     prisma.barberService.findMany({
       where: { barbershopId: ctx.barbershopId, isActive: true },
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
@@ -1194,20 +1237,39 @@ export async function getCheckoutContext(
         sales: { select: { notes: true } },
       },
     }),
+    listarAjustes(prisma, ctx.barbershopId),
+    // Las dos comprobaciones de SQL, una tras otra: así la tanda no pasa de 6.
+    (async () => [await saleDraftsReady(prisma), await giftCardsReady(prisma)] as const)(),
   ]);
 
   const pendingRows = appointments.filter((a) => a.sales.every((s) => isSaleCancelled(s)));
-  const [catalog, fresh] = await Promise.all([
-    loadBonusCatalog(prisma, ctx.barbershopId),
-    refreshLoyalty(prisma, ctx.barbershopId, pendingRows.map((a) => a.clientId)),
+  const pendingIds = pendingRows.map((a) => a.id);
+  // Segunda tanda: lo que sí depende de las citas por cobrar, junto. Antes
+  // todo iba una lectura tras otra: medido el 28-nov (ws6-t6, t1-m13) eran 9
+  // viajes en serie en caliente al abrir el ticket tras «Completar y cobrar»
+  // (1.7 s con 190 ms por viaje); así son 4.
+  const [[catalog, fresh], apptDrafts, couponInfo] = await Promise.all([
+    Promise.all([
+      loadBonusCatalog(prisma, ctx.barbershopId),
+      refreshLoyalty(prisma, ctx.barbershopId, pendingRows.map((a) => a.clientId)),
+    ]),
+    // Productos agregados desde la cita (nota «Por cobrar» ligada a ella).
+    features.products === true
+      ? loadAppointmentDraftLines(prisma, ctx.barbershopId, pendingIds)
+      : Promise.resolve(new Map<string, { draftId: string; version: string; items: Array<{ kind: "service" | "product"; id: string; qty: number }> }>()),
+    // Cupones apartados al reservar (ws6-t1 regalo): una sola lectura.
+    (async () => {
+      const ready = await couponsReady(prisma);
+      return {
+        ready,
+        byAppt: ready
+          ? await reservedCouponsOfAppointments(prisma, ctx.barbershopId, pendingIds)
+          : new Map<string, CouponPublicRule>(),
+      };
+    })(),
   ]);
   const rule = catalog.rule;
   const bonuses = activeBonuses(catalog.bonuses);
-
-  // Productos agregados desde la cita (nota «Por cobrar» ligada a ella).
-  const apptDrafts = features.products === true
-    ? await loadAppointmentDraftLines(prisma, ctx.barbershopId, pendingRows.map((a) => a.id))
-    : new Map<string, { draftId: string; items: Array<{ kind: "service" | "product"; id: string; qty: number }> }>();
   const productById = new Map(products.map((p) => [p.id, p]));
   const draftOf = (appointmentId: string): PendingAppointment["draft"] => {
     const d = apptDrafts.get(appointmentId);
@@ -1218,15 +1280,11 @@ export async function getCheckoutContext(
         const p = productById.get(i.id)!;
         return { productId: p.id, name: p.name, qty: i.qty, unitPrice: p.price };
       });
-    return { id: d.draftId, items };
+    return { id: d.draftId, version: d.version, items };
   };
 
-  // Cupones apartados al reservar (ws6-t1 regalo): una sola lectura.
-  const withCoupons = await couponsReady(prisma);
-  const couponCodes = withCoupons
-    ? await reservedCouponsOfAppointments(prisma, ctx.barbershopId, pendingRows.map((a) => a.id))
-    : new Map<string, CouponPublicRule>();
-  const couponOfAppt = couponCodes;
+  const withCoupons = couponInfo.ready;
+  const couponOfAppt = couponInfo.byAppt;
 
   const pending: PendingAppointment[] = pendingRows
     .map((a) => ({
@@ -1266,10 +1324,10 @@ export async function getCheckoutContext(
     loyaltyEnabled: rule.enabled,
     loyaltyReward: rule.reward,
     bonuses,
-    draftsReady: await saleDraftsReady(prisma),
-    giftCardsReady: await giftCardsReady(prisma),
+    draftsReady: readyFlags[0],
+    giftCardsReady: readyFlags[1],
     couponsReady: withCoupons,
-    barberPrices: await listarAjustes(prisma, ctx.barbershopId),
+    barberPrices,
     features: {
       products: features.products === true,
       tips: features.tips === true,
@@ -1424,6 +1482,15 @@ export interface CreateSaleInput {
    * pesos (mismo tope, misma comisión, mismo corte).
    */
   discountPct?: unknown;
+  /**
+   * ¿A quién le pega el descuento del ticket? (ws6-t5 · M1, decisión de Rafael)
+   *   "FINAL_PRICE" (por defecto) — «Sobre el precio final»: la comisión va
+   *     sobre lo cobrado; con servicio y producto se reparte por peso.
+   *   "SHOP_ABSORBS" — «No afecta al barbero»: la comisión va sobre el precio
+   *     sin descuento; lo absorbe la barbería.
+   * Queda escrito en el texto de la línea «Descuento». El cupón no cambia.
+   */
+  discountCommission?: unknown;
   tip?: unknown;
   paymentMethod?: unknown;
   /** Índice (en `items`) de la línea de servicio que se canjea por lealtad. */
@@ -1442,6 +1509,12 @@ export interface CreateSaleInput {
    * transacción, una sola vez: si ya se cobró o descartó, el ticket no se crea.
    */
   draftId?: string | null;
+  /**
+   * Versión de esa nota que cargó el ticket (md5 del payload). Si cambió
+   * mientras se cobraba (alguien quitó o agregó un producto desde la
+   * visita), el cobro se deshace con 409 DRAFT_CHANGED (ws6-t6 r1, m4).
+   */
+  draftVersion?: string | null;
   /**
    * Pedido de la tienda que este cobro ENTREGA (ws6-t1). Sus productos van a
    * su precio CONGELADO al apartar; el pedido queda PICKED_UP con el id del
@@ -1503,6 +1576,11 @@ function cleanNotes(raw: unknown, max = 500): string | null {
   // Ni la bitácora de cambios de método (la escribe solo changeSalePaymentMethod).
   if (s.includes(METHOD_CHANGE_PREFIX)) {
     throw new BarberCajaError(400, "INVALID_INPUT", `La nota no puede contener "${METHOD_CHANGE_PREFIX.trim()}"`);
+  }
+  // Ni la marca de la membresía que cubrió el corte (r1 m1: escrita a mano,
+  // movía el corte a otra membresía al cancelar y se escondía del ticket).
+  if (s.includes(MEMBERSHIP_USE_PREFIX)) {
+    throw new BarberCajaError(400, "INVALID_INPUT", `La nota no puede contener "${MEMBERSHIP_USE_PREFIX.trim()}"`);
   }
   return s;
 }
@@ -1575,11 +1653,17 @@ export async function createSale(
   if (discountPct !== null && !discountAmount.isZero()) {
     throw new BarberCajaError(400, "DISCOUNT_BOTH", "El descuento va en pesos o en porcentaje, no los dos");
   }
+  const discountCommission = parseDiscountCommissionMode(input.discountCommission);
+  if (discountCommission === null) {
+    throw new BarberCajaError(400, "INVALID_INPUT", "discountCommission: usa FINAL_PRICE o SHOP_ABSORBS");
+  }
   const tip = parseMoneyInput(input.tip, { field: "tip" });
   const notes = cleanNotes(input.notes);
   let loyaltyIdx = optionalIndex(input.redeemLoyaltyItemIndex, "redeemLoyaltyItemIndex");
   const bonusId = optionalId(input.redeemBonusId, "redeemBonusId");
   const draftId = optionalId(input.draftId, "draftId");
+  const draftVersion =
+    typeof input.draftVersion === "string" && /^[0-9a-f]{32}$/.test(input.draftVersion) ? input.draftVersion : null;
   const membershipIdx = optionalIndex(input.membershipItemIndex, "membershipItemIndex");
   if (loyaltyIdx !== null && membershipIdx !== null && loyaltyIdx === membershipIdx) {
     throw new BarberCajaError(400, "INVALID_INPUT", "Una misma línea no puede canjearse por lealtad y membresía");
@@ -1899,7 +1983,7 @@ export async function createSale(
         throw new BarberCajaError(400, "DISCOUNT_TOO_BIG", "El descuento no puede superar el total de las líneas");
       }
       if (!discount.isZero()) {
-        built.push({ kind: "adjustment", serviceId: null, productId: null, description: DISCOUNT_DESCRIPTION, qty: 1, unitPrice: discount.negated() });
+        built.push({ kind: "adjustment", serviceId: null, productId: null, description: discountLineDescription(discountCommission), qty: 1, unitPrice: discount.negated() });
       }
 
       // 6b. Anticipo de la cita: crédito por lo ya cobrado al apartarla. Va
@@ -1952,7 +2036,9 @@ export async function createSale(
           paymentMethod,
           cashSessionId: session.id,
           soldByUserId: ctx.barberUserId,
-          notes,
+          // m6 (ws6-t5): la membresía que cubrió el corte queda marcada en el
+          // ticket; al cancelarlo, el corte vuelve a ESA y no a otra.
+          notes: membershipUsed ? [notes, membershipUseLine(membershipUsed.id)].filter(Boolean).join("\n") : notes,
           createdAt: now,
           items: {
             create: built.map((b) => ({
@@ -2016,11 +2102,16 @@ export async function createSale(
           // el ingreso de la barbería siguen en $0.
           // El cupón (idea 16) solo descuenta servicios: con % de productos
           // (idea 25) baja solo la base de servicios.
+          // El descuento del ticket (M1): «Sobre el precio final» se reparte por
+          // el peso de lo COBRADO (un corte cubierto, cobrado en $0, no absorbe
+          // descuento); «No afecta al barbero» no baja ninguna base.
           .map((b) => ({
             kind: b.kind,
             qty: b.qty,
             unitPrice: b.commissionUnitPrice ?? b.unitPrice,
+            chargedUnitPrice: b.unitPrice,
             servicesOnly: b.kind === "adjustment" && isCouponLine(b.description),
+            shopAbsorbs: b.kind === "adjustment" && ticketDiscountModeOf(b.description) === "SHOP_ABSORBS",
           }));
         // % de productos aparte (ws6-t5 · idea 25): solo con su SQL pegado y
         // cobrando por Comisión. Vacío (null) = como hoy.
@@ -2069,8 +2160,19 @@ export async function createSale(
           saleId: created.id,
           userId: ctx.barberUserId,
           appointmentId,
+          version: draftVersion,
         });
-        if (!marked) throw new BarberCajaError(409, "DRAFT_NOT_OPEN", "Esa nota ya se cobró o se descartó");
+        if (!marked) {
+          // Sigue abierta pero ya no es la que se cargó: cambió mientras se cobraba.
+          if (draftVersion && (await saleDraftStillOpenTx(tx, { draftId, barbershopId }))) {
+            throw new BarberCajaError(
+              409,
+              "DRAFT_CHANGED",
+              "Mientras cobrabas cambiaron los productos de la visita. Cierra el cobro y vuelve a abrirlo.",
+            );
+          }
+          throw new BarberCajaError(409, "DRAFT_NOT_OPEN", "Esa nota ya se cobró o se descartó");
+        }
       }
 
       // 11c. Pedido de la tienda: entregado por ESTE ticket, en la misma
@@ -2313,11 +2415,20 @@ export async function cancelSaleTx(
   // canje deja de existir y el recuento de abajo los regresa solos.
   if (s.clientId && !tag) {
     if (s.items.some((it) => it.description.endsWith(MEMBERSHIP_SUFFIX))) {
-      const m = await tx.barberClientMembership.findFirst({
-        where: { clientId: s.clientId, barbershopId, cutsUsed: { gt: 0 } },
-        orderBy: { updatedAt: "desc" },
-        select: { id: true },
-      });
+      // m6 (ws6-t5): el corte vuelve a la membresía que USÓ el ticket (marca
+      // en las notas). Sin marca (tickets de antes), la regla de siempre: la
+      // del cliente con cortes usados que se tocó más recientemente.
+      const usada = parseMembershipUse(s.notes);
+      const m = usada
+        ? await tx.barberClientMembership.findFirst({
+            where: { id: usada, clientId: s.clientId, barbershopId, cutsUsed: { gt: 0 } },
+            select: { id: true },
+          })
+        : await tx.barberClientMembership.findFirst({
+            where: { clientId: s.clientId, barbershopId, cutsUsed: { gt: 0 } },
+            orderBy: { updatedAt: "desc" },
+            select: { id: true },
+          });
       if (m) {
         await tx.barberClientMembership.updateMany({ where: { id: m.id, barbershopId }, data: { cutsUsed: { decrement: 1 } } });
       }
@@ -2514,5 +2625,5 @@ export async function listSales(
     take: limit,
     include: saleInclude,
   });
-  return rows.map(toSaleRow);
+  return conEliminados(prisma, ctx.barbershopId, rows.map(toSaleRow));
 }

@@ -536,12 +536,41 @@ export function parseSaleTag(notes: string | null | undefined): BarberSaleTag | 
  * Las notas SIN el sello ni la bitácora de cambios de método (lo único que se
  * le enseña a una persona).
  */
+/**
+ * Marca de QUÉ membresía cubrió el corte de un ticket (ws6-t5 · m6). Va en
+ * una línea propia de las notas, sin SQL. A propósito NO empieza con
+ * BARBER_SALE_TAG_PREFIX («#dcb »): un ticket normal sigue sin «sello»
+ * (parseSaleTag = null). stripSaleTag la quita al enseñar las notas.
+ */
+export const MEMBERSHIP_USE_PREFIX = "#dcb-membresia ";
+
+export function membershipUseLine(clientMembershipId: string): string {
+  return `${MEMBERSHIP_USE_PREFIX}${clientMembershipId}`;
+}
+
+/**
+ * La membresía que cubrió el corte de este ticket, o null (tickets de antes de
+ * la marca). Se queda con la ÚLTIMA marca (r1 m1): el servidor la pega al
+ * final de la nota de quien cobra, así que una escrita a mano antes (cash.ts
+ * ya la rechaza en cleanNotes, pero tickets viejos podrían traerla) nunca gana.
+ */
+export function parseMembershipUse(notes: string | null | undefined): string | null {
+  if (typeof notes !== "string" || notes.indexOf(MEMBERSHIP_USE_PREFIX) < 0) return null;
+  let found: string | null = null;
+  for (const line of notes.split("\n")) {
+    if (!line.startsWith(MEMBERSHIP_USE_PREFIX)) continue;
+    const id = line.slice(MEMBERSHIP_USE_PREFIX.length).trim();
+    if (/^[A-Za-z0-9_-]{1,64}$/.test(id)) found = id;
+  }
+  return found;
+}
+
 export function stripSaleTag(notes: string | null | undefined): string | null {
   if (typeof notes !== "string") return null;
-  if (notes.indexOf(BARBER_SALE_TAG_PREFIX) < 0 && notes.indexOf(METHOD_CHANGE_PREFIX) < 0) return notes;
+  if (notes.indexOf(BARBER_SALE_TAG_PREFIX) < 0 && notes.indexOf(METHOD_CHANGE_PREFIX) < 0 && notes.indexOf(MEMBERSHIP_USE_PREFIX) < 0) return notes;
   const kept = notes
     .split("\n")
-    .filter((line) => !line.startsWith(BARBER_SALE_TAG_PREFIX) && !line.startsWith(METHOD_CHANGE_PREFIX))
+    .filter((line) => !line.startsWith(BARBER_SALE_TAG_PREFIX) && !line.startsWith(METHOD_CHANGE_PREFIX) && !line.startsWith(MEMBERSHIP_USE_PREFIX))
     .join("\n")
     .trim();
   return kept || null;

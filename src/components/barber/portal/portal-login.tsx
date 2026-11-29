@@ -1,12 +1,13 @@
 "use client";
 
-import { soloDigitosTelefono } from "@/lib/barber/phone-format";
 import { useMemo, useRef, useState } from "react";
 import { MessageCircle } from "lucide-react";
 import { getBarberT } from "@/i18n/dictionaries/barber";
 import type { PortalShopDTO } from "@/lib/barber/client-portal";
 import { BarberCaptcha, type BarberCaptchaHandle } from "@/components/barber/captcha/barber-captcha";
 import { BARBER_CAPTCHA_ACTIONS } from "@/lib/barber/captcha-core";
+import { TelefonoConPais } from "@/components/barber/telefono-con-pais";
+import { portalLoginPhone } from "@/lib/barber/telefono-wa";
 
 /* ═══════════════════════════════════════════════════════════════════════
    Entrada al portal: teléfono + código de un solo uso. SIN contraseña.
@@ -34,6 +35,9 @@ export function PortalLogin({
 
   const [phase, setPhase] = useState<"phone" | "code">("phone");
   const [phone, setPhone] = useState("");
+  // El mismo selector de país que la reserva (revisión r1, m1): un turista
+  // entra con el número con el que reservó. México por omisión.
+  const [phoneIso, setPhoneIso] = useState("MX");
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,7 +47,7 @@ export function PortalLogin({
   const askCode = async (resend = false) => {
     setError(null);
     setNotice(null);
-    if (phone.replace(/\D/g, "").length < 10) {
+    if (!portalLoginPhone(phoneIso, phone)) {
       setError(t("barber.reserva.errores.telefonoInvalido"));
       return;
     }
@@ -60,11 +64,15 @@ export function PortalLogin({
       const res = await fetch(`/api/barber/portal/${slug}/code`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone, captchaToken }),
+        body: JSON.stringify({ phone, phoneCountry: phoneIso, captchaToken }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
-        setError(data?.error ?? t("barber.reserva.errores.generico"));
+        setError(
+          data?.code === "PORTAL_CLOSED"
+            ? t("barber.reserva.portal.login.cerrado")
+            : data?.error ?? t("barber.reserva.errores.generico"),
+        );
         return;
       }
       setNotice(data?.message ?? null);
@@ -91,11 +99,15 @@ export function PortalLogin({
       const res = await fetch(`/api/barber/portal/${slug}/verify`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone, code }),
+        body: JSON.stringify({ phone, phoneCountry: phoneIso, code }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.ok) {
-        setError(data?.error ?? t("barber.reserva.portal.login.invalido"));
+        setError(
+          data?.code === "PORTAL_CLOSED"
+            ? t("barber.reserva.portal.login.cerrado")
+            : data?.error ?? t("barber.reserva.portal.login.invalido"),
+        );
         setCode("");
         return;
       }
@@ -136,21 +148,23 @@ export function PortalLogin({
             void askCode();
           }}
         >
-          <label className="dcb-field">
-            <span className="dcb-label">{t("barber.reserva.portal.login.telefono")}</span>
-            <input
-              className="dcb-input"
-              type="tel"
-              inputMode="numeric"
-              autoComplete="tel"
-              enterKeyHint="send"
-              maxLength={20}
-              placeholder={t("barber.reserva.portal.login.telefonoPlaceholder")}
+          <div className="dcb-field">
+            <label className="dcb-label" htmlFor="dcb-portal-telefono">
+              {t("barber.reserva.portal.login.telefono")}
+            </label>
+            <TelefonoConPais
+              iso={phoneIso}
+              onIsoChange={setPhoneIso}
               value={phone}
-              onChange={(e) => setPhone(soloDigitosTelefono(e.target.value))}
-              required
+              onValueChange={setPhone}
+              selectClassName="dcb-input"
+              inputClassName="dcb-input"
+              inputId="dcb-portal-telefono"
+              countryLabel={t("barber.reserva.datos.telefonoPais")}
+              placeholderMx={t("barber.reserva.portal.login.telefonoPlaceholder")}
+              placeholderOther={t("barber.reserva.datos.telefonoPlaceholderOtro")}
             />
-          </label>
+          </div>
           <button type="submit" className="dcb-btn dcb-btn--primary" disabled={busy}>
             {busy ? (
               <>

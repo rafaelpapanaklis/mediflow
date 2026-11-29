@@ -19,6 +19,9 @@ import { skip } from "./_base-local";
 
 process.env.STRIPE_SECRET_KEY = process.env.STRIPE_SECRET_KEY || "sk_test_de_prueba_no_sale_a_la_red";
 process.env.NEXT_PUBLIC_APP_URL = "http://localhost:3000";
+// IVA 16 % (ws6-t2): sin tasa configurada todo cobro barber responde 503 a propósito.
+// ws6-t5 · m7: con forma VÁLIDA (esIdDeTasa: txr_ + alfanumérico, sin «_»); la de antes daba 503 IVA_NO_CONFIGURADO.
+process.env.STRIPE_IVA_TAX_RATE_ID = "txr_pruebaReactivar01";
 
 /* ═══════════════ Sesión simulada ═══════════════ */
 
@@ -146,6 +149,8 @@ before(async () => {
   stripe.prices.retrieve = async () => {
     throw new Error("sin id guardado");
   };
+  // La tasa de IVA se revisa al cobrar (16 %, exclusiva, activa): la de prueba cuadra.
+  stripe.taxRates.retrieve = async (id: string) => ({ id, percentage: 16, inclusive: false, active: true });
   stripe.prices.list = async ({ lookup_keys }: any) => ({ data: [precioPorLookup(lookup_keys[0])] });
   stripe.checkout.sessions.create = async (params: any) => {
     checkouts.push(params);

@@ -1,0 +1,1094 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   BLOG de /barberias (/barberias/blog/**). Prefijo dcbb-, TODO dentro de
+   .dcbl (tokens, Inter, Bebas y reinicios de barberias.css).
+
+   Criterio: tono calmado — crema y papel, tinta cálida, caramelo solo como
+   acento; nada de degradados a pantalla completa. Lectura de 680–720 px,
+   18 px a 1.75 en escritorio (17 px en celular), tablas con scroll propio
+   (nunca del body) y todo en px por la misma razón que la landing (la raíz
+   del sitio mide 13 px en celular).
+   ═══════════════════════════════════════════════════════════════════════ */
+
+.dcbb {
+  --read: 712px;
+  --ink-soft: #2a2420;
+  background: var(--cream);
+}
+
+.dcbb-main {
+  display: block;
+}
+
+/* ── Títulos comunes ────────────────────────────────────────────────── */
+.dcbb-h2 {
+  font-weight: 800;
+  font-size: 24px;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+  color: var(--ink);
+}
+.dcbb-cat {
+  display: inline-block;
+  font-family: var(--sign);
+  font-size: 14px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  line-height: 1;
+  color: var(--c700);
+}
+.dcbb-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 13.5px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.dcbb-dot {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.7;
+}
+
+/* ── Cabecera del listado y de las categorías ───────────────────────── */
+.dcbb-hero {
+  padding: 40px 0 28px;
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+}
+.dcbb-hero .dcbl-eyebrow {
+  margin-bottom: 12px;
+}
+.dcbb-hero__title {
+  font-weight: 800;
+  font-size: 32px;
+  line-height: 1.1;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+  max-width: 22ch;
+}
+.dcbb .dcbb-hero__lead {
+  margin-top: 12px;
+  max-width: 58ch;
+  font-size: 16.5px;
+  line-height: 1.6;
+  color: var(--text-2);
+}
+
+.dcbb-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 22px;
+}
+.dcbb-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(20, 17, 16, 0.16);
+  background: var(--white);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-2);
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+.dcbb-chip:hover {
+  border-color: var(--c500);
+  color: var(--c700);
+}
+.dcbb-chip[aria-current="page"] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--cream);
+}
+.dcbb-chip__n {
+  font-size: 12.5px;
+  font-weight: 600;
+  opacity: 0.6;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Listado ────────────────────────────────────────────────────────── */
+.dcbb-list {
+  padding: 32px 0 64px;
+}
+.dcbb .dcbb-list__title {
+  margin: 44px 0 18px;
+}
+.dcbb-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.dcbb-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.dcbb-card:hover {
+  border-color: var(--c300);
+  box-shadow: 0 14px 30px -22px rgba(61, 36, 23, 0.45);
+}
+.dcbb-card__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px 20px 20px;
+}
+.dcbb-card__title {
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+}
+/* Toda la tarjeta es clic, pero el enlace es solo el título (lectores de
+   pantalla oyen un enlace por tarjeta, no tres). */
+.dcbb-card__link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.dcbb-card__link:focus-visible {
+  outline: none;
+}
+.dcbb-card__link:focus-visible::after {
+  outline: 3px solid rgba(205, 148, 89, 0.75);
+  outline-offset: 2px;
+}
+.dcbb-card__excerpt {
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--text-2);
+  flex: 1 1 auto;
+}
+
+.dcbb-featured {
+  position: relative;
+  display: grid;
+  overflow: hidden;
+  border-radius: 18px;
+  background: var(--white);
+  border: 1px solid var(--line);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.dcbb-featured:hover {
+  border-color: var(--c300);
+  box-shadow: 0 18px 40px -28px rgba(61, 36, 23, 0.5);
+}
+.dcbb-featured__body {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 12px;
+  padding: 22px 22px 24px;
+}
+.dcbb-featured__label {
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.dcbb .dcbb-featured__title {
+  font-size: 25px;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+  color: var(--ink);
+}
+.dcbb-featured__title a:hover {
+  color: var(--c700);
+}
+.dcbb-featured__excerpt {
+  max-width: 60ch;
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--text-2);
+}
+
+/* ── Miniatura (portada.tsx): la composición de la imagen OG en CSS ── */
+.dcbb-cover {
+  --cv-a: #1d1512;
+  --cv-b: #3d2417;
+  --cv-ink: var(--c300);
+  position: relative;
+  isolation: isolate;
+  display: block;
+  aspect-ratio: 2.4 / 1;
+  overflow: hidden;
+  background: linear-gradient(160deg, var(--cv-a) 0%, var(--cv-b) 100%);
+  color: var(--cream);
+}
+.dcbb-cover[data-cat="clientes"] { --cv-a: #141b27; --cv-b: #2a3c58; --cv-ink: #c9d6ea; }
+.dcbb-cover[data-cat="marketing"] { --cv-a: #1f1110; --cv-b: #5a2620; --cv-ink: #ecc0b2; }
+.dcbb-cover[data-cat="finanzas"] { --cv-a: #131a15; --cv-b: #2d4234; --cv-ink: #c7dcc9; }
+.dcbb-cover[data-cat="equipo"] { --cv-a: #1c1510; --cv-b: #4a3422; --cv-ink: var(--c200); }
+.dcbb-cover[data-cat="tecnicas"] { --cv-a: #121010; --cv-b: #2e2925; --cv-ink: #e6d6c2; }
+.dcbb-cover[data-cat="herramientas"] { --cv-a: #15191c; --cv-b: #343d44; --cv-ink: #d3dbe0; }
+/* Patrones (uno por artículo, por hash del slug): todos muy tenues. */
+.dcbb-cover::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+.dcbb-cover--p0::before {
+  background-image: var(--hex);
+  background-size: 34px 59px;
+  opacity: 0.09;
+  -webkit-mask: linear-gradient(200deg, transparent 35%, #000 100%);
+  mask: linear-gradient(200deg, transparent 35%, #000 100%);
+}
+.dcbb-cover--p1::before {
+  background: repeating-linear-gradient(-56deg, rgba(250, 245, 238, 0.07) 0 1px, transparent 1px 11px);
+  -webkit-mask: linear-gradient(90deg, transparent 30%, #000 100%);
+  mask: linear-gradient(90deg, transparent 30%, #000 100%);
+}
+.dcbb-cover--p2::before {
+  inset: auto -18% -55% auto;
+  width: 78%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 1px solid rgba(250, 245, 238, 0.14);
+  box-shadow: 0 0 0 18px rgba(250, 245, 238, 0.025), 0 0 0 19px rgba(250, 245, 238, 0.08);
+}
+.dcbb-cover__brand {
+  position: absolute;
+  top: 14px;
+  left: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--sign);
+  font-size: 12px;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  line-height: 1;
+  color: rgba(250, 245, 238, 0.66);
+}
+.dcbb .dcbb-cover__mark {
+  width: 9px;
+  height: 18px;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1px #d9a765;
+}
+.dcbb-cover__mark::before,
+.dcbb-cover__mark::after {
+  left: -2px;
+  right: -2px;
+  height: 3px;
+}
+.dcbb-cover__icon {
+  position: absolute;
+  right: 18px;
+  top: 50%;
+  transform: translateY(-58%);
+  color: var(--cv-ink);
+  opacity: 0.9;
+}
+.dcbb-cover__foot {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 14px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.dcbb-cover__cat {
+  font-family: var(--sign);
+  font-size: 26px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  line-height: 1;
+  color: var(--cv-ink);
+}
+.dcbb-cover__min {
+  font-size: 12px;
+  font-weight: 600;
+  color: rgba(250, 245, 238, 0.6);
+  font-variant-numeric: tabular-nums;
+}
+.dcbb-cover--big .dcbb-cover__brand {
+  top: 20px;
+  left: 22px;
+  font-size: 13px;
+}
+.dcbb-cover--big .dcbb-cover__foot {
+  left: 22px;
+  right: 22px;
+  bottom: 20px;
+}
+.dcbb-cover--big .dcbb-cover__cat {
+  font-size: 34px;
+}
+.dcbb-cover--big .dcbb-cover__icon {
+  right: 28px;
+}
+.dcbb-card:hover .dcbb-cover__icon,
+.dcbb-featured:hover .dcbb-cover__icon {
+  opacity: 1;
+}
+
+.dcbb-pager {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 12px;
+  margin-top: 40px;
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.dcbb-pager__step {
+  color: var(--c700);
+}
+.dcbb-pager__step[rel="next"] {
+  justify-self: end;
+}
+.dcbb-pager__nums {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+}
+.dcbb-pager__nums a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.dcbb-pager__nums a:hover {
+  background: var(--c100);
+}
+.dcbb-pager__nums a[aria-current="page"] {
+  background: var(--ink);
+  color: var(--cream);
+}
+.dcbb-empty {
+  padding: 40px 0;
+  font-size: 17px;
+  color: var(--text-2);
+}
+.dcbb .dcbb-rss {
+  margin-top: 28px;
+  font-size: 13.5px;
+  color: var(--text-3);
+}
+.dcbb-rss a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ── Migas ──────────────────────────────────────────────────────────── */
+.dcbb-crumbs ol {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 0;
+  font-size: 13.5px;
+  color: var(--text-3);
+}
+.dcbb-crumbs li + li::before {
+  content: "/";
+  margin: 0 8px;
+  opacity: 0.5;
+}
+.dcbb-crumbs a {
+  color: var(--c700);
+  font-weight: 600;
+}
+.dcbb-crumbs a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.dcbb-hero .dcbb-crumbs {
+  margin-bottom: 14px;
+}
+
+/* ── Artículo ───────────────────────────────────────────────────────── */
+.dcbb-read {
+  width: 100%;
+  max-width: calc(var(--read) + 40px);
+  margin: 0 auto;
+  padding: 0 20px;
+}
+.dcbb-article__head {
+  padding: 30px 0 28px;
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+}
+.dcbb .dcbb-article__title {
+  margin-top: 16px;
+  font-weight: 800;
+  font-size: 30px;
+  line-height: 1.12;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+  color: var(--ink);
+}
+.dcbb .dcbb-article__lede {
+  margin-top: 14px;
+  font-size: 17.5px;
+  line-height: 1.6;
+  color: var(--text-2);
+}
+.dcbb-article__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  margin-top: 22px;
+}
+.dcbb-share {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(20, 17, 16, 0.16);
+  background: var(--white);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  transition: border-color 0.15s ease;
+}
+.dcbb-share svg {
+  color: #1da851;
+}
+.dcbb-share:hover {
+  border-color: #1da851;
+}
+.dcbb-article__body {
+  padding-top: 28px;
+  padding-bottom: 56px;
+}
+
+/* Tabla de contenido: abierta por defecto, se puede plegar. */
+.dcbb-toc {
+  margin-bottom: 32px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--white);
+}
+.dcbb-toc summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  cursor: pointer;
+  list-style: none;
+  font-family: var(--sign);
+  font-size: 15px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--c700);
+}
+.dcbb-toc summary::-webkit-details-marker {
+  display: none;
+}
+.dcbb-toc[open] summary svg {
+  transform: rotate(180deg);
+}
+.dcbb-toc ol {
+  counter-reset: toc;
+  padding: 0 18px 16px;
+  display: grid;
+  gap: 2px;
+}
+.dcbb-toc li {
+  counter-increment: toc;
+  display: flex;
+  gap: 10px;
+  font-size: 15px;
+  line-height: 1.45;
+}
+.dcbb-toc li::before {
+  content: counter(toc);
+  flex: 0 0 18px;
+  font-weight: 700;
+  color: var(--c500);
+  font-variant-numeric: tabular-nums;
+  padding-top: 6px;
+}
+.dcbb-toc a {
+  display: block;
+  padding: 6px 0;
+  color: var(--text-2);
+}
+.dcbb-toc a:hover {
+  color: var(--c700);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ── El texto ───────────────────────────────────────────────────────── */
+.dcbb-md {
+  font-size: 17px;
+  line-height: 1.75;
+  color: var(--ink-soft);
+  overflow-wrap: break-word;
+}
+.dcbb-md p,
+.dcbb-md ul,
+.dcbb-md ol,
+.dcbb-md blockquote,
+.dcbb-md .dcbb-tabla,
+.dcbb-md pre {
+  margin: 0 0 1.2em;
+}
+.dcbb-prose h2 {
+  margin: 2em 0 0.6em;
+  font-size: 25px;
+  font-weight: 800;
+  line-height: 1.22;
+  letter-spacing: -0.025em;
+  color: var(--ink);
+  text-wrap: balance;
+}
+.dcbb-seccion:first-child h2 {
+  margin-top: 0.6em;
+}
+.dcbb-md h3 {
+  margin: 1.6em 0 0.5em;
+  font-size: 19.5px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+}
+.dcbb-md h4 {
+  margin: 1.4em 0 0.4em;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.dcbb-md strong {
+  font-weight: 700;
+  color: var(--ink);
+}
+.dcbb-md a {
+  color: var(--c700);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  text-decoration-color: rgba(129, 74, 40, 0.45);
+}
+.dcbb-md a:hover {
+  text-decoration-color: currentColor;
+}
+.dcbb-md ul,
+.dcbb-md ol {
+  padding-left: 1.4em;
+}
+.dcbb-md ul {
+  list-style: disc;
+}
+.dcbb-md ol {
+  list-style: decimal;
+}
+.dcbb-md li {
+  margin: 0.4em 0;
+  padding-left: 0.2em;
+}
+.dcbb-md li::marker {
+  color: var(--c500);
+  font-weight: 700;
+}
+/* Listas de tareas «- [ ]» (GFM): el renderer quita el <input>; la casilla
+   se dibuja aquí y la lista se lee como checklist, sin viñeta. */
+.dcbb-md ul.contains-task-list {
+  list-style: none;
+  padding-left: 0.1em;
+}
+.dcbb-md li.task-list-item {
+  position: relative;
+  padding-left: 1.85em;
+}
+.dcbb-md li.task-list-item::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.36em;
+  width: 1.05em;
+  height: 1.05em;
+  border: 1.5px solid var(--c400);
+  border-radius: 4px;
+  background: var(--white);
+}
+.dcbb-md li > p {
+  margin: 0;
+}
+.dcbb-md blockquote {
+  padding: 14px 18px;
+  border-left: 3px solid var(--c400);
+  border-radius: 0 12px 12px 0;
+  background: var(--c50);
+  color: var(--text-2);
+}
+.dcbb-md blockquote p:last-child {
+  margin-bottom: 0;
+}
+.dcbb-md code {
+  font-size: 0.9em;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--c100);
+}
+.dcbb-md pre {
+  overflow-x: auto;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--ink);
+  color: var(--cream);
+  font-size: 14px;
+}
+.dcbb-md pre code {
+  padding: 0;
+  background: none;
+}
+.dcbb-md hr {
+  margin: 2.2em 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.dcbb-md img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 12px;
+}
+
+/* Tablas: caja propia con scroll horizontal; la página nunca se mueve. */
+.dcbb-tabla {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--white);
+  -webkit-overflow-scrolling: touch;
+}
+.dcbb-tabla table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+.dcbb-tabla th,
+.dcbb-tabla td {
+  padding: 11px 14px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line);
+}
+.dcbb-tabla th {
+  background: var(--c50);
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.dcbb-tabla tr:last-child td {
+  border-bottom: 0;
+}
+.dcbb-tabla td[style*="right"],
+.dcbb-tabla th[style*="right"] {
+  text-align: right;
+}
+
+/* ── Anuncios ───────────────────────────────────────────────────────── */
+.dcbb-ad {
+  container-type: inline-size;
+  margin: 2.2em 0;
+  font-size: 16px;
+  line-height: 1.5;
+}
+.dcbb-ad__tag {
+  display: block;
+  font-family: var(--sign);
+  font-size: 14px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  line-height: 1;
+}
+.dcbb-ad .dcbb-ad__title {
+  margin-top: 8px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+  text-wrap: balance;
+}
+.dcbb-ad .dcbb-ad__text {
+  margin-top: 8px;
+}
+.dcbb-ad .dcbb-ad__fine {
+  margin-top: 10px;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.dcbb-ad__ctas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.dcbb-ad__ctas .dcbl-btn {
+  text-decoration: none;
+}
+.dcbb-ad__wa svg {
+  color: #1da851;
+}
+
+/* (a) Franja: clara, con la cinta del poste a la izquierda. */
+.dcbb-ad--franja {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 14px 16px;
+  padding: 18px 18px 18px 16px;
+  border: 1px solid var(--c200);
+  border-radius: 14px;
+  background: var(--white);
+}
+.dcbb-ad--franja .dcbb-ad__mark {
+  width: 14px;
+  height: 30px;
+  margin-top: 2px;
+  box-shadow: inset 0 0 0 1.5px #d9a765;
+}
+.dcbb-ad--franja .dcbb-ad__tag {
+  color: var(--c700);
+}
+.dcbb-ad--franja .dcbb-ad__title {
+  font-size: 19px;
+  color: var(--ink);
+}
+.dcbb-ad--franja .dcbb-ad__text {
+  font-size: 15px;
+  color: var(--text-2);
+}
+.dcbb-ad--franja .dcbb-ad__fine {
+  color: var(--text-3);
+}
+.dcbb-ad--franja .dcbb-ad__ctas {
+  grid-column: 1 / -1;
+}
+.dcbb-ad--franja .dcbb-ad__wa {
+  background: var(--white);
+  border-color: rgba(20, 17, 16, 0.18);
+  color: var(--ink);
+}
+.dcbb-ad--franja .dcbb-ad__wa:hover {
+  border-color: #1da851;
+}
+@container (min-width: 600px) {
+  .dcbb-ad--franja {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    padding: 20px 22px 20px 18px;
+  }
+  .dcbb-ad--franja .dcbb-ad__ctas {
+    grid-column: auto;
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+/* (b) Grande: tarjeta en tinta cálida con la ilustración de la portada. */
+.dcbb-ad--grande {
+  margin: 2.6em 0;
+}
+.dcbb-ad--grande .dcbb-ad__in {
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  gap: 24px;
+  padding: 26px 20px 24px;
+  border-radius: 20px;
+  background: var(--ink);
+  color: var(--cream);
+}
+.dcbb-ad--grande .dcbb-ad__in::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: repeating-linear-gradient(
+    -55deg,
+    var(--pole-red) 0 9px,
+    var(--pole-cream) 9px 18px,
+    var(--pole-navy) 18px 27px,
+    var(--pole-cream) 27px 36px
+  );
+}
+.dcbb-ad--grande .dcbb-ad__tag {
+  color: var(--c300);
+}
+.dcbb-ad--grande .dcbb-ad__title {
+  font-size: 25px;
+  color: var(--cream);
+}
+.dcbb-ad--grande .dcbb-ad__text {
+  font-size: 15.5px;
+  color: rgba(250, 245, 238, 0.8);
+}
+.dcbb-ad .dcbb-ad__list {
+  display: grid;
+  gap: 8px;
+  margin: 16px 0 20px;
+  font-size: 15px;
+  color: rgba(250, 245, 238, 0.9);
+}
+.dcbb-ad__list li {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  line-height: 1.4;
+}
+.dcbb-ad__list svg {
+  margin-top: 1px;
+  color: var(--c400);
+}
+.dcbb-ad--grande .dcbb-ad__wa {
+  background: rgba(250, 245, 238, 0.05);
+  border-color: rgba(250, 245, 238, 0.32);
+  color: var(--cream);
+}
+.dcbb-ad--grande .dcbb-ad__wa:hover {
+  background: rgba(250, 245, 238, 0.12);
+}
+.dcbb-ad--grande .dcbb-ad__wa svg {
+  color: var(--wa);
+}
+.dcbb-ad--grande .dcbb-ad__fine {
+  color: rgba(250, 245, 238, 0.6);
+}
+.dcbb-ad__art {
+  min-width: 0;
+  align-self: center;
+}
+.dcbb-ad__art .dcbl-card {
+  box-shadow: 0 24px 40px -28px rgba(0, 0, 0, 0.9);
+}
+.dcbb-ad__poste {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
+}
+.dcbb-ad__poste-host {
+  --pole-w: 40px;
+  position: relative;
+  min-height: 200px;
+}
+.dcbb-ad__poste-card {
+  align-self: center;
+}
+.dcbb-ad__poste-list {
+  display: grid;
+  gap: 8px;
+}
+.dcbb-ad__poste-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(205, 148, 89, 0.14);
+  font-size: 13px;
+}
+.dcbb-ad__poste-list b {
+  font-variant-numeric: tabular-nums;
+  color: var(--c300);
+}
+@container (min-width: 620px) {
+  .dcbb-ad--grande .dcbb-ad__in {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    align-items: center;
+    gap: 28px;
+    padding: 34px 30px 30px;
+  }
+  .dcbb-ad--grande .dcbb-ad__title {
+    font-size: 28px;
+  }
+}
+
+/* ── Preguntas y cierre ─────────────────────────────────────────────── */
+.dcbb-faq {
+  margin-top: 48px;
+}
+.dcbb-faq__list {
+  margin-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.dcbb-faq__item {
+  border-bottom: 1px solid var(--line);
+}
+.dcbb-faq__item summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 2px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--ink);
+}
+.dcbb-faq__item summary::-webkit-details-marker {
+  display: none;
+}
+.dcbb-faq__item summary svg {
+  color: var(--c600);
+  transition: transform 0.2s ease;
+}
+.dcbb-faq__item[open] summary svg {
+  transform: rotate(180deg);
+}
+.dcbb-faq__item p {
+  padding: 0 2px 18px;
+  font-size: 16.5px;
+  line-height: 1.7;
+  color: var(--text-2);
+}
+.dcbb-article__end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  margin-top: 40px;
+  padding-top: 22px;
+  border-top: 1px solid var(--line);
+  font-size: 15.5px;
+  color: var(--text-2);
+}
+
+.dcbb-related {
+  padding: 48px 0 64px;
+  background: var(--paper);
+  border-top: 1px solid var(--line);
+}
+.dcbb-related .dcbb-h2 {
+  margin-bottom: 18px;
+}
+
+/* Celular: el botón flotante de WhatsApp (52 px, abajo a la derecha) no
+   debe tapar la última línea del pie. */
+@media (max-width: 760px) {
+  .dcbb .dcbl-footer {
+    padding-bottom: 92px;
+  }
+}
+
+/* ── Responsive ─────────────────────────────────────────────────────── */
+@container dcbl (max-width: 359px) {
+  .dcbb-read {
+    padding: 0 16px;
+  }
+  .dcbb-article__title {
+    font-size: 27px;
+  }
+  .dcbb-md {
+    font-size: 16.5px;
+  }
+  .dcbb-tabla th,
+  .dcbb-tabla td {
+    padding: 10px 11px;
+  }
+}
+@container dcbl (min-width: 640px) {
+  /* Desde dos columnas, la proporción de la imagen OG (1200×630). */
+  .dcbb-cover {
+    aspect-ratio: 1200 / 630;
+  }
+  .dcbb-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container dcbl (min-width: 720px) {
+  .dcbb-hero {
+    padding: 56px 0 36px;
+  }
+  .dcbb-hero__title {
+    font-size: 40px;
+  }
+  .dcbb-featured__body {
+    padding: 32px 36px;
+  }
+  .dcbb .dcbb-featured__title {
+    font-size: 30px;
+  }
+  .dcbb-article__head {
+    padding: 44px 0 34px;
+  }
+  .dcbb-article__title {
+    font-size: 40px;
+  }
+  .dcbb-article__lede {
+    font-size: 19px;
+  }
+  .dcbb-article__body {
+    padding-top: 36px;
+    padding-bottom: 72px;
+  }
+  .dcbb-md {
+    font-size: 18px;
+  }
+  .dcbb-prose h2 {
+    font-size: 28px;
+  }
+  .dcbb-md h3 {
+    font-size: 21px;
+  }
+  .dcbb-list {
+    padding: 40px 0 80px;
+  }
+  .dcbb-related {
+    padding: 64px 0 80px;
+  }
+}
+@container dcbl (min-width: 900px) {
+  .dcbb-featured {
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  }
+  .dcbb-cover--big {
+    aspect-ratio: auto;
+    min-height: 320px;
+  }
+}
+@container dcbl (min-width: 1000px) {
+  .dcbb-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dcbb-card,
+  .dcbb-chip,
+  .dcbb-faq__item summary svg {
+    transition: none;
+  }
+}

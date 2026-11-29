@@ -444,7 +444,7 @@ export function AdminBarbershopDetailClient({
                         )}
                       </td>
                       <td>
-                        <span style={{ fontSize: 12, color: "var(--text-2)" }}>{m.email}</span>
+                        <span style={{ fontSize: 12, color: "var(--text-2)" }}>{m.eliminada ? "—" : m.email}</span>
                       </td>
                       <td>
                         <BadgeNew tone={m.role === "OWNER" ? "brand" : "neutral"}>
@@ -457,7 +457,12 @@ export function AdminBarbershopDetailClient({
                         </span>
                       </td>
                       <td>
-                        {m.isActive ? (
+                        {m.eliminada ? (
+                          // Eliminada desde Equipo (ws6-t2): no es una baja que se pueda revertir.
+                          <span title="Se eliminó desde Equipo; lo que registró se queda a su nombre">
+                            <BadgeNew tone="neutral">Eliminada</BadgeNew>
+                          </span>
+                        ) : m.isActive ? (
                           <BadgeNew tone="success" dot>
                             Activo
                           </BadgeNew>

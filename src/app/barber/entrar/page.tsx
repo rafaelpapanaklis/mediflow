@@ -9,6 +9,7 @@ import {
   BARBER_FORGOT_PASSWORD_PATH,
   BARBER_REGISTER_PATH,
   DALECONTROL_CLINIC_LOGIN_PATH,
+  barberCicloDeParam,
   barberPathWithPlan,
 } from "@/lib/barber/marketing";
 import { createClient } from "@/lib/supabase/server";
@@ -40,16 +41,18 @@ export const metadata: Metadata = {
  *
  * `?plan=` — quien eligió plan en la portada lo trae hasta aquí; al entrar
  * cae en Suscripción con ese plan a la vista en vez de en el índice.
+ * `?ciclo=anual` viaja con él (ws6-t2): cualquier otro valor = mensual.
  */
 export default async function BarberEntrarPage(props: {
-  searchParams?: Promise<{ plan?: string | string[]; contrasena?: string | string[] }>;
+  searchParams?: Promise<{ plan?: string | string[]; ciclo?: string | string[]; contrasena?: string | string[] }>;
 }) {
   const sp = (await props.searchParams) ?? {};
   const plan = isBarberPlanId(sp.plan) ? sp.plan : null;
+  const ciclo = barberCicloDeParam(sp.ciclo);
   // Llega de /barber/restablecer: se compara contra el valor fijo y se pinta
   // un texto fijo; de la URL no se enseña nada.
   const contrasenaLista = sp[BARBER_PASSWORD_READY_PARAM.name] === BARBER_PASSWORD_READY_PARAM.value;
-  const destino = plan ? barberPathWithPlan(BARBER_BILLING_PATH, plan) : "/barber";
+  const destino = plan ? barberPathWithPlan(BARBER_BILLING_PATH, plan, ciclo) : "/barber";
 
   // Con sesión de barbería no hay nada que pedir: adentro.
   const ctx = await getBarberContext();
@@ -65,7 +68,7 @@ export default async function BarberEntrarPage(props: {
       form={
         <BarberEntrarForm
           destino={destino}
-          registerHref={barberPathWithPlan(BARBER_REGISTER_PATH, plan)}
+          registerHref={barberPathWithPlan(BARBER_REGISTER_PATH, plan, ciclo)}
           forgotHref={BARBER_FORGOT_PASSWORD_PATH}
           aviso={aviso?.texto ?? (contrasenaLista ? "Listo, ya puedes entrar con tu contraseña nueva." : null)}
           // Solo para la cuenta que NO es de barbería: su puerta es la otra.

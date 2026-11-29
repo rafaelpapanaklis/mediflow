@@ -11,6 +11,7 @@ import { fmtDate, fmtDateTime, fmtMoney, fmtPct, fmtPeriod, fmtSigned, fromCents
 import { upperFirst } from "@/components/barber/upper-first";
 import { salaryLabel } from "@/lib/barber/sueldo-texto";
 import { fmtHireDay } from "./hire-day";
+import { entryDiscountText } from "./entry-discount-text";
 import "./comisiones.css";
 
 export function ReceiptPrint({
@@ -68,7 +69,7 @@ export function ReceiptPrint({
           <div className="bcaja-print__meta">{t("print.receiptTitle")}</div>
         </div>
         <hr className="bcaja-print__rule" />
-        <div className="bcaja-print__row"><span>{t("comisiones.colBarber")}</span><span>{row.barberName}{row.nickname ? ` (${row.nickname})` : ""}</span></div>
+        <div className="bcaja-print__row"><span>{t("comisiones.colBarber")}</span><span>{row.deleted ? t("common.deletedBarber", { name: row.barberName }) : <>{row.barberName}{row.nickname ? ` (${row.nickname})` : ""}</>}</span></div>
         <div className="bcaja-print__row"><span>{t("print.receiptPeriod")}</span><span>{upperFirst(fmtPeriod(periodKey, locale))}</span></div>
         <div className="bcaja-print__row"><span>{t("print.receiptScheme")}</span><span>{scheme}</span></div>
         <div className="bcaja-print__row"><span>{t("comisiones.policy")}</span><span>{policyLabel}</span></div>
@@ -149,7 +150,7 @@ export function ReceiptPrint({
               live.map((e) => (
                 <tr key={e.id}>
                   <td>{fmtDateTime(e.createdAt, tz)}</td>
-                  <td>{e.itemsSummary ?? "—"}{e.clientName ? ` · ${e.clientName}` : ""}{e.coveredCut ? ` — ${t("comisiones.entryCovered")}` : ""}</td>
+                  <td>{e.itemsSummary ?? "—"}{e.clientName ? ` · ${e.clientName}` : ""}{e.coveredCut ? ` — ${t("comisiones.entryCovered")}` : ""}{e.ticketDiscount ? <div className="bcaja-print__meta" data-recibo-descuento={e.ticketDiscount.mode}>{entryDiscountText(e.ticketDiscount, t)}</div> : null}</td>
                   <td style={{ textAlign: "right" }}>{fmtMoney(e.base)}</td>
                   <td style={{ textAlign: "right" }}>{fmtPct(e.pct)}{e.productPct != null ? ` · ${t("comisiones.entryProductPct", { pct: fmtPct(e.productPct) })}` : ""}</td>
                   <td style={{ textAlign: "right" }}>{fmtMoney(e.amount)}</td>

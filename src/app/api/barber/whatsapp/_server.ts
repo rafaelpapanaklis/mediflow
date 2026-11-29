@@ -14,6 +14,7 @@
 //   · whatsappInbox     → Avanzado y Profesional. Es la bandeja: leer
 //     hilos, responder a mano y ver multimedia.
 // ═══════════════════════════════════════════════════════════════════════
+import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { openAgendaGate, jsonError, readJson, asString } from "../appointments/_server";
 import type { BarberPermissionKey } from "@/lib/barber-auth";
@@ -55,6 +56,21 @@ export function cronAuthorized(req: Request): NextResponse | null {
     console.error("[barber/whatsapp/dispatch] CRON_SECRET no configurado");
     return NextResponse.json({ error: "Cron no configurado" }, { status: 503 });
   }
-  if (req.headers.get("authorization") === `Bearer ${secret}`) return null;
+  if (mismoSecreto(req.headers.get("authorization"), `Bearer ${secret}`)) return null;
   return NextResponse.json({ error: "No autorizado" }, { status: 401 });
+}
+
+/**
+ * Compara en tiempo constante (revisión de seguridad 28-nov, m4): con `===`
+ * la comparación se corta en el primer carácter distinto y, en teoría, el
+ * tiempo de respuesta delata cuánto del secreto se adivinó. Mismo criterio
+ * que la firma del webhook de Meta: primero el largo (timingSafeEqual exige
+ * buffers iguales) y luego los bytes.
+ */
+export function mismoSecreto(recibido: string | null | undefined, esperado: string): boolean {
+  if (typeof recibido !== "string" || !esperado) return false;
+  const a = Buffer.from(recibido, "utf8");
+  const b = Buffer.from(esperado, "utf8");
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
 }

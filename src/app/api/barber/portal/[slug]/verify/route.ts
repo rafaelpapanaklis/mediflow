@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { persistentRateLimit } from "@/lib/failban";
-import { normalizeBarberPhone } from "@/lib/barber/booking";
+import { portalLoginPhone } from "@/lib/barber/telefono-wa";
 import {
   BARBER_PORTAL_COOKIE,
+  PORTAL_CLOSED_MESSAGE,
   packPortalSession,
+  portalAbierto,
   portalCookieOptions,
   resolvePortalShop,
   verifyPortalCode,
@@ -30,9 +32,15 @@ export async function POST(req: NextRequest, props: { params: Promise<{ slug: st
   try {
     const limited = await persistentRateLimit(req, { ...RL, scope: "barber-portal-verify" });
     if (limited) return limited;
+    // Sin llave no hay sesión que abrir (m2): se dice ANTES de canjear, para
+    // no quemar el código del cliente.
+    if (!portalAbierto()) {
+      console.error("[barber/portal/verify] portal cerrado: falta BARBER_PORTAL_SECRET (o COOKIE_SECRET)");
+      return NextResponse.json({ error: PORTAL_CLOSED_MESSAGE, code: "PORTAL_CLOSED" }, { status: 503 });
+    }
 
     const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
-    const phone = normalizeBarberPhone(body?.phone);
+    const phone = portalLoginPhone(body?.phoneCountry, body?.phone);
     const code = typeof body?.code === "string" ? body.code.replace(/\D/g, "") : "";
 
     const shop = await resolvePortalShop(params.slug);

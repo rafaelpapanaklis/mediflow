@@ -58,6 +58,8 @@ import {
 } from "./cita-core";
 import { OtraFechaCalendario } from "./otra-fecha";
 import css from "./cita.module.css";
+import { visitaPuedeGanarEstrellas } from "@/lib/barber/agenda-resumen";
+import { barberTelHref } from "@/lib/barber/telefono-wa";
 
 export type T = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -141,8 +143,8 @@ export function ClientColumn(props: {
               <span>{t("barber.agenda.cita.client.visits", { count: props.totalVisits })}</span>
             ) : null}
             {appt.clientPhone ? (
-              props.phoneDigits.length === 10 ? (
-                <a href={`tel:+52${props.phoneDigits}`}>{formatBarberPhone(appt.clientPhone)}</a>
+              props.phoneDigits !== "" ? (
+                <a href={barberTelHref(props.phoneDigits) ?? undefined}>{formatBarberPhone(appt.clientPhone)}</a>
               ) : (
                 <span>{formatBarberPhone(appt.clientPhone)}</span>
               )
@@ -151,14 +153,14 @@ export function ClientColumn(props: {
         </div>
       </div>
 
-      {props.phoneDigits.length === 10 || fileHref ? (
+      {props.phoneDigits !== "" || fileHref ? (
         <div className={css.contact}>
-          {props.phoneDigits.length === 10 ? (
+          {props.phoneDigits !== "" ? (
             <>
               <ChatClienteLink className={css.btn} phone={props.phoneDigits}>
                 <MessageCircle size={16} /> {t("barber.agenda.cita.client.whatsapp")}
               </ChatClienteLink>
-              <a className={css.btn} href={`tel:+52${props.phoneDigits}`}>
+              <a className={css.btn} href={barberTelHref(props.phoneDigits) ?? undefined}>
                 <Phone size={16} /> {t("barber.agenda.cita.client.call")}
               </a>
             </>
@@ -175,7 +177,13 @@ export function ClientColumn(props: {
       {info.loading ? <p className={css.small}>{t("barber.agenda.cita.client.loading")}</p> : null}
       {info.error ? <p className={css.small}>{t("barber.agenda.cita.client.loadError")}</p> : null}
 
-      <StarsBlock info={info} starsFromDto={appt.client?.stars ?? null} isNew={isNew} t={t} />
+      <StarsBlock
+        info={info}
+        starsFromDto={appt.client?.stars ?? null}
+        isNew={isNew}
+        canEarn={visitaPuedeGanarEstrellas(appt.status)}
+        t={t}
+      />
 
       {appt.clientId && props.canViewClients && !info.loading && !info.error ? (
         <section className={css.blk}>
@@ -247,7 +255,14 @@ function hasPrefs(p: BarberClientDetail["preferences"]): boolean {
   return PREF_ROWS.some((r) => Boolean(p[r.key]));
 }
 
-function StarsBlock(props: { info: ClientInfo; starsFromDto: number | null; isNew: boolean; t: T }) {
+function StarsBlock(props: {
+  info: ClientInfo;
+  starsFromDto: number | null;
+  isNew: boolean;
+  /** false en una visita cancelada o «no llegó»: esa visita no da estrellas (t1-m10). */
+  canEarn: boolean;
+  t: T;
+}) {
   const { info, t } = props;
   const sv = info.stars;
   if (sv && sv.enabled) {
@@ -268,7 +283,7 @@ function StarsBlock(props: { info: ClientInfo; starsFromDto: number | null; isNe
         <p className={css.muted}>
           {sv.available.length > 0
             ? t("barber.agenda.cita.stars.ready", { bonus: sv.available[0].name })
-            : sv.stars === 0 && props.isNew
+            : sv.stars === 0 && props.isNew && props.canEarn
               ? t("barber.agenda.cita.stars.first")
               : sv.next
                 ? t("barber.agenda.cita.stars.next", { remaining: sv.next.remaining, bonus: sv.next.bonus.name })
@@ -881,11 +896,20 @@ export function ProductPanel(props: {
               type="button"
               className={css.pickItem}
               aria-pressed={picked?.id === p.id}
-              onClick={() => setPicked(p)}
+              // Sin existencias no se agrega: el cobro lo rechazaría (revisión r1, m3).
+              disabled={p.stock <= 0}
+              onClick={() => {
+                setPicked(p);
+                setQty((n) => Math.min(n, Math.max(1, p.stock)));
+              }}
             >
               <span>{p.name}</span>
               <span>{formatMXN(p.price)}</span>
-              <small>{t("barber.agenda.cita.product.stock", { stock: p.stock })}</small>
+              <small>
+                {p.stock <= 0
+                  ? t("barber.agenda.cita.product.outOfStock")
+                  : t("barber.agenda.cita.product.stock", { stock: p.stock })}
+              </small>
             </button>
           ))}
         </div>
@@ -897,10 +921,10 @@ export function ProductPanel(props: {
             className={css.input}
             type="number"
             min={1}
-            max={99}
+            max={Math.max(1, Math.min(99, picked.stock))}
             inputMode="numeric"
             value={qty}
-            onChange={(e) => setQty(Math.max(1, Math.min(99, Math.trunc(Number(e.target.value)) || 1)))}
+            onChange={(e) => setQty(Math.max(1, Math.min(99, picked.stock, Math.trunc(Number(e.target.value)) || 1)))}
           />
         </label>
       ) : null}

@@ -17,11 +17,15 @@ import {
 import { fechaMexico } from "@/lib/barber/cobros-core";
 import {
   BARBER_SUPPORT_PATH,
+  barberAnualCents,
+  barberCicloDeParam,
   barberSupportWhatsappUrl,
   dalecontrolWhatsappDisplay,
 } from "@/lib/barber/marketing";
 import { getBarberDict, getBarberT, resolveBarberLocale } from "@/i18n/dictionaries/barber";
 import { hasBarberPaidAccess } from "@/lib/barber/paid-access";
+import { correoPendienteDeLaSesion } from "@/lib/barber/correo-confirmacion";
+import { avisoDeCorreo } from "@/lib/barber/correo-confirmacion-core";
 import { BarberDenied } from "@/components/barber/cash/denied";
 import { BillingScreen } from "@/components/barber/billing/billing-screen";
 import {
@@ -32,7 +36,14 @@ import {
 import "@/components/barber/billing/billing.css";
 
 interface PageProps {
-  searchParams?: Promise<{ checkout?: string; session_id?: string; plan?: string | string[] }>;
+  searchParams?: Promise<{
+    checkout?: string;
+    session_id?: string;
+    plan?: string | string[];
+    ciclo?: string | string[];
+    /** Vuelta de la liga «Confirma tu correo»: confirmado | liga_vencida. */
+    correo?: string | string[];
+  }>;
 }
 
 /**
@@ -72,10 +83,11 @@ export default async function BarberSuscripcionPage(props: PageProps) {
     );
   }
 
-  const [plans, gate, shop] = await Promise.all([
+  const [plans, gate, shop, correoSesion] = await Promise.all([
     getBarberPlans(),
     getBarberGate(ctx),
     getBarberBillingShop(ctx),
+    correoPendienteDeLaSesion(),
   ]);
 
   // Suspendida después de haber pagado: solo se reactiva con SU plan o uno
@@ -101,7 +113,8 @@ export default async function BarberSuscripcionPage(props: PageProps) {
       id: p.id,
       name: p.name,
       priceMonthlyCents: toCents(p.priceMonthly),
-      priceYearlyCents: p.priceYearly === null || p.priceYearly === undefined ? null : toCents(p.priceYearly),
+      // Igual que la portada (buildBarberPlanCards): un anual de 0 o menos es «sin anual».
+      priceYearlyCents: barberAnualCents(p.priceYearly),
       firstMonthCents: p.firstMonthPrice === null || p.firstMonthPrice === undefined ? null : toCents(p.firstMonthPrice),
       maxBarbers: p.maxBarbers,
       maxBranches: p.maxBranches,
@@ -128,11 +141,19 @@ export default async function BarberSuscripcionPage(props: PageProps) {
       // El plan que se eligió en la portada (?plan=). Solo ids de la casa:
       // lo que no lo sea se ignora y la pantalla sale como siempre.
       chosenPlanId={isBarberPlanId(searchParams?.plan) ? searchParams.plan : null}
+      // Y su ciclo (?ciclo=anual del interruptor de la portada; lo demás = mensual).
+      chosenInterval={barberCicloDeParam(searchParams?.ciclo)}
       reactivacion={reactivacion}
+      // «Confirma tu correo» (revisión r1 de seguridad, m4): qué aviso enseñar.
+      correo={avisoDeCorreo({ param: searchParams?.correo, ...correoSesion })}
+      // El primer mes con precio especial solo aplica a la PRIMERA contratación
+      // (misma regla que el checkout): el resumen con IVA tiene que cuadrar.
+      // (= isFirstBarberContract: nunca tuvo suscripción; el id no se limpia al cancelar).
+      firstContract={!shop.stripeSubscriptionId}
       // A quién escribirle cuando el cobro falla: ticket + WhatsApp oficial.
       support={{
         path: BARBER_SUPPORT_PATH,
-        whatsappUrl: barberSupportWhatsappUrl(ctx.barbershop.name),
+        whatsappUrl: barberSupportWhatsappUrl(ctx.barbershop.name, locale),
         whatsappNumber: dalecontrolWhatsappDisplay(),
       }}
     />

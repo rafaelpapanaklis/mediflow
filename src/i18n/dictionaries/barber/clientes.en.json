@@ -50,9 +50,9 @@
     "close": "Close",
     "rename": "Rename",
     "delete": "Delete tag",
-    "confirmDelete": "Delete? It is removed from {count} clients",
+    "confirmDelete": { "one": "Delete? It is removed from 1 client", "other": "Delete? It is removed from {count} clients" },
     "color": "Color",
-    "clients": "{count} clients",
+    "clients": { "one": "1 client", "other": "{count} clients" },
     "error": "Couldn't save. Try again."
   },
   "badges": {

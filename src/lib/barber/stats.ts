@@ -49,6 +49,7 @@ import { resolveBranchScope } from "@/lib/barber/branches";
 import { expectedCashFor, resolveBarberFeatures } from "@/lib/barber/cash";
 import { cambioPct, getDineroPeriodo, type DineroPeriodo } from "@/lib/barber/caja-dinero";
 import { RESUMEN_INCOME_METHODS } from "@/lib/barber/caja-resumen";
+import { cargarFotos } from "@/lib/barber/barberos-eliminados";
 import { BARBER_PAYOUT_KINDS } from "@/lib/barber/caja-movimientos-core";
 import {
   BarberCajaError,
@@ -201,6 +202,32 @@ function weekdayOf(v: Ymd): number {
   return new Date(Date.UTC(v.y, v.m - 1, v.d)).getUTCDay();
 }
 
+/**
+ * Horas muertas «solo hasta ahora» (m7 de ws6-t1). Para cada día de la semana
+ * del periodo, hasta qué hora (exclusiva) ya se pudo atender:
+ *   · si ese día de la semana ya ocurrió completo en el periodo → 24;
+ *   · si su única aparición pasada es HOY → la hora en curso (cuentan las
+ *     horas ya cerradas: a las 13:40 cuentan de las 0 a las 12);
+ *   · si todavía no llega → no aparece en el mapa.
+ * Fechas en días UTC desde epoch (ymdToUtcDays).
+ */
+export function horasYaPasadasPorDia(args: {
+  fromDays: number;
+  days: number;
+  todayDays: number;
+  nowHour: number;
+}): Map<number, number> {
+  const out = new Map<number, number>();
+  for (let i = 0; i < args.days; i++) {
+    const day = args.fromDays + i;
+    if (day > args.todayDays) break;
+    const dow = new Date(day * 86_400_000).getUTCDay();
+    const hasta = day < args.todayDays ? 24 : Math.max(0, Math.min(24, Math.floor(args.nowHour)));
+    out.set(dow, Math.max(out.get(dow) ?? 0, hasta));
+  }
+  return out;
+}
+
 // ── Fragmentos SQL ──────────────────────────────────────────────────────
 
 /** Instante UTC como timestamp naive (la forma de las columnas), sin depender del TimeZone de la sesión. */
@@ -290,8 +317,13 @@ function intOf(v: unknown): number {
   return Number.isFinite(n) ? n : 0;
 }
 
-function pctChange(current: Money, reference: Money): number | null {
-  if (reference.isZero()) return null;
+/**
+ * Cambio % contra una base. Sin base POSITIVA no hay porcentaje (m7 de
+ * ws6-t1): «+493.3 % vs. periodo anterior» contra −$150 no le dice nada al
+ * dueño. Con base 0 o negativa, la tarjeta enseña el monto sin flecha.
+ */
+export function pctChange(current: Money, reference: Money): number | null {
+  if (reference.lte(0)) return null;
   return current.minus(reference).div(reference).times(100).toDecimalPlaces(1).toNumber();
 }
 
@@ -835,13 +867,25 @@ export async function getInicioSummary(ctx: BarberContext, opts: InicioOptions =
   // suman al aviso de solicitudes, que lleva a la misma pantalla. Tabla
   // opcional (sql/barber_reagendar.sql): sin ella, 0 y sin consulta fallida.
   let pendingReschedules = 0;
+  // Solicitudes por atender: la MISMA cuenta que la pestaña Pendientes
+  // (contarSolicitudesPorAtender: mismo where y sin los acompañantes de un
+  // grupo). La de la sentencia de arriba queda de respaldo si ésta falla.
+  let publicRequests = intOf(ar?.public_requests);
+  // Las dos cuentas van a la vez (revisión r1): eran 3–4 viajes en serie.
   if (canRequests) {
-    try {
-      const { countPendingReschedules } = await import("@/lib/barber/reagendar");
-      pendingReschedules = await countPendingReschedules(branchIds, now);
-    } catch {
-      pendingReschedules = 0;
-    }
+    const [solicitudes, cambios] = await Promise.all([
+      import("@/lib/barber/booking")
+        .then((m) => m.contarSolicitudesPorAtender(branchIds, now))
+        .catch((e) => {
+          console.warn("[barber/stats] no se pudieron contar las solicitudes:", (e as Error)?.message ?? e);
+          return null;
+        }),
+      import("@/lib/barber/reagendar")
+        .then((m) => m.countPendingReschedules(branchIds, now))
+        .catch(() => 0),
+    ]);
+    if (solicitudes !== null) publicRequests = solicitudes;
+    pendingReschedules = cambios;
   }
   const alerts: InicioAlerts = {
     barbersNoSchedule: canSchedule
@@ -853,7 +897,7 @@ export async function getInicioSummary(ctx: BarberContext, opts: InicioOptions =
     membershipsSoon: canMemberships ? intOf(ar?.memberships_soon) : null,
     tomorrowPending: canAgenda ? intOf(ar?.tomorrow_pending) : null,
     tomorrowTotal: canAgenda ? intOf(ar?.tomorrow_total) : null,
-    publicRequests: canRequests ? intOf(ar?.public_requests) + pendingReschedules : null,
+    publicRequests: canRequests ? publicRequests + pendingReschedules : null,
   };
 
   const setup: InicioSetup = {
@@ -1127,8 +1171,15 @@ export interface ReportDayRow {
 }
 
 export interface ReportBarberRow {
+  /** De un barbero ELIMINADO (ws6-t1 M1): el id de su foto. */
   barberId: string;
   name: string;
+  /**
+   * Barbero ELIMINADO (ws6-t1 M1): sus tickets y comisiones se quedaron sin
+   * barbero, con su dinero; la pantalla lo rotula «Barbero eliminado (nombre)»
+   * y así la tabla sigue cuadrando con el total.
+   */
+  deleted?: boolean;
   nickname: string | null;
   isActive: boolean;
   commissionType: BarberCommissionType;
@@ -1613,6 +1664,61 @@ export async function getReportsSummary(ctx: BarberContext, opts: ReportsOptions
     })
     .filter((b) => b.isActive || b.tickets > 0);
 
+  // ws6-t1 M1: los ELIMINADOS, un renglón cada uno (sin filtro de barbero: con
+  // filtro se pidió a alguien en concreto). Sus tickets se reconocen por su
+  // entrada de comisión, que se quedó con la foto ("deletedBarberId").
+  if (barberIds === null && !selfOnly) {
+    const fotos = await cargarFotos(prisma, branchIds);
+    if (fotos.length > 0) {
+      const fotoIds = fotos.map((f) => f.id);
+      const delRows = await prisma.$queryRaw<Array<{ id: string; tickets: unknown; produced: unknown; tips: unknown; commission: unknown }>>`
+        SELECT d."id",
+               COALESCE(sa.tickets, 0)::int AS tickets,
+               COALESCE(sa.produced, 0) AS produced,
+               COALESCE(sa.tips, 0) AS tips,
+               COALESCE(ce.amount, 0) AS commission
+        FROM unnest(${fotoIds}::text[]) AS d("id")
+        LEFT JOIN LATERAL (
+          -- Como producedSum, pero sin pedir barberId (el suyo ya es NULL): es SU trabajo.
+          SELECT COUNT(*) FILTER (WHERE ${countsAsTicket("s")}) AS tickets,
+                 COALESCE(SUM(s."subtotal" - COALESCE(dc.credit, 0)), 0) AS produced, SUM(s."tip") AS tips
+          FROM "barber_sales" s
+          ${depositCreditJoin("s", "dc")}
+          WHERE s."barberId" IS NULL AND s."barbershopId" IN (${ids}) AND ${rangeSql('s."createdAt"')} AND ${liveSale("s")}
+            AND EXISTS (SELECT 1 FROM "barber_commission_entries" x
+                        WHERE x."saleId" = s."id" AND x."barberId" IS NULL AND x."deletedBarberId" = d."id")
+        ) sa ON TRUE
+        LEFT JOIN LATERAL (
+          SELECT SUM(e."amount") AS amount
+          FROM "barber_commission_entries" e
+          WHERE e."barberId" IS NULL AND e."deletedBarberId" = d."id" AND e."barbershopId" IN (${ids}) AND ${rangeSql('e."createdAt"')}
+        ) ce ON TRUE
+      `;
+      const porId = new Map(delRows.map((r) => [r.id, r]));
+      for (const f of fotos) {
+        const r = porId.get(f.id);
+        const tickets = intOf(r?.tickets ?? 0);
+        const produced = money(D((r?.produced ?? 0) as never));
+        const commission = D((r?.commission ?? 0) as never);
+        // Se quita al final, después de mezclar lo pagado (r2 m2): un eliminado con
+        // solo un pago en el periodo también tiene su renglón.
+        byBarber.push({
+          barberId: f.id,
+          name: f.name,
+          nickname: f.nickname,
+          deleted: true,
+          isActive: false,
+          commissionType: f.commissionType,
+          tickets,
+          produced: produced.toNumber(),
+          tips: toNum(D((r?.tips ?? 0) as never)),
+          avgTicket: tickets > 0 ? toNum(produced.div(tickets)) : null,
+          commission: includeCommission ? toNum(commission) : null,
+        });
+      }
+    }
+  }
+
   // ── Servicios y productos más vendidos ──
   const services: ReportItemRow[] = [];
   const products: ReportItemRow[] = [];
@@ -1693,14 +1799,23 @@ export async function getReportsSummary(ctx: BarberContext, opts: ReportsOptions
   let openSlots = 0;
   // Solo los días de la semana que caen dentro del periodo cuentan como
   // "abiertos": con "hoy" no hay horas muertas en los otros seis días.
-  const dowsInPeriod = new Set<number>();
-  for (let i = 0; i < Math.min(period.days, 7); i++) dowsInPeriod.add(weekdayOf(ymdFromUtcDays(fromDays + i)));
+  // Y solo las horas que YA pasaron (m7 de ws6-t1): a la 1:40 a. m. de «hoy»
+  // no hay 12 horas muertas, hay cero; un día del periodo que no llega todavía
+  // tampoco cuenta.
+  const nowP = zonedParts(now, tz);
+  const horasPasadas = horasYaPasadasPorDia({
+    fromDays,
+    days: period.days,
+    todayDays: ymdToUtcDays({ y: nowP.y, m: nowP.m, d: nowP.d }),
+    nowHour: nowP.h,
+  });
+  const dowsInPeriod = new Set<number>(horasPasadas.keys());
   for (let dow = 0; dow < 7; dow++) {
     for (let hour = hourFrom; hour < hourTo; hour++) {
       const visits = cellMap.get(`${dow}:${hour}`) ?? 0;
       cells.push({ dow, hour, visits });
       const open = openHours[dow];
-      if (open && dowsInPeriod.has(dow) && hour >= open.from && hour < open.to) {
+      if (open && dowsInPeriod.has(dow) && hour >= open.from && hour < open.to && hour < (horasPasadas.get(dow) ?? 0)) {
         openSlots += 1;
         if (visits === 0) deadSlots.push({ dow, hour });
       }
@@ -1767,7 +1882,8 @@ export async function getReportsSummary(ctx: BarberContext, opts: ReportsOptions
         cashFlow = {
           current: c,
           previous: { income: p.income, expenses: p.expenses.total, payouts: p.payouts.total, profit: p.profit },
-          vsPrevProfitPct: c.profit === null || p.profit === null ? null : cambioPct(c.profit, p.profit),
+          // m7 (ws6-t1): contra una ganancia anterior ≤ 0 no hay porcentaje que leer.
+          vsPrevProfitPct: c.profit === null || p.profit === null || p.profit <= 0 ? null : cambioPct(c.profit, p.profit),
           vsPrevExpensesPct: cambioPct(c.expenses.total, p.expenses.total),
           barberFiltered: barberIds !== null,
         };
@@ -1785,6 +1901,15 @@ export async function getReportsSummary(ctx: BarberContext, opts: ReportsOptions
       console.error("[barber/reportes] ingresos y gastos", e);
       cashFlow = null;
     }
+  }
+
+  // ws6-t1 r2 m2: fuera los eliminados SIN nada en el periodo (ni tickets, ni
+  // comisión, ni pagado, ni adelantos). Con algo, se quedan: la Σ cuadra.
+  for (let i = byBarber.length - 1; i >= 0; i--) {
+    const b = byBarber[i];
+    if (!b.deleted) continue;
+    const vacio = b.tickets === 0 && b.produced === 0 && !b.commission && !b.paidOut && !b.advances;
+    if (vacio) byBarber.splice(i, 1);
   }
 
   const revenue = money(tot.revenue);
@@ -1844,6 +1969,8 @@ export async function getReportsSummary(ctx: BarberContext, opts: ReportsOptions
 
 export interface ReportsCsvLabels {
   section: string;
+  /** ws6-t1 M1: «Barbero eliminado ({name})» para el renglón de un eliminado. Ausente = el nombre solo. */
+  deletedBarber?: string;
   day: string;
   tickets: string;
   services: string;
@@ -2061,7 +2188,8 @@ export function buildReportsCsv(s: ReportsSummary, L: ReportsCsvLabels): string 
   if (paid) barberHead.push(M!.paidOut, ...(paidSplit ? [M!.paidDrawer, M!.paidOutside] : []), M!.advances);
   push(barberHead);
   for (const b of s.byBarber) {
-    const row: unknown[] = [b.nickname || b.name, b.tickets, b.produced, b.tips, b.avgTicket ?? ""];
+    const nombre = b.nickname || b.name;
+    const row: unknown[] = [b.deleted && L.deletedBarber ? L.deletedBarber.replace("{name}", nombre) : nombre, b.tickets, b.produced, b.tips, b.avgTicket ?? ""];
     if (s.can.commissions) row.push(b.commission ?? "");
     if (paid) row.push(b.paidOut ?? 0, ...(paidSplit ? [b.paidDrawer ?? 0, b.paidOutside ?? 0] : []), b.advances ?? 0);
     push(row);

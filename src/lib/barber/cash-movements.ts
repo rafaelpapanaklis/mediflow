@@ -14,6 +14,7 @@
 import { Prisma } from "@prisma/client";
 import type { BarberPayoutKind, CashMovementMethod, CashMovementType } from "@/lib/barber/caja-movimientos-core";
 import { isSchemaBehindError } from "@/lib/barber/db-errors";
+import { cargarFotos, duenoSql } from "@/lib/barber/barberos-eliminados";
 
 /** Lo mínimo que se pide de prisma o de una transacción. */
 export type MovementsDb = {
@@ -92,6 +93,13 @@ export interface CashMovementRow {
   note: string | null;
   barberId: string | null;
   barberName: string | null;
+  /**
+   * Pago/adelanto de un barbero ELIMINADO (ws6-t1 M1): barberId null y el id
+   * de su foto (sql/barber_eliminar_barbero.sql). null/ausente = no lo es.
+   */
+  deletedBarberId?: string | null;
+  /** Su nombre (de su foto); lo llenan loadMovements/findMovement (r2 m2). */
+  deletedBarberName?: string | null;
   payoutKind: BarberPayoutKind | null;
   periodKey: string | null;
   /** Hay foto del comprobante (se ve por GET /api/barber/cash-movements/[id]/receipt). */
@@ -117,6 +125,7 @@ interface RawMovement {
   barberId: string | null;
   barberName: string | null;
   barberNick: string | null;
+  deletedBarberId: string | null;
   payoutKind: string | null;
   periodKey: string | null;
   receiptUrl: string | null;
@@ -146,6 +155,7 @@ function toRow(r: RawMovement): CashMovementRow {
     note: r.note,
     barberId: r.barberId,
     barberName: r.barberId ? r.barberNick || r.barberName || "—" : null,
+    deletedBarberId: r.barberId ? null : r.deletedBarberId ?? null,
     payoutKind: (r.payoutKind as BarberPayoutKind | null) ?? null,
     periodKey: r.periodKey,
     hasReceipt: Boolean(r.receiptUrl),
@@ -162,6 +172,9 @@ function toRow(r: RawMovement): CashMovementRow {
 const SELECT_MOVEMENT = Prisma.sql`
   SELECT m."id", m."sessionId", m."type", m."method", m."amount", m."category", m."note",
          m."barberId", b."name" AS "barberName", b."nickname" AS "barberNick",
+         -- ws6-t1 M1: la columna puede no existir todavía (sql/barber_eliminar_barbero.sql);
+         -- leída del JSON de la fila, sin ella sale NULL en vez de tronar.
+         (to_jsonb(m) ->> 'deletedBarberId') AS "deletedBarberId",
          m."payoutKind", m."periodKey", m."receiptUrl", m."createdAt", m."createdByUserId",
          cu."firstName" AS "cFirst", cu."lastName" AS "cLast",
          m."voidedAt", vu."firstName" AS "vFirst", vu."lastName" AS "vLast", m."voidReason", m."settledAt"
@@ -202,7 +215,19 @@ export async function loadMovements(db: MovementsDb, f: MovementFilter): Promise
     ORDER BY m."createdAt" ASC, m."id" ASC
     LIMIT ${limit}
   `;
-  return rows.map(toRow);
+  return nombrarEliminados(db, f.barbershopId, rows.map(toRow));
+}
+
+/**
+ * ws6-t1 r2 m2: a los movimientos de un barbero ELIMINADO les pone el nombre
+ * de su foto. Solo consulta si hay alguno (y la foto existe: sql de M1).
+ */
+async function nombrarEliminados<R extends CashMovementRow>(db: MovementsDb, barbershopId: string, rows: R[]): Promise<R[]> {
+  const ids = Array.from(new Set(rows.map((r) => r.deletedBarberId).filter((x): x is string => !!x)));
+  if (ids.length === 0) return rows;
+  const nombres = new Map((await cargarFotos(db, [barbershopId], ids)).map((f) => [f.id, f.nickname || f.name]));
+  for (const r of rows) if (r.deletedBarberId) r.deletedBarberName = nombres.get(r.deletedBarberId) ?? null;
+  return rows;
 }
 
 /** Un movimiento de ESTA barbería (null si no existe o es de otra). */
@@ -213,7 +238,9 @@ export async function findMovement(db: MovementsDb, barbershopId: string, id: st
     WHERE m."id" = ${id} AND m."barbershopId" = ${barbershopId}
   `;
   const r = rows[0];
-  return r ? { ...toRow(r), receiptPath: r.receiptUrl } : null;
+  if (!r) return null;
+  const [row] = await nombrarEliminados(db, barbershopId, [toRow(r)]);
+  return { ...row, receiptPath: r.receiptUrl };
 }
 
 // ── Columnas nuevas del turno ───────────────────────────────────────────
@@ -284,6 +311,11 @@ export interface NewMovement {
   category: string | null;
   note: string | null;
   barberId: string | null;
+  /**
+   * ws6-t1 M1: pago a un barbero ELIMINADO (barberId null): el id de su foto.
+   * Solo con sql/barber_eliminar_barbero.sql pegado (lo comprueba quien llama).
+   */
+  deletedBarberId?: string | null;
   payoutKind: BarberPayoutKind | null;
   periodKey: string | null;
   receiptUrl: string | null;
@@ -292,6 +324,17 @@ export interface NewMovement {
 }
 
 export async function insertMovement(db: MovementsDb, m: NewMovement): Promise<void> {
+  if (m.deletedBarberId) {
+    await db.$executeRaw`
+      INSERT INTO "barber_cash_movements"
+        ("id", "barbershopId", "sessionId", "type", "method", "amount", "category", "note",
+         "barberId", "deletedBarberId", "payoutKind", "periodKey", "receiptUrl", "createdByUserId", "createdAt")
+      VALUES (${m.id}, ${m.barbershopId}, ${m.sessionId}, ${m.type}, ${m.method}, ${m.amount.toFixed(2)}::numeric,
+              ${m.category}, ${m.note}, NULL, ${m.deletedBarberId}, ${m.payoutKind}, ${m.periodKey}, ${m.receiptUrl},
+              ${m.createdByUserId}, ${m.createdAt})
+    `;
+    return;
+  }
   await db.$executeRaw`
     INSERT INTO "barber_cash_movements"
       ("id", "barbershopId", "sessionId", "type", "method", "amount", "category", "note",
@@ -325,17 +368,45 @@ export interface AdvanceRow {
 /** Adelantos/vales VIVOS (no anulados) de un periodo de Comisiones («YYYY-MM»). */
 export async function loadAdvances(
   db: MovementsDb,
-  p: { barbershopId: string; barberIds: string[] | null; periodKey: string },
+  p: {
+    barbershopId: string;
+    barberIds: string[] | null;
+    periodKey: string;
+    /**
+     * ws6-t1 M1: además, los de estos barberos ELIMINADOS (barberId null,
+     * "deletedBarberId" = su foto), con barberId = el id de la foto. Solo con
+     * sql/barber_eliminar_barbero.sql pegado (lo comprueba quien llama).
+     */
+    deletedIds?: string[];
+  },
 ): Promise<AdvanceRow[]> {
   if (!p.barbershopId) return [];
-  if (p.barberIds && p.barberIds.length === 0) return [];
-  const byBarber = p.barberIds ? Prisma.sql`AND "barberId" = ANY(${p.barberIds}::text[])` : Prisma.sql`AND "barberId" IS NOT NULL`;
-  const rows = await db.$queryRaw<Array<{ id: string; barberId: string; amount: Prisma.Decimal | string | number; settledAt: Date | null }>>`
-    SELECT "id", "barberId", "amount", "settledAt" FROM "barber_cash_movements"
-    WHERE "barbershopId" = ${p.barbershopId} AND "type" = 'BARBER_PAYOUT' AND "payoutKind" = 'ADVANCE'
-      AND "periodKey" = ${p.periodKey} AND "voidedAt" IS NULL ${byBarber}
-    ORDER BY "createdAt" ASC
-  `;
+  const eliminados = p.deletedIds ?? [];
+  if (p.barberIds && p.barberIds.length === 0 && eliminados.length === 0) return [];
+  type Fila = { id: string; barberId: string; amount: Prisma.Decimal | string | number; settledAt: Date | null; createdAt: Date };
+  const rows: Fila[] = [];
+  if (!p.barberIds || p.barberIds.length > 0) {
+    const byBarber = p.barberIds ? Prisma.sql`AND "barberId" = ANY(${p.barberIds}::text[])` : Prisma.sql`AND "barberId" IS NOT NULL`;
+    rows.push(
+      ...(await db.$queryRaw<Fila[]>`
+        SELECT "id", "barberId", "amount", "settledAt", "createdAt" FROM "barber_cash_movements"
+        WHERE "barbershopId" = ${p.barbershopId} AND "type" = 'BARBER_PAYOUT' AND "payoutKind" = 'ADVANCE'
+          AND "periodKey" = ${p.periodKey} AND "voidedAt" IS NULL ${byBarber}
+        ORDER BY "createdAt" ASC
+      `),
+    );
+  }
+  if (eliminados.length > 0) {
+    rows.push(
+      ...(await db.$queryRaw<Fila[]>`
+        SELECT "id", "deletedBarberId" AS "barberId", "amount", "settledAt", "createdAt" FROM "barber_cash_movements"
+        WHERE "barbershopId" = ${p.barbershopId} AND "type" = 'BARBER_PAYOUT' AND "payoutKind" = 'ADVANCE'
+          AND "periodKey" = ${p.periodKey} AND "voidedAt" IS NULL
+          AND "barberId" IS NULL AND "deletedBarberId" = ANY(${eliminados}::text[])
+        ORDER BY "createdAt" ASC
+      `),
+    );
+  }
   return rows.map((r) => ({ id: r.id, barberId: r.barberId, amount: new Prisma.Decimal(r.amount), settledAt: r.settledAt ? new Date(r.settledAt) : null }));
 }
 
@@ -352,11 +423,27 @@ export async function settleAdvances(db: MovementsDb, p: { barbershopId: string;
 /** Deshace el descuento de los adelantos de un pago (al anular ese pago). */
 export async function unsettleAdvances(
   db: MovementsDb,
-  p: { barbershopId: string; barberId: string; periodKey: string; at: Date },
+  /** deleted: barberId es el id de la FOTO de un barbero eliminado (ws6-t1 M1). */
+  p: { barbershopId: string; barberId: string; periodKey: string; at: Date; deleted?: boolean },
 ): Promise<number> {
   return db.$executeRaw`
     UPDATE "barber_cash_movements" SET "settledAt" = NULL
-    WHERE "barbershopId" = ${p.barbershopId} AND "barberId" = ${p.barberId} AND "periodKey" = ${p.periodKey}
+    WHERE "barbershopId" = ${p.barbershopId} AND ${duenoSql(p.barberId, p.deleted === true)} AND "periodKey" = ${p.periodKey}
+      AND "type" = 'BARBER_PAYOUT' AND "payoutKind" = 'ADVANCE' AND "settledAt" = ${p.at}
+  `;
+}
+
+/**
+ * Lo mismo para un barbero ELIMINADO (ws6-t1, r1 m1): sus adelantos quedaron
+ * con barberId null. Mismo periodo y misma hora del pago que se anula.
+ */
+export async function unsettleAdvancesOfDeletedBarber(
+  db: MovementsDb,
+  p: { barbershopId: string; periodKey: string; at: Date },
+): Promise<number> {
+  return db.$executeRaw`
+    UPDATE "barber_cash_movements" SET "settledAt" = NULL
+    WHERE "barbershopId" = ${p.barbershopId} AND "barberId" IS NULL AND "periodKey" = ${p.periodKey}
       AND "type" = 'BARBER_PAYOUT' AND "payoutKind" = 'ADVANCE' AND "settledAt" = ${p.at}
   `;
 }

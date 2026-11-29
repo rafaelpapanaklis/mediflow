@@ -61,6 +61,8 @@
     "nombrePlaceholder": "What people call you",
     "telefono": "Your WhatsApp",
     "telefonoPlaceholder": "10 digits",
+    "telefonoPais": "Country of your WhatsApp",
+    "telefonoPlaceholderOtro": "Your number, without the country code",
     "telefonoAyuda": "That's where the confirmation goes.",
     "telefonoAyudaSinWa": "The barbershop uses it to reach you if needed.",
     "notas": "Anything your barber should know?",
@@ -76,8 +78,8 @@
     "tituloConfirmada": "You're set, {nombre}!",
     "tituloPendiente": "Almost there, {nombre}",
     "subConfirmada": "Your spot is saved.",
-    "subPendiente": "The barbershop will confirm on WhatsApp shortly.",
-    "subPendienteSinWa": "The barbershop will confirm.",
+    "subPendiente": "The barbershop will confirm on WhatsApp. If they haven't by your time, message them.",
+    "subPendienteSinWa": "The barbershop will confirm. If they haven't by your time, message them.",
     "referencia": "Reference",
     "conBarbero": "With {barbero}",
     "cualquierBarbero": "We'll assign a barber when you arrive",
@@ -94,13 +96,18 @@
     "sinServicio": "Pick at least one service.",
     "sinHora": "Pick a time.",
     "nombreCorto": "Type your name.",
-    "telefonoInvalido": "Type your WhatsApp, 10 digits.",
+    "telefonoInvalido": "Type your WhatsApp: 10 digits if it's Mexican, or pick your country.",
     "sinRed": "No connection. Check your internet."
   },
   "portal": {
     "meta": {
       "title": "My account at {shop}",
       "description": "Your appointments, visits and payments at {shop}."
+    },
+    "sinPortal": {
+      "title": "This barbershop doesn't have a customer portal yet",
+      "sub": "For now you can't see your appointments here. To save your spot, book online.",
+      "reservar": "Book an appointment"
     },
     "login": {
       "title": "Sign in with your WhatsApp",
@@ -116,7 +123,8 @@
       "entrando": "Entering…",
       "reenviar": "Send another code",
       "cambiarNumero": "Use a different number",
-      "invalido": "That code isn't valid or it expired. Ask for a new one."
+      "invalido": "That code isn't valid or it expired. Ask for a new one.",
+      "cerrado": "«My account» isn't available right now. Message the barbershop for any change to your appointment."
     },
     "nav": {
       "citas": "My appointments",
@@ -154,12 +162,13 @@
       "title": "Your payments",
       "vacio": "No payments recorded yet.",
       "propina": "Tip",
+      "descuento": "Discount",
       "total": "Total"
     },
     "membresia": {
       "title": "Your membership",
       "vigencia": "Valid until {fecha}",
-      "cortes": "{n} cuts left",
+      "cortes": { "one": "{count} cut left", "other": "{count} cuts left" },
       "cortesIlimitados": "Unlimited cuts",
       "sinMembresia": "You have no active membership."
     },
@@ -184,11 +193,25 @@
     "clienteVisitas": "{n} visits",
     "origenWhatsapp": "Via WhatsApp",
     "origenWeb": "Via your page",
-    "vencida": "That time already passed",
+    "vencida": "Expired without an answer",
+    "vencidaHint": "Its time came and nobody answered. It can no longer be accepted.",
+    "avisoEnviado": "We asked them on WhatsApp to pick another time.",
+    "avisoEnviando": "We're asking them on WhatsApp to pick another time.",
+    "avisoRevisando": "In a few minutes you'll see here whether we could reach them on WhatsApp.",
+    "avisoNoEnviado": "They got no notice: message them yourself so they pick another time.",
+    "avisoPorque": {
+      "no_window": "They haven't messaged you on WhatsApp in the last 24 h and, without that, WhatsApp won't let us send the notice.",
+      "no_whatsapp": "Your barbershop doesn't have WhatsApp connected.",
+      "no_phone": "They didn't leave a valid phone.",
+      "failed": "The message didn't go out.",
+      "too_old": "It expired more than 6 hours ago.",
+      "no_sql": "Notices aren't active yet."
+    },
     "cualquierBarbero": "No barber assigned",
     "sinPermiso": "You don't have permission to handle requests.",
-    "modoManual": "Mode: you approve by hand. Every online booking waits for your OK.",
-    "modoAuto": "Mode: auto-confirm. Online bookings go straight into the calendar.",
+    "modoManual": "Mode: I approve them. Every online booking waits for your OK. We email you after 15 min and 2 h before the visit; if you don't answer before its time, the request expires.",
+    "modoAuto": "Mode: bookings come in on their own, confirmed, straight into the calendar.",
+    "cambiarModo": "Change in Settings",
     "tuLiga": "Your booking link",
     "copiar": "Copy",
     "copiado": "Copied!",

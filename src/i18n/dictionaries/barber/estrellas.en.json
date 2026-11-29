@@ -73,7 +73,7 @@
     "removed": "Done: 1 star removed.",
     "deliver": "Mark as handed over",
     "deliverTitle": "Hand over “{bonus}”",
-    "deliverBody": "{count} stars will be taken off {name}'s card. Use this for things that don't go through the register; if you're charging it, apply it from Register.",
+    "deliverBody": { "one": "1 star will be taken off {name}'s card. Use this for things that don't go through the register; if you're charging it, apply it from Register.", "other": "{count} stars will be taken off {name}'s card. Use this for things that don't go through the register; if you're charging it, apply it from Register." },
     "deliverNote": "Note (optional)",
     "delivered": "Reward handed over. It's in the history.",
     "by": "By {name}",

@@ -42,15 +42,23 @@
     "closed": "Outside working hours",
     "readOnly": "You can only view the schedule. Ask for permission to edit it.",
     "readOnlyOwnBarber": "You can start and complete your confirmed visits; the front desk handles the rest.",
-    "noScheduleAction": "Set their hours"
+    "noScheduleAction": "Set their hours",
+    "sinBarbero": {
+      "title": {
+        "one": "{count} appointment without a barber this day",
+        "other": "{count} appointments without a barber this day"
+      },
+      "hint": "Their barber was deleted. Tap it and pick who takes it under “Barber”.",
+      "open": "Assign a barber to the {time} appointment · {client}"
+    }
   },
   "summary": {
     "appointments": {
       "one": "{count} visit",
       "other": "{count} visits"
     },
-    "dayTotal": "Day total",
-    "weekTotal": "Week total",
+    "dayTotal": "Services today",
+    "weekTotal": "Services this week",
     "hours": "Hours"
   },
   "card": {
@@ -231,6 +239,7 @@
       "other": "{count} people in the queue"
     },
     "eta": "Approx. wait",
+    "noWait": "no wait",
     "position": "Spot",
     "joinedAt": "Arrived at {time}",
     "waitingSince": "Waiting for {wait}",
@@ -414,6 +423,7 @@
     "accept": "Accept request",
     "view": "See in Requests",
     "pending": "Request to accept (came from the website or WhatsApp)",
+    "expired": "Expired without an answer: its time passed and it can no longer be accepted.",
     "accepted": "You accepted {client}'s request.",
     "notified": "We let them know it's booked.",
     "notNotified": "Let them know yourself: no message reached this client."
@@ -496,7 +506,8 @@
       "deposit": "Deposit paid",
       "depositPending": "Deposit pending",
       "due": "To charge",
-      "paidBanner": "Already charged: {amount}."
+      "paidBanner": "Already charged: {amount}.",
+      "tip": "Tip"
     },
     "product": {
       "title": "Add a product to the bill",
@@ -506,7 +517,13 @@
       "added": "{product} was added to this visit's pending bill.",
       "empty": "There are no products for sale.",
       "noMatch": "No product matches that.",
-      "stock": "{stock} in stock"
+      "stock": "{stock} in stock",
+      "remove": "Remove",
+      "removeLabel": "Remove {product} from this visit",
+      "removed": "{product} was removed from this visit.",
+      "unavailable": "no longer for sale: not charged",
+      "outOfStock": "Out of stock",
+      "shortStock": "only {stock} in stock: it can't be charged like this"
     },
     "note": {
       "title": "Note for this visit",
@@ -559,6 +576,8 @@
       "arrived": "Arrived",
       "arrivedUndo": "Undo “Arrived”",
       "arrivedSaved": "Marked: they're waiting.",
+      "arrivedConfirmed": "Marked: they're waiting. The visit is now confirmed.",
+      "arrivedConfirmedGroup": "Marked: they're waiting. Their visit and their group's are now confirmed.",
       "noShow": "No-show",
       "deposit": "Record deposit",
       "cancel": "Cancel visit…",

@@ -71,25 +71,41 @@ export default async function Page(props: { params: Promise<{ id: string }> }) {
     );
   }
 
-  const detail = await getBarberClientDetail(ctx, params.id);
-  if (!detail) notFound();
-  // Tarjeta de estrellas (si fallara la lectura, la ficha cae a la de sellos).
-  const stars = await getStaffStarsView(ctx, params.id).catch((e) => {
-    console.warn("[barber/clientes] no se pudo leer la tarjeta de estrellas:", (e as Error).message);
-    return null;
-  });
-  const starsDict = ((getBarberDict(locale).barber as Dictionary).estrellas ?? {}) as Dictionary;
-  // Cobros del cliente (sus tickets de Caja). Sin permiso, la sección no sale.
-  const sales = await listClientSales(ctx, params.id).catch((e) => {
-    console.warn("[barber/clientes] no se pudieron leer los cobros:", (e as Error).message);
-    return null;
-  });
-  const cobrosDict = ((getBarberDict(locale).barber as Dictionary).cobros ?? {}) as Dictionary;
-
-  // Pestaña Membresía: sus periodos (lectura) y, con plan + memberships.sell,
-  // el mismo diálogo de venta de Membresías (mismas rutas, mismo permiso).
+  // La ficha en DOS tandas, no en seis lecturas una tras otra. Medido el
+  // 28-nov (ws6-t6, t1-m13) con Postgres local y 190 ms por viaje (lo que hay
+  // de panel.108 a la base): antes 15 viajes en serie (~2.9 s); así 10 (~1.95 s)
+  // con 8 consultas a la vez como máximo (el detalle solo ya lanza 6; una sola
+  // tanda bajaba a 1.2 s pero con 13 a la vez, demasiado para el pooler).
+  // Cada pieza filtra por la sede de la sesión. Si la ficha no existe (o es de
+  // otra barbería) la segunda tanda ni corre y sale notFound(), igual que antes.
   const canSellMembership = plan.features.memberships === true && hasBarberPermission(permUser, "memberships.sell");
-  const [membershipPeriods, membershipPlans] = await Promise.all([
+  const [detail, sales, tagsInfo] = await Promise.all([
+    getBarberClientDetail(ctx, params.id),
+    // Cobros del cliente (sus tickets de Caja). Sin permiso, la sección no sale.
+    listClientSales(ctx, params.id).catch((e) => {
+      console.warn("[barber/clientes] no se pudieron leer los cobros:", (e as Error).message);
+      return null;
+    }),
+    // Etiquetas (idea 18): las de la sede y las del cliente. Sin el SQL, null (no se pinta nada).
+    (async () =>
+      (await tagsReady())
+        ? await Promise.all([listTags(ctx), tagsForClients(ctx.barbershopId, [params.id])])
+            .then(([all, mine]) => ({ all, mine: mine.get(params.id) ?? [] }))
+            .catch((e) => {
+              console.warn("[barber/clientes] no se pudieron leer las etiquetas:", (e as Error).message);
+              return null;
+            })
+        : null)(),
+  ]);
+  if (!detail) notFound();
+  const [stars, membershipPeriods, membershipPlans] = await Promise.all([
+    // Tarjeta de estrellas (si fallara la lectura, la ficha cae a la de sellos).
+    getStaffStarsView(ctx, params.id).catch((e) => {
+      console.warn("[barber/clientes] no se pudo leer la tarjeta de estrellas:", (e as Error).message);
+      return null;
+    }),
+    // Pestaña Membresía: sus periodos (lectura) y, con plan + memberships.sell,
+    // el mismo diálogo de venta de Membresías (mismas rutas, mismo permiso).
     plan.features.memberships === true
       ? listClientMembershipPeriods(ctx, params.id).catch((e) => {
           console.warn("[barber/clientes] no se pudieron leer las membresías:", (e as Error).message);
@@ -98,16 +114,8 @@ export default async function Page(props: { params: Promise<{ id: string }> }) {
       : Promise.resolve([]),
     canSellMembership ? listMembershipPlans(ctx.barbershopId).catch(() => []) : Promise.resolve([]),
   ]);
-
-  // Etiquetas (idea 18): las de la sede y las del cliente. Sin el SQL, null (no se pinta nada).
-  const tagsInfo = (await tagsReady())
-    ? await Promise.all([listTags(ctx), tagsForClients(ctx.barbershopId, [params.id])])
-        .then(([all, mine]) => ({ all, mine: mine.get(params.id) ?? [] }))
-        .catch((e) => {
-          console.warn("[barber/clientes] no se pudieron leer las etiquetas:", (e as Error).message);
-          return null;
-        })
-    : null;
+  const starsDict = ((getBarberDict(locale).barber as Dictionary).estrellas ?? {}) as Dictionary;
+  const cobrosDict = ((getBarberDict(locale).barber as Dictionary).cobros ?? {}) as Dictionary;
 
   return (
     <BarberClientDetailScreen

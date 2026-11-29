@@ -27,6 +27,7 @@ import { isSaleCancelled } from "@/lib/barber/commissions";
 import { scopeAppointmentsWhere, type BarberViewScope } from "@/lib/barber/own-visits";
 import { panelPhone } from "@/lib/barber/telefono-panel";
 import { readAppointmentExtras } from "@/lib/barber/appointment-extras";
+import type { CitaVenta } from "@/lib/barber/cita-total";
 import { getBarberPlan } from "@/lib/barber/plans";
 import { barberPlanHasFeature, type BarberResolvedPlan } from "@/lib/barber/plan-shared";
 import {
@@ -330,10 +331,8 @@ export async function loadSlotContext(shopId: string, fromUtc: Date, toUtc: Date
 // cancelación en `notes`, y es el mismo que usa createSale() para negarse a
 // cobrar dos veces la misma visita.
 
-export interface ChargedSale {
-  saleId: string;
-  total: number;
-}
+/** Con las líneas del ticket (QA push10 f2): la visita cobrada enseña lo cobrado. */
+export type ChargedSale = Required<CitaVenta>;
 
 /**
  * Mapa appointmentId → ticket vivo, para las visitas del rango que se
@@ -346,14 +345,34 @@ export async function loadChargedSales(
   if (appointmentIds.length === 0) return {};
   const sales = await prisma.barberSale.findMany({
     where: { barbershopId: shopId, appointmentId: { in: appointmentIds } },
-    select: { id: true, appointmentId: true, total: true, notes: true },
+    select: {
+      id: true,
+      appointmentId: true,
+      total: true,
+      tip: true,
+      notes: true,
+      items: {
+        select: { description: true, qty: true, unitPrice: true, serviceId: true, productId: true },
+        orderBy: { id: "asc" },
+      },
+    },
     orderBy: { createdAt: "asc" },
   });
   const out: Record<string, ChargedSale> = {};
   for (const sale of sales) {
     if (!sale.appointmentId) continue;
     if (isSaleCancelled(sale)) continue;
-    out[sale.appointmentId] = { saleId: sale.id, total: Number(sale.total) };
+    out[sale.appointmentId] = {
+      saleId: sale.id,
+      total: Number(sale.total),
+      tip: Number(sale.tip),
+      items: sale.items.map((it) => ({
+        description: it.description,
+        qty: it.qty,
+        amount: Math.round(Number(it.unitPrice) * it.qty * 100) / 100,
+        kind: it.serviceId ? "service" : it.productId ? "product" : "other",
+      })),
+    };
   }
   return out;
 }

@@ -32,6 +32,8 @@ import {
   rutaMiTarjeta,
   serializarNumeroRecordado,
 } from "../tarjeta-web-core";
+// Sin llave el portal y la tarjeta quedan CERRADOS (revisión 28-nov, m2): la prueba trae la suya.
+process.env.BARBER_PORTAL_SECRET ??= "llave-de-prueba-del-portal-barber";
 
 const SHOP = { id: "shop_aaaaaaaa", slug: "el-corte" };
 const OTRA = { id: "shop_bbbbbbbb", slug: "la-otra" };

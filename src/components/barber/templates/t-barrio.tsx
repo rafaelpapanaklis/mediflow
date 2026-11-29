@@ -173,7 +173,7 @@ export function planRejilla(n: number, C: number, tope: number): CeldaRejilla[] 
 
 /**
  * El tramo de días SEGUIDOS abiertos con el mismo horario más largo, para la
- * píldora de la portada: «Mar – Sáb: 11:00 am – 9:00 pm». Sale de las filas
+ * píldora de la portada: «Mar – Sáb: 11:00 a. m. – 9:00 p. m.». Sale de las filas
  * de horarioBarberWeb (datos), no de partir el texto de horarioAgrupado. Con
  * dos tramos igual de largos gana el primero de la semana. Sin días abiertos,
  * null.

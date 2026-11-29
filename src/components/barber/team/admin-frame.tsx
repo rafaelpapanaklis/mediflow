@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import type { BarberContext } from "@/lib/barber-auth";
 import { resolveBarberPermissions } from "@/lib/barber/permissions";
-import { countTicketsWaitingShop } from "@/lib/barber/support";
 import { Lock } from "lucide-react";
 import { getBarberDict, getBarberT } from "@/i18n/dictionaries/barber";
 import { AdminI18n } from "./admin-ui";
@@ -38,14 +37,14 @@ export async function AdminFrame({
   // La pestaña de sucursales se ve aunque el plan no traiga multiBranch: la
   // pantalla explica qué se gana con Profesional.
   if (grants.has("branches.manage")) tabs.push("sucursales");
-  if (grants.has("support.view")) tabs.push("soporte");
-
-  const supportBadge = grants.has("support.view") ? await countTicketsWaitingShop(ctx) : 0;
+  // Soporte NO va en este grupo (m15 de ws6-t1): no es administrar el equipo
+  // ni las sedes. Ya tiene su entrada propia en el menú lateral; su pantalla
+  // se pinta sin estas pestañas.
 
   return (
     <AdminI18n dict={dict}>
       <div className={s.page}>
-        <AdminNav tabs={tabs} active={active} supportBadge={supportBadge} />
+        {active === "soporte" ? null : <AdminNav tabs={tabs} active={active} />}
         {children}
       </div>
     </AdminI18n>

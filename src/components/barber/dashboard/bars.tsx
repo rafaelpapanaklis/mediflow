@@ -78,7 +78,8 @@ export function PaymentsBar({
   payments: ReportPayment[];
   locale: string;
   methodLabels: Record<string, string>;
-  ticketsLabel: string;
+  /** «1 ticket» / «3 tickets» (m8 de ws6-t1): recibe el número ya formateado. */
+  ticketsLabel: (count: number) => string;
 }) {
   const withMoney = payments.filter((p) => p.total > 0);
   const sum = sumMoneyBy(withMoney, (p) => p.total);
@@ -103,7 +104,7 @@ export function PaymentsBar({
             <div className="bdash-row__main">
               <div className="bdash-row__name">{methodLabels[p.method] ?? p.method}</div>
               <div className="bdash-row__meta">
-                {fmtInt(p.count, locale)} {ticketsLabel}
+                {ticketsLabel(p.count)}
                 {p.share !== null ? ` · ${fmtPct(p.share)}` : ""}
               </div>
             </div>

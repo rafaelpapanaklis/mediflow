@@ -12,6 +12,9 @@ import { isRequestActionError, resolveBookingRequest } from "@/lib/barber/bookin
  *   { accion: "aceptar" }  → PENDING → CONFIRMED
  *   { accion: "rechazar" } → PENDING → CANCELLED
  *
+ * Una solicitud cuya hora ya pasó «venció sin respuesta»: 409 EXPIRED, ni
+ * se acepta ni se rechaza (Rafael, 28-nov).
+ *
  * La cita ya existe y ya aparta el hueco desde que el cliente reservó: esto
  * solo cambia el estado. Responde `notified` (le llegó aviso por WhatsApp o no).
  * La transición se valida contra la máquina de
@@ -45,9 +48,16 @@ export async function PATCH(req: NextRequest, props: { params: Promise<{ id: str
     });
 
     if (isRequestActionError(result)) {
-      return result.code === "notFound"
-        ? NextResponse.json({ error: "No encontramos esa solicitud" }, { status: 404 })
-        : NextResponse.json({ error: "Esa solicitud ya se resolvió" }, { status: 409 });
+      if (result.code === "notFound") {
+        return NextResponse.json({ error: "No encontramos esa solicitud" }, { status: 404 });
+      }
+      if (result.code === "expired") {
+        return NextResponse.json(
+          { error: "Esa solicitud venció sin respuesta: su hora ya pasó.", code: "EXPIRED" },
+          { status: 409 },
+        );
+      }
+      return NextResponse.json({ error: "Esa solicitud ya se resolvió" }, { status: 409 });
     }
     // `notified`: ¿le va a llegar aviso al cliente? false → el dueño le avisa él.
     return NextResponse.json({ ok: true, status: result.status, notified: result.notified });

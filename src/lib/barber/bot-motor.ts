@@ -11,9 +11,28 @@ import {
 import {
   BARBER_MAX_DAYS_AHEAD,
   addIsoDays,
+  barberTzLocalToUtc,
   getBarberTzParts,
   shortReference,
 } from "@/lib/barber/booking-core";
+import {
+  avisoBarbero,
+  avisoDelDia,
+  avisoDiaLleno,
+  barberoEseDia,
+  barberosParaOfrecer,
+  botLocale,
+  diaDeLaBarberia,
+  duracionMinimaPorBarbero,
+  otroBarbero,
+  otroDiaCon,
+  siguenDias,
+  sinEco,
+  soloListaDeEspera,
+} from "@/lib/barber/bot-dia-core";
+import { cargarAjustes } from "@/lib/barber/precio-barbero";
+import { hasAnySchedule, type ScheduleLike } from "@/lib/barber/agenda";
+import type { TimeOffLike } from "@/lib/barber/quien-trabaja";
 import { indexarAjustes, totalConBarbero } from "@/lib/barber/precio-barbero-core";
 import { getRescheduleOptions, rescheduleFromPortal } from "@/lib/barber/reagendar";
 import { cancelPortalAppointment } from "@/lib/barber/client-portal";
@@ -137,6 +156,13 @@ export interface MotorOutput {
 
 interface Env extends MotorInput {
   effects: MotorEffects;
+  /** Turnos y bloqueos ya leídos en este turno (por día; "" = sin día). */
+  agendaDia?: Map<string, Promise<TurnosDelDia>>;
+}
+
+interface TurnosDelDia {
+  schedules: ScheduleLike[];
+  timeOff: TimeOffLike[];
 }
 
 function out(env: Env, kind: string, reply: string, options: MotorChoice[] = []): MotorOutput {
@@ -151,9 +177,29 @@ function out(env: Env, kind: string, reply: string, options: MotorChoice[] = [])
  * paso a una persona).
  */
 export async function runMotor(input: MotorInput): Promise<MotorOutput | null> {
-  const r = await runMotorCore(input);
-  if (r) return r;
-  return await repeatSelector(input);
+  const r = (await runMotorCore(input)) ?? (await repeatSelector(input));
+  return r ? noRepetir(input, r) : null;
+}
+
+/** Avisos que un cliente suele volver a provocar con la misma pregunta («¿tienes citas para hoy?»). */
+const AVISOS_CON_ECO = new Set(["dia-cerrado", "dia-sin-barberos", "dia-lleno", "barbero-no-trabaja"]);
+
+/**
+ * El cliente repite la misma pregunta y la respuesta saldría idéntica a la
+ * última: se le antepone «Como te decía:» / «Te lo dejo de nuevo:»
+ * (alternando) para que no sea un bucle de mensajes iguales; a la tercera se
+ * ofrece hablar con una persona (si la barbería lo permite).
+ */
+function noRepetir(input: MotorInput, r: MotorOutput): MotorOutput {
+  if (!AVISOS_CON_ECO.has(r.kind)) return r;
+  const { reply, tercera } = sinEco(r.reply, input.lastBotText, botLocale(input.shop.locale));
+  if (reply === r.reply) return r;
+  const hp = encodeId("hp");
+  const options =
+    tercera && input.settings.abilities.handoff && r.options.length < 10 && !r.options.some((o) => o.id === hp)
+      ? [...r.options, { id: hp, title: "🙋 Con una persona" }]
+      : r.options;
+  return { ...r, reply, options, kind: `${r.kind}+eco` };
 }
 
 /** Frases de hasta tantas palabras que, sin entenderse a media cita, repiten el selector. */
@@ -655,6 +701,139 @@ async function slotsFor(
   return slots.map((s) => s.time);
 }
 
+/* ── El día antes que nada (ws6-t1) ──────────────────────────────────── */
+
+/**
+ * Turnos de los barberos ACTIVOS de la sede y bloqueos que tocan ese día (sin
+ * día, solo los turnos). Lo mismo que lee el motor de disponibilidad; se lee
+ * una vez por turno del bot.
+ */
+function turnosDelDia(env: Env, dateISO: string | null): Promise<TurnosDelDia> {
+  env.agendaDia ??= new Map();
+  const key = dateISO ?? "";
+  let p = env.agendaDia.get(key);
+  if (!p) {
+    const tz = env.shop.timezone;
+    p = Promise.all([
+      prisma.barberSchedule.findMany({
+        where: { barbershopId: env.shop.id, isActive: true, barber: { isActive: true } },
+        select: { barberId: true, dayOfWeek: true, startMinute: true, endMinute: true, isActive: true },
+      }),
+      dateISO
+        ? prisma.barberTimeOff.findMany({
+            where: {
+              barbershopId: env.shop.id,
+              startAt: { lt: barberTzLocalToUtc(addIsoDays(dateISO, 1), 0, 0, tz) },
+              endAt: { gt: barberTzLocalToUtc(dateISO, 0, 0, tz) },
+            },
+            select: { barberId: true, startAt: true, endAt: true },
+          })
+        : Promise.resolve([] as TimeOffLike[]),
+    ]).then(([schedules, timeOff]) => ({ schedules, timeOff }));
+    env.agendaDia.set(key, p);
+  }
+  return p;
+}
+
+/**
+ * Duraciones para buscar lugar SIN servicio elegido: cada barbero con lo más
+ * corto que puede atender (sus duraciones propias incluidas). Si ni eso cabe,
+ * a ese barbero no le cabe nada. Con servicios elegidos, los de siempre.
+ */
+async function duracionesParaBuscar(
+  env: Env,
+  elegidos: MotorService[],
+): Promise<{ durationMin: number; durationByBarber: ReadonlyMap<string, number> }> {
+  if (elegidos.length > 0) {
+    return {
+      durationMin: elegidos.reduce((acc, s) => acc + s.durationMin, 0),
+      durationByBarber: await loadBookingDurations(prisma, env.shop.id, elegidos),
+    };
+  }
+  const ajustes = await cargarAjustes(prisma, env.shop.id, { serviceIds: env.services.map((s) => s.id) });
+  return duracionMinimaPorBarbero(env.services, ajustes);
+}
+
+/**
+ * ¿Ese día se puede agendar? null = sí (sigue el flujo). Si no, el aviso
+ * («Los domingos no abrimos.», «El … no abrimos.», «El … no hay barberos
+ * disponibles.», «El … ya no tiene lugar.») con los próximos días con lugar.
+ * Lo lleno solo se adelanta mientras falte preguntar servicio o barbero; con
+ * los dos elegidos lo decide el paso de las horas, como siempre.
+ */
+async function avisoDeEntrada(env: Env, ctx: MotorCtx): Promise<MotorOutput | null> {
+  const d = ctx.d as string;
+  const loc = botLocale(env.shop.locale);
+  const agenda = await turnosDelDia(env, d);
+  const dia = diaDeLaBarberia({
+    // Los barberos de los turnos leídos (activos, TODOS): no la lista de nombres del bot, que tiene tope.
+    barberIds: Array.from(new Set(agenda.schedules.map((x) => x.barberId))),
+    schedules: agenda.schedules,
+    timeOff: agenda.timeOff,
+    dateISO: d,
+    timezone: env.shop.timezone,
+  });
+  // Sin ningún turno cargado no se sabe cuándo abre: el flujo de siempre («no veo lugar» + persona).
+  if (dia === "sinHorarios") return null;
+  const aviso = avisoDelDia(dia, d, loc);
+  if (aviso) return await diaSinCitas(env, ctx, aviso, dia === "sinBarberos" ? "dia-sin-barberos" : "dia-cerrado");
+
+  const elegidos = resolveServices(env, ctx.s);
+  if (elegidos.length > 0 && ctx.b !== null) return null;
+  const { durationMin, durationByBarber } = await duracionesParaBuscar(env, elegidos);
+  const libres = await getPublicSlots({
+    shop: { id: env.shop.id, timezone: env.shop.timezone },
+    dateISO: d,
+    durationMin,
+    barberId: null,
+    durationByBarber,
+    now: env.now,
+  });
+  if (libres.length > 0) return null;
+  // Con servicio ya elegido, el «día lleno» de siempre (con lista de espera).
+  if (elegidos.length > 0) return await fullDay(env, { ...ctx, s: elegidos.map((s) => s.id) }, elegidos, durationMin, null);
+  // Sin servicio pero con lista de espera para él: se pide el servicio (conservando el día) y
+  // el paso de las horas cae en «ya no tiene lugar» + «🔔 Avísame si se libera».
+  if (await waitlistOffered(env)) return null;
+  return await diaSinCitas(env, ctx, avisoDiaLleno(d, loc), "dia-lleno");
+}
+
+/** El aviso de un día sin citas + los próximos días con lugar (el mismo menú que «ya no tiene lugar»). */
+async function diaSinCitas(env: Env, ctx: MotorCtx, aviso: string, kind: string): Promise<MotorOutput> {
+  const loc = botLocale(env.shop.locale);
+  const elegidos = resolveServices(env, ctx.s);
+  const { durationMin, durationByBarber } = await duracionesParaBuscar(env, elegidos);
+  const barberId = barberIdOf(ctx);
+  const buscar = (b: string | null) =>
+    getOpenDays({
+      shop: { id: env.shop.id, timezone: env.shop.timezone },
+      fromISO: env.todayISO,
+      days: 28,
+      durationMin,
+      barberId: b,
+      durationByBarber,
+      now: env.now,
+    });
+  // Con un barbero elegido, sus días; si él no tiene ninguno, los de cualquiera.
+  let days = (await buscar(barberId)).filter((x) => x !== ctx.d);
+  let ctxDias: MotorCtx = { ...ctx, t: null, o: 0 };
+  if (days.length === 0 && barberId) {
+    days = (await buscar(null)).filter((x) => x !== ctx.d);
+    ctxDias = { ...ctxDias, b: null };
+  }
+  const rows: MotorChoice[] = days.slice(0, 9).map((x) => ({
+    id: encodeId("dy", { ...ctxDias, d: x }),
+    title: dayRowTitle(x),
+    description: dayRowDescription(x, env.todayISO),
+  }));
+  if (rows.length === 0) {
+    const sinDias = loc === "es" ? MOTOR_TEXT.noDays : siguenDias(false, loc);
+    return out(env, kind, `${aviso} ${sinDias}`, env.settings.abilities.handoff ? [{ id: encodeId("hp"), title: "🙋 Con una persona" }] : []);
+  }
+  // Sin la línea 🗓️ (el día que no sirve): lo demás elegido sí viaja, para seguir donde iba.
+  return out(env, kind, withCtx(env, ctxDias, `${aviso} ${siguenDias(true, loc)}`, "", { omitDate: true }), rows);
+}
+
 /**
  * Pregunta lo que falte: servicio → barbero → día → hora → confirmar. Todo
  * se vuelve a leer de la agenda real en cada llamada.
@@ -665,16 +844,46 @@ async function advanceBooking(env: Env, ctx0: MotorCtx, note?: string): Promise<
 
   if (env.services.length === 0) return handoff(env, "La barbería no tiene servicios cargados", MOTOR_TEXT.noServices);
 
+  // El DÍA, antes de preguntar servicio o barbero (ws6-t1, 25-nov): si ese día
+  // no se abre, no hay barberos o ya no cabe nadie, se dice DE ENTRADA y se
+  // ofrecen los próximos días con lugar. Antes se preguntaba todo y al final
+  // salía «ya no tiene lugar», como si fuera a agendar.
+  const enRango = !!ctx.d && ctx.d >= env.todayISO && ctx.d <= addIsoDays(env.todayISO, BARBER_MAX_DAYS_AHEAD);
+  if (enRango) {
+    const aviso = await avisoDeEntrada(env, ctx);
+    if (aviso) return aviso;
+  }
+
   // Servicios elegidos que todavía existen.
   const services = resolveServices(env, ctx.s);
   if (services.length === 0) return servicePicker(env, { ...ctx, s: [] }, env.services);
   ctx.s = services.map((s) => s.id);
 
-  // Barbero.
-  if (env.barbers.length <= 1 && ctx.b === null) ctx.b = "any";
+  // Barbero. Solo se ofrecen los que se pueden agendar: con horario y, si ya
+  // hay día, que trabajen ESE día (un barbero sin turnos nunca tiene hora).
   if (ctx.b && ctx.b !== "any" && !env.barbers.some((b) => b.id === ctx.b)) ctx.b = null;
+  const diaB = enRango ? ctx.d : null;
+  const agenda = await turnosDelDia(env, diaB);
+  const ofrecibles = barberosParaOfrecer(env.barbers, agenda.schedules, agenda.timeOff, diaB, env.shop.timezone);
+  let avisoB = "";
+  let otroDia: MotorChoice | null = null;
+  if (ctx.b && ctx.b !== "any" && !ofrecibles.some((b) => b.id === ctx.b)) {
+    // Eligió (o escribió) a alguien que ese día no trabaja: se dice con su nombre.
+    const elegido = env.barbers.find((b) => b.id === ctx.b) as MotorBarber;
+    const loc = botLocale(env.shop.locale);
+    const status = diaB
+      ? barberoEseDia({ schedules: agenda.schedules, timeOff: agenda.timeOff, barberId: elegido.id, dateISO: diaB, timezone: env.shop.timezone })
+      : "unknown";
+    avisoB = avisoBarbero(elegido.name, status, diaB, loc);
+    if (diaB && hasAnySchedule(agenda.schedules, elegido.id)) {
+      otroDia = { id: encodeId("br", { ...ctx, b: elegido.id, d: null, t: null, o: 0 }), title: otroDiaCon(elegido.name, loc) };
+    }
+    ctx.b = null;
+    ctx.t = null;
+  }
+  if (ofrecibles.length <= 1 && ctx.b === null && !avisoB) ctx.b = "any";
   if (ctx.b === null) {
-    const items = [{ id: "any", name: "Cualquiera" }, ...env.barbers];
+    const items = [{ id: "any", name: "Cualquiera" }, ...ofrecibles];
     const { page, more, next } = paginate(items, ctx.o);
     const rows: MotorChoice[] = page.map((b) => ({
       id: encodeId("br", { ...ctx, b: b.id, o: 0 }),
@@ -682,6 +891,11 @@ async function advanceBooking(env: Env, ctx0: MotorCtx, note?: string): Promise<
       ...(b.id === "any" ? { description: "El primero que esté libre" } : {}),
     }));
     if (more) rows.push({ id: encodeId("sv", { ...ctx, o: next }), title: "Ver más barberos" });
+    if (otroDia && ctx.o === 0 && rows.length < 10) rows.push(otroDia);
+    if (avisoB) {
+      const pregunta = `${avisoB}\n\n${otroBarbero(botLocale(env.shop.locale))}`;
+      return out(env, "barbero-no-trabaja", withCtx(env, ctx, pregunta, prefix), rows);
+    }
     return out(env, "barbero", withCtx(env, ctx, MOTOR_TEXT.askBarber, prefix), rows);
   }
   const barberId = barberIdOf(ctx);
@@ -810,11 +1024,14 @@ async function fullDay(
     description: dayRowDescription(d, env.todayISO),
   }));
   if (canWait) rows.push({ id: encodeId("wl", { ...ctx, t: null }), title: "🔔 Avísame si se libera" });
-  const base = `El ${humanDate(ctx.d as string)} ya no tiene lugar.`;
+  // Una sola fuente para «ya no tiene lugar» (bot.{es,en}.json → chat.*), la misma del aviso de entrada.
+  const loc = botLocale(env.shop.locale);
+  const base = avisoDiaLleno(ctx.d as string, loc);
   if (rows.length === 0) {
-    return out(env, "dia-lleno", `${base} ${MOTOR_TEXT.noDays}`, env.settings.abilities.handoff ? [{ id: encodeId("hp"), title: "🙋 Con una persona" }] : []);
+    const sinDias = loc === "es" ? MOTOR_TEXT.noDays : siguenDias(false, loc);
+    return out(env, "dia-lleno", `${base} ${sinDias}`, env.settings.abilities.handoff ? [{ id: encodeId("hp"), title: "🙋 Con una persona" }] : []);
   }
-  return out(env, "dia-lleno", withCtx(env, ctx, `${base} ${days.length > 0 ? "Estos días sí tienen lugar:" : "Si quieres, te aviso si se libera."}`, "", { omitDate: true }), rows);
+  return out(env, "dia-lleno", withCtx(env, ctx, `${base} ${days.length > 0 ? siguenDias(true, loc) : soloListaDeEspera(loc)}`, "", { omitDate: true }), rows);
 }
 
 async function waitlistOffered(env: Env): Promise<boolean> {

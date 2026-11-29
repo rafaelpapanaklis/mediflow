@@ -64,9 +64,12 @@ function Chip({
  * elegido en la portada si lo hay). Las rutas llegan como props desde la
  * página (server) para no arrastrar src/lib/barber/marketing.ts al navegador.
  *
- * CORREO REPETIDO: el servidor responde code "EMAIL_TAKEN" y aquí el error
- * sale con dos salidas — «Iniciar sesión» y «Recuperar contraseña» —, porque
- * sin ellas lo natural era probar con otro correo y acabar con dos cuentas.
+ * CORREO REPETIDO (revisión de seguridad 28-nov, m3): el servidor ya NO dice
+ * si un correo tiene cuenta. Responde lo mismo que a un alta buena y lo que
+ * cambia va al buzón (la liga para confirmar, o las instrucciones para entrar).
+ * Por eso la pantalla de «listo» lleva las dos salidas —«Iniciar sesión» y
+ * «Recuperar contraseña»— para el que ya tenía cuenta, y no se va sola a la
+ * entrada: hay que leer que llegó un correo.
  *
  * Textos en español DURO, a propósito: esta pantalla no pasa por el
  * diccionario (i18n del vertical vive dentro del panel). No agregar llaves
@@ -81,6 +84,7 @@ export function BarberRegistroForm({
   loginHref,
   forgotHref,
   planName = null,
+  planAnual = false,
   captchaSiteKey = null,
 }: {
   /** /barber/entrar (con ?plan= si se eligió plan en la portada). */
@@ -88,6 +92,8 @@ export function BarberRegistroForm({
   forgotHref: string;
   /** Nombre del plan elegido en la portada (sale de la tabla), o null. */
   planName?: string | null;
+  /** ¿Se eligió el plan en Anual (?ciclo=anual) y el plan tiene anual en la tabla? */
+  planAnual?: boolean;
   /** Llave del SITIO de Turnstile (servidor). null = sin captcha, como antes. */
   captchaSiteKey?: string | null;
 }) {
@@ -107,8 +113,6 @@ export function BarberRegistroForm({
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  /** El correo ya tiene cuenta: el error se pinta con sus dos salidas. */
-  const [emailTaken, setEmailTaken] = useState(false);
   const [success, setSuccess] = useState(false);
 
   /** Deja el correo listo para /barber/entrar (ver BARBER_ENTRAR_CORREO_KEY). */
@@ -124,7 +128,6 @@ export function BarberRegistroForm({
     e.preventDefault();
     if (loading) return;
     setError(null);
-    setEmailTaken(false);
     setPhoneError(null);
 
     if (!shopName.trim()) return setError("El nombre de la barbería es requerido.");
@@ -172,7 +175,6 @@ export function BarberRegistroForm({
       // Token de un solo uso: si hay que reintentar, uno nuevo.
       if (captchaToken) captcha.current?.reset();
       if (!res.ok) {
-        setEmailTaken(data?.code === "EMAIL_TAKEN");
         setError(data?.error ?? "No se pudo completar el registro. Intenta de nuevo.");
         setLoading(false);
         return;
@@ -180,9 +182,6 @@ export function BarberRegistroForm({
 
       recordarCorreo();
       setSuccess(true);
-      setTimeout(() => {
-        window.location.href = loginHref;
-      }, 1800);
     } catch (err: unknown) {
       if (captchaToken) captcha.current?.reset();
       setError(
@@ -216,10 +215,15 @@ export function BarberRegistroForm({
               marginBottom: 8,
             }}
           >
-            ¡Tu barbería está lista!
+            ¡Listo! Revisa tu correo
           </h1>
           <p style={{ fontSize: 14, color: "var(--ld-fg-muted)", margin: 0, lineHeight: 1.5 }}>
-            Inicia sesión y elige tu plan: tu panel se abre en cuanto se confirma el pago.
+            Te mandamos un correo a <strong style={{ color: "var(--ld-fg)" }}>{email.trim()}</strong>. Si tu
+            barbería es nueva, confirma tu correo con la liga para poder activarla: ya puedes iniciar sesión y elegir
+            tu plan, y tu panel se abre en cuanto se confirma el pago.
+          </p>
+          <p style={{ fontSize: 14, color: "var(--ld-fg-muted)", margin: "10px 0 0", lineHeight: 1.5 }}>
+            Si ya tienes cuenta, te mandamos instrucciones para entrar.
           </p>
         </div>
         <Link
@@ -238,6 +242,9 @@ export function BarberRegistroForm({
           }}
         >
           Ir a iniciar sesión
+        </Link>
+        <Link href={forgotHref} style={{ ...SALIDA_SECUNDARIA, alignSelf: "center" }}>
+          Recuperar contraseña
         </Link>
       </div>
     );
@@ -261,7 +268,7 @@ export function BarberRegistroForm({
         </h1>
         <p style={{ fontSize: 13.5, color: "var(--ld-fg-muted)", margin: 0, lineHeight: 1.5 }}>
           {planName
-            ? `Crea tu cuenta en un minuto. Después activas tu plan ${planName} con tarjeta.`
+            ? `Crea tu cuenta en un minuto. Después activas tu plan ${planName}${planAnual ? " anual" : ""} con tarjeta.`
             : "Crea tu cuenta en un minuto. Después eliges tu plan y lo activas con tarjeta."}
         </p>
       </div>
@@ -280,16 +287,6 @@ export function BarberRegistroForm({
           }}
         >
           {error}
-          {emailTaken && (
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
-              <Link href={loginHref} onClick={recordarCorreo} style={SALIDA_PRIMARIA}>
-                Iniciar sesión
-              </Link>
-              <Link href={forgotHref} style={SALIDA_SECUNDARIA}>
-                Recuperar contraseña
-              </Link>
-            </div>
-          )}
         </div>
       )}
 
@@ -448,7 +445,6 @@ const SALIDA_BASE = {
   fontWeight: 600,
   textDecoration: "none",
 } as const;
-const SALIDA_PRIMARIA = { ...SALIDA_BASE, background: "#A2612F", color: "#fff" } as const;
 const SALIDA_SECUNDARIA = {
   ...SALIDA_BASE,
   background: "#fff",

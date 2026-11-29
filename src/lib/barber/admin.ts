@@ -2,9 +2,11 @@ import "server-only";
 import { Prisma } from "@prisma/client";
 import { createClient as createSupabaseAdmin } from "@supabase/supabase-js";
 import { prisma } from "@/lib/prisma";
+import { esCuentaEliminada, SIN_LAPIDAS } from "@/lib/barber/eliminar-cuenta-core";
 import { usoParaLista, usuariosEnLinea } from "@/lib/barber/uso/actividad";
 import { isMissingTableError } from "@/lib/barber/db-errors";
 import { getBarberPlans } from "@/lib/barber/plans";
+import { currentPeriodKey, periodRange } from "@/lib/barber/commissions";
 import {
   cargarCobrosAdmin,
   marcarReactivacionManualBarber,
@@ -121,12 +123,24 @@ function latest(...dates: Array<Date | null | undefined>): Date | null {
   return best;
 }
 
+/**
+ * «Este mes» de /admin/barberías en hora de MÉXICO (ws6-t5 · m4). Antes usaba
+ * la hora del servidor: en Vercel (UTC) el mes empezaba el día anterior a las
+ * 18:00 de CDMX y las altas/bajas de la última noche caían en el mes que no
+ * era. Misma regla que Comisiones (periodRange en la zona).
+ */
+export const ADMIN_BARBER_TZ = "America/Mexico_City";
+
+export function adminMonthRange(ref: Date): { start: Date; end: Date } {
+  return periodRange(currentPeriodKey(ADMIN_BARBER_TZ, ref), ADMIN_BARBER_TZ);
+}
+
 function startOfMonth(ref: Date): Date {
-  return new Date(ref.getFullYear(), ref.getMonth(), 1, 0, 0, 0, 0);
+  return adminMonthRange(ref).start;
 }
 
 function startOfNextMonth(ref: Date): Date {
-  return new Date(ref.getFullYear(), ref.getMonth() + 1, 1, 0, 0, 0, 0);
+  return adminMonthRange(ref).end;
 }
 
 /** Estados que significan "esta cuenta ya no paga" (para las bajas del mes). */
@@ -321,7 +335,7 @@ export async function listBarbershopsForAdmin(
       whatsappVerifiedAt: true,
       messagesUsedPeriod: true,
       parent: { select: { name: true } },
-      _count: { select: { users: true } },
+      _count: { select: { users: { where: SIN_LAPIDAS } } },
     },
   });
 
@@ -673,6 +687,8 @@ export interface AdminBarberTeamMember {
   barberName: string | null;
   /** Usó el panel en los últimos MINUTOS_EN_LINEA (false sin la tabla de uso). */
   enLinea: boolean;
+  /** Cuenta ELIMINADA desde Equipo (lápida, ws6-t2): no es una baja; su correo no se enseña. */
+  eliminada: boolean;
 }
 
 export interface AdminBarberOperator {
@@ -778,7 +794,7 @@ export async function getBarbershopDetailForAdmin(
       createdAt: true,
       updatedAt: true,
       parent: { select: { name: true } },
-      _count: { select: { users: true } },
+      _count: { select: { users: { where: SIN_LAPIDAS } } },
     },
   });
   if (!shop) return null;
@@ -830,6 +846,7 @@ export async function getBarbershopDetailForAdmin(
         firstName: true,
         lastName: true,
         email: true,
+        supabaseId: true,
         role: true,
         isActive: true,
         lastLogin: true,
@@ -971,13 +988,15 @@ export async function getBarbershopDetailForAdmin(
     team: team.map((u) => ({
       id: u.id,
       name: `${u.firstName} ${u.lastName}`.trim() || u.email,
-      email: u.email,
+      // El correo de una lápida es uno inventado (.invalid): no se enseña.
+      email: esCuentaEliminada(u.supabaseId) ? "" : u.email,
       role: u.role,
       isActive: u.isActive,
       lastLogin: iso(u.lastLogin),
       createdAt: u.createdAt.toISOString(),
       barberName: u.barber?.name ?? null,
       enLinea: equipoEnLinea.has(u.id),
+      eliminada: esCuentaEliminada(u.supabaseId),
     })),
     barbers: barbers.map((b) => ({
       id: b.id,
