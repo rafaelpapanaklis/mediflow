@@ -122,6 +122,8 @@ export default async function InstitutoPanelLayout({
     if (item.key === "agenda" && apptScope.kind !== "all") return false;
     if (item.key === "mi-dia" && apptScope.kind === "all") return false;
     if (item.key === "casos" && caseScope.kind === "none") return false;
+    // «Mi portafolio» es del estudiante: solo quien tiene alcance «own».
+    if (item.key === "portafolio" && caseScope.kind !== "own") return false;
     if (!item.permission) return true;
     return hasEduPermission(permUser, item.permission as EduPermissionKey);
   }).map((item) => ({
