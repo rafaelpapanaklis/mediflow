@@ -7,7 +7,7 @@ import { signMaybeUrls } from "@/lib/storage";
 import { soloDeSuClinica } from "@/lib/storage-paths";
 import type { Metadata } from "next";
 import { loQueAunNoSeDebeDeFacturas } from "@/lib/dinero/lo-que-se-debe.server";
-import { debeEnElPortal, seDebeEnElPortal } from "@/lib/dinero/debe-en-el-portal";
+import { debeEnElPortal, pendienteDeFacturaEnElPortal, seDebeEnElPortal } from "@/lib/dinero/debe-en-el-portal";
 
 interface Props { params: Promise<{ token: string }> }
 
@@ -197,5 +197,8 @@ export default async function PatientPortalPage(props: Props) {
   const noSeDebe = await loQueAunNoSeDebeDeFacturas(porCobrar.map((i) => ({ id: i.id, clinicId: patient.clinic.id })));
   const saldoQueSeDebe = debeEnElPortal(porCobrar, noSeDebe);
 
-  return <PatientPortalClient patient={{ ...serialized, saldoQueSeDebe } as any} />;
+  // rev2 m1: cada factura de «Pagos» dice su «Pendiente» con la MISMA regla (y aparte lo por hacer).
+  const invoices = serialized.invoices.map((i) => ({ ...i, ...pendienteDeFacturaEnElPortal(i, noSeDebe) }));
+
+  return <PatientPortalClient patient={{ ...serialized, invoices, saldoQueSeDebe } as any} />;
 }

@@ -21,10 +21,13 @@
 //   [MONTOS_PANTALLAS=ficha-resumen,caja] \
 //     node scripts/montos-iguales/prueba.mjs
 //  3. (arreglos1) Pestaña Ortodoncia: el riel dice «Saldo del tratamiento» (neutro) y no «Saldo» a secas (m3).
-//     Portal viejo por enlace (/portal/<token>): «Saldo pendiente»/«Pendiente» = lo que se debe ($5,000) (m2).
+//     Portal viejo por enlace (/portal/<token>): «Saldo pendiente»/«Pendiente» = lo que se debe ($5,000) (m2),
+//     y en «Pagos» cada factura dice su «Pendiente» con la misma regla: las filas suman el «Pendiente» de arriba,
+//     Diego «$5,000» y «+$20,000 por hacer» (rev2 m1). Nunca dos «Pendiente» distintos.
 //  4. (arreglos1, M1) Si «lo que aún no se debe» responde 500 o se CUELGA: la cabecera queda en «Cobrar»
 //     ACTIVO sin cifra, «Saldo pendiente —» y «No se pudo calcular lo que se debe · Reintentar»; nunca se ve
 //     un monto que luego cambie; con la ruta ya sana, «Reintentar» trae $5,000. (MONTOS_PANTALLAS=fallo solo esto.)
+//     rev2 m2: colgada, «Cobrar» se suelta con el PRIMER intento fallido (~8 s), no tras el tercero (~28 s).
 // Sale con 1 si algún monto cambia con el ancho o si la cabecera enseña una cifra que luego cambia.
 import fs from "node:fs";
 import path from "node:path";
@@ -186,6 +189,22 @@ async function medir(browser, pantalla, ancho, diseno) {
   const fin = await page.evaluate(cifrasDeLaFicha);
   const esRediseno = await page.evaluate(() => !!document.querySelector("[class*='heroRediseno'], [class*='menuFijos']"));
   const texto = await page.evaluate(() => document.body?.innerText ?? "");
+  let pagos = null;
+  if (pantalla.portal) {
+    const pestana = page.getByRole("button", { name: /^Pagos$/ });
+    if ((await pestana.count()) === 1) {
+      await pestana.click();
+      await page.waitForTimeout(800);
+      pagos = await page.evaluate(() => {
+        const t = document.body.innerText;
+        const resumen = /(?:^|\n)Pendiente\s*\n?\s*(\$[\d,]+(?:\.\d{2})?)/i.exec(t)?.[1] ?? null;
+        const filas = [...document.querySelectorAll("[data-pendiente-factura]")].map((el) => el.innerText.trim());
+        const porHacer = [...document.querySelectorAll("[data-por-hacer-factura]")].map((el) => el.innerText.trim());
+        return { resumen, filas, porHacer };
+      });
+      if (CAPTURAS) await page.screenshot({ path: path.join(CAPTURAS, `${diseno}-${pantalla.id}-pagos-${ancho}.png`), fullPage: true }).catch(() => {});
+    } else pagos = { error: "sin pestaña «Pagos»" };
+  }
   const portal = [...texto.matchAll(/(?:Saldo pendiente|Pendiente)\s*\n?\s*(\$[\d,]+(?:\.\d{2})?)/gi)].map((m) => m[1]);
   const riel = {
     saldoDelTratamiento: /Saldo del tratamiento\s*\n?\s*(\$[\d,]+(?:\.\d{2})?)/.exec(texto)?.[1] ?? null,
@@ -197,7 +216,7 @@ async function medir(browser, pantalla, ancho, diseno) {
     await page.screenshot({ path: path.join(CAPTURAS, `${diseno}-${pantalla.id}-${ancho}.png`), fullPage: true }).catch(() => {});
   }
   await ctx.close();
-  return { montos, fin, vistos: [...vistos], errores, esRediseno, portal, riel };
+  return { montos, fin, vistos: [...vistos], errores, esRediseno, portal, riel, pagos };
 }
 
 // ── M1: la lectura falla (500) o se cuelga ────────────────────────────────
@@ -223,13 +242,19 @@ async function probarFallo(browser, diseno, pantalla, ancho, modo) {
   await page.goto(BASE + pantalla.url, { waitUntil: "commit", timeout: 300_000 });
   const t0 = Date.now();
   let e = null;
+  let tCobrar = null;
   while (Date.now() - t0 < 120_000) {
     e = await estado();
+    if (e && e.boton === "Cobrar" && e.activo && tCobrar === null) tCobrar = Date.now() - t0;
     if (e) for (const x of [e.boton ?? "", ...e.saldos]) for (const m of x.match(/\$[\d,]+(?:\.\d{2})?/g) ?? []) montosVistos.add(m);
     if (e && e.boton === "Cobrar" && e.activo && e.aviso) break;
     await page.waitForTimeout(150);
   }
   const tardo = Date.now() - t0;
+  // rev2 m2: colgada = 3 topes de 8 s + esperas (~28 s hasta el aviso). «Cobrar» se suelta con el PRIMER fallo.
+  if (modo === "colgada" && (tCobrar === null || tardo - tCobrar < 10_000)) {
+    fallos.push(`${diseno}/${pantalla.id}@${ancho} [${modo}]: «Cobrar» se soltó a los ${tCobrar} ms y el aviso a los ${tardo} ms: debía soltarse con el primer intento fallido`);
+  }
   if (!(e && e.boton === "Cobrar" && e.activo)) fallos.push(`${diseno}/${pantalla.id}@${ancho} [${modo}]: la cabecera no quedó en «Cobrar» activo sin cifra (${JSON.stringify(e)})`);
   if (!(e && e.aviso && e.aviso.includes("No se pudo calcular lo que se debe") && e.aviso.includes("Reintentar"))) fallos.push(`${diseno}/${pantalla.id}@${ancho} [${modo}]: sin «No se pudo calcular lo que se debe · Reintentar»`);
   if (e && e.saldos.some((x) => !/—/.test(x))) fallos.push(`${diseno}/${pantalla.id}@${ancho} [${modo}]: «Saldo pendiente» no dice «—»: ${e.saldos.join(" | ")}`);
@@ -257,7 +282,7 @@ async function probarFallo(browser, diseno, pantalla, ancho, modo) {
     fallos.push(`${diseno}/${pantalla.id}@${ancho} [${modo}]: tras «Reintentar» no quedó en $5,000 (${JSON.stringify(despues)}; lecturas tras sanar: ${lecturasSanas}; clics en «Reintentar»: ${clics})`);
   }
   await ctx.close();
-  return { fallos, tardo, final: despues };
+  return { fallos, tardo, tCobrar, final: despues };
 }
 
 // ── Todo ───────────────────────────────────────────────────────────────────
@@ -276,7 +301,7 @@ for (const diseno of DISENOS) {
       const r = await probarFallo(browser, diseno, porId[id], ancho, modo);
       fallos.push(...r.fallos);
       informe.push({ diseno, pantalla: `fallo-${modo}-${id}`, ancho, tardoMs: r.tardo, fallos: r.fallos, final: r.final });
-      console.log(`${diseno}/fallo-${modo}/${id}@${ancho}: ${r.fallos.length ? "FALLA" : "ok"} (cabecera sin cifra a los ${Math.round(r.tardo / 1000)} s; tras Reintentar: ${r.final?.boton})`);
+      console.log(`${diseno}/fallo-${modo}/${id}@${ancho}: ${r.fallos.length ? "FALLA" : "ok"} («Cobrar» sin cifra a los ${Math.round((r.tCobrar ?? 0) / 1000)} s; aviso a los ${Math.round(r.tardo / 1000)} s; tras Reintentar: ${r.final?.boton})`);
     }
   }
   for (const pantalla of PANTALLAS.filter((x) => !SOLO || SOLO.has(x.id))) {
@@ -336,6 +361,15 @@ for (const diseno of DISENOS) {
         fila.portal = { ...(fila.portal ?? {}), [a]: r.portal };
         if (!r.portal.length) fallos.push(`${diseno}/${pantalla.id}@${a}: no se ve «Saldo pendiente»`);
         for (const x of r.portal) if (pesos(x) !== QA.debeHoy) fallos.push(`${diseno}/${pantalla.id}@${a}: el portal dice ${x}, no $${QA.debeHoy}`);
+        // rev2 m1: «Pagos» — el «Pendiente» de arriba y el de cada factura, con la misma regla.
+        const g = r.pagos;
+        fila.pagos = { ...(fila.pagos ?? {}), [a]: g };
+        if (!g || g.error) { fallos.push(`${diseno}/${pantalla.id}@${a}: «Pagos»: ${g?.error ?? "no se abrió"}`); continue; }
+        const sumaFilas = Math.round(g.filas.reduce((s2, x) => s2 + (pesos(x) ?? 0), 0) * 100) / 100;
+        if (pesos(g.resumen) !== QA.debeHoy) fallos.push(`${diseno}/${pantalla.id}@${a}: «Pagos» arriba dice «Pendiente ${g.resumen}», no $${QA.debeHoy}`);
+        if (sumaFilas !== pesos(g.resumen)) fallos.push(`${diseno}/${pantalla.id}@${a}: las filas de «Pagos» suman ${sumaFilas} y arriba dice ${g.resumen} (dos «Pendiente» distintos)`);
+        if (!g.filas.includes("$5,000")) fallos.push(`${diseno}/${pantalla.id}@${a}: la factura de Diego no dice «Pendiente $5,000» (${g.filas.join(" | ")})`);
+        if (!g.porHacer.some((x) => /\+\$20,000 por hacer/.test(x))) fallos.push(`${diseno}/${pantalla.id}@${a}: falta «+$20,000 por hacer» (${g.porHacer.join(" | ")})`);
       }
     }
     if (pantalla.orto) {

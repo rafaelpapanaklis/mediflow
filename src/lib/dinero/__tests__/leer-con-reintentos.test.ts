@@ -59,3 +59,22 @@ test("cancelada (cambiaron las facturas o se cerró la ficha): para y NO se da p
   assert.deepEqual(r, { ok: false, cancelado: true });
   assert.equal(intentos, 1);
 });
+
+test("rev2 m2: avisa de CADA intento fallido (la ficha suelta «Cobrar» desde el primero), no de la cancelación", async () => {
+  const avisos: number[] = [];
+  let intentos = 0;
+  const r = await leerConReintentos(async () => { if (++intentos < 3) throw new Error("red"); return 5; }, {
+    topeMs: 50, esperasMs: [1000, 3000], dormir: sinDormir([]), alFallarIntento: (n) => avisos.push(n),
+  });
+  assert.deepEqual(r, { ok: true, valor: 5 });
+  assert.deepEqual(avisos, [1, 2], "el primer aviso llega tras el PRIMER fallo, sin esperar al tercero");
+
+  const todos: number[] = [];
+  await leerConReintentos(async () => { throw new Error("500"); }, { topeMs: 50, esperasMs: [1000, 3000], dormir: sinDormir([]), alFallarIntento: (n) => todos.push(n) });
+  assert.deepEqual(todos, [1, 2, 3]);
+
+  const ctrl = new AbortController();
+  const ninguno: number[] = [];
+  await leerConReintentos(async () => { ctrl.abort(); throw new Error("abortado"); }, { topeMs: 50, esperasMs: [1000], cancelado: ctrl.signal, dormir: sinDormir([]), alFallarIntento: (n) => ninguno.push(n) });
+  assert.deepEqual(ninguno, [], "cancelar no es fallar");
+});

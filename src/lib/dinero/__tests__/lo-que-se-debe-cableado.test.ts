@@ -116,7 +116,7 @@ test("v7 (QA de t12): «Completar consulta» guarda antes lo escrito en «Nueva 
 
 test("v4 · N1: la cabecera se relee también cuando cambian las cuentas de los planes («marcar hecho»)", () => {
   const ficha = leer("src/app/dashboard/patients/[id]/patient-detail-client.tsx");
-  const desde = ficha.indexOf("porFactura: aunNoSeDebePorFactura, listo: montosListos, fallo: montosFallo, reintentar: reintentarMontos } = useLoQueAunNoSeDebe(");
+  const desde = ficha.indexOf("porFactura: aunNoSeDebePorFactura, listo: montosListos, fallo: montosFallo, intentoFallido: montosIntentoFallido, reintentar: reintentarMontos } = useLoQueAunNoSeDebe(");
   assert.ok(desde >= 0, "la llamada a useLoQueAunNoSeDebe");
   const llamada = ficha.slice(desde, ficha.indexOf(");", desde));
   assert.match(llamada, /refrescoCuentas/);
@@ -386,7 +386,7 @@ test("v12 · m2: con cuotas (o sin ver dinero) la ayuda de «Procedimientos» no
 
 test("v12 · m1: con cuotas, «Además» de la ficha dice solo las cuotas que aún no vencen, sin «ya pagados»; sin cuotas, como v8", () => {
   const ficha = leer("src/app/dashboard/patients/[id]/patient-detail-client.tsx");
-  assert.match(ficha, /const \{ total: aunNoSeDebe, adelanto: adelantoEnPlanes, adelantoCuotas: adelantoEnPlanesConCuotas, cuotas: cuotasPorVencer, porFactura: aunNoSeDebePorFactura, listo: montosListos, fallo: montosFallo, reintentar: reintentarMontos \} = useLoQueAunNoSeDebe\(/);
+  assert.match(ficha, /const \{ total: aunNoSeDebe, adelanto: adelantoEnPlanes, adelantoCuotas: adelantoEnPlanesConCuotas, cuotas: cuotasPorVencer, porFactura: aunNoSeDebePorFactura, listo: montosListos, fallo: montosFallo, intentoFallido: montosIntentoFallido, reintentar: reintentarMontos \} = useLoQueAunNoSeDebe\(/);
   assert.match(ficha, /const porHacerCompleto = Math\.round\(\(aunNoSeDebe - cuotasPorVencer \+ adelantoEnPlanes\) \* 100\) \/ 100;/);
   // Los tres sitios que lo pintan reciben las cuotas aparte.
   assert.equal((ficha.match(/pagadoDeLoPorHacer: pagadoPorAdelantado,\n\s*cuotasPorVencer,/g) ?? []).length, 2);

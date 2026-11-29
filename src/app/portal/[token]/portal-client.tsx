@@ -330,12 +330,20 @@ export function PatientPortalClient({ patient }: { patient: any }) {
                   <div>
                     <div className="text-xs text-slate-500">Pendiente</div>
                     {/* Cancelar no pone balance a 0 en BD: en una cancelada el
-                        saldo mostrado sería el monto completo. No se debe nada. */}
-                    <div className={`text-sm font-bold ${inv.status !== "CANCELLED" && inv.balance > 0 ? "text-amber-400" : "text-slate-400"}`}>
-                      {inv.status === "CANCELLED" ? "—" : formatCurrency(inv.balance)}
+                        saldo mostrado sería el monto completo. No se debe nada.
+                        ws1-t11 (rev2 m1): «Pendiente» = lo que ya se debe de esta factura, con la MISMA regla
+                        que el «Pendiente» de arriba (page.tsx → `pendienteDeFacturaEnElPortal`): nunca dos
+                        «Pendiente» distintos. Borrador: sin cifra. Lo que aún no se debe va aparte, en gris. */}
+                    <div className={`text-sm font-bold ${(inv.pendiente ?? 0) > 0 ? "text-amber-400" : "text-slate-400"}`} data-pendiente-factura>
+                      {inv.status === "CANCELLED" ? "—" : inv.status === "DRAFT" ? "Borrador" : formatCurrency(Number(inv.pendiente) || 0)}
                     </div>
                   </div>
                 </div>
+                {(inv.porHacer ?? 0) > 0.005 && (
+                  <div className="text-xs text-slate-500 text-right mt-1" data-por-hacer-factura>
+                    +{formatCurrency(inv.porHacer)} por hacer
+                  </div>
+                )}
               </div>
             ))}
           </>

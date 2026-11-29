@@ -25,3 +25,21 @@ export function debeEnElPortal(
   const total = facturas.filter(seDebeEnElPortal).reduce((s, f) => s + exigibleDeFactura(f, noSeDebe), 0);
   return Math.round(total * 100) / 100;
 }
+
+/**
+ * Lo que dice la fila de UNA factura en «Pagos» del portal por enlace (ws1-t11, m1 de la rev2 de t12): su
+ * «Pendiente» con la misma regla que el resumen de arriba, para que nunca haya dos «Pendiente» distintos en la
+ * misma pantalla. Borrador y cancelada: sin cifra (`null`). `porHacer`: lo de su saldo que aún no se debe (la
+ * línea gris «+$X por hacer»).
+ */
+export function pendienteDeFacturaEnElPortal(
+  inv: { id: string; status?: string | null; balance: number },
+  noSeDebe: Map<string, number>,
+): { pendiente: number | null; porHacer: number } {
+  const estado = String(inv.status ?? "");
+  if (estado === "DRAFT" || estado === "CANCELLED") return { pendiente: null, porHacer: 0 };
+  if (!seDebeEnElPortal(inv)) return { pendiente: 0, porHacer: 0 };
+  const pendiente = Math.round(exigibleDeFactura(inv, noSeDebe) * 100) / 100;
+  const porHacer = Math.max(0, Math.round(((Number(inv.balance) || 0) - pendiente) * 100) / 100);
+  return { pendiente, porHacer };
+}

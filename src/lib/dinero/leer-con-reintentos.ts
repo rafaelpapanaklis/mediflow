@@ -18,6 +18,11 @@ export interface OpcionesDeLectura {
   esperasMs: number[];
   /** Si se aborta (la ficha cambió de facturas o se cerró), se deja de leer y no se avisa de nada. */
   cancelado?: AbortSignal;
+  /**
+   * rev2 m2 (t12): se llama al fallar CADA intento (no al cancelar), antes de esperar al siguiente. La ficha
+   * suelta «Cobrar» sin cifra desde el primero y sigue reintentando por detrás.
+   */
+  alFallarIntento?: (intento: number) => void;
   /** Para las pruebas: cómo se espera entre intentos. */
   dormir?: (ms: number) => Promise<void>;
 }
@@ -53,6 +58,7 @@ export async function leerConReintentos<T>(
       return { ok: true, valor };
     } catch {
       if (opciones.cancelado?.aborted) return { ok: false, cancelado: true };
+      opciones.alFallarIntento?.(i + 1);
       if (i < intentos - 1) await dormir(opciones.esperasMs[i]);
     }
   }

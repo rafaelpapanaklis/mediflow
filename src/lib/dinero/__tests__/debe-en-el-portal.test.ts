@@ -50,9 +50,35 @@ test("los DOS portales usan esta regla (cableado)", () => {
   assert.match(pagina, /const porCobrar = patient\.invoices\.filter\(seDebeEnElPortal\);/);
   assert.match(pagina, /loQueAunNoSeDebeDeFacturas\(porCobrar\.map\(\(i\) => \(\{ id: i\.id, clinicId: patient\.clinic\.id \}\)\)\)/);
   assert.match(pagina, /const saldoQueSeDebe = debeEnElPortal\(porCobrar, noSeDebe\);/);
-  assert.match(pagina, /\{ \.\.\.serialized, saldoQueSeDebe \}/);
+  assert.match(pagina, /\{ \.\.\.serialized, invoices, saldoQueSeDebe \}/);
 
   const cliente = leer("src/app/portal/[token]/portal-client.tsx");
   assert.match(cliente, /const totalOwed = Number\(patient\.saldoQueSeDebe\) \|\| 0;/, "el navegador ya no suma saldos");
   assert.doesNotMatch(cliente, /reduce\(\(s: number, i: any\) => s \+ i\.balance/);
+});
+
+test("rev2 m1: cada factura de «Pagos» dice su «Pendiente» con la MISMA regla que el resumen", async () => {
+  const { pendienteDeFacturaEnElPortal } = await import("../debe-en-el-portal");
+  const noSeDebe = new Map([["diego", 20000]]);
+  const facturas = [
+    { id: "diego", status: "PARTIAL", balance: 25000 },
+    { id: "limpieza", status: "PENDING", balance: 1200 },
+    { id: "borrador", status: "DRAFT", balance: 900 },
+    { id: "anulada", status: "CANCELLED", balance: 3000 },
+    { id: "pagada", status: "PAID", balance: 0 },
+  ];
+  assert.deepEqual(pendienteDeFacturaEnElPortal(facturas[0], noSeDebe), { pendiente: 5000, porHacer: 20000 }, "Diego: «Pendiente $5,000» y «+$20,000 por hacer»");
+  assert.deepEqual(pendienteDeFacturaEnElPortal(facturas[1], noSeDebe), { pendiente: 1200, porHacer: 0 });
+  assert.deepEqual(pendienteDeFacturaEnElPortal(facturas[2], noSeDebe), { pendiente: null, porHacer: 0 }, "borrador: sin cifra");
+  assert.deepEqual(pendienteDeFacturaEnElPortal(facturas[3], noSeDebe), { pendiente: null, porHacer: 0 });
+  assert.deepEqual(pendienteDeFacturaEnElPortal(facturas[4], noSeDebe), { pendiente: 0, porHacer: 0 });
+  const sumaDeFilas = facturas.reduce((s, f) => s + (pendienteDeFacturaEnElPortal(f, noSeDebe).pendiente ?? 0), 0);
+  assert.equal(sumaDeFilas, debeEnElPortal(facturas, noSeDebe), "las filas suman exactamente el «Pendiente» de arriba");
+
+  const pagina = leer("src/app/portal/[token]/page.tsx");
+  assert.match(pagina, /serialized\.invoices\.map\(\(i\) => \(\{ \.\.\.i, \.\.\.pendienteDeFacturaEnElPortal\(i, noSeDebe\) \}\)\)/);
+  const cliente = leer("src/app/portal/[token]/portal-client.tsx");
+  assert.match(cliente, /data-pendiente-factura>\s*\{inv\.status === "CANCELLED" \? "—" : inv\.status === "DRAFT" \? "Borrador" : formatCurrency\(Number\(inv\.pendiente\) \|\| 0\)\}/);
+  assert.doesNotMatch(cliente, /formatCurrency\(inv\.balance\)/, "ninguna fila dice el saldo entero como «Pendiente»");
+  assert.match(cliente, /\+\{formatCurrency\(inv\.porHacer\)\} por hacer/);
 });

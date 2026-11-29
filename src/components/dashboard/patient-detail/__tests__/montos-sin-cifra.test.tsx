@@ -144,7 +144,11 @@ test("Resumen (rediseño): con FALLO, «—» + «No se pudo calcular lo que se 
   assert.match(r, /\{finanzas\.fallo && \([\s\S]{0,200}data-debe-sin-calcular[\s\S]{0,200}patients\.sideCards\.noSeCalculoDebe[\s\S]{0,300}onClick=\{finanzas\.onReintentar\}/);
   const ficha = readFileSync(join(SRC, "app/dashboard/patients/[id]/patient-detail-client.tsx"), "utf8");
   assert.equal((ficha.match(/cargando: montosCargando, fallo: montosFallo, onReintentar: reintentarMontos/g) ?? []).length, 3, "los tres «Estado de cuenta» reciben el fallo y «Reintentar»");
-  assert.match(ficha, /saldoNoCalculado=\{montosFallo\}\n\s*haySaldoDeFacturas=\{totalBalance > 0\}/, "la cabecera sabe que falló y si hay saldo en las facturas");
+  // rev2 m2: desde el PRIMER intento fallido (no al tercero), «Cobrar» sin cifra.
+  assert.match(ficha, /saldoNoCalculado=\{montosFallo \|\| montosIntentoFallido\}\n\s*haySaldoDeFacturas=\{totalBalance > 0\}/, "la cabecera sabe que falló y si hay saldo en las facturas");
+  const hook = readFileSync(join(SRC, "components/dashboard/patient-detail/use-lo-que-aun-no-se-debe.ts"), "utf8");
+  assert.match(hook, /alFallarIntento: \(\) => \{ if \(!ctrl\.signal\.aborted\) setIntentoFallidoDe\(deAhora\); \}/);
+  assert.match(hook, /intentoFallido: intentoFallidoDe === deAhora \|\| falloDe === deAhora/);
 });
 
 // ── m3: riel de Ortodoncia ───────────────────────────────────────────────

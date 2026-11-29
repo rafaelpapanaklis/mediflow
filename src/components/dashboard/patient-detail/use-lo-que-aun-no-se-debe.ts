@@ -43,11 +43,16 @@ export interface LoQueAunNoSeDebeDelPaciente {
   listo: boolean;
   /** true = las tres lecturas de las facturas de ahora fallaron (o se colgaron). `listo` es false. */
   fallo: boolean;
+  /**
+   * rev2 m2 (t12): true = al menos UNA lectura de las facturas de ahora ya falló (y se sigue reintentando por
+   * detrás). La cabecera suelta «Cobrar» sin cifra desde aquí; los «Estado de cuenta» siguen en «…» hasta `fallo`.
+   */
+  intentoFallido: boolean;
   /** Vuelve a leer (el «Reintentar» de los «Estado de cuenta»). */
   reintentar: () => void;
 }
 
-type Cifras = Omit<LoQueAunNoSeDebeDelPaciente, "listo" | "fallo" | "reintentar">;
+type Cifras = Omit<LoQueAunNoSeDebeDelPaciente, "listo" | "fallo" | "intentoFallido" | "reintentar">;
 const CERO: Cifras = { total: 0, adelanto: 0, cuotas: 0, adelantoCuotas: 0, porFactura: {} };
 const pesos = (x: unknown) => {
   const n = Number(x);
@@ -60,6 +65,8 @@ export function useLoQueAunNoSeDebe(patientId: string, activo: boolean, clave: u
   const [leido, setLeido] = useState<{ valor: Cifras; de: string | null }>({ valor: CERO, de: null });
   // La clave cuyas lecturas fallaron todas (null = ninguna).
   const [falloDe, setFalloDe] = useState<string | null>(null);
+  // La clave de la que ya falló al menos un intento (null = ninguna).
+  const [intentoFallidoDe, setIntentoFallidoDe] = useState<string | null>(null);
   const [vuelta, setVuelta] = useState(0);
   const deAhora = `${patientId}|${String(clave)}`;
   const necesario = activo && !!patientId;
@@ -67,11 +74,13 @@ export function useLoQueAunNoSeDebe(patientId: string, activo: boolean, clave: u
     if (!necesario) return;
     const ctrl = new AbortController();
     setFalloDe((f) => (f === deAhora ? null : f));
+    // Un «Reintentar» empieza de cero para las tarjetas («…»); la cabecera sigue con «Cobrar» sin cifra
+    // (`intentoFallidoDe` se queda): de «Cobrar» a «Cobrar $X», nunca de un número a otro.
     void leerConReintentos(
       (signal) =>
         fetch(`/api/patients/${encodeURIComponent(patientId)}/lo-que-aun-no-se-debe`, { cache: "no-store", signal })
           .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))),
-      { topeMs: TOPE_LECTURA_MS, esperasMs: ESPERAS_REINTENTO_MS, cancelado: ctrl.signal },
+      { topeMs: TOPE_LECTURA_MS, esperasMs: ESPERAS_REINTENTO_MS, cancelado: ctrl.signal, alFallarIntento: () => { if (!ctrl.signal.aborted) setIntentoFallidoDe(deAhora); } },
     ).then((r) => {
       if (ctrl.signal.aborted) return;
       if (!r.ok) {
@@ -90,8 +99,8 @@ export function useLoQueAunNoSeDebe(patientId: string, activo: boolean, clave: u
     return () => ctrl.abort();
   }, [patientId, necesario, deAhora, vuelta]);
   const reintentar = useCallback(() => setVuelta((n) => n + 1), []);
-  if (!necesario) return { ...CERO, listo: true, fallo: false, reintentar };
+  if (!necesario) return { ...CERO, listo: true, fallo: false, intentoFallido: false, reintentar };
   // Mientras se relee tras un cambio, las cifras viejas no se usan: serían de otras facturas.
-  if (leido.de === deAhora) return { ...leido.valor, listo: true, fallo: false, reintentar };
-  return { ...CERO, listo: false, fallo: falloDe === deAhora, reintentar };
+  if (leido.de === deAhora) return { ...leido.valor, listo: true, fallo: false, intentoFallido: false, reintentar };
+  return { ...CERO, listo: false, fallo: falloDe === deAhora, intentoFallido: intentoFallidoDe === deAhora || falloDe === deAhora, reintentar };
 }

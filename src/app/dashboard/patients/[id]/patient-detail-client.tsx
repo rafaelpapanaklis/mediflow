@@ -1556,7 +1556,7 @@ export function PatientDetailClient({
   // del plan; lo que aún no se debe va aparte, y lo pagado de más sobre lo hecho es saldo a favor. Se
   // relee cuando cambian las facturas Y cuando cambian las cuentas de los planes («marcar hecho» no
   // cambia ninguna factura, pero sí lo que se debe — t5, N1).
-  const { total: aunNoSeDebe, adelanto: adelantoEnPlanes, adelantoCuotas: adelantoEnPlanesConCuotas, cuotas: cuotasPorVencer, porFactura: aunNoSeDebePorFactura, listo: montosListos, fallo: montosFallo, reintentar: reintentarMontos } = useLoQueAunNoSeDebe(
+  const { total: aunNoSeDebe, adelanto: adelantoEnPlanes, adelantoCuotas: adelantoEnPlanesConCuotas, cuotas: cuotasPorVencer, porFactura: aunNoSeDebePorFactura, listo: montosListos, fallo: montosFallo, intentoFallido: montosIntentoFallido, reintentar: reintentarMontos } = useLoQueAunNoSeDebe(
     patient.id,
     canViewBilling && (totalBalance > 0 || totalPaid > 0),
     `${refrescoCuentas}|${planesDelServidor.map((p: any) => p.id + p.updatedAt).join(",")}|` +
@@ -2184,7 +2184,8 @@ export function PatientDetailClient({
           // H19: en ortodoncia, los controles firmados (aunque no tengan cita atendida) también son visitas.
           visitCount={Math.max(completedCount, orthoRedesignVM?.visitas?.total ?? 0)}
           pendingBalance={saldoParaPintar}
-          saldoNoCalculado={montosFallo}
+          // rev2 m2 (t12): desde el PRIMER intento fallido, «Cobrar» sin cifra (se sigue reintentando por detrás).
+          saldoNoCalculado={montosFallo || montosIntentoFallido}
           haySaldoDeFacturas={totalBalance > 0}
           portalUrl={portalLink}
           portalAccountStatus={portalStatus}
