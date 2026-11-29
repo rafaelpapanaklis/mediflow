@@ -26,8 +26,9 @@ import { EduAlmacenamientoCard } from "@/components/edu/direccion/almacenamiento
  * · sin ninguno de los dos (la dirección si el tablero no se pudo pintar):
  *   el saludo, con las tarjetas de la cuenta.
  *
- * En las dos, debajo: «Tus sedes hoy» si hay más de una y el pie con la
- * zona horaria y la vigencia del contrato.
+ * En las dos, debajo: «Tus sedes hoy» si hay más de una (dirección y caja;
+ * page.tsx no se lo manda a docente ni a estudiante) y el pie con la zona
+ * horaria y la vigencia del contrato.
  * ═══════════════════════════════════════════════════════════════════════
  */
 export interface EduInicioVistaProps {

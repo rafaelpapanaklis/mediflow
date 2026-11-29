@@ -103,8 +103,12 @@ export default async function InstitutoInicioPage(
   // 🔴 Ola 11 · LAS SEDES. El bloque de abajo solo existe cuando hay más de
   // una: en una escuela de un edificio, un resumen "por sede" con una sola
   // fila no le dice nada a nadie y ocupa la mitad de la pantalla de inicio.
+  // Docente y estudiante no lo ven: cuenta las citas de la sede entera y su
+  // texto habla de la caja; su Inicio ya trae lo suyo. Dirección y caja, igual.
   const sede = await getEduCampusScope(ctx);
-  const porSede = sede.showPicker ? await listEduCampusToday(ctx, sede) : [];
+  const sinSedesHoy = ctx.role === "DOCENTE" || ctx.role === "ALUMNO";
+  const porSede =
+    sede.showPicker && !sinSedesHoy ? await listEduCampusToday(ctx, sede) : [];
 
   // ── El tablero de DIRECCIÓN ──────────────────────────────────────────
   // Se pide solo con el permiso en la mano, y lo que llega puede ser null:
