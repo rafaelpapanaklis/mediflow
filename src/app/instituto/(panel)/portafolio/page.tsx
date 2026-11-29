@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { getEduContext } from "@/lib/edu-auth";
 import { hasEduPermission } from "@/lib/edu/permissions";
 import { getEduPortafolioPropio } from "@/lib/edu/portafolio";
+import { eduVisibility } from "@/lib/edu/visibility";
 import { EduDenied } from "@/components/edu/edu-denied";
 
 export const metadata: Metadata = {
@@ -34,6 +35,24 @@ export default async function InstitutoPortafolioPropioPage() {
 
   const propio = await getEduPortafolioPropio(ctx);
   if (propio) redirect(`/instituto/portafolio/${propio}`);
+
+  // Una cuenta de estudiante (alcance propio) sin ficha: no tiene a quién
+  // abrir. Se le dice lo mismo que en su Inicio, no lo de la dirección.
+  if (eduVisibility(ctx, "cases").kind === "own") {
+    return (
+      <div className="edu-page">
+        <header>
+          <h1 className="edu-page__title">Mi portafolio</h1>
+        </header>
+        <div className="edu-empty">
+          <p className="edu-empty__title">Tu cuenta todavía no tiene ficha de estudiante</p>
+          <p className="edu-empty__detail">
+            Pídele a la dirección que te inscriba para armar tu portafolio.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   const vePadron = hasEduPermission(permUser, "padron.view");
   return (

@@ -1007,3 +1007,12 @@ test("REGLA (ws2-t3 · 3): no se abre ningún acceso; el documento no afirma «s
   assert.match(pantalla, /Como egresado ya no puedes ver fotos de pacientes\./);
   assert.match(pantalla, /Pide a la dirección que genere tu portafolio\./);
 });
+
+test("(ws2-t3 · 7) «Mi portafolio» de un estudiante sin ficha le habla a él, no a la dirección", () => {
+  const src = fuente("src", "app", "instituto", "(panel)", "portafolio", "page.tsx");
+  const propio = src.indexOf('eduVisibility(ctx, "cases").kind === "own"');
+  const direccion = src.indexOf("Entra a Estudiantes");
+  assert.ok(propio > -1 && direccion > -1 && propio < direccion, "el vacío propio va antes que el de dirección");
+  assert.match(src, /Tu cuenta todavía no tiene ficha de estudiante/);
+  assert.match(src, /Pídele a la dirección que te inscriba/);
+});
