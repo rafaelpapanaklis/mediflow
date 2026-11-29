@@ -31,6 +31,7 @@ import {
   eduInicioDeTusActivos,
   eduInicioEsperados,
   eduInicioFirmas,
+  eduInicioFrasePendientes,
   eduInicioLlegadas,
   eduInicioPlan,
   eduInicioProximaCita,
@@ -831,6 +832,32 @@ test("🔴 (ws2-t3 · 4) requisitos que se traslapan: la cifra grande son REQUIS
   assert.match(pantalla, /valor=\{a\.requisitosPorCumplir\}/);
   assert.ok(!/casos te faltan/.test(pantalla));
   assert.ok(!/missingCount,\s*0\)/.test(pantalla), "la pantalla no suma lo que falta");
+});
+
+test("(ws2-t3-b · 2) con la cifra en 0 y requisitos de más adelante, la frase dice de qué es ese 0", () => {
+  // 1.er semestre con todo exigido desde 3.º: cifra 0 y 2 barras sin cumplir.
+  const r = (requirementId: string) =>
+    ({ requirementId, requiredCount: 3, doneCount: 0, missingCount: 3, met: false, semesterFrom: 3 }) as EduRequirementProgress;
+  const avance = eduInicioAvance({ studentId: "s", semester: 1, requisitos: [r("a"), r("b")] } as EduEvaluacionRow);
+  assert.deepEqual([avance.requisitosPorCumplir, avance.pendientes], [0, 2]);
+  assert.equal(eduInicioFrasePendientes(avance, true), "requisitos por cumplir de los exigibles por ahora");
+  assert.equal(
+    eduInicioFrasePendientes(avance, false),
+    "requisitos por cumplir de los que tu semestre ya exige · 2 se exigen en semestres siguientes",
+  );
+  const frase = (requisitosPorCumplir: number, pendientes: number, corta = false) =>
+    eduInicioFrasePendientes({ requisitosPorCumplir, pendientes }, corta);
+  assert.match(frase(0, 1), / · 1 se exige en semestres siguientes$/);
+  // Con algo exigible, como estaba.
+  assert.match(frase(2, 5), / · 3 más se exigen en semestres siguientes$/);
+  assert.equal(frase(1, 1), "requisito por cumplir de los que tu semestre ya exige");
+  assert.equal(frase(1, 3, true), "requisito por cumplir");
+  assert.equal(frase(5, 5, true), "requisitos por cumplir");
+  const pantalla = readFileSync(
+    join(__dirname, "..", "..", "..", "components", "edu", "inicio", "estudiante.tsx"),
+    "utf8",
+  );
+  assert.match(pantalla, /\{eduInicioFrasePendientes\(a, corta\)\}/);
 });
 
 test("(ws2-t3 · 11) «Lo que te falta» en Mi agenda solo se calcula en la vista de hoy", () => {

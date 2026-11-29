@@ -12,6 +12,7 @@ import {
   EDU_INICIO_MAX_REQUISITOS_AGENDA,
   eduInicioDiaLabel,
   eduInicioEsperados,
+  eduInicioFrasePendientes,
   type EduInicioAvance,
   type EduInicioRequisito,
 } from "@/lib/edu/inicio-core";
@@ -135,23 +136,6 @@ function fraseDeRitmo(a: EduInicioAvance): string {
 }
 
 /**
- * Lo que acompaña a la cifra grande: requisitos por cumplir de los que su
- * semestre ya exige, y cuántos más vienen después. Nunca una suma de casos
- * entre requisitos (un caso cuenta para varios).
- */
-function fraseDePendientes(a: EduInicioAvance, corta: boolean): string {
-  const n = a.requisitosPorCumplir;
-  const despues = a.pendientes - n;
-  const base =
-    n === 1
-      ? "requisito por cumplir de los que tu semestre ya exige"
-      : "requisitos por cumplir de los que tu semestre ya exige";
-  if (corta) return n === 1 ? "requisito por cumplir" : "requisitos por cumplir";
-  if (despues <= 0) return base;
-  return `${base} · ${despues} más se ${despues === 1 ? "exige" : "exigen"} en semestres siguientes`;
-}
-
-/**
  * La cifra y cómo va. `corta` (arriba de Mi agenda) deja la etiqueta junto al
  * número y se ahorra la frase: en el teléfono cada renglón empuja las citas
  * de hoy hacia abajo.
@@ -169,7 +153,7 @@ function Cabeza({ a, corta = false }: { a: EduInicioAvance; corta?: boolean }) {
           </EduIxrCifra>
         ) : (
           <EduIxrCifra valor={a.requisitosPorCumplir}>
-            {fraseDePendientes(a, corta)}
+            {eduInicioFrasePendientes(a, corta)}
           </EduIxrCifra>
         )}
         {corta && etiqueta}

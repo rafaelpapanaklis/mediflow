@@ -311,6 +311,30 @@ export function eduInicioAvance(row: EduEvaluacionRow): EduInicioAvance {
 }
 
 /**
+ * Lo que acompaña a la cifra grande del estudiante: requisitos por cumplir
+ * de los que su semestre ya exige, y cuántos más vienen después. Nunca una
+ * suma de casos entre requisitos (un caso cuenta para varios).
+ *
+ * `corta` es la de Mi agenda. Con la cifra en 0 y pendientes de más adelante
+ * las dos DICEN de qué es ese 0: «0 requisitos por cumplir» encima de una
+ * lista de requisitos sin cumplir se contradecía.
+ */
+export function eduInicioFrasePendientes(
+  a: Pick<EduInicioAvance, "requisitosPorCumplir" | "pendientes">,
+  corta: boolean,
+): string {
+  const n = a.requisitosPorCumplir;
+  const despues = a.pendientes - n;
+  const nombre = n === 1 ? "requisito por cumplir" : "requisitos por cumplir";
+  if (corta) return n === 0 && despues > 0 ? `${nombre} de los exigibles por ahora` : nombre;
+  const base = `${nombre} de los que tu semestre ya exige`;
+  if (despues <= 0) return base;
+  // Con 0 no hay «más» que sumar: son los primeros que se mencionan.
+  const mas = n === 0 ? "" : "más ";
+  return `${base} · ${despues} ${mas}se ${despues === 1 ? "exige" : "exigen"} en semestres siguientes`;
+}
+
+/**
  * «se esperaban 9» / «se espera 1»: los esperados van REDONDEADOS a entero
  * en el Inicio (ws2-t3 · 14). Nadie hace 8.66 casos; Evaluación y la
  * bitácora siguen enseñando el decimal, que es su oficio.
