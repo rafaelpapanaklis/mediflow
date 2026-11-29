@@ -522,16 +522,43 @@ export function eduAvisosCifra(n: number): string {
   return n > 99 ? "99+" : String(Math.max(0, Math.trunc(n)));
 }
 
-/** «ahora», «hace 5 min», «hace 3 h», «ayer», «hace 4 días». */
-export function eduAvisoHace(atISO: string, ahora: Date): string {
-  const ms = ahora.getTime() - Date.parse(atISO);
+/** La fecha (AAAA-MM-DD) de un instante en una zona; si la zona no sirve, México. */
+function diaEnZona(t: number, timeZone: string): string {
+  const fmt = (tz: string) =>
+    new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(
+      new Date(t),
+    );
+  try {
+    return fmt(timeZone);
+  } catch {
+    return fmt("America/Mexico_City");
+  }
+}
+
+/**
+ * «ahora», «hace 5 min», «hace 3 h», «ayer», «hace 4 días».
+ *
+ * Pasadas 24 h se cuentan DÍAS NATURALES en la hora del instituto (México
+ * por omisión): «ayer» es solo el día de calendario anterior, no «de 24 a
+ * 47 h» (ws2-t3 · 14), que llamaba ayer a lo de anteayer.
+ */
+export function eduAvisoHace(
+  atISO: string,
+  ahora: Date,
+  timeZone: string = "America/Mexico_City",
+): string {
+  const at = Date.parse(atISO);
+  const ms = ahora.getTime() - at;
   if (!Number.isFinite(ms) || ms < 60_000) return "ahora";
   const min = Math.floor(ms / 60_000);
   if (min < 60) return `hace ${min} min`;
   const h = Math.floor(min / 60);
   if (h < 24) return `hace ${h} h`;
-  const d = Math.floor(h / 24);
-  return d === 1 ? "ayer" : `hace ${d} días`;
+  const dias = Math.round(
+    (Date.parse(diaEnZona(ahora.getTime(), timeZone)) - Date.parse(diaEnZona(at, timeZone))) /
+      86_400_000,
+  );
+  return dias <= 1 ? "ayer" : `hace ${dias} días`;
 }
 
 /** El aria-label de la campana: el número va dicho, no solo pintado. */

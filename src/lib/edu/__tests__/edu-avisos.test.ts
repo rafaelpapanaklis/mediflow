@@ -744,3 +744,18 @@ test("(ws2-t3 · 12) dos citas mañana del MISMO paciente son «2 citas», no «
   assert.equal(aviso?.titulo, "Mañana tienes 2 citas; la primera a las 15:00");
   assert.ok(!/pacientes/.test(aviso?.titulo ?? ""));
 });
+
+test("(ws2-t3 · 14) «ayer» es solo el día natural anterior en hora de México", () => {
+  const ahora = new Date("2026-11-28T18:00:00.000Z"); // 12:00 del 28 en CDMX
+  // 46 h antes: las 14:00 del 26 en CDMX. Antes decía «ayer».
+  assert.equal(eduAvisoHace("2026-11-26T20:00:00.000Z", ahora), "hace 2 días");
+  // 34 h antes: las 02:00 del 27 en CDMX → ayer.
+  assert.equal(eduAvisoHace("2026-11-27T08:00:00.000Z", ahora), "ayer");
+  // Por debajo de 24 h siguen las horas, aunque sea del día anterior.
+  assert.equal(eduAvisoHace("2026-11-27T23:00:00.000Z", ahora), "hace 19 h");
+  // La zona cuenta: a las 00:30 del 28 en CDMX, lo de las 23:00 del 26 son dos días.
+  const pasadaMedianoche = new Date("2026-11-28T06:30:00.000Z");
+  assert.equal(eduAvisoHace("2026-11-27T05:00:00.000Z", pasadaMedianoche), "hace 2 días");
+  // Una zona que no sirve no rompe: se usa México.
+  assert.equal(eduAvisoHace("2026-11-27T08:00:00.000Z", ahora, "Zona/Inventada"), "ayer");
+});

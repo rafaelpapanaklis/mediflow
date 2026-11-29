@@ -1,11 +1,13 @@
 import Link from "next/link";
 import { EDU_SLOT_TAG_BY_STATUS, type EduAppointmentRow } from "@/lib/edu/agenda-core";
 import { EDU_APPOINTMENT_STATUS_LABELS } from "@/lib/edu/types";
-import { EDU_ATRASO_LABELS, eduScoreLabel } from "@/lib/edu/evaluacion-core";
+import { EDU_ATRASO_LABELS } from "@/lib/edu/evaluacion-core";
 import type { EduInicioDocente } from "@/lib/edu/inicio";
 import {
   EDU_INICIO_MAX_FILAS,
   EDU_INICIO_MAX_FILAS_DIA,
+  eduInicioDeTusActivos,
+  eduInicioEsperados,
   type EduInicioPlan,
 } from "@/lib/edu/inicio-core";
 import {
@@ -187,10 +189,7 @@ export function EduInicioDocenteVista({
               ) : (
                 <>
                   <EduIxrCifra valor={atrasados.data.atrasados}>
-                    de tus {atrasados.data.estudiantes}{" "}
-                    {atrasados.data.estudiantes === 1
-                      ? "estudiante activo"
-                      : "estudiantes activos"}
+                    {eduInicioDeTusActivos(atrasados.data.estudiantes)}
                   </EduIxrCifra>
                   <EduIxrLista>
                     {atrasados.data.filas.map((a) => (
@@ -198,9 +197,7 @@ export function EduInicioDocenteVista({
                         key={a.studentId}
                         href={`/instituto/evaluacion/${a.studentId}`}
                         nombre={a.studentName}
-                        detalle={`${a.matricula} · lleva ${a.hechos} de ${a.totales} · se esperaban ${eduScoreLabel(
-                          Math.round(a.esperados * 100),
-                        )}`}
+                        detalle={`${a.matricula} · lleva ${a.hechos} de ${a.totales} · ${eduInicioEsperados(a.esperados, "pasado")}`}
                         derecha={
                           <span className="edu-tag edu-tag--danger">
                             {EDU_ATRASO_LABELS.ATRASADO}

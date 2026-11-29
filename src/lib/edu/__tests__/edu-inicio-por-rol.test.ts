@@ -28,6 +28,8 @@ import {
   EDU_INICIO_SIN_CALIFICAR,
   eduInicioAtrasados,
   eduInicioAvance,
+  eduInicioDeTusActivos,
+  eduInicioEsperados,
   eduInicioFirmas,
   eduInicioLlegadas,
   eduInicioPlan,
@@ -837,4 +839,19 @@ test("(ws2-t3 · 11) «Lo que te falta» en Mi agenda solo se calcula en la vist
     "utf8",
   );
   assert.match(pagina, /const miAvance =\s*!semana && scope\.kind === "own" && plan\?\.rol === "alumno"/);
+});
+
+test("(ws2-t3 · 14) el Inicio redondea los esperados a entero y habla bien de UN estudiante", () => {
+  assert.equal(eduInicioEsperados(8.66, "pasado"), "se esperaban 9");
+  assert.equal(eduInicioEsperados(25.54, "presente"), "se esperan 26");
+  assert.equal(eduInicioEsperados(1, "presente"), "se espera 1");
+  assert.equal(eduInicioEsperados(0.6, "pasado"), "se esperaba 1");
+  assert.equal(eduInicioEsperados(Number.NaN, "presente"), "se esperan 0");
+  assert.equal(eduInicioDeTusActivos(1), "de tu 1 estudiante activo");
+  assert.equal(eduInicioDeTusActivos(4), "de tus 4 estudiantes activos");
+  for (const archivo of ["docente.tsx", "estudiante.tsx"]) {
+    const src = readFileSync(join(__dirname, "..", "..", "..", "components", "edu", "inicio", archivo), "utf8");
+    assert.ok(!/eduScoreLabel\(\s*Math\.round\(a\.esperados/.test(src), `${archivo}: sin decimales en los esperados`);
+    assert.match(src, /eduInicioEsperados\(a\.esperados/);
+  }
 });

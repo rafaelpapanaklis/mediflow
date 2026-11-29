@@ -6,11 +6,12 @@ import {
   type EduAppointmentRow,
 } from "@/lib/edu/agenda-core";
 import { EDU_APPOINTMENT_STATUS_LABELS, EDU_APPOINTMENT_TYPE_LABELS } from "@/lib/edu/types";
-import { EDU_ATRASO_LABELS, eduScoreLabel, type EduAtrasoEstado } from "@/lib/edu/evaluacion-core";
+import { EDU_ATRASO_LABELS, type EduAtrasoEstado } from "@/lib/edu/evaluacion-core";
 import type { EduInicioAlumno, EduInicioBloque } from "@/lib/edu/inicio";
 import {
   EDU_INICIO_MAX_REQUISITOS_AGENDA,
   eduInicioDiaLabel,
+  eduInicioEsperados,
   type EduInicioAvance,
   type EduInicioRequisito,
 } from "@/lib/edu/inicio-core";
@@ -130,9 +131,7 @@ function fraseDeRitmo(a: EduInicioAvance): string {
   if (a.esperados <= 0) {
     return `Ha pasado el ${pct} % del ciclo y todavía no se te exige nada. Llevas ${a.hechos} de ${a.totales}.`;
   }
-  return `Ha pasado el ${pct} % del ciclo: a esta altura se esperan ${eduScoreLabel(
-    Math.round(a.esperados * 100),
-  )} y llevas ${a.hechos} de ${a.totales}.`;
+  return `Ha pasado el ${pct} % del ciclo: a esta altura ${eduInicioEsperados(a.esperados, "presente")} y llevas ${a.hechos} de ${a.totales}.`;
 }
 
 /**

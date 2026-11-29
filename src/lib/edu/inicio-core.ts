@@ -310,6 +310,22 @@ export function eduInicioAvance(row: EduEvaluacionRow): EduInicioAvance {
   };
 }
 
+/**
+ * «se esperaban 9» / «se espera 1»: los esperados van REDONDEADOS a entero
+ * en el Inicio (ws2-t3 · 14). Nadie hace 8.66 casos; Evaluación y la
+ * bitácora siguen enseñando el decimal, que es su oficio.
+ */
+export function eduInicioEsperados(esperados: number, tiempo: "presente" | "pasado"): string {
+  const n = Number.isFinite(esperados) ? Math.max(0, Math.round(esperados)) : 0;
+  if (tiempo === "pasado") return n === 1 ? "se esperaba 1" : `se esperaban ${n}`;
+  return n === 1 ? "se espera 1" : `se esperan ${n}`;
+}
+
+/** «de tu 1 estudiante activo» / «de tus 4 estudiantes activos». */
+export function eduInicioDeTusActivos(n: number): string {
+  return n === 1 ? "de tu 1 estudiante activo" : `de tus ${n} estudiantes activos`;
+}
+
 /** «Hoy», «Mañana» o la fecha corta ya escrita por quien llama. */
 export function eduInicioDiaLabel(
   dayISO: string,
