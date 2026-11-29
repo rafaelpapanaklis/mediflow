@@ -1,0 +1,511 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   REPORTE POR GENERACIÓN — /instituto/evaluacion/generacion
+
+   Hoja de una sola pantalla: solo clases `edu-repgen*`. Las piezas comunes
+   (.edu-btn, .edu-tag, .edu-toolbar, .edu-empty…) se usan tal cual.
+
+   Un solo marcado, tres formas:
+     1 · TABLA (computadora): ancha, con la primera columna y los títulos
+         fijos dentro de su propia caja.
+     2 · TARJETAS (la caja mide menos de 720 px): una por estudiante, los
+         requisitos en lista. La tabla no se encoge.
+     3 · PAPEL: carta horizontal, títulos repetidos en cada hoja, sin menú,
+         sin filas partidas y con renglón de firma. El tamaño del papel
+         (`@page`) lo pone la pantalla, no esta hoja.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* El «volver» de encima del título: texto, pegado a la cabecera. */
+.edu-repgen-volver {
+  margin: 0 0 -14px -8px;
+}
+
+.edu-repgen-caja {
+  container: edu-repgen / inline-size;
+  min-width: 0;
+}
+
+.edu-repgen-marco {
+  overflow: auto;
+  /* Con su propia altura, los títulos se quedan arriba al bajar y la
+     columna del estudiante a la izquierda al ir a lo ancho. */
+  max-height: max(360px, calc(100vh - 220px));
+  isolation: isolate;
+  background: var(--edu-surface);
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+}
+
+.edu-repgen-marco:focus-visible {
+  outline: 2px solid var(--edu-500);
+  outline-offset: 2px;
+}
+
+.edu-repgen-tabla {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13.5px;
+  color: var(--edu-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.edu-repgen-tabla th,
+.edu-repgen-tabla td {
+  padding: 10px 12px;
+  text-align: left;
+  vertical-align: top;
+  font-weight: 400;
+  background: var(--edu-surface);
+  border-bottom: 1px solid var(--edu-line);
+}
+
+.edu-repgen-tabla thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  vertical-align: bottom;
+  background: var(--edu-surface-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--edu-text-2);
+}
+
+.edu-repgen-tabla .edu-repgen-quien {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 210px;
+  max-width: 260px;
+  border-right: 1px solid var(--edu-line);
+}
+
+.edu-repgen-tabla thead .edu-repgen-quien {
+  z-index: 3;
+}
+
+.edu-repgen-tabla tfoot th,
+.edu-repgen-tabla tfoot td {
+  background: var(--edu-surface-2);
+  border-bottom: 0;
+}
+
+.edu-repgen-col {
+  min-width: 124px;
+}
+
+.edu-repgen-th,
+.edu-repgen-thnota {
+  display: block;
+}
+
+.edu-repgen-thnota {
+  margin-top: 2px;
+  font-weight: 400;
+  color: var(--edu-text-3);
+}
+
+.edu-repgen-tabla .edu-repgen-num {
+  min-width: 108px;
+  text-align: right;
+}
+
+.edu-repgen-coltipos {
+  min-width: 190px;
+}
+
+.edu-repgen-nombre {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--edu-text-1);
+  overflow-wrap: anywhere;
+}
+
+a.edu-repgen-nombre {
+  text-decoration: none;
+}
+
+a.edu-repgen-nombre:hover {
+  color: var(--edu-700);
+  text-decoration: underline;
+}
+
+.edu-repgen-valor {
+  display: block;
+}
+
+.edu-repgen-valor > b {
+  display: block;
+  font-weight: 600;
+  color: var(--edu-text-1);
+  white-space: nowrap;
+}
+
+.edu-repgen-sub,
+.edu-repgen-ok {
+  display: block;
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--edu-text-3);
+}
+
+.edu-repgen-ok {
+  font-weight: 550;
+  color: var(--edu-ok);
+}
+
+.edu-repgen-tipos {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12.5px;
+}
+
+.edu-repgen-tipos b {
+  font-weight: 600;
+  color: var(--edu-text-1);
+}
+
+/* El rótulo de cada dato solo hace falta cuando no hay títulos de columna. */
+.edu-repgen-rotulo {
+  display: none;
+}
+
+.edu-repgen-notas {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  color: var(--edu-text-3);
+}
+
+.edu-repgen-notas li + li {
+  margin-top: 3px;
+}
+
+/* Solo en papel. */
+.edu-repgen-tabla .edu-repgen-membrete,
+.edu-repgen-firma {
+  display: none;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   2 · TARJETAS — una por estudiante
+   `screen`: en papel manda siempre la tabla, mida lo que mida la hoja.
+   ═══════════════════════════════════════════════════════════════════════ */
+@media screen {
+  @container edu-repgen (max-width: 719px) {
+    .edu-repgen-marco {
+      overflow: visible;
+      max-height: none;
+      background: none;
+      border: 0;
+      border-radius: 0;
+    }
+
+    .edu-repgen-tabla,
+    .edu-repgen-tabla tbody,
+    .edu-repgen-tabla tfoot {
+      display: block;
+    }
+
+    .edu-repgen-tabla thead {
+      display: none;
+    }
+
+    .edu-repgen-tabla tr {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background: var(--edu-surface);
+      border: 1px solid var(--edu-line);
+      border-radius: var(--edu-radius);
+    }
+
+    .edu-repgen-tabla tbody tr + tr,
+    .edu-repgen-tabla tfoot tr {
+      margin-top: 12px;
+    }
+
+    .edu-repgen-tabla th,
+    .edu-repgen-tabla td {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 14px;
+      padding: 9px 14px;
+      min-width: 0;
+      border-bottom: 0;
+    }
+
+    .edu-repgen-tabla td {
+      border-top: 1px solid var(--edu-line);
+    }
+
+    /* El semáforo sube junto al nombre: es lo primero que se busca. */
+    .edu-repgen-tabla tbody .edu-repgen-quien {
+      order: -2;
+    }
+
+    .edu-repgen-tabla tbody .edu-repgen-semaforo {
+      order: -1;
+    }
+
+    /* Cada requisito en un renglón: «3 de 8  Faltan 5». */
+    .edu-repgen-tabla .edu-repgen-req .edu-repgen-valor {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      align-items: baseline;
+      column-gap: 8px;
+    }
+
+    .edu-repgen-tabla .edu-repgen-req .edu-repgen-valor > span {
+      margin-top: 0;
+    }
+
+    .edu-repgen-tabla .edu-repgen-quien {
+      display: block;
+      position: static;
+      max-width: none;
+      border-right: 0;
+      background: var(--edu-surface-2);
+    }
+
+    .edu-repgen-tabla .edu-repgen-num {
+      min-width: 0;
+      text-align: left;
+    }
+
+    .edu-repgen-rotulo {
+      display: block;
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+
+    .edu-repgen-valor {
+      flex: 0 0 auto;
+      max-width: 62%;
+      text-align: right;
+    }
+
+    .edu-repgen-tabla td > .edu-repgen-tipos,
+    .edu-repgen-tabla td > .edu-repgen-sub {
+      flex: 0 1 auto;
+      text-align: right;
+    }
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   3 · EL PAPEL
+   El menú y la barra superior ya los apaga edu-theme.css; aquí se apaga lo
+   que sea del armazón alrededor de ESTA pantalla, sea lo que sea.
+   ═══════════════════════════════════════════════════════════════════════ */
+@media print {
+  .edu-shell:has(.edu-repgen) > :not(.edu-body),
+  .edu-body:has(.edu-repgen) > :not(.edu-main),
+  .edu-repgen-noprint,
+  .edu-repgen-volver {
+    display: none !important;
+  }
+
+  .edu-main:has(.edu-repgen) {
+    max-width: none;
+    min-height: 0;
+    overflow: visible;
+  }
+
+  .edu-repgen {
+    max-width: none;
+  }
+
+  .edu-repgen-caja {
+    container-type: normal;
+  }
+
+  .edu-repgen-marco {
+    overflow: visible;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .edu-repgen-tabla {
+    border-collapse: collapse;
+    font-size: 8.5px;
+    line-height: 1.25;
+  }
+
+  .edu-repgen-tabla th,
+  .edu-repgen-tabla td {
+    padding: 3px 4px;
+    border: 1px solid var(--edu-line-strong);
+    overflow-wrap: break-word;
+  }
+
+  .edu-repgen-tabla thead {
+    display: table-header-group;
+  }
+
+  /* Sin esto el pie de totales se repetiría al final de cada hoja. */
+  .edu-repgen-tabla tfoot {
+    display: table-row-group;
+  }
+
+  .edu-repgen-tabla tfoot th,
+  .edu-repgen-tabla tfoot td {
+    border-bottom: 1px solid var(--edu-line-strong);
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .edu-repgen-tabla tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .edu-repgen-tabla thead th,
+  .edu-repgen-tabla .edu-repgen-quien {
+    position: static;
+  }
+
+  .edu-repgen-tabla thead th {
+    font-size: 8px;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .edu-repgen-tabla .edu-repgen-quien {
+    min-width: 0;
+    max-width: none;
+    width: 14%;
+  }
+
+  .edu-repgen-col,
+  .edu-repgen-coltipos,
+  .edu-repgen-tabla .edu-repgen-num {
+    min-width: 0;
+  }
+
+  .edu-repgen-coltipos {
+    width: 12%;
+  }
+
+  .edu-repgen-nombre {
+    font-size: 9px;
+  }
+
+  a.edu-repgen-nombre {
+    color: inherit;
+  }
+
+  .edu-repgen-sub,
+  .edu-repgen-ok,
+  .edu-repgen-tipos,
+  .edu-repgen-thnota {
+    margin-top: 0;
+    font-size: 7.5px;
+  }
+
+  .edu-repgen-sub,
+  .edu-repgen-thnota {
+    color: var(--edu-text-2);
+  }
+
+  .edu-repgen-tabla .edu-tag {
+    height: auto;
+    min-height: 0;
+    gap: 3px;
+    padding: 1px 4px;
+    font-size: 8px;
+    line-height: 1.25;
+    white-space: nowrap;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* Con muchos requisitos, todo un punto más chico para que quepan. */
+  .edu-repgen-tabla--densa {
+    font-size: 7.5px;
+  }
+
+  .edu-repgen-tabla--densa th,
+  .edu-repgen-tabla--densa td {
+    padding: 2px;
+  }
+
+  .edu-repgen-tabla--densa thead th,
+  .edu-repgen-tabla--densa .edu-repgen-sub,
+  .edu-repgen-tabla--densa .edu-repgen-ok,
+  .edu-repgen-tabla--densa .edu-repgen-tipos,
+  .edu-repgen-tabla--densa .edu-repgen-thnota,
+  .edu-repgen-tabla--densa .edu-tag {
+    font-size: 6.5px;
+  }
+
+  .edu-repgen-tabla--densa .edu-repgen-nombre {
+    font-size: 8px;
+  }
+
+  /* El membrete va dentro del encabezado de la tabla: sale en cada hoja. */
+  .edu-repgen-tabla .edu-repgen-membrete {
+    display: table-row;
+  }
+
+  .edu-repgen-tabla thead .edu-repgen-membrete th {
+    padding: 0 0 6px;
+    text-align: left;
+    background: var(--edu-gris-0);
+    border-width: 0 0 1px;
+    color: var(--edu-text-1);
+  }
+
+  .edu-repgen-membrete__escuela,
+  .edu-repgen-membrete__titulo,
+  .edu-repgen-membrete__datos {
+    display: block;
+  }
+
+  .edu-repgen-membrete__escuela {
+    font-size: 13px;
+    font-weight: 650;
+  }
+
+  .edu-repgen-membrete__titulo {
+    font-size: 10.5px;
+    font-weight: 600;
+  }
+
+  .edu-repgen-membrete__datos {
+    font-size: 9px;
+    font-weight: 400;
+  }
+
+  .edu-repgen-notas {
+    font-size: 8px;
+    color: var(--edu-text-2);
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .edu-repgen-firma {
+    display: block;
+    width: 280px;
+    margin: 34px auto 0;
+    text-align: center;
+    font-size: 9.5px;
+    color: var(--edu-text-1);
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .edu-repgen-firma__linea {
+    margin-bottom: 4px;
+    border-top: 1px solid var(--edu-text-1);
+  }
+
+  .edu-repgen-firma p {
+    margin: 0;
+  }
+}

@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getEduContext } from "@/lib/edu-auth";
 import { hasEduPermission } from "@/lib/edu/permissions";
@@ -14,6 +15,7 @@ import {
   EDU_GENERACION_TODAS,
   parseEduSemaforo,
 } from "@/lib/edu/evaluacion-core";
+import { EDU_REPGEN_PATH, eduPuedeVerReporteGeneracion } from "@/lib/edu/reporte-generacion-core";
 import { EduDenied } from "@/components/edu/edu-denied";
 import { EduEvaluacionScreen } from "@/components/edu/evaluacion/evaluacion-screen";
 
@@ -97,6 +99,14 @@ export default async function InstitutoEvaluacionPage(
   const esAlumno = ctx.role === "ALUMNO";
   const canManagePlan = hasEduPermission(permUser, "requisitos.manage");
 
+  // El reporte por generación es de la escuela entera: el enlace solo le sale
+  // a quien lo puede abrir. Se lleva la especialidad y la generación puestas.
+  const reporteQuery = new URLSearchParams();
+  if (filters.programId) reporteQuery.set("especialidad", filters.programId);
+  if (filters.cohortId) reporteQuery.set("generacion", filters.cohortId);
+  const qsReporte = reporteQuery.toString();
+  const reporteHref = qsReporte ? `${EDU_REPGEN_PATH}?${qsReporte}` : EDU_REPGEN_PATH;
+
   // El alumno no ve filtros, así que tampoco se le cargan las listas: dos
   // consultas de menos en la pantalla que más se abre desde un teléfono.
   const [page, programs, cohorts] = await Promise.all([
@@ -128,6 +138,13 @@ export default async function InstitutoEvaluacionPage(
               : "Cada estudiante contra lo que se espera a esta altura del ciclo, y por qué. El avance se cuenta de sus casos —no hay ningún contador guardado que se pueda desincronizar."}
           </p>
         </div>
+        {eduPuedeVerReporteGeneracion(ctx) && (
+          <div className="edu-pagehead__actions">
+            <Link className="edu-btn edu-btn--ghost" href={reporteHref}>
+              Reporte por generación
+            </Link>
+          </div>
+        )}
       </header>
 
       <EduEvaluacionScreen

@@ -77,10 +77,12 @@ import {
   eduSemesterRangeCheck,
   type EduBitacoraCaseRow,
   type EduBitacoraPage,
+  type EduClinicalHours,
   type EduCountableCase,
   type EduEvaluacionFilters,
   type EduEvaluacionPage,
   type EduEvaluacionRow,
+  type EduRequirementProgress,
   type EduRequirementRow,
   type EduRequirementSpec,
   type EduTransferRow,
@@ -570,6 +572,32 @@ export interface EduEvaluacionOpciones {
 }
 
 /**
+ * Lo que ya se calculó para UN renglón y el renglón no enseña. Lo pide el
+ * reporte por generación (reporte-generacion.ts) para que sus columnas
+ * salgan de ESTA cuenta y no de una segunda.
+ */
+export interface EduMedicionEstudiante {
+  studentId: string;
+  /** Un avance por requisito activo de su especialidad, en el orden del plan. */
+  progresos: EduRequirementProgress[];
+  horas: EduClinicalHours;
+  /** Todos sus casos, de cualquier estado. */
+  casos: { status: EduCaseStatus; procedureId: string | null; procedureName: string | null }[];
+  /** Sus calificaciones; `current` = no la corrigió otra. */
+  calificaciones: { finalScoreX100: number; scaleMax: number; current: boolean }[];
+}
+
+export interface EduEvaluacionOpciones {
+  /**
+   * Quita el tope de estudiantes. SOLO se respeta con una generación
+   * concreta (`cohortId`), que es lo que acota la consulta: los totales de un
+   * reporte de acreditación son de la generación entera o son falsos.
+   */
+  sinTope?: boolean;
+  alMedir?: (medicion: EduMedicionEstudiante) => void;
+}
+
+/**
  * Los alumnos que le tocan a quien pregunta, con su avance y su semáforo.
  *
  * 🔴 UNA SOLA CONSULTA POR TABLA, no una por alumno. Con ciento veinte
@@ -627,10 +655,11 @@ export async function listEduEvaluacion(
     // "todas", que es la verdad de lo que se está leyendo.
   }
 
+  const conTope = !(opciones.sinTope && filters.cohortId);
   const alumnos = await prisma.eduStudent.findMany({
     where,
     orderBy: [{ status: "asc" }, { semester: "desc" }, { matricula: "asc" }],
-    take: EDU_EVALUACION_MAX_ROWS + 1,
+    ...(conTope ? { take: EDU_EVALUACION_MAX_ROWS + 1 } : {}),
     select: {
       id: true,
       matricula: true,
@@ -647,8 +676,8 @@ export async function listEduEvaluacion(
     },
   });
 
-  const truncated = alumnos.length > EDU_EVALUACION_MAX_ROWS;
-  const visibles = alumnos.slice(0, EDU_EVALUACION_MAX_ROWS);
+  const truncated = conTope && alumnos.length > EDU_EVALUACION_MAX_ROWS;
+  const visibles = conTope ? alumnos.slice(0, EDU_EVALUACION_MAX_ROWS) : alumnos;
   if (generacion.modo === "elegida") {
     generacion = { modo: "elegida", name: visibles[0]?.cohort.name ?? null };
   }
@@ -777,6 +806,18 @@ export async function listEduEvaluacion(
       current: !corregidas.has(g.id),
     }));
     const promedio = eduAverageScore(vigentes);
+
+    opciones.alMedir?.({
+      studentId: a.id,
+      progresos,
+      horas,
+      casos: (casosPorAlumno.get(a.id) ?? []).map((c) => ({
+        status: c.status as EduCaseStatus,
+        procedureId: c.procedureId,
+        procedureName: c.procedure?.name ?? null,
+      })),
+      calificaciones: vigentes,
+    });
 
     return {
       studentId: a.id,
