@@ -110,7 +110,18 @@ export function SelectorDoctorConsulta({
           </option>
         ))}
       </select>
-      {!value ? (
+      {estado === "error" ? (
+        // rev2 (menor 3): una SEGUNDA carga (cambió la cita) que falla deja «Guardar» en espera: se dice y se
+        // ofrece reintentar, aunque la lista anterior siga a la vista.
+        <p className="text-xs" style={{ color: "var(--text-3)", display: "flex", gap: 8 }} data-estado="error">
+          <span>{t("notaEvolucionDoc.editor.doctorLoadError")}</span>
+          <button type="button" className="font-semibold" style={{ color: "var(--brand)" }} onClick={() => setIntento((n) => n + 1)}>
+            {t("notaEvolucionDoc.editor.doctorRetry")}
+          </button>
+        </p>
+      ) : estado === "cargando" ? (
+        <p className="text-xs" style={{ color: "var(--text-3)" }} data-estado="cargando">{t("notaEvolucionDoc.editor.doctorLoading")}</p>
+      ) : !value ? (
         <p className="text-xs" style={{ color: "var(--text-3)" }}>{t("notaEvolucionDoc.editor.doctorRequired")}</p>
       ) : pendiente ? (
         <p className="text-xs" style={{ color: "var(--text-3)" }} data-pista-pendiente="">

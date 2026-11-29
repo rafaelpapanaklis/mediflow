@@ -1,3 +1,4 @@
+import { sinClavesDeRastro } from "@/lib/clinical/note-validation";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
@@ -132,7 +133,10 @@ export async function POST(req: NextRequest) {
       plan:          parsed.data.plan ?? null,
       diagnoses:     parsed.data.diagnoses ?? undefined,
       vitals:        parsed.data.vitals ?? undefined,
-      specialtyData: parsed.data.specialtyData ?? undefined,
+      // rev2 (menor 4): las claves de rastro («capturó», «absorbida», «pendiente desde») solo las pone el servidor.
+      specialtyData: parsed.data.specialtyData
+        ? (sinClavesDeRastro(parsed.data.specialtyData as Record<string, unknown>) as any)
+        : undefined,
       isPrivate:     parsed.data.isPrivate ?? false,
     },
   });

@@ -6,7 +6,7 @@ import { logMutation } from "@/lib/audit";
 import { denyIfMissingPermission } from "@/lib/auth/require-permission";
 import { assertPatientVisible } from "@/lib/patient-visibility";
 import { revalidateAfter, revalidatePatientProfile } from "@/lib/cache/revalidate";
-import { EMPTY_NOTE_ERROR, isClinicalNoteEmpty } from "@/lib/clinical/note-validation";
+import { EMPTY_NOTE_ERROR, isClinicalNoteEmpty, sinClavesDeRastro } from "@/lib/clinical/note-validation";
 import { esDoctorQueAtiende, nombreDe, permisosSobreLaNota } from "@/lib/clinical/doctor-de-la-nota";
 
 export const dynamic = "force-dynamic";
@@ -162,9 +162,8 @@ export async function PATCH(req: NextRequest, props: Params) {
     // specialtyData.{status,signedAt}.
     // rev1 (M4): tampoco «quién capturó» ni «absorbida»: solo los escribe el servidor (si no, se borraba el
     // rastro de una pendiente o se le daba permiso de edición a otro).
-    const {
-      status: _s, signedAt: _sa, capturadoPorId: _ci, capturadoPorNombre: _cn, absorbidaEnNota: _ab, ...safeSpec
-    } = parsed.data.specialtyData as Record<string, unknown>;
+    const { status: _s, signedAt: _sa, ...conRastro } = parsed.data.specialtyData as Record<string, unknown>;
+    const safeSpec = sinClavesDeRastro(conRastro);
     nextSpec = { ...currentSpec, ...safeSpec };
   }
   if (parsed.data.status !== undefined) {

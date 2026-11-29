@@ -31,6 +31,11 @@ mock.module("@/lib/prisma", {
   namedExports: {
     prisma: {
       procedureCatalog: { findMany: async () => [] },
+      // rev2: el nombre de quien guardó la nota de la hoja, para «Capturó».
+      user: {
+        findFirst: async ({ where }: { where: { id: string; clinicId: string } }) =>
+          where.id === "dr-x" && where.clinicId === "c1" ? { firstName: "Dr.", lastName: "Equis" } : null,
+      },
       medicalRecord: {
         findFirst: async ({ where }: { where: Where }) => notas.find((n) => coincide(n, where)) ?? null,
         findMany: async ({ where }: { where: Where }) => [...notas].reverse().filter((n) => coincide(n, where)),
@@ -94,8 +99,8 @@ test("con nota propia de la hoja, el borrador ajeno tampoco se absorbe", async (
   assert.equal(notas.find((n) => n.id === "deHoja")!.subjective, "", "el texto del Dr. X no pasa a la nota de la Dra. Y");
 });
 
-test("si el borrador ES de quien firma, se adopta como siempre y sin «Capturó» (lo firma quien lo escribe)", async () => {
-  notas = [borrador({ doctorId: "dra-y" })]; creadas = [];
+test("si el borrador ES de quien firma y está VACÍO, se adopta sin «Capturó» (lo abrió otra persona, no escribió)", async () => {
+  notas = [borrador({ doctorId: "dra-y", subjective: null })]; creadas = [];
   const { escribirNotaDeHoja } = await import("../procedimientos-de-hoja-db");
   const r = await escribirNotaDeHoja(firma);
   assert.equal(r.notaId, "borrador");
@@ -104,4 +109,68 @@ test("si el borrador ES de quien firma, se adopta como siempre y sin «Capturó�
   assert.equal(n.specialtyData.status, "SIGNED");
   assert.equal(n.specialtyData.capturadoPorId, undefined);
   assert.equal(n.specialtyData.capturadoPorNombre, undefined);
+});
+
+test("rev2 (menor 6): el borrador de quien firma CON texto de otra persona se adopta y conserva «Capturó»", async () => {
+  notas = [borrador({ doctorId: "dra-y" })]; creadas = [];
+  const { escribirNotaDeHoja } = await import("../procedimientos-de-hoja-db");
+  const r = await escribirNotaDeHoja(firma);
+  assert.equal(r.notaId, "borrador");
+  const n = notas[0];
+  assert.equal(n.specialtyData.status, "SIGNED");
+  assert.equal(n.specialtyData.capturadoPorId, "katy", "Katy escribió en él: el rastro se queda");
+});
+
+/* ─── rev2 ───────────────────────────────────────────────────────────────────────────────────────── */
+
+test("rev2 MAYOR 1 (sonda de t2): la nota PROPIA de la hoja guardada por el Dr. X la firma la Dra. Y → a nombre de Y, «Capturó: X»", async () => {
+  notas = [{ id: "deHoja", patientId: "p1", doctorId: "dr-x", subjective: "Dr X", objective: "", assessment: "", plan: "",
+    specialtyData: { status: "DRAFT", treatmentCardId: "hoja1", appointmentId: "cita1" } }];
+  creadas = [];
+  const { escribirNotaDeHoja } = await import("../procedimientos-de-hoja-db");
+  const r = await escribirNotaDeHoja({ ...firma, appointmentId: null });
+  const n = notas.find((x) => x.id === "deHoja")!;
+  assert.equal(r.ok, true);
+  assert.equal(n.specialtyData.status, "SIGNED");
+  assert.equal(n.doctorId, "dra-y", "firmada por Y, a nombre de Y (antes: a nombre de X)");
+  assert.equal(n.specialtyData.capturadoPorId, "dr-x", "queda el rastro de quien la guardó");
+  assert.equal(n.specialtyData.capturadoPorNombre, "Dr. Equis", "con su nombre");
+  assert.equal(creadas.length, 0, "no se crea otra nota");
+});
+
+test("rev2 MAYOR 1: la nota de la hoja VACÍA guardada por otra persona pasa a quien firma sin «Capturó»", async () => {
+  notas = [{ id: "deHoja", patientId: "p1", doctorId: "asistente", subjective: "", objective: "", assessment: "", plan: "",
+    specialtyData: { status: "DRAFT", treatmentCardId: "hoja1", appointmentId: "cita1" } }];
+  creadas = [];
+  const { escribirNotaDeHoja } = await import("../procedimientos-de-hoja-db");
+  await escribirNotaDeHoja({ ...firma, appointmentId: null });
+  const n = notas.find((x) => x.id === "deHoja")!;
+  assert.equal(n.doctorId, "dra-y");
+  assert.equal(n.specialtyData.capturadoPorId, undefined);
+});
+
+test("rev2 MAYOR 1: guardar la hoja en BORRADOR no cambia de quién es la nota (solo firmar)", async () => {
+  notas = [{ id: "deHoja", patientId: "p1", doctorId: "dr-x", subjective: "Dr X", objective: "", assessment: "", plan: "",
+    specialtyData: { status: "DRAFT", treatmentCardId: "hoja1", appointmentId: "cita1" } }];
+  creadas = [];
+  const { escribirNotaDeHoja } = await import("../procedimientos-de-hoja-db");
+  await escribirNotaDeHoja({ ...firma, appointmentId: null, firmar: false });
+  const n = notas.find((x) => x.id === "deHoja")!;
+  assert.equal(n.doctorId, "dr-x");
+  assert.equal(n.specialtyData.status, "DRAFT");
+});
+
+test("rev2 MAYOR 2: el borrador AJENO con texto que la hoja deja intacto queda marcado para la bandeja de su doctor", async () => {
+  notas = [borrador()]; creadas = [];
+  const { escribirNotaDeHoja } = await import("../procedimientos-de-hoja-db");
+  await escribirNotaDeHoja(firma);
+  const delX = notas.find((n) => n.id === "borrador")!;
+  assert.equal(delX.specialtyData.status, "DRAFT");
+  assert.equal(typeof delX.specialtyData.pendienteDesde, "string", "pendiente desde que se cerró");
+  assert.equal(delX.specialtyData.cerroId, "dra-y", "quién la dejó pendiente (no es «capturó»)");
+  assert.equal(delX.specialtyData.capturadoPorId, "katy", "el «capturó» de verdad no se toca");
+  // Vacío no se marca: no hay nada que firmar.
+  notas = [borrador({ subjective: null })]; creadas = [];
+  await escribirNotaDeHoja(firma);
+  assert.equal(notas.find((n) => n.id === "borrador")!.specialtyData.pendienteDesde, undefined);
 });

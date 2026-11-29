@@ -18,6 +18,7 @@ import {
   EMPTY_NOTE_ERROR,
   isClinicalNoteEmpty,
   normalizeNoteStatus,
+  sinClavesDeRastro,
 } from "@/lib/clinical/note-validation";
 import { resolveNoteAppointmentId, sanitizeAppointmentId } from "@/lib/clinical/note-appointment-link";
 import {
@@ -157,13 +158,12 @@ export async function POST(req: NextRequest) {
     status: _ignoredStatus,
     signedAt: _ignoredSignedAt,
     appointmentId: _ignoredAppointmentId,
-    // rev1 (M4): «quién capturó» y «absorbida» los escribe SOLO el servidor. Desde el cliente servían para
-    // borrar el rastro de una pendiente (sale de la bandeja) o para darle permiso de edición a otro.
-    capturadoPorId: _ignoredCapturadoPorId,
-    capturadoPorNombre: _ignoredCapturadoPorNombre,
-    absorbidaEnNota: _ignoredAbsorbida,
-    ...cleanSpec
+    ...specSinControl
   } = incomingSpec;
+  // rev1 (M4) / rev2: las claves de RASTRO («quién capturó», «absorbida», «pendiente desde», «quién cerró») las
+  // escribe SOLO el servidor. Desde el cliente servían para borrar el rastro de una pendiente (sale de la bandeja)
+  // o para darle permiso de edición a otro.
+  const cleanSpec = sinClavesDeRastro(specSinControl);
   let status = normalizeNoteStatus(incomingSpec.status);
 
   // NOM-004 CAMPOS-OBLIGATORIOS: no permitir que una nota NAZCA firmada vacía.
@@ -284,12 +284,16 @@ export async function POST(req: NextRequest) {
               patientId: data.patientId,
               specialtyData: { path: ["appointmentId"], equals: candidate },
             },
-            select: { id: true, subjective: true, objective: true, assessment: true, plan: true, specialtyData: true },
+            select: { id: true, doctorId: true, subjective: true, objective: true, assessment: true, plan: true, specialtyData: true },
             orderBy: { createdAt: "desc" },
           })
         : null;
-      if (candidate && esBorradorAdoptable(alreadyLinked)) borradorDeLaCita = alreadyLinked;
-      appointmentId = candidate && (!alreadyLinked || borradorDeLaCita) ? candidate : null;
+      // rev2 (menor 5): igual que con la cita elegida — se adopta el borrador del DOCTOR DE LA NOTA (o uno sin
+      // doctor). El de otro doctor no se le quita: vacío, esta va ligada aparte; con texto, esta va suelta.
+      const esDelDoctor = !!alreadyLinked && (!alreadyLinked.doctorId || alreadyLinked.doctorId === doctorDeLaNota);
+      if (candidate && esBorradorAdoptable(alreadyLinked) && esDelDoctor) borradorDeLaCita = alreadyLinked;
+      const ajenoVacio = !!alreadyLinked && !esDelDoctor && esBorradorAdoptable(alreadyLinked) && isClinicalNoteEmpty(alreadyLinked);
+      appointmentId = candidate && (!alreadyLinked || borradorDeLaCita || ajenoVacio) ? candidate : null;
     } catch (err) {
       // Ligar es un extra: si la lectura falla, la nota se guarda sin ligar.
       console.error("Error resolving appointment for clinical note:", err);
@@ -317,7 +321,9 @@ export async function POST(req: NextRequest) {
         ...fusionarConElBorrador(borrador, data),
         ...(data.diagnoses !== undefined ? { diagnoses: data.diagnoses } : {}),
         ...(data.vitals ? { vitals: data.vitals } : {}),
-        specialtyData: specialtyDataAdoptada(borrador.specialtyData, { ...cleanSpec, ...capturo }, {
+        // rev2 (menor 6): si la escribe su propio doctor, el «capturó» heredado se limpia SOLO si el borrador estaba
+        // vacío (el de «Iniciar consulta» que abrió otra persona); si otra persona escribió en él, se queda.
+        specialtyData: specialtyDataAdoptada(borrador.specialtyData, { ...cleanSpec, ...(capturoOtro || isClinicalNoteEmpty(borrador) ? capturo : {}) }, {
           status,
           appointmentId,
           ...(status === "SIGNED" ? { signedAt: new Date().toISOString() } : {}),

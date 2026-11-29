@@ -278,7 +278,7 @@ test("el dueño reasigna una PENDIENTE (nadie más; nunca una firmada)", async (
 test("nota aclaratoria: nueva, firmada por quien la escribe, apunta a la original y no la toca", async () => {
   const original = valor(await createNota(db, "smile", { patientId: "pac1", doctorId: "katy-admin", capturo: { id: "katy-admin", nombre: "Katherine" }, body: CUERPO, sign: true }, AHORA));
   const antes = await getNota(db, "smile", original.id);
-  const a = valor(await crearAclaracion(db, "smile", original.id, { userId: "dra-rocio", enAgenda: true }, "<p>Esta consulta la atendí yo, Dra. Rocío.</p>", AHORA));
+  const a = valor(await crearAclaracion(db, "smile", original.id, { userId: "dra-rocio", puedeFirmarAlInstante: true }, "<p>Esta consulta la atendí yo, Dra. Rocío.</p>", AHORA));
   assert.equal(a.status, "SIGNED");
   assert.equal(a.aclaraA, original.id);
   assert.equal(a.doctorId, "dra-rocio");

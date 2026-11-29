@@ -1,8 +1,10 @@
 // Bandeja «Pendientes de mi firma» (28-nov-2026, caso White Smile): las notas que OTRA persona escribió a
 // nombre de este doctor y que esperan su firma. Dos fuentes:
 //   · notas de evolución (patient_documents, kind NOTA_EVOLUCION): borrador con «capturó» ≠ el doctor;
-//   · consultas (medical_records): borrador (specialtyData.status = "DRAFT") con capturadoPorId ≠ el doctor
-//     y con algo escrito (los borradores vacíos de «Iniciar consulta» no son una nota que firmar).
+//   · consultas (medical_records): borrador (specialtyData.status = "DRAFT") con algo escrito (los vacíos de
+//     «Iniciar consulta» no son una nota que firmar) y, o bien capturadoPorId ≠ el doctor, o bien
+//     `pendienteDesde` (rev2: otra persona cerró la cita —«Completar consulta» o la hoja de ortodoncia— y su
+//     propio borrador quedó pendiente de su firma).
 // Los borradores PROPIOS del doctor no salen aquí: los tiene en la ficha de cada paciente.
 // clinicId y doctorId SIEMPRE de la sesión. La visibilidad de pacientes la pasa quien llama.
 
@@ -33,7 +35,10 @@ function exigir(nombre: string, valor: string): void {
   }
 }
 
-/** ¿Esta consulta borrador espera la firma de `doctorId` (la capturó otra persona y tiene contenido)? */
+/**
+ * ¿Esta consulta borrador espera la firma de `doctorId`? Con contenido y, o bien la capturó otra persona, o bien
+ * otra persona CERRÓ su cita dejándola pendiente (rev2, MAYOR 2: `pendienteDesde`, aunque sea su propio borrador).
+ */
 export function consultaPendienteDe(
   r: { doctorId: string; subjective?: string | null; objective?: string | null; assessment?: string | null; plan?: string | null; specialtyData: unknown },
   doctorId: string,
@@ -41,7 +46,10 @@ export function consultaPendienteDe(
   const spec = (r.specialtyData ?? {}) as Record<string, unknown>;
   if (r.doctorId !== doctorId || spec.status !== "DRAFT") return false;
   const capturo = typeof spec.capturadoPorId === "string" ? spec.capturadoPorId : null;
-  if (!capturo || capturo === doctorId) return false;
+  const cerradaPorOtro = typeof spec.pendienteDesde === "string" && spec.pendienteDesde.length > 0;
+  if (!cerradaPorOtro && (!capturo || capturo === doctorId)) return false;
+  // Absorbida en la nota firmada de la hoja: ya no espera nada.
+  if (typeof spec.absorbidaEnNota === "string" && spec.absorbidaEnNota) return false;
   // «Quién capturó» no es contenido de la nota: sin quitarlo, un borrador vacío parecería escrito.
   const { capturadoPorId: _c, capturadoPorNombre: _n, ...contenido } = spec;
   return !isClinicalNoteEmpty({
@@ -68,7 +76,13 @@ async function consultasCapturadasPorOtro(
     doctorId,
     AND: [
       { specialtyData: { path: ["status"], equals: "DRAFT" } },
-      { specialtyData: { path: ["capturadoPorId"], string_contains: "" } },
+      {
+        OR: [
+          { specialtyData: { path: ["capturadoPorId"], string_contains: "" } },
+          // rev2 (MAYOR 2): su propio borrador, pero otra persona cerró la cita y quedó pendiente de su firma.
+          { specialtyData: { path: ["pendienteDesde"], string_contains: "" } },
+        ],
+      },
       ...visibilidad,
     ],
   };

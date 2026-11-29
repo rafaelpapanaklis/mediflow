@@ -7,7 +7,7 @@
 //   2. el doctor de la CITA que viene en la dirección (?appointment=), si es de esta clínica y este paciente;
 //   3. el doctor de la cita de HOY del paciente — si quien escribe tiene la suya, ésa; si no, la que está
 //      en curso, luego la ya empezada más cercana y, al final, la próxima;
-//   4. sin cita: quien escribe, si está en la AGENDA; si no, NADIE (hay que elegirlo).
+//   4. sin cita: quien escribe, si está en la AGENDA o es DOCTOR activo (rev2); si no, NADIE (hay que elegirlo).
 //
 // Quien escribe (la sesión) se guarda APARTE como «capturó»: el doctor de la nota ya no es la sesión.
 //
@@ -90,15 +90,46 @@ export async function esDoctorQueAtiende(db: DoctorDb, clinicId: string, doctorI
   return Boolean(u);
 }
 
-/**
- * PROPONER: ¿está en la agenda (recibe citas)? Solo para el doctor POR DEFECTO sin cita y para firmar al
- * instante una nota aclaratoria: una ADMIN que captura y no atiende no queda como doctora.
- */
+/** ¿Está en la agenda (recibe citas)? */
 export async function estaEnLaAgenda(db: DoctorDb, clinicId: string, userId: unknown): Promise<boolean> {
   exigir("clinicId", clinicId);
   if (!esIdDeLaBase(userId)) return false;
   const u = await db.user.findFirst({ where: { id: userId, clinicId, ...RECIBE_CITAS_WHERE }, select: { id: true } });
   return Boolean(u);
+}
+
+/**
+ * Quien atiende (rol que atiende + activo + de la clínica) y cuya agenda está encendida, o cuyo rol está en
+ * `rolesSinAgenda`. `false` si no atiende (o no es de la clínica, o está inactivo).
+ */
+async function atiendeCon(db: DoctorDb, clinicId: string, userId: unknown, rolesSinAgenda: readonly string[]): Promise<boolean> {
+  exigir("clinicId", clinicId);
+  if (!esIdDeLaBase(userId)) return false;
+  const u = await db.user.findFirst({
+    where: { id: userId, clinicId, ...ATIENDE_WHERE },
+    select: { role: true, agendaActive: true },
+  });
+  if (!u) return false;
+  return u.agendaActive === true || rolesSinAgenda.includes(String(u.role));
+}
+
+/**
+ * PROPONER por defecto, sin cita: quien escribe si está en la agenda o si es DOCTOR activo aunque tenga la agenda
+ * apagada (rev2, menor 2: el doctor que escribe lo suyo no nota cambio). La ADMIN o el SUPER_ADMIN fuera de la
+ * agenda NO quedan por defecto (Katherine en White Smile; muchos dueños no atienden): se eligen a mano.
+ */
+export function seProponeSinCita(db: DoctorDb, clinicId: string, userId: unknown): Promise<boolean> {
+  return atiendeCon(db, clinicId, userId, ["DOCTOR"]);
+}
+
+/**
+ * ¿Firma AL INSTANTE la nota aclaratoria que escribe? Si está en la agenda o es DOCTOR o SUPER_ADMIN activo
+ * (rev2, menor 1: el dueño fuera de agenda corrige el nombre equivocado de una nota vieja). Una ADMIN que no
+ * atiende, no: su aclaración queda pendiente del doctor de la nota original. (El doctor de la original, aparte,
+ * siempre firma: lo decide el servicio.)
+ */
+export function firmaAclaracionAlInstante(db: DoctorDb, clinicId: string, userId: unknown): Promise<boolean> {
+  return atiendeCon(db, clinicId, userId, ["DOCTOR", "SUPER_ADMIN"]);
 }
 
 export type ResultadoDoctor =
@@ -157,8 +188,8 @@ export async function resolverDoctorDeLaNota(
     return { ok: true, value: { doctorId: deHoy.doctorId, fuente: "cita-de-hoy", appointmentId: deHoy.id } };
   }
 
-  // 4. Sin cita: quien escribe, si está en la AGENDA; si no, nadie (se elige en la nota).
-  if (await estaEnLaAgenda(db, clinicId, sesionUserId)) {
+  // 4. Sin cita: quien escribe, si está en la AGENDA o es DOCTOR activo; si no, nadie (se elige en la nota).
+  if (await seProponeSinCita(db, clinicId, sesionUserId)) {
     return { ok: true, value: { doctorId: sesionUserId, fuente: "quien-escribe", appointmentId: null } };
   }
   return { ok: true, value: { doctorId: null, fuente: "ninguno", appointmentId: null } };

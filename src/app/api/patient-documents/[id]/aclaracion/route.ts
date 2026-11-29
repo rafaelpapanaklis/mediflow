@@ -11,7 +11,7 @@ import { logMutation } from "@/lib/audit";
 import { entrar, pacienteOculto, respuestaDeFallo, leerJson, ESCRIBIR } from "../../_lib/http";
 import { crearAclaracion, NOTA_KIND } from "../../_lib/service";
 import { capturoDeLaSesion, doctorVeAlPaciente } from "../../_lib/doctor";
-import { estaEnLaAgenda } from "@/lib/clinical/doctor-de-la-nota";
+import { firmaAclaracionAlInstante } from "@/lib/clinical/doctor-de-la-nota";
 
 export const dynamic = "force-dynamic";
 
@@ -31,9 +31,11 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
     const oculto = await pacienteOculto(ctx, fila.patientId);
     if (oculto) return oculto;
 
-    const enAgenda = await estaEnLaAgenda(prisma, ctx.clinicId, ctx.userId);
+    // En la agenda, o DOCTOR o SUPER_ADMIN activo → la firma al instante (rev2, menor 1).
+    const puedeFirmarAlInstante = await firmaAclaracionAlInstante(prisma, ctx.clinicId, ctx.userId);
     const r = await crearAclaracion(
-      prisma, ctx.clinicId, params.id, { ...capturoDeLaSesion(ctx), userId: ctx.userId, enAgenda }, body.body, new Date(),
+      prisma, ctx.clinicId, params.id,
+      { ...capturoDeLaSesion(ctx), userId: ctx.userId, puedeFirmarAlInstante }, body.body, new Date(),
     );
     if (r.ok === false) return respuestaDeFallo(r);
     if (r.value.pendiente) await doctorVeAlPaciente(ctx.clinicId, fila.patientId, r.value.doctorId);

@@ -26,7 +26,7 @@ import {
   type DoctorDb,
 } from "@/lib/clinical/doctor-de-la-nota";
 import { listPendientesDeFirma, MAX_CONSULTAS_PENDIENTES, type PendientesDb } from "@/lib/clinical/pendientes-de-firma";
-import { isClinicalNoteEmpty } from "@/lib/clinical/note-validation";
+import { CLAVES_DE_RASTRO, isClinicalNoteEmpty, sinClavesDeRastro } from "@/lib/clinical/note-validation";
 import {
   createNota, crearAclaracion, listPendientesNota, signNota, updateNotaDraft, type NotaDb, type NotaResult,
 } from "@/app/api/patient-documents/_lib/service";
@@ -48,6 +48,10 @@ function cumple(f: Fila, where: Fila, m: string): boolean {
     if (v === undefined) throw new Error(`${m}.where.${k} undefined: no filtraría nada`);
     if (k === "AND") {
       if (!(v as Fila[]).every((w) => cumple(f, w, m))) return false;
+      continue;
+    }
+    if (k === "OR") {
+      if (!(v as Fila[]).some((w) => cumple(f, w, m))) return false;
       continue;
     }
     if (v !== null && typeof v === "object" && !(v instanceof Date)) {
@@ -172,10 +176,12 @@ test("B1 · «Iniciar consulta» con el doctor de la cita al que le apagaron la 
   for (const malo of ["recepcion", "no-existe", "../x"]) assert.deepEqual(await resolver("katy", { doctorIdPedido: malo }), { ok: false, code: "DOCTOR_INVALIDO" });
 });
 
-test("B1 · sin cita, por defecto quien escribe SOLO si está en la agenda", async () => {
+test("B1 · sin cita, por defecto quien escribe si está en la agenda (rev2: o si es DOCTOR activo)", async () => {
   assert.equal(await estaEnLaAgenda(db, "smile", "katy"), false);
   assert.deepEqual(await resolver("katy"), { ok: true, value: { doctorId: null, fuente: "ninguno", appointmentId: null } }, "ADMIN fuera de agenda: sin doctor por defecto");
-  assert.deepEqual(await resolver("dr-fuera"), { ok: true, value: { doctorId: null, fuente: "ninguno", appointmentId: null } }, "fuera de agenda se elige él mismo");
+  // rev2 (menor 2): el DOCTOR fuera de agenda vuelve a salir a su nombre; el SUPER_ADMIN fuera de agenda se elige a mano.
+  assert.deepEqual(await resolver("dr-fuera"), { ok: true, value: { doctorId: "dr-fuera", fuente: "quien-escribe", appointmentId: null } });
+  assert.deepEqual(await resolver("dueno-fuera"), { ok: true, value: { doctorId: null, fuente: "ninguno", appointmentId: null } });
   assert.deepEqual(await resolver("dr-a"), { ok: true, value: { doctorId: "dr-a", fuente: "quien-escribe", appointmentId: null } });
   const cableado = leer("src/app/api/patient-documents/doctores/route.ts");
   assert.match(cableado, /doctoresDeLaNota\(prisma, ctx\.clinicId, \[ctx\.userId, d\.doctor\.doctorId\]\)/, "la lista suma la sesión y el sugerido");
@@ -213,7 +219,7 @@ test("M6 · la ADMIN no edita el borrador PROPIO de un doctor (nota de evolució
 
 test("m5 · la aclaración de quien NO atiende queda pendiente del doctor de la original y sale en su bandeja", async () => {
   const original = valor(await createNota(db, "smile", { patientId: "pac1", doctorId: "dr-a", capturo: { id: "dr-a", nombre: "A" }, body: CUERPO, sign: true }, AHORA));
-  const a = valor(await crearAclaracion(db, "smile", original.id, { userId: "katy", nombre: "Katherine Cabrera", enAgenda: false }, "<p>Aclaro la fecha.</p>", AHORA));
+  const a = valor(await crearAclaracion(db, "smile", original.id, { userId: "katy", nombre: "Katherine Cabrera", puedeFirmarAlInstante: false }, "<p>Aclaro la fecha.</p>", AHORA));
   assert.equal(a.status, "DRAFT");
   assert.equal(a.pendiente, true);
   assert.equal(a.doctorId, "dr-a", "a nombre del doctor de la nota original");
@@ -223,10 +229,10 @@ test("m5 · la aclaración de quien NO atiende queda pendiente del doctor de la 
   assert.equal(codigo(await signNota(db, "smile", a.id, { userId: "katy", rol: "ADMIN" }, undefined, AHORA)), "NOT_AUTHOR");
   assert.equal(valor(await signNota(db, "smile", a.id, { userId: "dr-a", rol: "DOCTOR" }, undefined, AHORA)).status, "SIGNED");
   // Quien atiende (está en la agenda) o el doctor de la original: firmada al instante.
-  assert.equal(valor(await crearAclaracion(db, "smile", original.id, { userId: "dra-b", enAgenda: true }, CUERPO, AHORA)).status, "SIGNED");
-  assert.equal(valor(await crearAclaracion(db, "smile", original.id, { userId: "dr-a", enAgenda: false }, CUERPO, AHORA)).status, "SIGNED");
+  assert.equal(valor(await crearAclaracion(db, "smile", original.id, { userId: "dra-b", puedeFirmarAlInstante: true }, CUERPO, AHORA)).status, "SIGNED");
+  assert.equal(valor(await crearAclaracion(db, "smile", original.id, { userId: "dr-a", puedeFirmarAlInstante: false }, CUERPO, AHORA)).status, "SIGNED");
   const ruta = leer("src/app/api/patient-documents/[id]/aclaracion/route.ts");
-  assert.match(ruta, /const enAgenda = await estaEnLaAgenda\(prisma, ctx\.clinicId, ctx\.userId\);/);
+  assert.match(ruta, /const puedeFirmarAlInstante = await firmaAclaracionAlInstante\(prisma, ctx\.clinicId, ctx\.userId\);/);
 });
 
 /* ─── M5 ─────────────────────────────────────────────────────────────────────────────────────────── */
@@ -282,13 +288,14 @@ test("M2 · nota vacía: 422 también si quien cierra no la firma (como antes)",
   assert.doesNotMatch(ruta, /if \(willSign && note && isClinicalNoteEmpty\(note\)\)/);
 });
 
-test("M4 · «capturó» y «absorbida» no se aceptan del cliente (POST /api/clinical y PATCH de la consulta)", () => {
-  const post = leer("src/app/api/clinical/route.ts");
-  for (const clave of ["capturadoPorId", "capturadoPorNombre", "absorbidaEnNota"]) {
-    assert.match(post, new RegExp(`${clave}: _ignored\\w+,`), `POST quita ${clave}`);
-  }
-  const patch = leer("src/app/api/clinical-notes/[id]/route.ts");
-  assert.match(patch, /status: _s, signedAt: _sa, capturadoPorId: _ci, capturadoPorNombre: _cn, absorbidaEnNota: _ab, \.\.\.safeSpec/);
+test("M4 · las claves de rastro no se aceptan del cliente (POST /api/clinical, PATCH de la consulta y /api/records)", () => {
+  // rev2: una sola lista (CLAVES_DE_RASTRO) y una sola función en las tres rutas.
+  assert.deepEqual([...CLAVES_DE_RASTRO].sort(), ["absorbidaEnNota", "capturadoPorId", "capturadoPorNombre", "cerroId", "pendienteDesde"]);
+  const limpio = sinClavesDeRastro({ odontogram: { "36": "caries" }, capturadoPorId: "x", capturadoPorNombre: "X", absorbidaEnNota: "n", pendienteDesde: "hoy", cerroId: "y" });
+  assert.deepEqual(limpio, { odontogram: { "36": "caries" } });
+  assert.match(leer("src/app/api/clinical/route.ts"), /const cleanSpec = sinClavesDeRastro\(specSinControl\);/);
+  assert.match(leer("src/app/api/clinical-notes/[id]/route.ts"), /const safeSpec = sinClavesDeRastro\(conRastro\);/);
+  assert.match(leer("src/app/api/records/route.ts"), /sinClavesDeRastro\(parsed\.data\.specialtyData as Record<string, unknown>\)/);
 });
 
 test("m2 · la bitácora de la reasignación guarda el doctor ANTERIOR", () => {
@@ -314,4 +321,70 @@ test("m4 · hasta que el selector conteste, la consulta nueva no se guarda; si f
   const sel = leer("src/components/clinical/shared/selector-doctor-consulta.tsx");
   assert.match(sel, /\.catch\(\(\) => vivo && marcar\("error"\)\)/);
   assert.match(sel, /onClick=\{\(\) => setIntento\(\(n\) => n \+ 1\)\}/);
+});
+
+/* ─── rev2 (arreglos2) ───────────────────────────────────────────────────────────────────────────── */
+
+test("rev2 MAYOR 2 · el borrador PROPIO del doctor que cerró otra persona (con texto) sale en su bandeja; vacío o absorbido, no", async () => {
+  const consulta = (id: string, spec: Fila, texto: string | null) => ({
+    id, clinicId: "smile", patientId: "pac1", doctorId: "dr-a", createdAt: new Date(Date.UTC(2026, 10, 28, 15)),
+    specialtyData: spec, subjective: texto, objective: null, assessment: null, plan: null,
+  });
+  tablas.medicalRecord.push(
+    consulta("propia-cerrada", { status: "DRAFT", pendienteDesde: "2026-11-28T20:00:00Z", cerroId: "katy" }, "Dolor en 46"),
+    consulta("propia-sin-cerrar", { status: "DRAFT" }, "Borrador que el doctor sigue escribiendo"),
+    consulta("propia-cerrada-vacia", { status: "DRAFT", pendienteDesde: "2026-11-28T20:00:00Z", cerroId: "katy" }, null),
+    consulta("absorbida", { status: "DRAFT", pendienteDesde: "2026-11-28T20:00:00Z", absorbidaEnNota: "hoja", cerroId: "y" }, "x"),
+  );
+  const bandeja = await listPendientesDeFirma(db, "smile", "dr-a");
+  assert.deepEqual(bandeja.map((p) => p.id), ["propia-cerrada"]);
+  assert.equal(bandeja[0].capturoNombre, null, "no se inventa un «capturó»: lo escribió él");
+  const ruta = leer("src/app/api/appointments/[id]/complete/route.ts");
+  assert.match(ruta, /\} else if \(notaPendienteDeFirma && note\) \{[\s\S]*?pendienteDesde: signedAtIso, cerroId: session\.user\.id/);
+});
+
+test("rev2 menor 1 · firma al instante la aclaración quien está en la agenda o es DOCTOR / SUPER_ADMIN activo; la ADMIN fuera de agenda, no", async () => {
+  const { firmaAclaracionAlInstante } = await import("@/lib/clinical/doctor-de-la-nota");
+  assert.equal(await firmaAclaracionAlInstante(db, "smile", "dr-fuera"), true, "DOCTOR fuera de agenda");
+  assert.equal(await firmaAclaracionAlInstante(db, "smile", "dueno-fuera"), true, "SUPER_ADMIN fuera de agenda (el dueño que corrige el nombre)");
+  assert.equal(await firmaAclaracionAlInstante(db, "smile", "dra-rocio"), true, "ADMIN en la agenda");
+  assert.equal(await firmaAclaracionAlInstante(db, "smile", "katy"), false, "ADMIN fuera de agenda: pendiente del doctor");
+  assert.equal(await firmaAclaracionAlInstante(db, "smile", "recepcion"), false);
+  tablas.user.push(usuario("doctor-baja", "DOCTOR", false, { isActive: false }));
+  assert.equal(await firmaAclaracionAlInstante(db, "smile", "doctor-baja"), false, "inactivo");
+});
+
+test("rev2 menor 2 · sin cita se propone al DOCTOR activo aunque esté fuera de la agenda; no al SUPER_ADMIN ni a la ADMIN", async () => {
+  const { seProponeSinCita } = await import("@/lib/clinical/doctor-de-la-nota");
+  assert.equal(await seProponeSinCita(db, "smile", "dr-fuera"), true);
+  assert.equal(await seProponeSinCita(db, "smile", "dr-a"), true);
+  assert.equal(await seProponeSinCita(db, "smile", "dueno-fuera"), false);
+  assert.equal(await seProponeSinCita(db, "smile", "katy"), false);
+  assert.equal(await seProponeSinCita(db, "smile", "recepcion"), false);
+});
+
+test("rev2 menor 3 · si falla una SEGUNDA carga del selector, se dice y se ofrece reintentar aunque la lista siga a la vista", () => {
+  const sel = leer("src/components/clinical/shared/selector-doctor-consulta.tsx");
+  const conDatos = sel.slice(sel.indexOf("const elegido = datos.doctores"));
+  assert.match(conDatos, /\{estado === "error" \? \(/);
+  assert.match(conDatos, /onClick=\{\(\) => setIntento\(\(n\) => n \+ 1\)\}/);
+  assert.match(conDatos, /data-estado="cargando"/);
+});
+
+test("rev2 menor 5 · /api/clinical solo adopta el borrador de la cita si es del doctor de la nota (o no tiene doctor)", () => {
+  const post = leer("src/app/api/clinical/route.ts");
+  assert.match(post, /const esDelDoctor = !!alreadyLinked && \(!alreadyLinked\.doctorId \|\| alreadyLinked\.doctorId === doctorDeLaNota\);/);
+  assert.match(post, /if \(candidate && esBorradorAdoptable\(alreadyLinked\) && esDelDoctor\) borradorDeLaCita = alreadyLinked;/);
+  assert.match(post, /select: \{ id: true, doctorId: true, subjective: true, objective: true, assessment: true, plan: true, specialtyData: true \}/);
+});
+
+test("rev2 menor 6 · al adoptar su borrador, el doctor solo borra el «capturó» si el borrador estaba vacío", () => {
+  const post = leer("src/app/api/clinical/route.ts");
+  assert.match(post, /\.\.\.\(capturoOtro \|\| isClinicalNoteEmpty\(borrador\) \? capturo : \{\}\)/);
+});
+
+test("rev2 menor 7 · un borrador ABSORBIDO por la hoja cierra la cita con la nota a la que apunta (sin 422 ni firma)", () => {
+  const ruta = leer("src/app/api/appointments/[id]/complete/route.ts");
+  assert.match(ruta, /const pidioFirmar = !!note && parsed\.data\.signNote !== false && !yaFirmada && !absorbidaEn;/);
+  assert.match(ruta, /clinicalNoteId: absorbidaEn \?\? note\?\.id \?\? null,/);
 });

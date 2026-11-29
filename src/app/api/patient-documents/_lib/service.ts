@@ -732,7 +732,8 @@ export const MAX_TITULO_ACLARACION = MAX_TITLE_LENGTH;
  * enmendaduras).
  *
  * Quién la firma (rev1, m5): se firma AL INSTANTE, a nombre de quien la escribe,
- * solo si es el doctor de la nota original o está en la agenda (`autor.enAgenda`).
+ * solo si es el doctor de la nota original o `autor.puedeFirmarAlInstante` (en la agenda, o DOCTOR o SUPER_ADMIN
+ * activo: lo calcula la ruta con `firmaAclaracionAlInstante`).
  * Si no (la administradora que no atiende), queda PENDIENTE de la firma del
  * doctor de la nota original, con quien la escribió como «capturó»: sale en su
  * bandeja y solo él la firma.
@@ -741,7 +742,7 @@ export async function crearAclaracion(
   db: NotaDb,
   clinicId: string,
   originalId: string,
-  autor: { userId: string; nombre?: string; enAgenda?: boolean },
+  autor: { userId: string; nombre?: string; puedeFirmarAlInstante?: boolean },
   bodyCrudo: unknown,
   ahora: Date,
 ): Promise<NotaResult<NotaCompleta>> {
@@ -756,7 +757,7 @@ export async function crearAclaracion(
   });
   if (!original) return falla("NOT_FOUND");
   if (original.status !== "SIGNED") return falla("NOT_SIGNED");
-  const firmaAlInstante = autor.userId === original.doctorId || autor.enAgenda === true;
+  const firmaAlInstante = autor.userId === original.doctorId || autor.puedeFirmarAlInstante === true;
   const doctorId = firmaAlInstante ? autor.userId : original.doctorId;
   const capturo: Capturo | null = firmaAlInstante ? null : { id: autor.userId, nombre: autor.nombre ?? "" };
   const c = await cargarContexto(db, clinicId, original.patientId, doctorId, ahora, capturo, original.id);

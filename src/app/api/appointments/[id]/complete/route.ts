@@ -169,9 +169,15 @@ export async function PATCH(req: NextRequest, props: Params) {
   // Una nota YA firmada (p. ej. la consulta guardada con «Guardar consulta», que adoptó el borrador de esta
   // cita) no se vuelve a firmar: su signedAt es el de verdad. La cita se cierra igual.
   const yaFirmada = (note?.specialtyData as Record<string, unknown> | null)?.status === "SIGNED";
+  // rev2 (menor 7): un borrador ABSORBIDO por la nota firmada de la hoja de ortodoncia ya tiene su nota: la cita
+  // se cierra con aquélla (no se firma un borrador vacío ni se exige escribirlo: 422 falso).
+  const absorbidaEn = (() => {
+    const v = (note?.specialtyData as Record<string, unknown> | null)?.absorbidaEnNota;
+    return typeof v === "string" && v ? v : null;
+  })();
   // 28-nov-2026: cerrar la cita NO firma la nota de otro doctor. La nota la firma SOLO su doctor; si cierra
   // otra persona (la asistente, el administrador), la cita se cierra y la nota queda PENDIENTE de su firma.
-  const pidioFirmar = !!note && parsed.data.signNote !== false && !yaFirmada;
+  const pidioFirmar = !!note && parsed.data.signNote !== false && !yaFirmada && !absorbidaEn;
   // Firma SOLO el doctor de la nota (28-nov-2026). Una nota sin doctor la firma quien completa, como antes.
   const willSign = pidioFirmar && (!note!.doctorId || note!.doctorId === session.user.id);
   const notaPendienteDeFirma = pidioFirmar && !willSign;
@@ -250,6 +256,15 @@ export async function PATCH(req: NextRequest, props: Params) {
             signedAt: signedAtIso,
           },
         },
+      });
+    } else if (notaPendienteDeFirma && note) {
+      // rev2 (MAYOR 2): la cerró OTRA persona y la nota (con texto: la vacía ya dio 422) queda pendiente de la
+      // firma de su doctor. Se MARCA en el servidor para que le salga en «Pendientes de mi firma» y en Hoy,
+      // aunque sea su propio borrador (sin «capturó»). No se escribe «capturó» con quien cerró: sería falso.
+      const currentSpec = (note.specialtyData ?? {}) as Record<string, unknown>;
+      await tx.medicalRecord.update({
+        where: { id: note.id },
+        data: { specialtyData: { ...currentSpec, pendienteDesde: signedAtIso, cerroId: session.user.id } },
       });
     }
     return appt;
@@ -379,7 +394,8 @@ export async function PATCH(req: NextRequest, props: Params) {
     : null;
   return NextResponse.json({
     appointment: appointmentToDTO(updated, session.clinic.category),
-    clinicalNoteId: note?.id ?? null,
+    // Con un borrador absorbido, la nota de la visita es la firmada de la hoja (rev2, menor 7).
+    clinicalNoteId: absorbidaEn ?? note?.id ?? null,
     signed: willSign,
     // La nota quedó esperando la firma de su doctor (la cita sí se cerró).
     notaPendienteDeFirma,
