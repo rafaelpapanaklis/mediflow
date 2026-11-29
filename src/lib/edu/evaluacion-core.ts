@@ -1337,6 +1337,11 @@ export interface EduEvaluacionRow {
   averageX100: number | null;
   averageLabel: string | null;
   averageScaleMax: number | null;
+  /** Solo si se pidió `conRequisitos` (el Inicio y Mi agenda): el avance
+   *  requisito por requisito, el MISMO que alimenta el semáforo de arriba. */
+  requisitos?: EduRequirementProgress[];
+  /** Solo con `conRequisitos`: sus casos sin procedimiento capturado. */
+  sinProcedimiento?: number;
 }
 
 /**

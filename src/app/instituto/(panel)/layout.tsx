@@ -30,6 +30,8 @@ import "../tema/lote-6-caja.css";
 import "../tema/lote-7-facturacion-catalogos.css";
 import "../tema/lote-8-academia.css";
 import "../tema/lote-9-direccion-admin.css";
+// El Inicio del docente, del estudiante y de caja (y «Lo que te falta»).
+import "../tema/inicio-por-rol.css";
 
 export const metadata: Metadata = {
   title: EDU_BRAND.full,

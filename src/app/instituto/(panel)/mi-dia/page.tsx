@@ -19,6 +19,9 @@ import { listEduBloqueos } from "@/lib/edu/agenda-bloqueos";
 import { eduVisibility, EDU_VISIBILITY_NONE_DETAIL } from "@/lib/edu/visibility";
 import { EduDenied } from "@/components/edu/edu-denied";
 import { EduMiDiaScreen } from "@/components/edu/clinica/mi-dia-screen";
+import { EduMiAgendaAvance } from "@/components/edu/inicio/estudiante";
+import { getEduInicioAlumno } from "@/lib/edu/inicio";
+import { eduInicioPlan } from "@/lib/edu/inicio-core";
 
 export const metadata: Metadata = {
   title: "Mi agenda · DaleControl Institucional",
@@ -150,6 +153,16 @@ export default async function InstitutoMiDiaPage(
 
   const semanaBase = `/instituto/mi-dia?vista=semana`;
 
+  // ── «Lo que te falta», arriba de la agenda del ESTUDIANTE ────────────
+  // Solo para el alcance «lo tuyo»: es su avance contra los requisitos y su
+  // próxima cita, con la misma cuenta que su bitácora. Cada parte se cae
+  // sola (inicio.ts): si falla, la agenda se pinta igual.
+  const plan = eduInicioPlan(permUser);
+  const miAvance =
+    scope.kind === "own" && plan?.rol === "alumno"
+      ? await getEduInicioAlumno(ctx, plan, tz, now)
+      : null;
+
   return (
     <div className="edu-page">
       <header className="edu-pagehead">
@@ -204,6 +217,8 @@ export default async function InstitutoMiDiaPage(
           </div>
         </div>
       </header>
+
+      {miAvance && <EduMiAgendaAvance datos={miAvance} hoyISO={hoyISO} />}
 
       {semana && (
         <div className="edu-semana__nav">

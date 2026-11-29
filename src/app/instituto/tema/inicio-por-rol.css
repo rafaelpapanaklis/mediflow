@@ -1,0 +1,296 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   INICIO POR ROL · docente, estudiante y caja (y «Lo que te falta» arriba
+   de Mi agenda). Prefijo propio: .edu-ixr. Las piezas del tema (botones,
+   etiquetas, barra de avance, texto de vacío) se usan tal cual.
+
+   En celular, una columna en el orden del código: lo urgente primero.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+.edu-ixr {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+@media (min-width: 1024px) {
+  .edu-ixr--dos,
+  .edu-ixr--tres {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1320px) {
+  .edu-ixr--tres {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* Un bloque: título con «Ver todo», cifra y lista corta. El semáforo es el
+   mismo filo del tablero de Dirección, nunca el fondo entero. */
+.edu-ixr__bloque {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 16px 18px;
+  background: var(--edu-surface);
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+}
+
+.edu-ixr__bloque::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 12px;
+  bottom: 12px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--edu-ixr-filo, transparent);
+}
+
+.edu-ixr__bloque--actuar {
+  --edu-ixr-filo: var(--edu-danger-dot);
+}
+
+.edu-ixr__bloque--vigilar {
+  --edu-ixr-filo: var(--edu-warn-dot);
+}
+
+.edu-ixr__bloque--ok {
+  --edu-ixr-filo: var(--edu-ok-dot);
+}
+
+.edu-ixr__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.edu-ixr__todo {
+  flex: none;
+  font-size: 13.5px;
+  white-space: nowrap;
+}
+
+.edu-ixr__cifra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin: 0;
+}
+
+.edu-ixr__num {
+  font-size: 28px;
+  font-weight: 650;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.edu-ixr__apoyo {
+  flex: 1 1 12rem;
+  min-width: 0;
+  font-size: 13.5px;
+  color: var(--edu-text-2);
+}
+
+/* La lista corta: renglones separados por una línea, sin cajas dentro de la
+   caja. */
+.edu-ixr__lista {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.edu-ixr__lista > li {
+  border-top: 1px solid var(--edu-line);
+}
+
+.edu-ixr__fila {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+  margin: 0 -8px;
+  padding: 8px;
+  border-radius: var(--edu-radius-control);
+  color: var(--edu-text-1);
+  text-decoration: none;
+}
+
+.edu-ixr__fila--liga:hover {
+  background: var(--edu-hover);
+}
+
+.edu-ixr__texto {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.edu-ixr__nombre {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.edu-ixr__sub {
+  margin: 0;
+  font-size: 13px;
+  color: var(--edu-text-2);
+  overflow-wrap: anywhere;
+}
+
+.edu-ixr__der {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+}
+
+.edu-ixr__ir {
+  font-size: 13.5px;
+  font-weight: 550;
+  color: var(--edu-600);
+}
+
+.dark .edu-ixr__ir {
+  color: var(--edu-300);
+}
+
+.edu-ixr__monto {
+  font-size: 14.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.edu-ixr__vacio {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.edu-ixr__nota {
+  margin: 0;
+  font-size: 13px;
+  color: var(--edu-text-2);
+}
+
+.edu-ixr__sub2 {
+  margin: 6px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.edu-ixr__pie {
+  display: flex;
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+@media (max-width: 719.98px) {
+  .edu-ixr__pie > .edu-btn {
+    flex: 1;
+  }
+}
+
+/* La próxima cita y el turno de caja: dos o tres renglones bajo la cifra. */
+.edu-ixr__cita {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 10px;
+  border-top: 1px solid var(--edu-line);
+}
+
+.edu-ixr__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 0;
+}
+
+.edu-ixr__resumen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.edu-ixr__resumen > .edu-ixr__cifra {
+  flex: 1 1 14rem;
+}
+
+.edu-ixr__resumen > .edu-tag {
+  align-self: center;
+}
+
+.edu-ixr__ritmo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--edu-text-2);
+}
+
+.edu-ixr__ritmo > .edu-tag {
+  align-self: center;
+}
+
+/* Los requisitos dentro de su bloque: la misma pieza de la bitácora, aquí sin
+   caja propia y en dos columnas cuando caben. */
+.edu-ixr__reqs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  column-gap: 28px;
+}
+
+.edu-ixr__reqs > .edu-req {
+  padding: 12px 0;
+  background: transparent;
+  border-width: 1px 0 0;
+  border-color: var(--edu-line);
+  border-radius: 0;
+}
+
+.edu-ixr__mini {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 0;
+}
+
+.edu-ixr__proxima {
+  margin: 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+/* En un teléfono de verdad, los enlaces sueltos también se tocan con el
+   dedo: 44 px sin separar más los renglones. */
+@media (pointer: coarse) {
+  .edu-ixr__head > .edu-ixr__todo,
+  .edu-ixr__nota > .edu-link,
+  .edu-ixr__nombre > .edu-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .edu-ixr__head > .edu-ixr__todo {
+    margin: -11px 0;
+  }
+}

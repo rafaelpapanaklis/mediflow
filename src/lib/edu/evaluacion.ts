@@ -556,6 +556,19 @@ const APPOINTMENT_FOR_HOURS_SELECT = {
   completedAt: true,
 } satisfies Prisma.EduAppointmentSelect;
 
+/** Lo que cambia entre quien pide esta lista. Sin opciones, todo como siempre. */
+export interface EduEvaluacionOpciones {
+  /**
+   * Solo el semáforo y los requisitos: NO se leen las citas (las horas) ni las
+   * calificaciones (el promedio), que es lo que más filas pesa. La portada se
+   * abre en cada entrada al panel y no pinta ninguna de las dos cosas; esas
+   * columnas viajan vacías (`hoursLabel: ""`, `gradesCount: 0`).
+   */
+  soloSemaforo?: boolean;
+  /** Además, cada fila trae `requisitos` y `sinProcedimiento`. */
+  conRequisitos?: boolean;
+}
+
 /**
  * Los alumnos que le tocan a quien pregunta, con su avance y su semáforo.
  *
@@ -568,6 +581,7 @@ export async function listEduEvaluacion(
   ctx: EduClinicaContext,
   filters: EduEvaluacionFilters = {},
   now: Date = new Date(),
+  opciones: EduEvaluacionOpciones = {},
 ): Promise<EduEvaluacionPage> {
   const institutionId = requireInstitution(ctx);
   const scope = eduVisibility(ctx, "cases");
@@ -691,21 +705,25 @@ export async function listEduEvaluacion(
       where: { institutionId, studentId: { in: studentIds } },
       select: { ...CASE_FOR_COUNT_SELECT, studentId: true },
     }),
-    prisma.eduAppointment.findMany({
-      where: citasWhere,
-      select: { ...APPOINTMENT_FOR_HOURS_SELECT, studentId: true },
-    }),
-    prisma.eduCaseGrade.findMany({
-      where: { institutionId, studentId: { in: studentIds } },
-      orderBy: [{ gradedAt: "desc" }],
-      select: {
-        id: true,
-        studentId: true,
-        correctsId: true,
-        finalScoreX100: true,
-        scaleMax: true,
-      },
-    }),
+    opciones.soloSemaforo
+      ? Promise.resolve([])
+      : prisma.eduAppointment.findMany({
+          where: citasWhere,
+          select: { ...APPOINTMENT_FOR_HOURS_SELECT, studentId: true },
+        }),
+    opciones.soloSemaforo
+      ? Promise.resolve([])
+      : prisma.eduCaseGrade.findMany({
+          where: { institutionId, studentId: { in: studentIds } },
+          orderBy: [{ gradedAt: "desc" }],
+          select: {
+            id: true,
+            studentId: true,
+            correctsId: true,
+            finalScoreX100: true,
+            scaleMax: true,
+          },
+        }),
   ]);
 
   // ── 🔴 H-89 · LAS VERSIONES DE LOS REQUISITOS QUE SE ESTÁN MIDIENDO ──
@@ -776,11 +794,18 @@ export async function listEduEvaluacion(
       esperados: verdict.esperados,
       totales: verdict.totales,
       fraccion: verdict.fraccion,
-      hoursLabel: eduHoursLabel(horas.totalMinutes),
+      hoursLabel: opciones.soloSemaforo ? "" : eduHoursLabel(horas.totalMinutes),
       gradesCount: vigentes.filter((g) => g.current).length,
       averageX100: promedio.averageX100,
       averageLabel: promedio.averageX100 === null ? null : eduScoreLabel(promedio.averageX100),
       averageScaleMax: promedio.scaleMax,
+      ...(opciones.conRequisitos
+        ? {
+            requisitos: progresos,
+            sinProcedimiento: (casosPorAlumno.get(a.id) ?? []).filter((c) => !c.procedureId)
+              .length,
+          }
+        : {}),
     };
   });
 
