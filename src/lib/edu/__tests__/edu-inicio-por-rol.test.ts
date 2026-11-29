@@ -422,7 +422,8 @@ test("🔴 el estudiante solo ve lo suyo: su avance y su próxima cita", async (
     assert.equal(d.avance.data?.studentId, id);
     // 1 terminado sin calificar + 1 calificado: los dos cuentan.
     assert.equal(d.avance.data?.requisitos[0].doneCount, 2);
-    assert.equal(d.avance.data?.casosQueFaltan, 8);
+    // Un requisito exigible sin cumplir: la cifra cuenta requisitos, no casos.
+    assert.equal(d.avance.data?.requisitosPorCumplir, 1);
     assert.equal(d.avance.data?.sinProcedimiento, 1);
     assert.equal(d.proxima.data?.id, `hoy_${id}`);
     assert.equal(d.proxima.data?.studentId, id);
@@ -704,7 +705,8 @@ test("lo que te falta: lo exigible primero, lo de más adelante después y lo cu
     ["mucho", "poco", "de5", "cumplido"],
   );
   assert.equal(avance.pendientes, 3);
-  assert.equal(avance.casosQueFaltan, 14);
+  // «de5» todavía no se exige: la cifra grande son los dos que sí.
+  assert.equal(avance.requisitosPorCumplir, 2);
   assert.equal(avance.requisitos[2].aunNoSeExige, true);
 });
 
@@ -794,4 +796,37 @@ test("🔴 unión: «por firmar» y «por calificar» del Inicio cuentan lo mism
   assert.equal(menu.contadores.autorizaciones, inicio.firmas.data.total);
   assert.equal(inicio.porCalificar.data.total, 3, "s1, s2 y el de hace un año");
   assert.equal(menu.contadores.evaluacion, inicio.porCalificar.data.total);
+});
+
+test("🔴 (ws2-t3 · 4) requisitos que se traslapan: la cifra grande son REQUISITOS por cumplir, no una suma de casos", () => {
+  // «3 endodoncias» y «10 casos de la especialidad», desde cero: con 10
+  // casos (3 de ellos endodoncia) se cumplen los dos. Sumar daba «13».
+  const r = (requirementId: string, requiredCount: number) =>
+    ({
+      requirementId,
+      requiredCount,
+      doneCount: 0,
+      missingCount: requiredCount,
+      met: false,
+      semesterFrom: null,
+    }) as EduRequirementProgress;
+  const avance = eduInicioAvance({
+    studentId: "s",
+    semester: 2,
+    requisitos: [r("endodoncias", 3), r("especialidad", 10)],
+  } as EduEvaluacionRow);
+  assert.equal(avance.requisitosPorCumplir, 2);
+  assert.equal(avance.pendientes, 2);
+  assert.ok(!Object.values(avance).includes(13), "nada suma casos entre requisitos");
+  assert.ok(!("casosQueFaltan" in avance));
+  // El detalle por requisito sigue ahí, con lo que falta de cada uno.
+  assert.deepEqual(avance.requisitos.map((x) => x.missingCount), [10, 3]);
+
+  const pantalla = readFileSync(
+    join(__dirname, "..", "..", "..", "components", "edu", "inicio", "estudiante.tsx"),
+    "utf8",
+  );
+  assert.match(pantalla, /valor=\{a\.requisitosPorCumplir\}/);
+  assert.ok(!/casos te faltan/.test(pantalla));
+  assert.ok(!/missingCount,\s*0\)/.test(pantalla), "la pantalla no suma lo que falta");
 });

@@ -266,8 +266,17 @@ export interface EduInicioAvance {
   fraccion: number | null;
   /** Primero lo que ya se exige y falta, luego lo de después, al final lo cumplido. */
   requisitos: EduInicioRequisito[];
+  /** Requisitos sin cumplir, de cualquier semestre. */
   pendientes: number;
-  casosQueFaltan: number;
+  /**
+   * La cifra grande: requisitos sin cumplir que su semestre YA exige.
+   *
+   * 🔴 No se suman casos entre requisitos: un mismo caso cuenta para varios
+   * (eduCaseCountsFor), así que «3 endodoncias» + «10 casos de la
+   * especialidad» desde cero NO son 13 casos que faltan: con 10 (3 de ellos
+   * endodoncia) se cumplen los dos. El detalle por requisito va debajo.
+   */
+  requisitosPorCumplir: number;
   sinProcedimiento: number;
 }
 
@@ -296,7 +305,7 @@ export function eduInicioAvance(row: EduEvaluacionRow): EduInicioAvance {
     fraccion: row.fraccion,
     requisitos,
     pendientes: faltan.length,
-    casosQueFaltan: faltan.reduce((s, r) => s + r.missingCount, 0),
+    requisitosPorCumplir: faltan.filter((r) => !r.aunNoSeExige).length,
     sinProcedimiento: row.sinProcedimiento ?? 0,
   };
 }
