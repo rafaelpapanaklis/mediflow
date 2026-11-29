@@ -119,8 +119,12 @@ export function useCobro({ abierta, factura, confirmarAntes, alOcupar, alCobrar,
     setPaidAt(hoy);
     setReference("");
     setNotes("");
-    setPagadorId("");
   }, [abierta, id, balance, montoSugerido, hoy]);
+  // ws1-t12 (m1): quién paga se reinicia SOLO al abrir o cambiar de factura (y tras cobrar).
+  // Si llegan tarde montoSugerido, hoy o el saldo, la persona ya elegida se queda.
+  useEffect(() => {
+    setPagadorId("");
+  }, [abierta, id]);
 
   const amountNum = Number(amount);
   const isOverpay = amountNum > balance + 0.001;
@@ -191,6 +195,7 @@ export function useCobro({ abierta, factura, confirmarAntes, alOcupar, alCobrar,
         if (!res.ok) throw new Error(out.error ?? t("clinical.paymentModal.registerError"));
         toast.success(txAbono.exito(fmtMXNdec(out.reparto?.enDestino ?? 0), out.folioDestino ?? null, fmtMXNdec(out.reparto?.aFavor ?? 0)), { duration: 8000 });
         if (destino && (out.reparto?.enDestino ?? 0) > 0) alAbonarA?.(destino);
+        setPagadorId("");
         alCobrar();
         return;
       }
@@ -199,6 +204,7 @@ export function useCobro({ abierta, factura, confirmarAntes, alOcupar, alCobrar,
         toast.success(r.aFavor > 0
           ? `Pago registrado · ${fmtMXNdec(r.aFavor)} quedan a favor del paciente`
           : t("clinical.paymentModal.registerSuccess"));
+        setPagadorId("");
         alCobrar();
         return;
       }
@@ -220,6 +226,7 @@ export function useCobro({ abierta, factura, confirmarAntes, alOcupar, alCobrar,
         throw new Error(body.error ?? t("clinical.paymentModal.registerError"));
       }
       toast.success(t("clinical.paymentModal.registerSuccess"));
+      setPagadorId("");
       alCobrar();
     } catch (err: any) {
       toast.error(mensajeDeError(err, t, { porDefecto: t("clinical.paymentModal.registerErrorGeneric") }));

@@ -19,6 +19,7 @@ import { I18nProvider } from "@/i18n/i18n-provider";
 import es from "@/i18n/dictionaries/es.json";
 import en from "@/i18n/dictionaries/en.json";
 import { SelectorQuienPaga } from "../paga-otra-persona";
+import * as carga from "@/lib/invoices/carga-pagadores";
 import {
   ESPERA_MAXIMA_PAGADORES_MS, cargaAlFallar, cargaAlPedir, clasificarRespuestaPagadores, cobroEsperaPagadores, estadoDelSelector,
 } from "@/lib/invoices/carga-pagadores";
@@ -133,4 +134,54 @@ test("factura (un popup), ventana de pago clásica y «Abonar a otra factura» e
   assert.match(fuente("dialogo-abonar.tsx"), /pagadorId: pagadorId \|\| undefined/);
   assert.equal((es as any).pagaOtraPersona.cargandoBoton, "Cargando…");
   assert.equal((en as any).pagaOtraPersona.cargandoBoton, "Loading…");
+});
+
+// ── ws1-t12 (m1): una persona ya elegida no vuelve sola a «El paciente» ──────
+// Este repo no trae DOM para pruebas: se fija en la fuente que el ÚNICO efecto que pone
+// quién paga en "" depende solo de abrir/cambiar de factura. Antes estaba dentro del efecto
+// que reinicia el formulario, con montoSugerido / hoy / balance / abonables (que llegan tarde).
+// El caso de verdad (montoSugerido u objeto de factura que llegan tarde) lo recorre el arnés.
+
+function efectosQueReinicianPagador(s: string) {
+  const out: string[] = [];
+  const re = /useEffect\(\(\) => \{([\s\S]*?)\n\s*\}, \[([^\]]*)\]\);/g;
+  for (let m = re.exec(s); m; m = re.exec(s)) if (/setPagadorId\(""\)/.test(m[1])) out.push(m[2].replace(/\s+/g, " ").trim());
+  return out;
+}
+
+test("m1: quién paga se reinicia SOLO al abrir o cambiar de factura (no con montoSugerido, hoy, saldo ni abonables)", () => {
+  const casos = [
+    ["../factura-un-popup/use-cobro.ts", "abierta, id"],
+    ["payment-modal.tsx", "open, invoice?.id"],
+    ["dialogo-abonar.tsx", "open, invoice.id"],
+  ] as const;
+  for (const [archivo, deps] of casos) {
+    assert.deepEqual(efectosQueReinicianPagador(fuente(archivo)), [deps], `${archivo}: el reinicio de quién paga depende de algo más que abrir/cambiar de factura`);
+  }
+  // Tras un cobro con éxito (el modal sigue abierto), quién paga vuelve a «El paciente».
+  const cobro = fuente("../factura-un-popup/use-cobro.ts");
+  assert.equal((cobro.match(/setPagadorId\(""\);\s*alCobrar\(\);/g) ?? []).length, 3, "use-cobro: los tres cobros con éxito reinician quién paga");
+});
+
+// ── ws1-t12 (m2): lo que la pestaña sabe de la función no se queda en «apagada» ──
+
+test("m2: «apagada» caduca a los 60 s; «activa» la pisa al llegar; un \"0\" pelado ya no cuenta", () => {
+  assert.equal(typeof carga.leerFuncionSabida, "function", "falta leerFuncionSabida");
+  const { leerFuncionSabida, valorFuncionSabida, FUNCION_APAGADA_TTL_MS } = carga as any;
+  const t = 1_800_000_000_000;
+  assert.equal(FUNCION_APAGADA_TTL_MS, 60_000);
+  assert.equal(leerFuncionSabida(valorFuncionSabida(false, t), t), false, "recién aprendida: no espera");
+  assert.equal(leerFuncionSabida(valorFuncionSabida(false, t), t + 59_999), false);
+  assert.equal(leerFuncionSabida(valorFuncionSabida(false, t), t + 60_000), null, "caducada: vuelve a «no se sabe» (espera la lista)");
+  assert.equal(leerFuncionSabida("0", t), null, "el \"0\" que dejó la versión anterior: no se sabe");
+  assert.equal(leerFuncionSabida(valorFuncionSabida(false, t + 5000), t), null, "hora del futuro: no se fía");
+  assert.equal(leerFuncionSabida(valorFuncionSabida(true, t), t + 10 * FUNCION_APAGADA_TTL_MS), true, "activa: se recuerda");
+  assert.equal(leerFuncionSabida(null, t), null);
+  assert.equal(leerFuncionSabida("basura", t), null);
+  // Con «apagada» sabida no se espera; caducada (null) sí.
+  assert.equal(cobroEsperaPagadores("cargando", leerFuncionSabida(valorFuncionSabida(false, t), t + 61_000)), true);
+  // La pieza del navegador usa estas reglas y la respuesta «activa» se anota (pisa el "0").
+  const s = fuente("paga-otra-persona.tsx");
+  assert.match(s, /leerFuncionSabida\(activoAnotado, Date\.now\(\)\)/);
+  assert.match(s, /if \(typeof d\.activo === "boolean"\) anotarFuncionPagadores\(d\.activo\)/);
 });

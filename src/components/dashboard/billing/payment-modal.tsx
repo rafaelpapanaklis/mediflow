@@ -125,10 +125,14 @@ export function PaymentModal({ open, invoice, onClose, onSuccess, rediseno = fal
     setPaidAt(hoy);
     setReference("");
     setNotes("");
-    setPagadorId("");
     freno.ocultar();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, invoice, hoy]);
+  // ws1-t12 (m1): quién paga se reinicia SOLO al abrir o cambiar de factura. Si cambia `hoy`
+  // o llega otro objeto de la MISMA factura, la persona ya elegida se queda.
+  useEffect(() => {
+    setPagadorId("");
+  }, [open, invoice?.id]);
 
   if (!invoice) return null;
 

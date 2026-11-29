@@ -25,7 +25,7 @@ import { PARENTESCOS, avisoReceptorYaTimbrado, nombreYParentesco, type PagadorDe
 import type { PersonaQuePaga } from "@/lib/invoices/pagadores-db";
 import {
   ESPERA_MAXIMA_PAGADORES_MS, cargaAlFallar, cargaAlPedir, clasificarRespuestaPagadores, cobroEsperaPagadores, estadoDelSelector,
-  type CargaPagadores,
+  leerFuncionSabida, valorFuncionSabida, type CargaPagadores,
 } from "@/lib/invoices/carga-pagadores";
 
 export type { PersonaQuePaga };
@@ -65,20 +65,18 @@ const SIN_PAGADORES: PagadoresDeFactura = { activo: false, patientId: null, pers
 // ¿Está activa la función en esta clínica? Lo aprende la pestaña de la primera respuesta y lo
 // guarda en sessionStorage: con la función apagada (sin el SQL) el cobro no espera nada, como
 // antes. Mientras no se sabe, se espera (una sola vuelta; el servidor contesta rápido sin el SQL).
+// ws1-t12 (m2): «apagada» caduca a los 60 s (ver leerFuncionSabida); «activa» la pisa al llegar.
 const CLAVE_ACTIVO = "dc.pagaOtraPersona.activo";
-let activoSabido: boolean | null = null;
+let activoAnotado: string | null = null;
 export function funcionPagadoresSabida(): boolean | null {
-  if (activoSabido === null && typeof window !== "undefined") {
-    try {
-      const v = window.sessionStorage.getItem(CLAVE_ACTIVO);
-      if (v === "1" || v === "0") activoSabido = v === "1";
-    } catch { /* sin sessionStorage: no se sabe */ }
+  if (activoAnotado === null && typeof window !== "undefined") {
+    try { activoAnotado = window.sessionStorage.getItem(CLAVE_ACTIVO); } catch { /* sin sessionStorage: no se sabe */ }
   }
-  return activoSabido;
+  return leerFuncionSabida(activoAnotado, Date.now());
 }
 export function anotarFuncionPagadores(activo: boolean) {
-  activoSabido = activo;
-  try { window.sessionStorage.setItem(CLAVE_ACTIVO, activo ? "1" : "0"); } catch { /* nada */ }
+  activoAnotado = valorFuncionSabida(activo, Date.now());
+  try { window.sessionStorage.setItem(CLAVE_ACTIVO, activoAnotado); } catch { /* nada */ }
 }
 
 /** Todo lo de «quién paga» de una factura (GET /api/invoices/[id]/pagadores). Sin respuesta: nada (la ficha de siempre). */

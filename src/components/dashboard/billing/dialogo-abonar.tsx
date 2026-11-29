@@ -89,8 +89,12 @@ export function DialogoAbonar({ open, onClose, invoice, datos, onHecho, pagadore
     setMetodo("cash");
     setFecha(hoy);
     setReferencia("");
-    setPagadorId("");
   }, [open, abonables, hoy]);
+  // ws1-t12 (m1): quién paga se reinicia SOLO al abrir o cambiar de factura; si llegan de
+  // nuevo las facturas abonables o cambia `hoy`, la persona ya elegida se queda.
+  useEffect(() => {
+    setPagadorId("");
+  }, [open, invoice.id]);
 
   const elegida = abonables.find((f) => f.id === destino) ?? null;
   const montoNum = Number(String(monto).replace(/,/g, "")) || 0;

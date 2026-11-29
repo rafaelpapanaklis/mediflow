@@ -19,6 +19,28 @@ export function cobroEsperaPagadores(carga: CargaPagadores, funcionSabida: boole
   return carga === "cargando" && funcionSabida !== false;
 }
 
+/**
+ * ws1-t12 (m2): lo que la pestaña recuerda de si la función está activa.
+ *   · «Activa» ("1") se recuerda.
+ *   · «Apagada» se guarda con la hora ("0:<ms>") y caduca a los FUNCION_APAGADA_TTL_MS (los
+ *     mismos 60 s que la sonda del servidor). Al caducar vuelve a «no se sabe»: tras pegar el SQL,
+ *     la primera factura de una pestaña vieja ya espera la lista. Un "0" pelado (de antes) = caducado.
+ *   · Una respuesta «activa» pisa a la «apagada» al momento.
+ */
+export const FUNCION_APAGADA_TTL_MS = 60_000;
+
+export function valorFuncionSabida(activo: boolean, ahora: number): string {
+  return activo ? "1" : `0:${ahora}`;
+}
+
+export function leerFuncionSabida(valor: string | null | undefined, ahora: number): boolean | null {
+  if (valor === "1") return true;
+  const m = /^0:(\d+)$/.exec(valor ?? "");
+  if (!m) return null;
+  const dif = ahora - Number(m[1]);
+  return dif >= 0 && dif < FUNCION_APAGADA_TTL_MS ? false : null;
+}
+
 /** Al pedir: tras un fallo («Reintentar») se vuelve a cargar; con datos pintados, no. */
 export function cargaAlPedir(previa: CargaPagadores): CargaPagadores {
   return previa === "fallo" ? "cargando" : previa;

@@ -557,3 +557,43 @@ test("selector: GET de la factura en paralelo — paciente oculto → 403 sin da
   assert.ok(Array.isArray(ok.body.personas));
   if (!CON_SQL) assert.deepEqual(ok.body.personas, []);
 });
+
+
+// ── ws1-t12 (m3): /abonar con un pagadorId que no es del paciente (caso de la revisión de t12) ──
+test("rev-selector: /abonar rechaza pagadorId de otra clínica, de otro paciente, de la clínica o del paciente; acepta el del paciente", { skip: SALTAR || (!CON_SQL && "solo con el SQL") }, async () => {
+  sesion = sesionDe(B);
+  const pB = await json(await R.personasPost(pedir("/api/payments/pagadores", "POST", { patientId: B.patient, nombre: "Persona de B", parentesco: "madre" })));
+  assert.equal(pB.status, 200, JSON.stringify(pB.body));
+  sesion = sesionDe(A);
+  const pH = await json(await R.personasPost(pedir("/api/payments/pagadores", "POST", { patientId: A.hermano, nombre: "Tía de Sofía", parentesco: "otro", relacion: "Tía" })));
+  assert.equal(pH.status, 200, JSON.stringify(pH.body));
+  const pA = await json(await R.personasPost(pedir("/api/payments/pagadores", "POST", { patientId: A.patient, nombre: "Abuelo de Luis", parentesco: "abuelo" })));
+  assert.equal(pA.status, 200, JSON.stringify(pA.body));
+  const f3 = await nuevaFactura(A.clinic, A.patient, `F-${sufijo}-r1`, 800);
+  const f4 = await nuevaFactura(A.clinic, A.patient, `F-${sufijo}-r2`, 800);
+  const casos: Array<[string, string]> = [
+    ["persona de otra clínica", pB.body.persona.id],
+    ["persona de otro paciente (el hermano)", pH.body.persona.id],
+    ["id de la clínica", A.clinic],
+    ["id del paciente", A.patient],
+    ["id del hermano", A.hermano],
+    ["id inventado", cid("zzz")],
+    ["basura", "x' or 1=1 --"],
+  ];
+  for (const [quien, id] of casos) {
+    const r = await json(await R.abonar(pedir(`/api/invoices/${f3}/abonar`, "POST", { amount: 1000, method: "cash", destino: f4, pagadorId: id }), params({ id: f3 })));
+    assert.equal(r.status, 400, `${quien}: ${r.status} ${JSON.stringify(r.body)}`);
+  }
+  // Lo mismo desde «Abonar a otra factura» con «Pago que recibe ahora» (cobro de f4, destino f3).
+  const r2 = await json(await R.abonar(pedir(`/api/invoices/${f4}/abonar`, "POST", { amount: 100, method: "cash", destino: f3, pagadorId: pH.body.persona.id }), params({ id: f4 })));
+  assert.equal(r2.status, 400);
+  assert.equal(await prisma.payment.count({ where: { invoiceId: { in: [f3, f4] } } }), 0, "no se registró ningún pago");
+  // La persona del paciente sí: los dos Payment (esta factura y la de destino) quedan a su nombre.
+  const ok = await json(await R.abonar(pedir(`/api/invoices/${f3}/abonar`, "POST", { amount: 1000, method: "cash", destino: f4, pagadorId: pA.body.persona.id }), params({ id: f3 })));
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  const pagos = await prisma.payment.findMany({ where: { invoiceId: { in: [f3, f4] } }, select: { id: true } });
+  assert.equal(pagos.length, 2);
+  const quien = await db.pagadoresDePagos(A.clinic, pagos.map((p) => p.id));
+  assert.equal(quien.size, 2);
+  for (const v of quien.values()) assert.equal(v.guardianId, pA.body.persona.id);
+});
