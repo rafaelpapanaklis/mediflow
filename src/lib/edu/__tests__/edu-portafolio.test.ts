@@ -1028,3 +1028,22 @@ test("(ws2-t3 · 8) imprimir con Ctrl+P también deja el renglón, una vez por a
   // El botón pasa por el mismo `registrar` antes de abrir el diálogo.
   assert.match(src, /registrar\(\);[\s\S]{0,400}window\.print\(\);/);
 });
+
+test("(ws2-t3 · 9) un caso solo asignado no es procedimiento «realizado» ni «en curso»", () => {
+  const filas = eduPortafolioProcedimientos([
+    { procedimiento: "Resina", terminado: true, status: "COMPLETED" },
+    { procedimiento: "Resina", terminado: false, status: "IN_TREATMENT" },
+    { procedimiento: "Resina", terminado: false, status: "ASSIGNED" },
+    { procedimiento: "Endodoncia", terminado: false, status: "ASSIGNED" },
+  ]);
+  assert.deepEqual(filas, [{ nombre: "Resina", terminados: 1, enCurso: 1 }]);
+  const src = fuente("src", "lib", "edu", "portafolio.ts");
+  assert.match(src, /casosEnCurso: casos\.filter\(\(c\) => !c\.terminado && c\.status !== "ASSIGNED"\)\.length/);
+});
+
+test("(ws2-t3 · 9) un requisito de semestres futuros dice «Desde N.º semestre», no «Faltan N»", () => {
+  const src = fuente("src", "lib", "edu", "portafolio.ts");
+  assert.match(src, /!r\.met && r\.semesterFrom !== null && bitacora\.semester < r\.semesterFrom/);
+  const doc = fuente("src", "components", "edu", "portafolio", "portafolio-documento.tsx");
+  assert.match(doc, /r\.desdeSemestre\s*\?\s*`Desde \$\{r\.desdeSemestre\}\.º semestre`\s*:\s*`Faltan \$\{falta\}`/);
+});

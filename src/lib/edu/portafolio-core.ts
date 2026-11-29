@@ -339,6 +339,11 @@ export interface EduPortafolioRequisito {
   hechos: number;
   pedidos: number;
   cumplido: boolean;
+  /**
+   * Su semestre todavía no llega al que pide el requisito: el documento dice
+   * «Desde N.º semestre» y no «Faltan N», igual que el Inicio y la bitácora.
+   */
+  desdeSemestre?: number | null;
 }
 
 export interface EduPortafolioData {
@@ -661,12 +666,17 @@ export interface EduPortafolioProcedimiento {
   enCurso: number;
 }
 
-/** Casos por procedimiento, los más hechos primero. Cuenta TODOS, no solo los elegidos. */
+/**
+ * Casos por procedimiento, los más hechos primero. Cuenta TODOS, no solo los
+ * elegidos, salvo los solo ASIGNADOS: un caso que no ha empezado no es un
+ * procedimiento «realizado» ni «en curso» ante un sinodal.
+ */
 export function eduPortafolioProcedimientos(
-  casos: { procedimiento: string | null; terminado: boolean }[],
+  casos: { procedimiento: string | null; terminado: boolean; status?: string }[],
 ): EduPortafolioProcedimiento[] {
   const mapa = new Map<string, EduPortafolioProcedimiento>();
   for (const c of casos) {
+    if (c.status === "ASSIGNED") continue;
     const nombre = c.procedimiento?.trim() || "Sin procedimiento registrado";
     const fila = mapa.get(nombre) ?? { nombre, terminados: 0, enCurso: 0 };
     if (c.terminado) fila.terminados += 1;

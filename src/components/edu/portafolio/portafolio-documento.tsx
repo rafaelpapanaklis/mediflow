@@ -298,7 +298,11 @@ function Bloque({
                   {r.hechos} de {r.pedidos}
                 </span>
                 <span className="edu-pf-req__estado">
-                  {r.cumplido ? "Cumplido" : `Faltan ${falta}`}
+                  {r.cumplido
+                    ? "Cumplido"
+                    : r.desdeSemestre
+                      ? `Desde ${r.desdeSemestre}.º semestre`
+                      : `Faltan ${falta}`}
                 </span>
               </div>
             );

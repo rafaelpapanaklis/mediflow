@@ -369,7 +369,8 @@ export async function getEduPortafolio(
     urlsCaducanEn: new Date(now.getTime() + EDU_SIGNED_URL_TTL_SECONDS * 1000).toISOString(),
 
     casosTerminados: casos.filter((c) => c.terminado).length,
-    casosEnCurso: casos.filter((c) => !c.terminado).length,
+    // Lo solo asignado todavía no empezó: no está «en curso».
+    casosEnCurso: casos.filter((c) => !c.terminado && c.status !== "ASSIGNED").length,
     horasLabel: bitacora.hoursLabel,
     promedioLabel: bitacora.averageLabel,
     promedioEscalaMax: bitacora.averageScaleMax,
@@ -379,6 +380,10 @@ export async function getEduPortafolio(
       hechos: r.doneCount,
       pedidos: r.requiredCount,
       cumplido: r.met,
+      desdeSemestre:
+        !r.met && r.semesterFrom !== null && bitacora.semester < r.semesterFrom
+          ? r.semesterFrom
+          : null,
     })),
     casos,
     casosFuera: Math.max(0, bitacora.casesTotal - casos.length),
