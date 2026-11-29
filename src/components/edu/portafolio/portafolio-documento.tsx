@@ -96,6 +96,7 @@ export function EduPortafolioDocumento({ data, hojas, incluirRestringidas, onFot
                     conEvaluacion={hoja.conEvaluacion}
                     conProceso={hoja.conProceso}
                     incluirRestringidas={incluirRestringidas}
+                    fotosNoDisponibles={data.fotosCerradas !== null || data.sinPermisoDeFotos}
                     onFoto={onFoto}
                   />
                 )}
@@ -368,6 +369,7 @@ function Caso({
   conEvaluacion,
   conProceso,
   incluirRestringidas,
+  fotosNoDisponibles,
   onFoto,
 }: {
   caso: EduPortafolioCaso;
@@ -376,6 +378,8 @@ function Caso({
   conEvaluacion: boolean;
   conProceso: boolean;
   incluirRestringidas: boolean;
+  /** Las fotos existen pero esta cuenta no las ve: no se afirma que no hay. */
+  fotosNoDisponibles: boolean;
   onFoto: EduPortafolioOnFoto;
 }) {
   const visibles = caso.fotos.filter((f) => eduPortafolioFotoEntra(f.photoType, incluirRestringidas));
@@ -429,7 +433,11 @@ function Caso({
       {conProceso && <Proceso fotos={proceso} onFoto={onFoto} />}
 
       {!hayFotos && (
-        <p className="edu-pf-sinfotos">Este caso no tiene registro fotográfico en el portafolio.</p>
+        <p className="edu-pf-sinfotos">
+          {fotosNoDisponibles
+            ? "Fotos no disponibles para esta cuenta."
+            : "Este caso no tiene registro fotográfico en el portafolio."}
+        </p>
       )}
 
       {conEvaluacion && caso.evaluacion && (

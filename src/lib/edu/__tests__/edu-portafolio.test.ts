@@ -31,6 +31,8 @@ import {
   EDU_PORTAFOLIO_TIPOS_CLINICOS,
   EDU_PORTAFOLIO_TIPOS_ROSTRO,
   EDU_PORTAFOLIO_TACHADO,
+  EDU_PORTAFOLIO_ESTADOS_SIN_FOTOS,
+  eduPortafolioFotosCerradas,
   eduPortafolioArmarEvaluacion,
   eduPortafolioTacharPaciente,
   eduPortafolioAlcanceFotos,
@@ -963,4 +965,45 @@ test("REGLA: el servidor arma la evaluación con la casilla y el nombre del caso
   assert.match(pantalla, /conComentarios: data\.comentariosIncluidos/);
   const ruta = fuente("src", "app", "api", "instituto", "portafolio", "[id]", "exportar", "route.ts");
   assert.match(ruta, /conComentarios: body\?\.conComentarios/);
+});
+
+// ═══════════════════════════════════════════════════════════════════════
+// ws2-t3 · 3 · EGRESADO O BAJA: FOTOS CERRADAS, Y SE DICE
+// ═══════════════════════════════════════════════════════════════════════
+
+test("REGLA (ws2-t3 · 3): el egresado o la baja que mira el suyo tiene las fotos CERRADAS, y solo él", () => {
+  assert.equal(eduPortafolioFotosCerradas({ kind: "own" }, "GRADUATED", true), "egresado");
+  assert.equal(eduPortafolioFotosCerradas({ kind: "own" }, "WITHDRAWN", true), "baja");
+  for (const estado of ["ACTIVE", "ON_LEAVE", null, undefined]) {
+    assert.equal(eduPortafolioFotosCerradas({ kind: "own" }, estado, true), null);
+  }
+  // Dirección y docente mirando a un egresado: su alcance no depende del
+  // estado del estudiante, así que no se les dice nada de eso.
+  assert.equal(eduPortafolioFotosCerradas({ kind: "all" }, "GRADUATED", true), null);
+  assert.equal(eduPortafolioFotosCerradas({ kind: "supervised" }, "GRADUATED", true), null);
+  // Sin permiso de fotos la razón es otra.
+  assert.equal(eduPortafolioFotosCerradas({ kind: "own" }, "GRADUATED", false), null);
+});
+
+test("la lista de estados sin fotos es la misma que cierra los pacientes en visibility.ts", () => {
+  const vis = fuente("src", "lib", "edu", "visibility.ts");
+  const m = vis.match(/const EDU_STUDENT_FUERA: EduStudentStatus\[\] = \[([^\]]*)\]/);
+  assert.ok(m, "visibility.ts sigue declarando EDU_STUDENT_FUERA");
+  const deVis = m![1].split(",").map((t) => t.trim().replace(/"/g, "")).filter(Boolean).sort();
+  assert.deepEqual([...EDU_PORTAFOLIO_ESTADOS_SIN_FOTOS].sort(), deVis);
+});
+
+test("REGLA (ws2-t3 · 3): no se abre ningún acceso; el documento no afirma «sin registro» si las fotos están cerradas", () => {
+  const src = fuente("src", "lib", "edu", "portafolio.ts");
+  // El alcance de las fotos sigue siendo el clínico de siempre.
+  assert.match(src, /eduPatientScopeWhere\(\{\s*institutionId,\s*scope:\s*alcanceClinico,\s*now\s*\}\)/);
+  assert.match(src, /eduPortafolioFotosCerradas\(\s*alcanceClinico,\s*ficha\?\.status \?\? null,\s*opciones\.puedeVerFotos,?\s*\)/);
+  // El estado se lee solo para el suyo, del instituto de la sesión.
+  assert.match(src, /alcanceClinico\.kind === "own"\s*\?\s*prisma\.eduStudent\.findFirst\(\{\s*where:\s*\{\s*institutionId,\s*id:\s*bitacora\.studentId\s*\}/);
+  const doc = fuente("src", "components", "edu", "portafolio", "portafolio-documento.tsx");
+  assert.match(doc, /fotosNoDisponibles=\{data\.fotosCerradas !== null \|\| data\.sinPermisoDeFotos\}/);
+  assert.match(doc, /fotosNoDisponibles\s*\?\s*"Fotos no disponibles para esta cuenta\."/);
+  const pantalla = fuente("src", "components", "edu", "portafolio", "portafolio-screen.tsx");
+  assert.match(pantalla, /Como egresado ya no puedes ver fotos de pacientes\./);
+  assert.match(pantalla, /Pide a la dirección que genere tu portafolio\./);
 });

@@ -50,6 +50,7 @@ import {
   eduPortafolioAlcanceFotos,
   eduPortafolioArmarEvaluacion,
   eduPortafolioFiltrarViaje,
+  eduPortafolioFotosCerradas,
   eduPortafolioFotoClase,
   eduPortafolioPaciente,
   eduPortafolioRecortar,
@@ -157,7 +158,7 @@ export async function getEduPortafolio(
   const verFotos = alcanceFotos.ver && patientIds.length > 0;
   const puedeIncluirRestringidas = verFotos && alcanceFotos.restringidas;
 
-  const [extras, pacientesVisibles, casosDelPaciente] = await Promise.all([
+  const [extras, pacientesVisibles, casosDelPaciente, ficha] = await Promise.all([
     caseIds.length === 0
       ? Promise.resolve([])
       : prisma.eduCase.findMany({
@@ -188,7 +189,20 @@ export async function getEduPortafolio(
           _count: { _all: true },
         })
       : Promise.resolve([]),
+    // El estado del estudiante, solo cuando mira el suyo: un egresado o una
+    // baja ya no alcanza a sus pacientes, y la pantalla tiene que DECIRLO.
+    alcanceClinico.kind === "own"
+      ? prisma.eduStudent.findFirst({
+          where: { institutionId, id: bitacora.studentId },
+          select: { status: true },
+        })
+      : Promise.resolve(null),
   ]);
+  const fotosCerradas = eduPortafolioFotosCerradas(
+    alcanceClinico,
+    ficha?.status ?? null,
+    opciones.puedeVerFotos,
+  );
   const extraPorCaso = new Map(extras.map((e) => [e.id, e]));
   const visibles = pacientesVisibles.map((p) => p.id);
 
@@ -373,6 +387,7 @@ export async function getEduPortafolio(
     sinPermisoDeFotos: opciones.puedeVerFotos !== true,
     fotosTruncadas,
     fotosSinCasoFuera: sinCasoFuera,
+    fotosCerradas,
     esPropio: alcanceClinico.kind === "own",
     comentariosIncluidos: incluirComentarios && hayComentarios,
     hayComentarios,

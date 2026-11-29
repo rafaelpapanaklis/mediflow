@@ -244,6 +244,22 @@ export function EduPortafolioScreen({ data, volver }: Props) {
             )}
           </div>
 
+          {data.fotosCerradas && (
+            <div className="edu-banner edu-banner--warn" role="status">
+              <div>
+                <p className="edu-banner__title">
+                  {data.fotosCerradas === "egresado"
+                    ? "Como egresado ya no puedes ver fotos de pacientes."
+                    : "Con tu baja ya no puedes ver fotos de pacientes."}
+                </p>
+                <p className="edu-banner__detail">
+                  Pide a la dirección que genere tu portafolio. Si lo imprimes desde aquí, cada caso
+                  dice «Fotos no disponibles para esta cuenta».
+                </p>
+              </div>
+            </div>
+          )}
+
           {rotas > 0 && (
             <div className="edu-banner edu-banner--warn" role="alert">
               <div>
@@ -397,7 +413,7 @@ export function EduPortafolioScreen({ data, volver }: Props) {
             <p className="edu-note">
               El paciente nunca sale con su nombre: aparece con su folio, su sexo y su edad.
             </p>
-            {data.sinPermisoDeFotos ? (
+            {data.fotosCerradas ? null : data.sinPermisoDeFotos ? (
               <p className="edu-note">
                 Tu cuenta no tiene permiso para ver fotos clínicas, así que el documento sale sin
                 ellas.

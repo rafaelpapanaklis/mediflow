@@ -138,6 +138,33 @@ export function eduPortafolioAlcanceFotos(
 }
 
 /**
+ * Los estados del estudiante que CIERRAN sus pacientes. Es la misma lista
+ * que `EDU_STUDENT_FUERA` de visibility.ts (una prueba lo vigila): el que ya
+ * no está en la escuela deja de alcanzar a sus pacientes, y con ellos a sus
+ * fotos. Aquí no se abre nada: solo se DICE.
+ */
+export const EDU_PORTAFOLIO_ESTADOS_SIN_FOTOS = ["GRADUATED", "WITHDRAWN"] as const;
+
+export type EduPortafolioFotosCerradas = "egresado" | "baja" | null;
+
+/**
+ * ¿Las fotos del portafolio están CERRADAS para esta cuenta (y no es que el
+ * caso no tenga)? Solo le pasa al estudiante que mira el suyo siendo
+ * egresado o baja: su alcance ya no le deja ver pacientes. Sin permiso de
+ * fotos la razón es otra (`sinPermisoDeFotos`).
+ */
+export function eduPortafolioFotosCerradas(
+  alcanceClinico: { kind: string } | null | undefined,
+  estadoEstudiante: string | null | undefined,
+  puedeVerFotos: boolean,
+): EduPortafolioFotosCerradas {
+  if (puedeVerFotos !== true || alcanceClinico?.kind !== "own") return null;
+  if (estadoEstudiante === "GRADUATED") return "egresado";
+  if (estadoEstudiante === "WITHDRAWN") return "baja";
+  return null;
+}
+
+/**
  * De las fotos de un caso, cuáles VIAJAN al navegador y cuántas se quedan.
  * A quien no puede incluir restringidas no le llega ni su enlace.
  */
@@ -350,6 +377,11 @@ export interface EduPortafolioData {
    * (de cualquier estudiante) o la foto es de otra fecha que el caso.
    */
   fotosSinCasoFuera: number;
+  /**
+   * El estudiante es egresado o baja y mira el suyo: las fotos existen pero
+   * esta cuenta ya no las puede ver. El documento no dice «sin registro».
+   */
+  fotosCerradas: EduPortafolioFotosCerradas;
   esPropio: boolean;
   /** Los comentarios del docente vienen en este documento (casilla encendida). */
   comentariosIncluidos: boolean;
