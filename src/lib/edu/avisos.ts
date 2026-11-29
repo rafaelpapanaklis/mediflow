@@ -11,15 +11,19 @@
  * propio, la campana podría avisarle a un docente de una firma que su
  * bandeja no le enseña — o al revés.
  *
- * 🔴 UNA conexión a la base. Por persona, como mucho TRES consultas (y una
- * cuarta solo si una lista pasa del tope de filas, para no inventar el
- * número), todas sobre índices que ya existen:
- *   · docente     → 2: firmas pendientes (edu_case_approvals_bandeja_idx) y
- *                      casos terminados sin calificar (edu_cases_status_idx);
- *   · estudiante  → 3: autorizaciones de sus casos (edu_case_approvals_caso_idx),
- *                      calificaciones (edu_case_grades_student_idx) y citas de
- *                      mañana (edu_appointments_student_idx);
- *   · dirección   → 1: un count de firmas pendientes (bandeja_idx);
+ * 🔴 UNA conexión a la base. Se cuentan LLAMADAS a Prisma y, aparte,
+ * SENTENCIAS SQL: sin `relationJoins`, cada relación de un `select` es una
+ * sentencia más (ws2-t3 · 10). Por persona:
+ *   · docente     → 4 llamadas, 10 SQL: firmas pendientes = count + lista de
+ *                   la ventana (aprobaciones, quien pidió, caso, paciente) y
+ *                   casos sin calificar = count + lista de la ventana (casos,
+ *                   paciente, estudiante, su usuario). Las listas traen como
+ *                   mucho EDU_AVISOS_MAX (30) filas, no 201;
+ *   · estudiante  → 3 llamadas, 11 SQL: autorizaciones de sus casos (4: con
+ *                   quien decidió, caso y paciente; trae también las de sus
+ *                   casos abiertos para saber si lo devuelto ya se reenvió),
+ *                   calificaciones de la ventana (4) y citas de mañana (3);
+ *   · dirección   → 1 llamada, 1 SQL: un count de firmas pendientes;
  *   · caja        → 0 (la ruta ni consulta).
  * Más lo que cuesta la sesión (getEduContext), igual que cualquier ruta.
  *
@@ -50,6 +54,7 @@ import {
   type EduPermissionUser,
 } from "@/lib/edu/permissions";
 import {
+  EDU_AVISOS_MAX,
   EDU_AVISOS_TOPE_FILAS,
   EDU_AVISOS_VENTANA_DIAS,
   eduAvisosAlcance,
@@ -206,26 +211,29 @@ export async function getEduAvisos(
   if (alcance.firmasPendientes) {
     const where = eduAvisosWhereFirmas(ctx, now);
     if (alcance.firmasEnLista) {
+      // El contador es un `count` (todas las que esperan, de cualquier
+      // fecha); la lista solo trae las de la ventana y como mucho las que
+      // caben en la campana.
       tareas.push(
         (async () => {
-          const filas = (await db.eduCaseApproval.findMany({
-            where,
-            orderBy: [{ requestedAt: "desc" }],
-            take: EDU_AVISOS_TOPE_FILAS + 1,
-            select: {
-              id: true,
-              stage: true,
-              isEmergency: true,
-              requestedAt: true,
-              requestedBy: NOMBRE,
-              case: { select: { patient: NOMBRE } },
-            },
-          })) as unknown as EduAvisoFilaFirmaPedida[];
-          contadores.autorizaciones =
-            filas.length > EDU_AVISOS_TOPE_FILAS
-              ? await db.eduCaseApproval.count({ where })
-              : filas.length;
-          avisos.push(...eduAvisosFirmasPedidas(filas.slice(0, EDU_AVISOS_TOPE_FILAS), desde));
+          const [total, filas] = await Promise.all([
+            db.eduCaseApproval.count({ where }),
+            db.eduCaseApproval.findMany({
+              where: { AND: [where, { requestedAt: { gte: desde } }] },
+              orderBy: [{ requestedAt: "desc" }],
+              take: EDU_AVISOS_MAX,
+              select: {
+                id: true,
+                stage: true,
+                isEmergency: true,
+                requestedAt: true,
+                requestedBy: NOMBRE,
+                case: { select: { patient: NOMBRE } },
+              },
+            }) as unknown as Promise<EduAvisoFilaFirmaPedida[]>,
+          ]);
+          contadores.autorizaciones = total;
+          avisos.push(...eduAvisosFirmasPedidas(filas, desde));
         })(),
       );
     } else {
@@ -242,21 +250,23 @@ export async function getEduAvisos(
     const where = eduAvisosWhereSinCalificar(ctx, now);
     tareas.push(
       (async () => {
-        const filas = (await db.eduCase.findMany({
-          where,
-          orderBy: [{ closedAt: "desc" }],
-          take: EDU_AVISOS_TOPE_FILAS + 1,
-          select: {
-            id: true,
-            closedAt: true,
-            studentId: true,
-            patient: NOMBRE,
-            student: { select: { user: NOMBRE } },
-          },
-        })) as unknown as EduAvisoFilaSinCalificar[];
-        contadores.evaluacion =
-          filas.length > EDU_AVISOS_TOPE_FILAS ? await db.eduCase.count({ where }) : filas.length;
-        avisos.push(...eduAvisosSinCalificar(filas.slice(0, EDU_AVISOS_TOPE_FILAS), desde));
+        const [total, filas] = await Promise.all([
+          db.eduCase.count({ where }),
+          db.eduCase.findMany({
+            where: { AND: [where, { closedAt: { gte: desde } }] },
+            orderBy: [{ closedAt: "desc" }],
+            take: EDU_AVISOS_MAX,
+            select: {
+              id: true,
+              closedAt: true,
+              studentId: true,
+              patient: NOMBRE,
+              student: { select: { user: NOMBRE } },
+            },
+          }) as unknown as Promise<EduAvisoFilaSinCalificar[]>,
+        ]);
+        contadores.evaluacion = total;
+        avisos.push(...eduAvisosSinCalificar(filas, desde));
       })(),
     );
   }

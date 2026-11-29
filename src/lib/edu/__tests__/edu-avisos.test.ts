@@ -639,9 +639,14 @@ test("caja: cero consultas y nada que recibir", async () => {
   assert.deepEqual(llamadas, []);
 });
 
-test("cuántas consultas hace la ruta: docente 2, estudiante 3", async () => {
+test("cuántas llamadas hace la ruta: docente 4 (dos count + dos listas), estudiante 3", async () => {
   const d = await avisosDe("DOCENTE", "d1");
-  assert.deepEqual(d.llamadas.sort(), ["eduCase.findMany", "eduCaseApproval.findMany"]);
+  assert.deepEqual(d.llamadas.sort(), [
+    "eduCase.count",
+    "eduCase.findMany",
+    "eduCaseApproval.count",
+    "eduCaseApproval.findMany",
+  ]);
   const e = await avisosDe("ALUMNO", "u1");
   assert.deepEqual(e.llamadas.sort(), ["eduAppointment.findMany", "eduCaseApproval.findMany", "eduCaseGrade.findMany"]);
 });
@@ -683,4 +688,44 @@ test("(ws2-t3 · 5) procedimiento y sesión siguen resolviéndose por destino", 
     decision({ id: "sesion-reenviada", stage: "SESSION", status: "PENDING", targetType: "EduAppointment", targetId: "cita1", requestedAt: hace(1), decidedAt: null, decidedById: null }),
   ];
   assert.deepEqual(eduAvisosDevueltosPendientes(filas, "yo").map((f) => f.id), ["proc-devuelto"]);
+});
+
+test("🔴 (ws2-t3 · 10) docente: el contador es un count de TODO lo pendiente; la lista, solo la ventana y con tope de 30", async () => {
+  // 35 firmas recientes y 5 de hace 20 días (fuera de la ventana de 14), todas de s1.
+  const muchas = [
+    ...Array.from({ length: 35 }, (_, i) => aprobacion(`n${i}`, C1, { requestedAt: hace(1, i) })),
+    ...Array.from({ length: 5 }, (_, i) => aprobacion(`v${i}`, C1, { requestedAt: hace(20, i) })),
+  ];
+  const viejosSinCalificar = Array.from({ length: 3 }, (_, i) =>
+    caso(`viejo${i}`, S1, "COMPLETED", { closedAt: hace(30) }),
+  );
+  const { db } = baseDeMentira({ eduCaseApproval: muchas, eduCase: [C1, C1T, ...viejosSinCalificar] });
+  const pedidos: { modelo: string; take?: number; where?: unknown }[] = [];
+  const espia = new Proxy(db as unknown as Record<string, Record<string, (a: never) => unknown>>, {
+    get(base, modelo: string) {
+      const m = base[modelo];
+      return {
+        count: (a: never) => m.count(a),
+        findMany: (a: { take?: number; where?: unknown }) => {
+          pedidos.push({ modelo, take: a.take, where: a.where });
+          return m.findMany(a as never);
+        },
+      };
+    },
+  }) as unknown as EduAvisosDb;
+  const ctx: EduClinicaContext = { role: "DOCENTE", eduUserId: "d1", institutionId: "i1" };
+  const alcance = eduAvisosAlcanceDeSesion(ctx, { role: "DOCENTE", permissionsOverride: null } as never);
+  const r = await getEduAvisos(espia, ctx, alcance, TZ, NOW);
+
+  assert.equal(r.contadores.autorizaciones, 40, "el número cuenta también las viejas");
+  assert.equal(r.contadores.evaluacion, 4, "c1t y los tres viejos sin calificar");
+  for (const p of pedidos) assert.equal(p.take, 30, `${p.modelo}: la lista trae como mucho 30`);
+  assert.equal(pedidos.length, 2);
+  const firmas = r.avisos.filter((a) => a.tipo === "firma-pedida");
+  assert.ok(firmas.length <= 30);
+  assert.ok(firmas.every((a) => a.id.startsWith("firma:n")), "ninguna de fuera de la ventana");
+  assert.deepEqual(
+    r.avisos.filter((a) => a.tipo === "sin-calificar").map((a) => a.id),
+    ["calificar:c1t"],
+  );
 });
