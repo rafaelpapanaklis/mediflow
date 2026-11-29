@@ -62,7 +62,7 @@ import {
   eduCsvRow,
   eduHoursLabel,
   EDU_ATRASO_LABELS,
-  EDU_ATRASO_UMBRAL_VIGILAR,
+  eduAtrasoEstadoPorRatio,
   type EduAtrasoEstado,
 } from "@/lib/edu/evaluacion-core";
 import type { EduPersonaKind } from "@/lib/edu/persona-core";
@@ -487,9 +487,9 @@ export interface EduDirAgregadoInput {
  * 🔴 NO es una segunda regla de atraso. El veredicto por alumno lo sigue
  * calculando la Ola 6 (`eduAtrasoVerdict`), con su tope por requisito y su
  * motivo; lo único nuevo aquí es SUMAR esos veredictos por especialidad, y
- * el umbral que decide el color es EL MISMO —
- * `EDU_ATRASO_UMBRAL_VIGILAR`, importado, no copiado—. Si mañana la
- * escuela lo discute y lo mueve, se mueve para las dos pantallas a la vez.
+ * la regla que decide el color es LA MISMA —
+ * `eduAtrasoEstadoPorRatio`, importada, no copiada—. Si mañana la escuela
+ * discute el umbral y lo mueve, se mueve para las dos pantallas a la vez.
  *
  * ⚠️ Los alumnos SIN semáforo (su generación no tiene fechas) suman a los
  * totales pero no al esperado, así que la especialidad sale "sin calcular"
@@ -529,8 +529,7 @@ export function eduDirEstadoAgregado(input: EduDirAgregadoInput): EduDirAgregado
   }
 
   const ratio = hechosMedibles / esperados;
-  const estado: EduAtrasoEstado =
-    ratio >= 1 ? "AL_DIA" : ratio >= EDU_ATRASO_UMBRAL_VIGILAR ? "VIGILAR" : "ATRASADO";
+  const estado = eduAtrasoEstadoPorRatio(ratio);
   return {
     estado,
     avance,
