@@ -138,20 +138,36 @@ export function eduPortafolioAlcanceFotos(
 }
 
 /**
- * Los estados del estudiante que CIERRAN sus pacientes. Es la misma lista
- * que `EDU_STUDENT_FUERA` de visibility.ts (una prueba lo vigila): el que ya
- * no está en la escuela deja de alcanzar a sus pacientes, y con ellos a sus
- * fotos. Aquí no se abre nada: solo se DICE.
+ * Los estados del estudiante que CIERRAN sus pacientes en todo el panel. Es
+ * la misma lista que `EDU_STUDENT_FUERA` de visibility.ts (una prueba lo
+ * vigila): el que ya no está en la escuela deja de alcanzar a sus pacientes.
  */
-export const EDU_PORTAFOLIO_ESTADOS_SIN_FOTOS = ["GRADUATED", "WITHDRAWN"] as const;
+export const EDU_PORTAFOLIO_ESTADOS_FUERA = ["GRADUATED", "WITHDRAWN"] as const;
 
-export type EduPortafolioFotosCerradas = "egresado" | "baja" | null;
+/**
+ * 🔴 ws2-t1-c · EL EGRESADO CONSERVA LAS FOTOS DE SUS CASOS, SOLO AQUÍ.
+ *
+ * Decisión de Rafael (29-nov-2026), literal: «Sí conserva fotos y él arma
+ * el portafolio, claro, y que eso es lo que va a descargar y tal vez
+ * imprima o entregue digital». El portafolio es lo que el estudiante se
+ * lleva de la escuela y lo necesita justo al egresar.
+ *
+ * Es una apertura ESTRECHA: visibility.ts NO cambia (el egresado sigue sin
+ * fichas, casos, pestaña Fotos ni agenda). Solo la lectura de fotos del
+ * portafolio, para el DUEÑO egresado que mira el suyo, añade a sus pacientes
+ * por SUS casos presentables (ver `eduPortafolioPacientesDelEgresadoWhere`).
+ * La BAJA no lo decidió Rafael: sigue cerrada.
+ */
+export const EDU_PORTAFOLIO_ESTADO_CONSERVA_FOTOS = "GRADUATED" as const;
+
+/** Lo que queda cerrado y se DICE en pantalla: solo la baja. */
+export type EduPortafolioFotosCerradas = "baja" | null;
 
 /**
  * ¿Las fotos del portafolio están CERRADAS para esta cuenta (y no es que el
- * caso no tenga)? Solo le pasa al estudiante que mira el suyo siendo
- * egresado o baja: su alcance ya no le deja ver pacientes. Sin permiso de
- * fotos la razón es otra (`sinPermisoDeFotos`).
+ * caso no tenga)? Solo le pasa a la BAJA que mira el suyo: su alcance ya no
+ * le deja ver pacientes. El egresado ya no (ws2-t1-c). Sin permiso de fotos
+ * la razón es otra (`sinPermisoDeFotos`).
  */
 export function eduPortafolioFotosCerradas(
   alcanceClinico: { kind: string } | null | undefined,
@@ -159,9 +175,73 @@ export function eduPortafolioFotosCerradas(
   puedeVerFotos: boolean,
 ): EduPortafolioFotosCerradas {
   if (puedeVerFotos !== true || alcanceClinico?.kind !== "own") return null;
-  if (estadoEstudiante === "GRADUATED") return "egresado";
   if (estadoEstudiante === "WITHDRAWN") return "baja";
   return null;
+}
+
+/**
+ * ¿Es el egresado que mira SU portafolio, con permiso de fotos? Es lo que
+ * enciende la línea «Como egresado conservas tu portafolio…». La apertura
+ * de verdad la hace el `where` de abajo, en la base, no esta bandera.
+ */
+export function eduPortafolioEgresadoConservaFotos(
+  alcanceClinico: { kind: string } | null | undefined,
+  estadoEstudiante: string | null | undefined,
+  puedeVerFotos: boolean,
+): boolean {
+  return (
+    puedeVerFotos === true &&
+    alcanceClinico?.kind === "own" &&
+    estadoEstudiante === EDU_PORTAFOLIO_ESTADO_CONSERVA_FOTOS
+  );
+}
+
+/**
+ * EL ÚNICO SITIO POR DONDE SE ABRE (ws2-t1-c; decisión de Rafael, 29-nov):
+ * los pacientes del EGRESADO que mira su propio portafolio, por los casos
+ * que fueron SUYOS y son presentables. Se suma con un OR al `where` clínico
+ * de siempre (`eduPatientScopeWhere`), que para él ya no devuelve nada.
+ *
+ * Cada condición cierra un lado, y todas van en la base:
+ *   · el instituto de la sesión, en el paciente, en el caso y en el alumno;
+ *   · el caso es uno de los del portafolio (`caseIds`, que salen de SU
+ *     bitácora) y está en un estado presentable (nunca TRANSFERRED);
+ *   · el alumno del caso es la ficha que se está mirando Y la cuenta de la
+ *     sesión, Y está egresado. Una baja, un activo o la ficha de otro no
+ *     entran por aquí (el activo ya entra por el `where` de siempre).
+ *
+ * No abre fotos de un caso ajeno: la consulta de fotos sigue pidiendo
+ * `caseId` en los casos del portafolio o sin caso, y las sin caso siguen la
+ * regla de «un único caso del paciente». Devuelve null si falta algo:
+ * mejor no abrir que abrir con una clave vacía.
+ */
+export function eduPortafolioPacientesDelEgresadoWhere(input: {
+  institutionId: string | null | undefined;
+  alcanceClinico: { kind: string; studentUserId?: string } | null | undefined;
+  studentId: string | null | undefined;
+  caseIds: string[];
+}): Record<string, unknown> | null {
+  const { institutionId, alcanceClinico, studentId, caseIds } = input;
+  if (alcanceClinico?.kind !== "own") return null;
+  const userId = alcanceClinico.studentUserId;
+  if (!institutionId || !userId || !studentId || caseIds.length === 0) return null;
+  return {
+    institutionId,
+    cases: {
+      some: {
+        institutionId,
+        id: { in: caseIds },
+        studentId,
+        status: { in: [...EDU_PORTAFOLIO_ESTADOS_ELEGIBLES] },
+        student: {
+          institutionId,
+          id: studentId,
+          userId,
+          status: EDU_PORTAFOLIO_ESTADO_CONSERVA_FOTOS,
+        },
+      },
+    },
+  };
 }
 
 /**
@@ -390,10 +470,15 @@ export interface EduPortafolioData {
    */
   fotosSinCasoFuera: number;
   /**
-   * El estudiante es egresado o baja y mira el suyo: las fotos existen pero
-   * esta cuenta ya no las puede ver. El documento no dice «sin registro».
+   * El estudiante es baja y mira el suyo: las fotos existen pero esta
+   * cuenta ya no las puede ver. El documento no dice «sin registro».
    */
   fotosCerradas: EduPortafolioFotosCerradas;
+  /**
+   * El egresado que mira el suyo (ws2-t1-c): conserva las fotos de sus
+   * casos y la pantalla se lo dice en una línea neutra.
+   */
+  egresadoConservaFotos: boolean;
   esPropio: boolean;
   /** Los comentarios del docente vienen en este documento (casilla encendida). */
   comentariosIncluidos: boolean;

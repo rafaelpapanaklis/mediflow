@@ -49,9 +49,11 @@ import {
   eduPortafolioAlcanceFotos,
   eduPortafolioArmarEvaluacion,
   eduPortafolioFiltrarViaje,
+  eduPortafolioEgresadoConservaFotos,
   eduPortafolioFotosCerradas,
   eduPortafolioFotoClase,
   eduPortafolioPaciente,
+  eduPortafolioPacientesDelEgresadoWhere,
   eduPortafolioRepartirFotos,
   type EduPortafolioCaso,
   type EduPortafolioData,
@@ -156,6 +158,24 @@ export async function getEduPortafolio(
   const verFotos = alcanceFotos.ver && patientIds.length > 0;
   const puedeIncluirRestringidas = verFotos && alcanceFotos.restringidas;
 
+  // 🔴 ws2-t1-c · EL EGRESADO CONSERVA LAS FOTOS DE SUS CASOS, SOLO AQUÍ.
+  // Decisión de Rafael (29-nov-2026): «Sí conserva fotos y él arma el
+  // portafolio, claro, y que eso es lo que va a descargar y tal vez imprima
+  // o entregue digital». `eduPatientScopeWhere` le cierra los pacientes al
+  // egresado en todo el panel y así se queda; esta lectura (y solo esta) le
+  // suma los de SUS casos presentables, comprobando en la base que la ficha
+  // es suya, de este instituto y que está egresado. `estudios.view` se sigue
+  // pidiendo igual que a un activo, y rostro/«Otra» siguen fuera porque su
+  // alcance es «own» (no «all»). Para cualquier otro alcance es null.
+  const delEgresado = verFotos
+    ? eduPortafolioPacientesDelEgresadoWhere({
+        institutionId,
+        alcanceClinico,
+        studentId: bitacora.studentId,
+        caseIds,
+      })
+    : null;
+
   const [extras, pacientesVisibles, casosDelPaciente, ficha] = await Promise.all([
     caseIds.length === 0
       ? Promise.resolve([])
@@ -170,10 +190,21 @@ export async function getEduPortafolio(
         }),
     verFotos
       ? prisma.eduPatient.findMany({
-          where: {
-            ...eduPatientScopeWhere({ institutionId, scope: alcanceClinico, now }),
-            id: { in: patientIds },
-          },
+          where: delEgresado
+            ? {
+                institutionId,
+                id: { in: patientIds },
+                // 🔴 ws2-t1-c: el `where` de siempre O, solo para el dueño
+                // egresado, sus pacientes por sus casos (portafolio-core).
+                OR: [
+                  eduPatientScopeWhere({ institutionId, scope: alcanceClinico, now }),
+                  delEgresado,
+                ],
+              }
+            : {
+                ...eduPatientScopeWhere({ institutionId, scope: alcanceClinico, now }),
+                id: { in: patientIds },
+              },
           select: { id: true },
         })
       : Promise.resolve([]),
@@ -187,8 +218,9 @@ export async function getEduPortafolio(
           _count: { _all: true },
         })
       : Promise.resolve([]),
-    // El estado del estudiante, solo cuando mira el suyo: un egresado o una
-    // baja ya no alcanza a sus pacientes, y la pantalla tiene que DECIRLO.
+    // El estado del estudiante, solo cuando mira el suyo: una baja ya no
+    // alcanza a sus pacientes y la pantalla tiene que DECIRLO; al egresado
+    // se le dice que conserva sus fotos (ws2-t1-c).
     alcanceClinico.kind === "own"
       ? prisma.eduStudent.findFirst({
           where: { institutionId, id: bitacora.studentId },
@@ -197,6 +229,11 @@ export async function getEduPortafolio(
       : Promise.resolve(null),
   ]);
   const fotosCerradas = eduPortafolioFotosCerradas(
+    alcanceClinico,
+    ficha?.status ?? null,
+    opciones.puedeVerFotos,
+  );
+  const egresadoConservaFotos = eduPortafolioEgresadoConservaFotos(
     alcanceClinico,
     ficha?.status ?? null,
     opciones.puedeVerFotos,
@@ -389,6 +426,7 @@ export async function getEduPortafolio(
     fotosTruncadas,
     fotosSinCasoFuera: sinCasoFuera,
     fotosCerradas,
+    egresadoConservaFotos,
     esPropio: alcanceClinico.kind === "own",
     comentariosIncluidos: incluirComentarios && hayComentarios,
     hayComentarios,

@@ -281,11 +281,7 @@ export function EduPortafolioScreen({ data, volver }: Props) {
           {data.fotosCerradas && (
             <div className="edu-banner edu-banner--warn" role="status">
               <div>
-                <p className="edu-banner__title">
-                  {data.fotosCerradas === "egresado"
-                    ? "Como egresado ya no puedes ver fotos de pacientes."
-                    : "Con tu baja ya no puedes ver fotos de pacientes."}
-                </p>
+                <p className="edu-banner__title">Con tu baja ya no puedes ver fotos de pacientes.</p>
                 <p className="edu-banner__detail">
                   Pide a la dirección que genere tu portafolio. Si lo imprimes desde aquí, cada caso
                   dice «Fotos no disponibles para esta cuenta».
@@ -454,6 +450,9 @@ export function EduPortafolioScreen({ data, volver }: Props) {
             <p className="edu-note">
               El paciente nunca sale con su nombre: aparece con su folio, su sexo y su edad.
             </p>
+            {data.egresadoConservaFotos && (
+              <p className="edu-note">Como egresado conservas tu portafolio con las fotos de tus casos.</p>
+            )}
             {data.fotosCerradas ? null : data.sinPermisoDeFotos ? (
               <p className="edu-note">
                 Tu cuenta no tiene permiso para ver fotos clínicas, así que el documento sale sin
@@ -464,8 +463,10 @@ export function EduPortafolioScreen({ data, volver }: Props) {
                 {!data.puedeIncluirRestringidas && retenidas > 0
                   ? `${retenidas} ${retenidas === 1 ? "foto de estos casos no entra" : "fotos de estos casos no entran"} por ser de rostro o no tener tipo. `
                   : "Las fotos de rostro y las que no tienen tipo («Otra») no entran. "}
-                Si una foto «Otra» es de la boca, cámbiale el tipo en la ficha del paciente, pestaña
-                Fotos.
+                {/* El egresado ya no abre la ficha del paciente: no se le manda a ella. */}
+                {data.egresadoConservaFotos
+                  ? "Si una foto «Otra» es de la boca, la dirección puede cambiarle el tipo."
+                  : "Si una foto «Otra» es de la boca, cámbiale el tipo en la ficha del paciente, pestaña Fotos."}
               </p>
             )}
             {data.fotosSinCasoFuera > 0 && (
@@ -473,8 +474,8 @@ export function EduPortafolioScreen({ data, volver }: Props) {
                 {data.fotosSinCasoFuera === 1
                   ? "Una foto subida sin caso no entra"
                   : `${data.fotosSinCasoFuera} fotos subidas sin caso no entran`}
-                : su paciente tiene más de un caso o la foto no es de las fechas del caso. Para que
-                una foto entre, súbela ligada a su caso.
+                : su paciente tiene más de un caso o la foto no es de las fechas del caso.
+                {data.egresadoConservaFotos ? "" : " Para que una foto entre, súbela ligada a su caso."}
               </p>
             )}
             {data.fotosTruncadas && (

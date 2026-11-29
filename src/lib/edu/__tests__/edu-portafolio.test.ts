@@ -32,7 +32,8 @@ import {
   EDU_PORTAFOLIO_TIPOS_CLINICOS,
   EDU_PORTAFOLIO_TIPOS_ROSTRO,
   EDU_PORTAFOLIO_TACHADO,
-  EDU_PORTAFOLIO_ESTADOS_SIN_FOTOS,
+  EDU_PORTAFOLIO_ESTADOS_FUERA,
+  eduPortafolioEgresadoConservaFotos,
   eduPortafolioFotosCerradas,
   eduPortafolioArmarEvaluacion,
   eduPortafolioTacharPaciente,
@@ -993,44 +994,61 @@ test("REGLA: el servidor arma la evaluación con la casilla y el nombre del caso
 });
 
 // ═══════════════════════════════════════════════════════════════════════
-// ws2-t3 · 3 · EGRESADO O BAJA: FOTOS CERRADAS, Y SE DICE
+// ws2-t3 · 3 → ws2-t1-c · LA BAJA: FOTOS CERRADAS Y SE DICE. EL EGRESADO
+// CONSERVA LAS DE SUS CASOS (decisión de Rafael, 29-nov). La prueba de
+// punta a punta, con la base de mentira, está en edu-portafolio-egresado.
 // ═══════════════════════════════════════════════════════════════════════
 
-test("REGLA (ws2-t3 · 3): el egresado o la baja que mira el suyo tiene las fotos CERRADAS, y solo él", () => {
-  assert.equal(eduPortafolioFotosCerradas({ kind: "own" }, "GRADUATED", true), "egresado");
+test("REGLA (ws2-t1-c): solo la BAJA que mira el suyo tiene las fotos cerradas; el egresado ya no", () => {
   assert.equal(eduPortafolioFotosCerradas({ kind: "own" }, "WITHDRAWN", true), "baja");
+  assert.equal(eduPortafolioFotosCerradas({ kind: "own" }, "GRADUATED", true), null);
   for (const estado of ["ACTIVE", "ON_LEAVE", null, undefined]) {
     assert.equal(eduPortafolioFotosCerradas({ kind: "own" }, estado, true), null);
   }
-  // Dirección y docente mirando a un egresado: su alcance no depende del
-  // estado del estudiante, así que no se les dice nada de eso.
-  assert.equal(eduPortafolioFotosCerradas({ kind: "all" }, "GRADUATED", true), null);
-  assert.equal(eduPortafolioFotosCerradas({ kind: "supervised" }, "GRADUATED", true), null);
-  // Sin permiso de fotos la razón es otra.
-  assert.equal(eduPortafolioFotosCerradas({ kind: "own" }, "GRADUATED", false), null);
+  assert.equal(eduPortafolioFotosCerradas({ kind: "all" }, "WITHDRAWN", true), null);
+  assert.equal(eduPortafolioFotosCerradas({ kind: "supervised" }, "WITHDRAWN", true), null);
+  assert.equal(eduPortafolioFotosCerradas({ kind: "own" }, "WITHDRAWN", false), null);
 });
 
-test("la lista de estados sin fotos es la misma que cierra los pacientes en visibility.ts", () => {
+test("REGLA (ws2-t1-c): la línea del egresado sale solo al egresado que mira el suyo con permiso de fotos", () => {
+  assert.equal(eduPortafolioEgresadoConservaFotos({ kind: "own" }, "GRADUATED", true), true);
+  assert.equal(eduPortafolioEgresadoConservaFotos({ kind: "own" }, "GRADUATED", false), false);
+  for (const estado of ["ACTIVE", "ON_LEAVE", "WITHDRAWN", null, undefined]) {
+    assert.equal(eduPortafolioEgresadoConservaFotos({ kind: "own" }, estado, true), false);
+  }
+  assert.equal(eduPortafolioEgresadoConservaFotos({ kind: "all" }, "GRADUATED", true), false);
+  assert.equal(eduPortafolioEgresadoConservaFotos({ kind: "supervised" }, "GRADUATED", true), false);
+});
+
+test("los estados fuera del portafolio son los mismos que cierran los pacientes en visibility.ts (que NO cambia)", () => {
   const vis = fuente("src", "lib", "edu", "visibility.ts");
   const m = vis.match(/const EDU_STUDENT_FUERA: EduStudentStatus\[\] = \[([^\]]*)\]/);
   assert.ok(m, "visibility.ts sigue declarando EDU_STUDENT_FUERA");
   const deVis = m![1].split(",").map((t) => t.trim().replace(/"/g, "")).filter(Boolean).sort();
-  assert.deepEqual([...EDU_PORTAFOLIO_ESTADOS_SIN_FOTOS].sort(), deVis);
+  assert.deepEqual([...EDU_PORTAFOLIO_ESTADOS_FUERA].sort(), deVis);
+  // El egresado sigue fuera en la regla GENERAL: la apertura es del portafolio.
+  assert.ok(deVis.includes("GRADUATED"));
+  assert.match(vis, /scope\.kind === "own" \? \{ \.\.\.base, status: \{ notIn: EDU_STUDENT_FUERA \} \} : base/);
 });
 
-test("REGLA (ws2-t3 · 3): no se abre ningún acceso; el documento no afirma «sin registro» si las fotos están cerradas", () => {
+test("REGLA (ws2-t1-c): la apertura vive en la lectura de fotos del portafolio y el documento no afirma «sin registro» a la baja", () => {
   const src = fuente("src", "lib", "edu", "portafolio.ts");
-  // El alcance de las fotos sigue siendo el clínico de siempre.
+  // El alcance de siempre sigue ahí; la apertura se le SUMA con un OR.
   assert.match(src, /eduPatientScopeWhere\(\{\s*institutionId,\s*scope:\s*alcanceClinico,\s*now\s*\}\)/);
+  assert.match(src, /OR:\s*\[\s*eduPatientScopeWhere\(\{\s*institutionId,\s*scope:\s*alcanceClinico,\s*now\s*\}\),\s*delEgresado,?\s*\]/);
   assert.match(src, /eduPortafolioFotosCerradas\(\s*alcanceClinico,\s*ficha\?\.status \?\? null,\s*opciones\.puedeVerFotos,?\s*\)/);
-  // El estado se lee solo para el suyo, del instituto de la sesión.
   assert.match(src, /alcanceClinico\.kind === "own"\s*\?\s*prisma\.eduStudent\.findFirst\(\{\s*where:\s*\{\s*institutionId,\s*id:\s*bitacora\.studentId\s*\}/);
+  // La pieza que abre solo se usa aquí, en todo src/.
   const doc = fuente("src", "components", "edu", "portafolio", "portafolio-documento.tsx");
   assert.match(doc, /fotosNoDisponibles=\{data\.fotosCerradas !== null \|\| data\.sinPermisoDeFotos\}/);
   assert.match(doc, /fotosNoDisponibles\s*\?\s*"Fotos no disponibles para esta cuenta\."/);
   const pantalla = fuente("src", "components", "edu", "portafolio", "portafolio-screen.tsx");
-  assert.match(pantalla, /Como egresado ya no puedes ver fotos de pacientes\./);
+  assert.match(pantalla, /Con tu baja ya no puedes ver fotos de pacientes\./);
   assert.match(pantalla, /Pide a la dirección que genere tu portafolio\./);
+  // Al egresado ya no se le manda a la dirección ni se le dice que no hay fotos.
+  assert.doesNotMatch(pantalla, /Como egresado ya no puedes ver fotos/);
+  assert.match(pantalla, /\{data\.egresadoConservaFotos && \(\s*<p className="edu-note">Como egresado conservas tu portafolio con las fotos de tus casos\.<\/p>/);
+  assert.match(src, /^\s*egresadoConservaFotos,$/m);
 });
 
 // ── Las tres conexiones que la segunda revisión encontró sin prueba ─────
