@@ -462,7 +462,9 @@ export function eduAvisosCalificaciones(
 
 /**
  * UN aviso por las citas de mañana, no uno por cita: «Mañana tienes
- * paciente a las 09:00» o «Mañana tienes 3 pacientes; el primero a las 09:00».
+ * paciente a las 09:00» o «Mañana tienes 3 citas; la primera a las 09:00».
+ * Se cuentan CITAS, no pacientes: dos citas del mismo paciente son dos
+ * (ws2-t3 · 12), y contarlas no pide ni una consulta más.
  *
  * `hoyInicio` es la medianoche de HOY en el instituto: el aviso «pasa» hoy
  * (o cuando se agendó la cita, si fue después), así que se marca nuevo una
@@ -484,7 +486,7 @@ export function eduAvisoCitasManana(
   const titulo =
     orden.length === 1
       ? `Mañana tienes paciente a las ${hora(primera.startsAt)}`
-      : `Mañana tienes ${orden.length} pacientes; el primero a las ${hora(primera.startsAt)}`;
+      : `Mañana tienes ${orden.length} citas; la primera a las ${hora(primera.startsAt)}`;
   return {
     id: `manana:${mananaISO}`,
     tipo: "cita-manana",

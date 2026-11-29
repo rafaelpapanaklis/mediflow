@@ -281,7 +281,7 @@ test("mañana: un aviso por día (no uno por cita), con la primera hora", () => 
     hoyInicio,
     hora,
   );
-  assert.equal(varias?.titulo, "Mañana tienes 2 pacientes; el primero a las 14:30");
+  assert.equal(varias?.titulo, "Mañana tienes 2 citas; la primera a las 14:30");
   assert.equal(varias?.at, hace(0, 1).toISOString(), "agendada hoy después de medianoche: cuenta desde que se agendó");
 });
 
@@ -728,4 +728,19 @@ test("🔴 (ws2-t3 · 10) docente: el contador es un count de TODO lo pendiente;
     r.avisos.filter((a) => a.tipo === "sin-calificar").map((a) => a.id),
     ["calificar:c1t"],
   );
+});
+
+test("(ws2-t3 · 12) dos citas mañana del MISMO paciente son «2 citas», no «2 pacientes»", () => {
+  const hoyInicio = new Date("2026-11-28T06:00:00.000Z");
+  const aviso = eduAvisoCitasManana(
+    [
+      { id: "a", startsAt: new Date("2026-11-29T15:00:00Z"), createdAt: hace(3), patient: JUAN, chair: null },
+      { id: "b", startsAt: new Date("2026-11-29T18:00:00Z"), createdAt: hace(3), patient: JUAN, chair: null },
+    ],
+    "2026-11-29",
+    hoyInicio,
+    (d) => d.toISOString().slice(11, 16),
+  );
+  assert.equal(aviso?.titulo, "Mañana tienes 2 citas; la primera a las 15:00");
+  assert.ok(!/pacientes/.test(aviso?.titulo ?? ""));
 });
