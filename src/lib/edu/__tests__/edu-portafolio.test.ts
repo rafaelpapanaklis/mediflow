@@ -1033,6 +1033,26 @@ test("REGLA (ws2-t3 · 3): no se abre ningún acceso; el documento no afirma «s
   assert.match(pantalla, /Pide a la dirección que genere tu portafolio\./);
 });
 
+// ── Las tres conexiones que la segunda revisión encontró sin prueba ─────
+
+test("(ws2-t3-b) conexión: el servidor manda fotosCerradas y la pantalla pinta su aviso con él", () => {
+  assert.match(fuente("src", "lib", "edu", "portafolio.ts"), /^\s*fotosCerradas,$/m);
+  assert.match(fuente("src", "components", "edu", "portafolio", "portafolio-screen.tsx"), /\{data\.fotosCerradas && \(/);
+});
+
+test("(ws2-t3-b) conexión: el servidor manda desdeSemestre en cada requisito", () => {
+  assert.match(
+    fuente("src", "lib", "edu", "portafolio.ts"),
+    /desdeSemestre:\s*!r\.met && r\.semesterFrom !== null && bitacora\.semester < r\.semesterFrom\s*\?\s*r\.semesterFrom\s*:\s*null,/,
+  );
+});
+
+test("(ws2-t3-b) conexión: la casilla de comentarios vuelve a pedir la página con ?comentarios=1", () => {
+  const src = fuente("src", "components", "edu", "portafolio", "portafolio-screen.tsx");
+  assert.match(src, /onChange=\{\(e\) => alternarComentarios\(e\.target\.checked\)\}/);
+  assert.match(src, /router\.replace\(si \? `\$\{ruta\}\?comentarios=1` : ruta,/);
+});
+
 test("(ws2-t3 · 7) «Mi portafolio» de un estudiante sin ficha le habla a él, no a la dirección", () => {
   const src = fuente("src", "app", "instituto", "(panel)", "portafolio", "page.tsx");
   const propio = src.indexOf('eduVisibility(ctx, "cases").kind === "own"');
