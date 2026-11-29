@@ -43,7 +43,6 @@ import {
   type EduClinicaContext,
 } from "@/lib/edu/visibility";
 import {
-  EDU_PORTAFOLIO_CRITERIO_COMENTARIO_MAX,
   EDU_PORTAFOLIO_ESTADOS_ELEGIBLES,
   EDU_PORTAFOLIO_MAX_CASOS,
   EDU_PORTAFOLIO_MAX_FOTOS,
@@ -53,7 +52,6 @@ import {
   eduPortafolioFotosCerradas,
   eduPortafolioFotoClase,
   eduPortafolioPaciente,
-  eduPortafolioRecortar,
   eduPortafolioRepartirFotos,
   type EduPortafolioCaso,
   type EduPortafolioData,
@@ -277,10 +275,8 @@ export async function getEduPortafolio(
       nombre: i.criterionName,
       peso: i.weightPercent,
       puntaje: i.scoreLabel,
-      comentario: eduPortafolioRecortar(
-        textoLimpio(i.comment),
-        EDU_PORTAFOLIO_CRITERIO_COMENTARIO_MAX,
-      ),
+      // Sin recortar: se recorta DESPUÉS de tachar (eduPortafolioArmarEvaluacion).
+      comentario: textoLimpio(i.comment),
     }));
     if (general || criterios.some((c) => c.comentario)) hayComentarios = true;
     vigentes.set(

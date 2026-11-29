@@ -244,6 +244,10 @@ export function eduPortafolioTacharPaciente(
  * los de cada criterio van en `null`: no viajan ocultos, no viajan. La
  * calificación y los puntajes salen siempre. Con la casilla encendida
  * viajan con el nombre del paciente tachado.
+ *
+ * 🔴 PRIMERO SE TACHA Y DESPUÉS SE RECORTA el comentario de cada criterio:
+ * al revés, un apellido a caballo del corte dejaba de ser palabra entera y
+ * salía casi completo. Por eso los criterios llegan aquí sin recortar.
  */
 export function eduPortafolioArmarEvaluacion(
   g: {
@@ -271,7 +275,10 @@ export function eduPortafolioArmarEvaluacion(
       nombre: c.nombre,
       peso: c.peso,
       puntaje: c.puntaje,
-      comentario: limpio(c.comentario),
+      comentario: eduPortafolioRecortar(
+        limpio(c.comentario),
+        EDU_PORTAFOLIO_CRITERIO_COMENTARIO_MAX,
+      ),
     })),
   };
 }

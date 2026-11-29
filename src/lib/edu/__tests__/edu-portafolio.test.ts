@@ -20,6 +20,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  EDU_PORTAFOLIO_CRITERIO_COMENTARIO_MAX,
   EDU_PORTAFOLIO_DEFECTO_MAX,
   EDU_PORTAFOLIO_FOTO_MARGEN_ANTES_DIAS,
   EDU_PORTAFOLIO_ESTADOS_ELEGIBLES,
@@ -935,6 +936,29 @@ test("REGLA: con la casilla, los comentarios salen con el nombre del paciente ta
   assert.equal(e.comentario, `Buen trato con la Sra. ${EDU_PORTAFOLIO_TACHADO}.`);
   assert.equal(e.criterios[0].comentario, `${EDU_PORTAFOLIO_TACHADO} llegó con dolor.`);
   assert.equal(e.criterios[1].comentario, null);
+});
+
+test("REGLA (ws2-t3-b · 1): el comentario por criterio se tacha ANTES de recortarlo: un apellido en la posición 235 no sale partido", () => {
+  const max = EDU_PORTAFOLIO_CRITERIO_COMENTARIO_MAX;
+  const antes = "Buen aislamiento y control. ".repeat(20).slice(0, 234) + " ";
+  assert.equal(antes.length, 235);
+  const largo = `${antes}Villaseñor llegó puntual a la cita de control.`;
+  assert.equal(largo.indexOf("Villaseñor"), 235, "el apellido queda a caballo del corte");
+  const e = eduPortafolioArmarEvaluacion(
+    {
+      ...CALIFICACION_CON_NOMBRE,
+      comentario: null,
+      criterios: [{ nombre: "Técnica", peso: 100, puntaje: "9.00", comentario: largo }],
+    },
+    { incluirComentarios: true, nombresPaciente: ["Juana Villaseñor"] },
+  );
+  const sale = e.criterios[0].comentario ?? "";
+  assert.ok(!/Vill/i.test(sale), `ni un trozo del apellido: «${sale.slice(225)}»`);
+  assert.ok(sale.startsWith(antes), "el resto del comentario sigue igual");
+  assert.ok(sale.length <= max + 1 && sale.endsWith("…"), "y sigue recortado al tope");
+  // El servidor entrega el comentario entero: si recorta él, el tachado llega tarde.
+  const src = fuente("src", "lib", "edu", "portafolio.ts");
+  assert.ok(!/eduPortafolioRecortar/.test(src), "portafolio.ts no recorta antes de tachar");
 });
 
 test("el tachado no distingue mayúsculas ni acentos, solo palabra entera, y deja las partículas", () => {
