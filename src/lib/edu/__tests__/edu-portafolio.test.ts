@@ -962,7 +962,8 @@ test("REGLA: el servidor arma la evaluación con la casilla y el nombre del caso
   const pantalla = fuente("src", "components", "edu", "portafolio", "portafolio-screen.tsx");
   assert.match(pantalla, /Incluir comentarios del docente/);
   assert.match(pantalla, /Revisa que no mencionen al paciente por su nombre/);
-  assert.match(pantalla, /conComentarios: data\.comentariosIncluidos/);
+  assert.match(pantalla, /comentarios: data\.comentariosIncluidos/);
+  assert.match(pantalla, /conComentarios: carga\.current\.comentarios/);
   const ruta = fuente("src", "app", "api", "instituto", "portafolio", "[id]", "exportar", "route.ts");
   assert.match(ruta, /conComentarios: body\?\.conComentarios/);
 });
@@ -1015,4 +1016,15 @@ test("(ws2-t3 · 7) «Mi portafolio» de un estudiante sin ficha le habla a él,
   assert.ok(propio > -1 && direccion > -1 && propio < direccion, "el vacío propio va antes que el de dirección");
   assert.match(src, /Tu cuenta todavía no tiene ficha de estudiante/);
   assert.match(src, /Pídele a la dirección que te inscriba/);
+});
+
+test("(ws2-t3 · 8) imprimir con Ctrl+P también deja el renglón, una vez por apertura del diálogo", () => {
+  const src = fuente("src", "components", "edu", "portafolio", "portafolio-screen.tsx");
+  assert.match(src, /window\.addEventListener\("beforeprint", antes\)/);
+  assert.match(src, /window\.addEventListener\("afterprint", despues\)/);
+  // Una sola llamada a la ruta, dentro de `registrar`, con su candado.
+  assert.equal(src.split("/exportar`").length - 1, 1);
+  assert.match(src, /if \(enDialogo\.current\) return;\s*enDialogo\.current = true;/);
+  // El botón pasa por el mismo `registrar` antes de abrir el diálogo.
+  assert.match(src, /registrar\(\);[\s\S]{0,400}window\.print\(\);/);
 });

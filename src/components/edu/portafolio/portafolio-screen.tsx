@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { ArrowDown, ArrowLeft, ArrowUp, Printer } from "lucide-react";
@@ -150,23 +150,53 @@ export function EduPortafolioScreen({ data, volver }: Props) {
   const lleno = orden.length >= EDU_PORTAFOLIO_MAX_CASOS;
 
   // ── Imprimir ──────────────────────────────────────────────────────────
-  const imprimir = useCallback(() => {
-    // El renglón de la bitácora sale ANTES de abrir el diálogo y no se
-    // espera: si la red falla, el estudiante igual se lleva su documento.
+  // El renglón «Exportó» sale UNA vez por cada apertura del diálogo de
+  // impresión, venga del botón o de Ctrl+P / el menú del navegador
+  // (`beforeprint`). `enDialogo` evita el doble cuando el botón llama a
+  // print() y el navegador dispara además `beforeprint`; `afterprint` lo
+  // rearma para la siguiente vez.
+  const carga = useRef({ orden, incluir, comentarios: data.comentariosIncluidos });
+  useEffect(() => {
+    carga.current = { orden, incluir, comentarios: data.comentariosIncluidos };
+  }, [orden, incluir, data.comentariosIncluidos]);
+  const enDialogo = useRef(false);
+
+  const registrar = useCallback(() => {
+    if (enDialogo.current) return;
+    enDialogo.current = true;
+    // No se espera: si la red falla, el estudiante igual se lleva su documento.
     try {
       void fetch(`/api/instituto/portafolio/${data.studentId}/exportar`, {
         method: "POST",
         keepalive: true,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          caseIds: orden,
-          conRestringidas: incluir,
-          conComentarios: data.comentariosIncluidos,
+          caseIds: carga.current.orden,
+          conRestringidas: carga.current.incluir,
+          conComentarios: carga.current.comentarios,
         }),
       }).catch(() => undefined);
     } catch {
       // Sin red no hay renglón; el documento sale igual.
     }
+  }, [data.studentId]);
+
+  useEffect(() => {
+    const antes = () => registrar();
+    const despues = () => {
+      enDialogo.current = false;
+    };
+    window.addEventListener("beforeprint", antes);
+    window.addEventListener("afterprint", despues);
+    return () => {
+      window.removeEventListener("beforeprint", antes);
+      window.removeEventListener("afterprint", despues);
+    };
+  }, [registrar]);
+
+  const imprimir = useCallback(() => {
+    // El renglón sale ANTES de abrir el diálogo.
+    registrar();
     // El navegador propone el título de la pestaña como nombre del PDF.
     const antes = document.title;
     document.title = `Portafolio - ${data.estudiante} - ${data.matricula}`;
@@ -176,7 +206,7 @@ export function EduPortafolioScreen({ data, volver }: Props) {
     };
     window.addEventListener("afterprint", restaurar);
     window.print();
-  }, [data.studentId, data.estudiante, data.matricula, data.comentariosIncluidos, orden, incluir]);
+  }, [registrar, data.estudiante, data.matricula]);
 
   // Los comentarios del docente NO vienen con la página: al marcar la
   // casilla se vuelven a pedir al servidor con ?comentarios=1.
