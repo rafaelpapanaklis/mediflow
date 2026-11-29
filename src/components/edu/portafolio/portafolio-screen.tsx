@@ -67,6 +67,9 @@ export function EduPortafolioScreen({ data, volver }: Props) {
   const router = useRouter();
   const ruta = usePathname();
   const [pidiendoComentarios, startComentarios] = useTransition();
+  // Lo que se pidió con la casilla, para que se marque AL INSTANTE mientras
+  // el servidor contesta (tarda unos segundos: vuelve a armar el portafolio).
+  const [comentariosPedidos, setComentariosPedidos] = useState<boolean | null>(null);
   const elegibles = useMemo(() => data.casos.map((c) => c.id), [data.casos]);
   const porDefecto = useMemo(() => eduPortafolioSeleccionInicial(data.casos), [data.casos]);
 
@@ -213,6 +216,7 @@ export function EduPortafolioScreen({ data, volver }: Props) {
   const alternarComentarios = useCallback(
     (si: boolean) => {
       setFotos({});
+      setComentariosPedidos(si);
       startComentarios(() => {
         router.replace(si ? `${ruta}?comentarios=1` : ruta, { scroll: false });
       });
@@ -408,14 +412,21 @@ export function EduPortafolioScreen({ data, volver }: Props) {
           <label className="edu-check">
             <input
               type="checkbox"
-              checked={data.comentariosIncluidos}
+              checked={
+                pidiendoComentarios && comentariosPedidos !== null
+                  ? comentariosPedidos
+                  : data.comentariosIncluidos
+              }
               disabled={pidiendoComentarios || !data.hayComentarios}
+              aria-busy={pidiendoComentarios}
               onChange={(e) => alternarComentarios(e.target.checked)}
             />
             <span className="edu-check__body">
               <span className="edu-check__label">Incluir comentarios del docente</span>
               <span className="edu-check__hint">
-                {data.hayComentarios
+                {pidiendoComentarios
+                  ? "Armando el documento…"
+                  : data.hayComentarios
                   ? "Revisa que no mencionen al paciente por su nombre. Si lo encontramos, lo cambiamos por «[paciente]»."
                   : "Estos casos no tienen comentarios del docente."}
               </span>
