@@ -22,11 +22,10 @@ export async function GET(req: NextRequest) {
   const oculto = await pacienteOculto(ctx, patientId);
   if (oculto) return oculto;
   try {
-    const [doctores, d] = await Promise.all([
-      doctoresDeLaNota(prisma, ctx.clinicId),
-      doctorParaNotaNueva(ctx, patientId, { appointmentId: q.get("appointmentId") || undefined }, new Date()),
-    ]);
+    const d = await doctorParaNotaNueva(ctx, patientId, { appointmentId: q.get("appointmentId") || undefined }, new Date());
     if ("res" in d) return d.res;
+    // La agenda + la propia sesión y el sugerido si atienden aunque no estén en la agenda (rev1, B1).
+    const doctores = await doctoresDeLaNota(prisma, ctx.clinicId, [ctx.userId, d.doctor.doctorId]);
     return NextResponse.json({ doctores, sugerido: d.doctor, sesionUserId: ctx.userId, sesionRol: ctx.role });
   } catch (err) {
     console.error("Doctores de la nota:", err);

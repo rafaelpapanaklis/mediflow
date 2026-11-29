@@ -368,6 +368,9 @@ export function DentalForm({ patientId, onSaved, onAiAssistChange, initialRecord
   // selector aún no contestó: entonces no se manda y el servidor decide igual que antes.
   const [doctorConsulta, setDoctorConsulta] = useState<string | null | undefined>(undefined);
   const [sesionUserId, setSesionUserId] = useState<string | null>(null);
+  // rev1 (m4): hasta que el selector conteste, la consulta nueva no se guarda (nunca cae a la sesión).
+  const [doctorListo, setDoctorListo] = useState(false);
+  const esperandoDoctor = !isEditing && !doctorListo;
   const consultaPendiente = !isEditing && Boolean(doctorConsulta) && Boolean(sesionUserId) && doctorConsulta !== sesionUserId;
   useEffect(() => {
     if (isEditing) return;
@@ -783,6 +786,7 @@ export function DentalForm({ patientId, onSaved, onAiAssistChange, initialRecord
         // esa cita; si no, si el paciente tiene UNA cita hoy, la nota va ligada a ella.
         // v18: con la cita elegida en «Hecho», la nota va ligada a ELLA (enlace explícito; el servidor lo valida).
         const appointmentId = citaElegida?.id ?? citaEnCursoId ?? (await fetchTodayAppointmentId(patientId));
+        if (esperandoDoctor || doctorConsulta === undefined) throw new Error(t("notaEvolucionDoc.editor.doctorLoading"));
         if (doctorConsulta === null) throw new Error(t("notaEvolucionDoc.editor.doctorRequired"));
         const res = await fetch("/api/clinical", {
           method: "POST",
@@ -982,6 +986,7 @@ export function DentalForm({ patientId, onSaved, onAiAssistChange, initialRecord
           value={doctorConsulta}
           onChange={setDoctorConsulta}
           onSesion={setSesionUserId}
+          onEstado={(e) => setDoctorListo(e === "listo")}
           disabled={saving}
         />
       )}
@@ -1624,7 +1629,7 @@ export function DentalForm({ patientId, onSaved, onAiAssistChange, initialRecord
           no permite cumplir. En su lugar va el bloque de adendas, aquí abajo. */}
       {!isLocked && (
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-          <ButtonNew variant="primary" type="submit" disabled={saving}>
+          <ButtonNew variant="primary" type="submit" disabled={saving || esperandoDoctor}>
             {saving
               ? (isEditing ? t("clinical.dentalForm.savingChanges") : t("common.saving"))
               : (isEditing

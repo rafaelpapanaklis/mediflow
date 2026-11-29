@@ -2763,6 +2763,8 @@
     "consult": {
       "draftCreateFailed": "No se pudo crear borrador",
       "completedSigned": "Consulta completada y firmada",
+      "completedPending": "Consulta completada · la nota queda pendiente de la firma de {doctor}",
+      "completedNoNote": "Consulta completada (sin nota)",
       "completeFailed": "No se pudo completar",
       "completeSlow": "La consulta está tardando en completarse. Revisa tu conexión: si en un momento no se cierra, vuelve a pulsar «Completar consulta»."
     },
@@ -2875,6 +2877,7 @@
       "reset": "Reset"
     },
     "consultHistory": {
+      "noteNotFound": "No se encontró esa consulta en el expediente de este paciente.",
       "title": "Historial de consultas — {count} total",
       "newConsult": "+ Nueva consulta",
       "empty": "Sin consultas registradas",
@@ -11659,6 +11662,9 @@
     },
     "editor": {
       "doctorLabel": "Doctor que atendió",
+      "doctorLoading": "Cargando el doctor que atendió…",
+      "doctorLoadError": "No se pudo cargar la lista de doctores.",
+      "doctorRetry": "Reintentar",
       "doctorPick": "Elige al doctor…",
       "doctorRequired": "Elige el doctor que atendió al paciente",
       "doctorFromAppointment": "De la cita",
@@ -11706,7 +11712,7 @@
     "read": {
       "addClarification": "Agregar nota aclaratoria",
       "clarificationTitle": "Nota aclaratoria",
-      "clarificationHint": "La nota original no se modifica: la aclaración queda firmada aparte, a tu nombre y con la fecha de hoy.",
+      "clarificationHint": "La nota original no se modifica: la aclaración queda aparte, con la fecha de hoy. Si la escribe quien atiende, se firma a su nombre; si no, queda pendiente de la firma del doctor de la nota.",
       "clarificationPlaceholder": "Escribe la aclaración…",
       "clarificationSave": "Firmar aclaración",
       "clarificationsOf": "Aclaraciones",

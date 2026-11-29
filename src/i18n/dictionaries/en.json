@@ -2763,6 +2763,8 @@
     "consult": {
       "draftCreateFailed": "Could not create draft",
       "completedSigned": "Consultation completed and signed",
+      "completedPending": "Consultation completed · the note awaits {doctor}'s signature",
+      "completedNoNote": "Consultation completed (no note)",
       "completeFailed": "Could not complete",
       "completeSlow": "Completing the consultation is taking a while. Check your connection: if it doesn't close shortly, press «Complete consultation» again."
     },
@@ -2875,6 +2877,7 @@
       "reset": "Reset"
     },
     "consultHistory": {
+      "noteNotFound": "That visit note was not found in this patient's record.",
       "title": "Consultation history — {count} total",
       "newConsult": "+ New consultation",
       "empty": "No consultations recorded",
@@ -11659,6 +11662,9 @@
     },
     "editor": {
       "doctorLabel": "Attending doctor",
+      "doctorLoading": "Loading the attending doctor…",
+      "doctorLoadError": "Could not load the list of doctors.",
+      "doctorRetry": "Retry",
       "doctorPick": "Choose the doctor…",
       "doctorRequired": "Choose the doctor who saw the patient",
       "doctorFromAppointment": "From the appointment",
@@ -11706,7 +11712,7 @@
     "read": {
       "addClarification": "Add clarifying note",
       "clarificationTitle": "Clarifying note",
-      "clarificationHint": "The original note is not changed: the clarification is signed separately, in your name and with today's date.",
+      "clarificationHint": "The original note is not changed: the clarification is kept separately, with today's date. If whoever attends writes it, it is signed in their name; otherwise it awaits the signature of the note's doctor.",
       "clarificationPlaceholder": "Write the clarification…",
       "clarificationSave": "Sign clarification",
       "clarificationsOf": "Clarifications",

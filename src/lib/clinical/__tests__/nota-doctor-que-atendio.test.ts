@@ -94,7 +94,9 @@ test("cita de hoy: manda la que está EN CURSO; si no, la más cercana a la hora
     { id: "c", doctorId: "d3", startsAt: hoy(12, 5), status: "CANCELLED" },
     { id: "d", doctorId: null, startsAt: hoy(12), status: "SCHEDULED" },
   ];
-  assert.equal(elegirCitaDeHoy(c, AHORA)?.id, "b", "la más cercana (las canceladas y sin doctor no cuentan)");
+  // rev1 (m6): la YA EMPEZADA (a, 9:00) gana a la próxima (b, 12:30) aunque esté más lejos.
+  assert.equal(elegirCitaDeHoy(c, AHORA)?.id, "a", "la ya empezada (las canceladas y sin doctor no cuentan)");
+  assert.equal(elegirCitaDeHoy(c.filter((x) => x.id !== "a"), AHORA)?.id, "b", "sin empezadas, la próxima");
   assert.equal(elegirCitaDeHoy([...c, { id: "e", doctorId: "d4", startsAt: hoy(8), status: "IN_PROGRESS" }], AHORA)?.id, "e");
   assert.equal(elegirCitaDeHoy([], AHORA), null);
 });
@@ -123,20 +125,28 @@ test("doctorId elegido: válido (también ADMIN/SUPER_ADMIN que atienden e ids e
     const r = await resolver({ doctorIdPedido: ok });
     assert.ok(r.ok && r.value.doctorId === ok && r.value.fuente === "elegido", ok);
   }
-  for (const malo of ["dr-ajeno", "dr-baja", "katy-admin", "admin-sin-agenda", "no-existe", "../x", "a b", "' OR 1=1", 7, {}]) {
+  // rev1 (B1): VALIDAR no mira la agenda — un ADMIN fuera de agenda es un doctorId válido (rol que atiende).
+  const fuera = await resolver({ doctorIdPedido: "admin-sin-agenda" });
+  assert.ok(fuera.ok && fuera.value.doctorId === "admin-sin-agenda");
+  for (const malo of ["dr-ajeno", "dr-baja", "katy-admin", "no-existe", "../x", "a b", "' OR 1=1", 7, {}]) {
     assert.deepEqual(await resolver({ doctorIdPedido: malo }), { ok: false, code: "DOCTOR_INVALIDO" }, String(malo));
   }
   assert.equal(await esDoctorQueAtiende(dbDoctor, "smile", "x".repeat(65)), false, "demasiado largo");
 });
 
-test("permisos: firma SOLO el doctor; editan doctor, quien capturó y el admin; reasigna solo el dueño", () => {
+test("permisos: firma SOLO el doctor; editan doctor y quien capturó (el admin solo en la consulta); reasigna el dueño", () => {
   const p = (sesion: string, rol: string, capturoId: string | null = "katy-admin") =>
     permisosSobreLaNota({ sesionUserId: sesion, sesionRol: rol, doctorId: "dra-rocio", capturoId });
   assert.deepEqual(p("dra-rocio", "ADMIN"), { firmar: true, editar: true, reasignar: false });
   assert.deepEqual(p("katy-admin", "RECEPTIONIST"), { firmar: false, editar: true, reasignar: false });
-  assert.deepEqual(p("otro-admin", "ADMIN"), { firmar: false, editar: true, reasignar: false }, "el ADMIN ya no firma la de otro doctor");
+  assert.deepEqual(p("otro-admin", "ADMIN"), { firmar: false, editar: false, reasignar: false }, "rev1 M6: el ADMIN ni firma ni edita la nota de evolución ajena");
+  assert.deepEqual(
+    permisosSobreLaNota({ sesionUserId: "otro-admin", sesionRol: "ADMIN", doctorId: "dra-rocio", capturoId: null, adminEdita: true }),
+    { firmar: false, editar: true, reasignar: false },
+    "la consulta conserva que el ADMIN edite (adminEdita), pero no firma",
+  );
   assert.deepEqual(p("prueba-doctor-03", "DOCTOR"), { firmar: false, editar: false, reasignar: false }, "otro doctor ni firma ni edita");
-  assert.deepEqual(p("dr-dueno", "SUPER_ADMIN"), { firmar: false, editar: true, reasignar: true });
+  assert.deepEqual(p("dr-dueno", "SUPER_ADMIN"), { firmar: false, editar: false, reasignar: true });
   // Nota vieja sin «capturó»: la capturó su doctor.
   assert.deepEqual(permisosSobreLaNota({ sesionUserId: "dra-rocio", sesionRol: "DOCTOR", doctorId: "dra-rocio", capturoId: null }).firmar, true);
 });
@@ -148,7 +158,15 @@ let seq = 0;
 function cumplePlano(f: Fila, where: Fila, m: string): boolean {
   for (const [k, v] of Object.entries(where ?? {})) {
     if (v === undefined) throw new Error(`${m}.where.${k} undefined`);
-    if (v !== null && typeof v === "object") throw new Error(`${m}.where.${k} no soportado`);
+    if (v !== null && typeof v === "object") {
+      // Ruta JSON con `string_contains` (rev1, M5): la clave existe y es texto que contiene el valor.
+      if (Array.isArray(v.path) && typeof v.string_contains === "string") {
+        const x = v.path.reduce((o: any, c: string) => (o && typeof o === "object" ? o[c] : undefined), f[k]);
+        if (!(typeof x === "string" && x.includes(v.string_contains))) return false;
+        continue;
+      }
+      throw new Error(`${m}.where.${k} no soportado`);
+    }
     if (f[k] !== v) return false;
   }
   return true;
@@ -260,7 +278,7 @@ test("el dueño reasigna una PENDIENTE (nadie más; nunca una firmada)", async (
 test("nota aclaratoria: nueva, firmada por quien la escribe, apunta a la original y no la toca", async () => {
   const original = valor(await createNota(db, "smile", { patientId: "pac1", doctorId: "katy-admin", capturo: { id: "katy-admin", nombre: "Katherine" }, body: CUERPO, sign: true }, AHORA));
   const antes = await getNota(db, "smile", original.id);
-  const a = valor(await crearAclaracion(db, "smile", original.id, { userId: "dra-rocio" }, "<p>Esta consulta la atendí yo, Dra. Rocío.</p>", AHORA));
+  const a = valor(await crearAclaracion(db, "smile", original.id, { userId: "dra-rocio", enAgenda: true }, "<p>Esta consulta la atendí yo, Dra. Rocío.</p>", AHORA));
   assert.equal(a.status, "SIGNED");
   assert.equal(a.aclaraA, original.id);
   assert.equal(a.doctorId, "dra-rocio");

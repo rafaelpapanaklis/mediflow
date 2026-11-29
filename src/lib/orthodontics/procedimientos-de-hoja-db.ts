@@ -68,11 +68,11 @@ export async function buscarBorradorDeLaConsulta(
   clinicId: string,
   patientId: string,
   appointmentId: string,
-): Promise<{ id: string; specialtyData: Record<string, unknown>; subjective: string | null; objective: string | null; assessment: string | null; plan: string | null } | null> {
+): Promise<{ id: string; doctorId?: string | null; specialtyData: Record<string, unknown>; subjective: string | null; objective: string | null; assessment: string | null; plan: string | null } | null> {
   if (!clinicId || !patientId || !appointmentId) return null;
   const filas = await prisma.medicalRecord.findMany({
     where: { clinicId, patientId, specialtyData: { path: ["appointmentId"], equals: appointmentId } },
-    select: { id: true, specialtyData: true, subjective: true, objective: true, assessment: true, plan: true },
+    select: { id: true, doctorId: true, specialtyData: true, subjective: true, objective: true, assessment: true, plan: true },
     orderBy: { createdAt: "desc" },
     take: 5,
   });
@@ -132,12 +132,19 @@ export async function escribirNotaDeHoja(a: EscribirNota): Promise<{ ok: boolean
   // queda marcado como absorbido. Así completar la cita no encuentra una nota vacía que exigir.
   let soap = a.soap;
   let absorbido: { id: string; specialtyData: Record<string, unknown> } | null = null;
+  // rev1 (M3, 28-nov-2026): solo se adopta (o se absorbe) el borrador de QUIEN FIRMA. El de otro doctor no se
+  // firma a su nombre ni se le quita el texto: la hoja crea su propia nota y ese borrador queda pendiente de él.
+  // Un borrador sin doctor se adopta como siempre. Al adoptarlo, quien firma es quien lo escribió: sin «Capturó».
   if (a.firmar && a.appointmentId) {
     const borrador = await buscarBorradorDeLaConsulta(a.clinicId, a.patientId, a.appointmentId);
-    if (borrador && borrador.id !== nota?.id) {
+    const esDeQuienFirma = !!borrador && (!borrador.doctorId || borrador.doctorId === a.userId);
+    if (borrador && esDeQuienFirma && borrador.id !== nota?.id) {
       soap = fusionarNotaDeConsulta(borrador, a.soap);
       if (nota) absorbido = borrador;
-      else nota = { id: borrador.id, specialtyData: borrador.specialtyData, firmada: false };
+      else {
+        const { capturadoPorId: _c, capturadoPorNombre: _n, ...propio } = borrador.specialtyData;
+        nota = { id: borrador.id, specialtyData: propio, firmada: false };
+      }
     }
   }
 

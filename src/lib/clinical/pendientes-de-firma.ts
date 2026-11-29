@@ -49,6 +49,52 @@ export function consultaPendienteDe(
   });
 }
 
+/** Tandas de lectura de las consultas capturadas por otro (rev1, M5). */
+export const TANDAS_CONSULTAS = 5;
+
+/**
+ * Los borradores del doctor que CAPTURÓ OTRA PERSONA (rev1, M5). El «capturó» va EN LA CONSULTA, no después
+ * del `take`: antes, 200 borradores propios más viejos (los vacíos de «Iniciar consulta») llenaban la ventana
+ * y la bandeja quedaba ciega. `string_contains: ""` sobre la ruta JSON = «la clave existe y es texto». Lo que
+ * no se puede filtrar en SQL es «tiene contenido» (vive también dentro del JSON): por eso se lee en tandas,
+ * de la más vieja a la más nueva, y el vacío se descarta aquí; el tope (TANDAS × 200) solo lo alcanzaría una
+ * pila de borradores VACÍOS capturados por otros.
+ */
+async function consultasCapturadasPorOtro(
+  db: PendientesDb, clinicId: string, doctorId: string, visibilidad: Record<string, unknown>[],
+) {
+  const where = {
+    clinicId,
+    doctorId,
+    AND: [
+      { specialtyData: { path: ["status"], equals: "DRAFT" } },
+      { specialtyData: { path: ["capturadoPorId"], string_contains: "" } },
+      ...visibilidad,
+    ],
+  };
+  const select = {
+    id: true, patientId: true, doctorId: true, createdAt: true, specialtyData: true,
+    subjective: true, objective: true, assessment: true, plan: true,
+    patient: { select: { firstName: true, lastName: true } },
+  } as const;
+  const juntas: Awaited<ReturnType<typeof leer>> = [];
+  async function leer(tanda: number) {
+    return db.medicalRecord.findMany({
+      where,
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      skip: tanda * MAX_CONSULTAS_PENDIENTES,
+      take: MAX_CONSULTAS_PENDIENTES,
+      select,
+    });
+  }
+  for (let tanda = 0; tanda < TANDAS_CONSULTAS; tanda++) {
+    const filas = await leer(tanda);
+    juntas.push(...filas.filter((r) => r.patientId && consultaPendienteDe(r, doctorId)));
+    if (filas.length < MAX_CONSULTAS_PENDIENTES || juntas.length >= MAX_CONSULTAS_PENDIENTES) break;
+  }
+  return juntas.slice(0, MAX_CONSULTAS_PENDIENTES);
+}
+
 export async function listPendientesDeFirma(
   db: PendientesDb,
   clinicId: string,
@@ -59,21 +105,7 @@ export async function listPendientesDeFirma(
   exigir("doctorId", doctorId);
   const [notas, consultas] = await Promise.all([
     listPendientesNota(db, clinicId, doctorId, visibilidad),
-    db.medicalRecord.findMany({
-      where: {
-        clinicId,
-        doctorId,
-        specialtyData: { path: ["status"], equals: "DRAFT" },
-        ...(visibilidad.length ? { AND: visibilidad } : {}),
-      },
-      orderBy: { createdAt: "asc" },
-      take: MAX_CONSULTAS_PENDIENTES,
-      select: {
-        id: true, patientId: true, doctorId: true, createdAt: true, specialtyData: true,
-        subjective: true, objective: true, assessment: true, plan: true,
-        patient: { select: { firstName: true, lastName: true } },
-      },
-    }),
+    consultasCapturadasPorOtro(db, clinicId, doctorId, visibilidad),
   ]);
   const deNotas: PendienteDeFirma[] = notas.map((n) => ({
     tipo: "nota",
@@ -86,7 +118,6 @@ export async function listPendientesDeFirma(
     href: `/dashboard/patients/${encodeURIComponent(n.patientId)}?tab=nota-evolucion&nota=${encodeURIComponent(n.id)}`,
   }));
   const deConsultas: PendienteDeFirma[] = consultas
-    .filter((r) => r.patientId && consultaPendienteDe(r, doctorId))
     .map((r) => {
       const spec = (r.specialtyData ?? {}) as Record<string, unknown>;
       return {

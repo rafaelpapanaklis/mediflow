@@ -3,7 +3,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { entrar, pacienteOculto, respuestaDeFallo, leerJson, VER, ESCRIBIR } from "../_lib/http";
-import { getNotaParaEditar, reasignarDoctorNota, updateNotaDraft } from "../_lib/service";
+import { getNotaParaEditar, NOTA_KIND, reasignarDoctorNota, updateNotaDraft } from "../_lib/service";
 import { esDoctorQueAtiende } from "@/lib/clinical/doctor-de-la-nota";
 import { doctorVeAlPaciente } from "../_lib/doctor";
 import { logMutation } from "@/lib/audit";
@@ -41,7 +41,7 @@ export async function GET(req: NextRequest, props: { params: Promise<{ id: strin
 }
 
 // PATCH { body } — solo borradores. Lo firmado no se reescribe. Lo edita su
-// doctor, quien la capturó o el administrador (28-nov-2026).
+// doctor o quien la capturó (28-nov-2026; rev1 M6: el administrador ya no).
 // PATCH { doctorId } — el DUEÑO (SUPER_ADMIN) cambia el doctor de una nota
 // PENDIENTE (nunca de una firmada). El nuevo doctor se valida: activo, de la
 // clínica y que atienda.
@@ -55,6 +55,11 @@ export async function PATCH(req: NextRequest, props: { params: Promise<{ id: str
     const oculto = await notaVisible(ctx, params.id);
     if (oculto) return oculto;
     if (body.doctorId !== undefined) {
+      // El doctor ANTERIOR, para la bitácora (rev1, m2).
+      const antes = await prisma.patientDocument.findFirst({
+        where: { id: params.id, clinicId: ctx.clinicId, kind: NOTA_KIND },
+        select: { doctorId: true },
+      });
       if (!(await esDoctorQueAtiende(prisma, ctx.clinicId, body.doctorId))) {
         return NextResponse.json({ error: "Ese doctor no es válido en esta clínica", code: "DOCTOR_INVALIDO" }, { status: 400 });
       }
@@ -73,7 +78,7 @@ export async function PATCH(req: NextRequest, props: { params: Promise<{ id: str
         action: "update",
         patientId: fila?.patientId ?? null,
         texto: `Cambió el doctor de una nota pendiente a ${re.value.doctorNombre || "otro doctor"}`,
-        before: { documento: "NOTA_EVOLUCION", reasignada: "doctor anterior" },
+        before: { documento: "NOTA_EVOLUCION", doctorId: antes?.doctorId ?? null },
         after: { documento: "NOTA_EVOLUCION", doctorId: re.value.doctorId },
       });
       return NextResponse.json(re.value);

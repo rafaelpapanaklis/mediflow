@@ -96,6 +96,9 @@ export async function GET(req: NextRequest) {
   // vinculada. Sólo LECTURA: el POST de más abajo sigue creando y validando
   // contra dbUser.clinicId (una consulta nace siempre en la sede activa).
   const visibleClinicIds = await getVisiblePatientClinicIds(dbUser.clinicId);
+  // `&id=` (rev1, m3): UNA consulta de este paciente, con las mismas reglas de arriba. «Abrir» desde
+  // «Pendientes de mi firma» la pide cuando no viene entre las 20 últimas de la ficha.
+  const unaSola = req.nextUrl.searchParams.get("id");
   const records = await prisma.medicalRecord.findMany({
     // sharedRecordScope excluye las notas privadas de las sedes AJENAS: cruzando
     // la frontera "esta nota es mía" no se puede decidir (los ids de doctor son
@@ -106,6 +109,7 @@ export async function GET(req: NextRequest) {
     where: {
       AND: [sharedRecordScope(dbUser.clinicId, visibleClinicIds), ownPrivateRecordsOnly(dbUser.id)],
       patientId,
+      ...(unaSola ? { id: unaSola } : {}),
     },
     include: { doctor: { select: { id: true, firstName: true, lastName: true } } },
     orderBy: { visitDate: "desc" },
@@ -153,6 +157,11 @@ export async function POST(req: NextRequest) {
     status: _ignoredStatus,
     signedAt: _ignoredSignedAt,
     appointmentId: _ignoredAppointmentId,
+    // rev1 (M4): «quién capturó» y «absorbida» los escribe SOLO el servidor. Desde el cliente servían para
+    // borrar el rastro de una pendiente (sale de la bandeja) o para darle permiso de edición a otro.
+    capturadoPorId: _ignoredCapturadoPorId,
+    capturadoPorNombre: _ignoredCapturadoPorNombre,
+    absorbidaEnNota: _ignoredAbsorbida,
     ...cleanSpec
   } = incomingSpec;
   let status = normalizeNoteStatus(incomingSpec.status);
@@ -199,7 +208,11 @@ export async function POST(req: NextRequest) {
   const doctorDeLaNota: string = resuelto.value.doctorId ?? dbUser.id;
   const capturoOtro = doctorDeLaNota !== dbUser.id;
   if (capturoOtro && status === "SIGNED") status = "DRAFT";
-  const capturo = capturoOtro ? { capturadoPorId: dbUser.id, capturadoPorNombre: nombreDe(dbUser) } : {};
+  // Si la escribe su propio doctor, un «capturó» heredado del borrador adoptado se limpia (`undefined` no se
+  // guarda en el JSON): el autor de lo que se firma es él.
+  const capturo = capturoOtro
+    ? { capturadoPorId: dbUser.id, capturadoPorNombre: nombreDe(dbUser) }
+    : { capturadoPorId: undefined, capturadoPorNombre: undefined };
 
   // LA NOTA LIGADA A SU CITA. Mismo sitio que /api/clinical-notes
   // (specialtyData.appointmentId), pero aquí un id que no cuadra se IGNORA en

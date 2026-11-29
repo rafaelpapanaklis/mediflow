@@ -109,7 +109,8 @@ export async function PATCH(req: NextRequest, props: Params) {
   // la capturó y —como hasta hoy— el administrador. CAMBIAR el doctor de una pendiente: solo el dueño.
   const specActual = (existing.specialtyData ?? {}) as Record<string, unknown>;
   const capturoId = typeof specActual.capturadoPorId === "string" ? specActual.capturadoPorId : null;
-  const puede = permisosSobreLaNota({ sesionUserId: dbUser.id, sesionRol: dbUser.role, doctorId: existing.doctorId, capturoId });
+  // La consulta conserva que el ADMIN edite el borrador ajeno (como antes); firmar, solo su doctor.
+  const puede = permisosSobreLaNota({ sesionUserId: dbUser.id, sesionRol: dbUser.role, doctorId: existing.doctorId, capturoId, adminEdita: true });
   if (!puede.editar) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
@@ -159,8 +160,11 @@ export async function PATCH(req: NextRequest, props: Params) {
     // controlado de parsed.data.status pueda mutar esos campos. Sin esto,
     // un atacante con cookie valida puede forjar firmas retroactivas via
     // specialtyData.{status,signedAt}.
-    const { status: _s, signedAt: _sa, ...safeSpec } =
-      parsed.data.specialtyData as Record<string, unknown>;
+    // rev1 (M4): tampoco «quién capturó» ni «absorbida»: solo los escribe el servidor (si no, se borraba el
+    // rastro de una pendiente o se le daba permiso de edición a otro).
+    const {
+      status: _s, signedAt: _sa, capturadoPorId: _ci, capturadoPorNombre: _cn, absorbidaEnNota: _ab, ...safeSpec
+    } = parsed.data.specialtyData as Record<string, unknown>;
     nextSpec = { ...currentSpec, ...safeSpec };
   }
   if (parsed.data.status !== undefined) {

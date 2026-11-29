@@ -1166,11 +1166,28 @@ export function PatientDetailClient({
   const notaAbiertaPorDireccion = useRef<string | null>(null);
   useEffect(() => {
     if (!notaDeLaDireccion || notaAbiertaPorDireccion.current === notaDeLaDireccion) return;
-    const record = (records as any[]).find((r) => r.id === notaDeLaDireccion);
-    if (!record) return;
     notaAbiertaPorDireccion.current = notaDeLaDireccion;
-    setNoteDetailOpen(record as ClinicalNote);
-  }, [notaDeLaDireccion, records]);
+    const record = (records as any[]).find((r) => r.id === notaDeLaDireccion);
+    if (record) {
+      setNoteDetailOpen(record as ClinicalNote);
+      return;
+    }
+    // rev1 (m3): la ficha trae solo las 20 últimas; una pendiente más vieja se pide por su id. Si no aparece
+    // (borrada, de otro paciente o sin permiso), se dice en vez de no hacer nada.
+    let vivo = true;
+    fetch(`/api/clinical?patientId=${encodeURIComponent(patient.id)}&id=${encodeURIComponent(notaDeLaDireccion)}`)
+      .then((r) => (r.ok ? r.json() : []))
+      .then((filas: ClinicalNote[]) => {
+        if (!vivo) return;
+        if (Array.isArray(filas) && filas[0]) setNoteDetailOpen(filas[0]);
+        else toast.error(t("patients.consultHistory.noteNotFound"));
+      })
+      .catch(() => vivo && toast.error(t("patients.consultHistory.noteNotFound")));
+    return () => {
+      vivo = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [notaDeLaDireccion, records, patient.id]);
   // Sincroniza con props frescas tras router.refresh()/navegación (mismo patrón
   // que `invoices` arriba). Sin esto el historial de Consultas queda en un
   // "snapshot" del primer render. Las escrituras optimistas (add/update/delete
@@ -2031,7 +2048,15 @@ export function PatientDetailClient({
         throw new Error(body.reason ?? body.error ?? "complete_failed");
       }
       const data = await res.json().catch(() => ({}));
-      toast.success(t("patients.consult.completedSigned"));
+      // rev1 (M1): decir lo que de verdad pasó con la nota. Si la cerró otra persona, la nota queda pendiente
+      // de la firma de su doctor; sin nota, la cita se cerró sin nota.
+      toast.success(
+        data.notaPendienteDeFirma
+          ? t("patients.consult.completedPending", { doctor: data.notaDoctorNombre || "—" })
+          : data.signed || data.clinicalNoteId
+            ? t("patients.consult.completedSigned")
+            : t("patients.consult.completedNoNote"),
+      );
       // ws1-t8 (revisión final de ortodoncia, fallo 5): la cabecera («Próxima cita … · Iniciar consulta») seguía con
       // la cita recién completada hasta recargar. El servidor ya la cerró: se pinta al momento, como al cancelar.
       marcarEstadoDeCita(activeAppointment.id, "COMPLETED");

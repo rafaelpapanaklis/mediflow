@@ -608,10 +608,10 @@ export async function createNota(
 /**
  * Lo común de editar y firmar: la fila existe, es de esta clínica, es una nota
  * de evolución, sigue en borrador y quien la toca PUEDE (firmar: solo su doctor;
- * editar: su doctor, quien la capturó o el administrador).
+ * editar: su doctor o quien la capturó; reasignar: solo el dueño).
  */
 async function borradorAccesible(
-  db: NotaDb, clinicId: string, id: string, sesion: Sesion, para: "editar" | "firmar",
+  db: NotaDb, clinicId: string, id: string, sesion: Sesion, para: "editar" | "firmar" | "reasignar",
 ) {
   exigir("clinicId", clinicId);
   const quien = laSesion(sesion);
@@ -705,7 +705,7 @@ export async function reasignarDoctorNota(
 ): Promise<NotaResult<NotaCompleta>> {
   if (sesion.rol !== "SUPER_ADMIN") return falla("SOLO_DUENO");
   exigir("nuevoDoctorId", nuevoDoctorId);
-  const actual = await borradorAccesible(db, clinicId, id, sesion, "editar");
+  const actual = await borradorAccesible(db, clinicId, id, sesion, "reasignar");
   if (actual.ok === false) return actual;
   const foto = leerEncabezado(actual.value.encabezado);
   // Quien la capturó sigue siendo quien la capturó (si no hay, la escribió el doctor anterior).
@@ -726,13 +726,24 @@ export async function reasignarDoctorNota(
 export const MAX_TITULO_ACLARACION = MAX_TITLE_LENGTH;
 
 /**
- * NOTA ACLARATORIA (adenda) de una nota FIRMADA: una nota NUEVA, firmada en el
- * acto por quien la escribe (la sesión es su autor), que apunta a la original
- * (`encabezado.aclaraA`). La original no se toca. Es el camino para corregir las
- * notas viejas que quedaron a nombre equivocado (NOM-004 5.11: sin enmendaduras).
+ * NOTA ACLARATORIA (adenda) de una nota FIRMADA: una nota NUEVA que apunta a la
+ * original (`encabezado.aclaraA`). La original no se toca. Es el camino para
+ * corregir las notas viejas que quedaron a nombre equivocado (NOM-004 5.11: sin
+ * enmendaduras).
+ *
+ * Quién la firma (rev1, m5): se firma AL INSTANTE, a nombre de quien la escribe,
+ * solo si es el doctor de la nota original o está en la agenda (`autor.enAgenda`).
+ * Si no (la administradora que no atiende), queda PENDIENTE de la firma del
+ * doctor de la nota original, con quien la escribió como «capturó»: sale en su
+ * bandeja y solo él la firma.
  */
 export async function crearAclaracion(
-  db: NotaDb, clinicId: string, originalId: string, autor: { userId: string }, bodyCrudo: unknown, ahora: Date,
+  db: NotaDb,
+  clinicId: string,
+  originalId: string,
+  autor: { userId: string; nombre?: string; enAgenda?: boolean },
+  bodyCrudo: unknown,
+  ahora: Date,
 ): Promise<NotaResult<NotaCompleta>> {
   exigir("clinicId", clinicId);
   exigir("autor", autor.userId);
@@ -741,11 +752,14 @@ export async function crearAclaracion(
   if (typeof originalId !== "string" || !originalId) return falla("NOT_FOUND");
   const original = await db.patientDocument.findFirst({
     where: { id: originalId, clinicId, kind: NOTA_KIND },
-    select: { id: true, patientId: true, status: true, title: true },
+    select: { id: true, patientId: true, status: true, title: true, doctorId: true },
   });
   if (!original) return falla("NOT_FOUND");
   if (original.status !== "SIGNED") return falla("NOT_SIGNED");
-  const c = await cargarContexto(db, clinicId, original.patientId, autor.userId, ahora, null, original.id);
+  const firmaAlInstante = autor.userId === original.doctorId || autor.enAgenda === true;
+  const doctorId = firmaAlInstante ? autor.userId : original.doctorId;
+  const capturo: Capturo | null = firmaAlInstante ? null : { id: autor.userId, nombre: autor.nombre ?? "" };
+  const c = await cargarContexto(db, clinicId, original.patientId, doctorId, ahora, capturo, original.id);
   if (c.ok === false) return c;
   const informe = informeVacio();
   const body = rellenar(typeof bodyCrudo === "string" ? bodyCrudo : "", c.value, clinicId, informe);
@@ -757,15 +771,15 @@ export async function crearAclaracion(
     data: {
       clinicId,
       patientId: original.patientId,
-      doctorId: autor.userId,
+      doctorId,
       templateId: null,
       kind: NOTA_KIND,
       title: limpiarTitulo(`Nota aclaratoria · ${original.title}`) || "Nota aclaratoria",
       body,
       encabezado: { ...c.value.encabezado },
-      status: "SIGNED",
-      signedAt: ahora,
-      modoFirma: "DIGITAL",
+      status: firmaAlInstante ? "SIGNED" : "DRAFT",
+      signedAt: firmaAlInstante ? ahora : null,
+      modoFirma: firmaAlInstante ? "DIGITAL" : null,
     },
     select: { ...SELECT_RESUMEN, body: true },
   });
@@ -798,8 +812,15 @@ export async function listPendientesNota(
 ): Promise<PendienteNota[]> {
   exigir("clinicId", clinicId);
   exigir("doctorId", doctorId);
+  // El «capturó otra persona» va EN LA CONSULTA, no después del `take` (rev1, M5): con 200 borradores
+  // propios más viejos, la ventana se llenaba y la bandeja quedaba ciega. `string_contains: ""` sobre la
+  // ruta JSON = «la clave existe y es texto» (las notas que escribe su propio doctor no la llevan).
   const filas = await db.patientDocument.findMany({
-    where: { clinicId, doctorId, kind: NOTA_KIND, status: "DRAFT", ...(visibilidad.length ? { AND: visibilidad } : {}) },
+    where: {
+      clinicId, doctorId, kind: NOTA_KIND, status: "DRAFT",
+      encabezado: { path: ["capturoId"], string_contains: "" },
+      ...(visibilidad.length ? { AND: visibilidad } : {}),
+    },
     orderBy: { createdAt: "asc" },
     take: MAX_PENDIENTES,
     select: { id: true, patientId: true, title: true, createdAt: true, encabezado: true },

@@ -175,7 +175,9 @@ export async function PATCH(req: NextRequest, props: Params) {
   // Firma SOLO el doctor de la nota (28-nov-2026). Una nota sin doctor la firma quien completa, como antes.
   const willSign = pidioFirmar && (!note!.doctorId || note!.doctorId === session.user.id);
   const notaPendienteDeFirma = pidioFirmar && !willSign;
-  if (willSign && note && isClinicalNoteEmpty(note)) {
+  // rev1 (M2): el candado vale TAMBIÉN cuando quien cierra no la firma (queda pendiente del doctor). Si no,
+  // la cita se cerraba con un borrador vacío que ni sale en la bandeja del doctor: una visita sin nota.
+  if (pidioFirmar && note && isClinicalNoteEmpty(note)) {
     return NextResponse.json({ error: EMPTY_NOTE_ERROR }, { status: 422 });
   }
 
@@ -368,12 +370,20 @@ export async function PATCH(req: NextRequest, props: Params) {
 
   revalidateAfter("appointments");
   revalidatePatientProfile(existing.patientId);
+  // rev1 (M1): para decir de quién queda pendiente la nota («Consulta completada · pendiente de la firma de…»).
+  const doctorPendiente = notaPendienteDeFirma && note?.doctorId
+    ? await prisma.user.findFirst({
+        where: { id: note.doctorId, clinicId: session.clinic.id },
+        select: { firstName: true, lastName: true },
+      })
+    : null;
   return NextResponse.json({
     appointment: appointmentToDTO(updated, session.clinic.category),
     clinicalNoteId: note?.id ?? null,
     signed: willSign,
     // La nota quedó esperando la firma de su doctor (la cita sí se cerró).
     notaPendienteDeFirma,
+    notaDoctorNombre: doctorPendiente ? `${doctorPendiente.firstName ?? ""} ${doctorPendiente.lastName ?? ""}`.trim() : null,
     odontogramSnapshotId: snapshotId,
     suggestedTreatments,
     // ws1-t11 (arreglo 7): desde cuándo cuenta «hoy» en «Tratamientos detectados».

@@ -1,14 +1,17 @@
 // POST /api/patient-documents/:id/aclaracion { body } — NOTA ACLARATORIA de una
-// nota de evolución FIRMADA (28-nov-2026). Es una nota nueva, firmada en el acto
-// por quien tiene la sesión (su autor), que apunta a la original; la original
-// no se toca (NOM-004 5.11: sin enmendaduras). Sirve para aclarar las notas
-// que quedaron a nombre equivocado antes de este cambio.
+// nota de evolución FIRMADA (28-nov-2026). Es una nota nueva que apunta a la
+// original; la original no se toca (NOM-004 5.11: sin enmendaduras). Se firma en
+// el acto a nombre de quien la escribe si es el doctor de la original o está en
+// la agenda; si no (rev1, m5), queda pendiente de la firma del doctor de la
+// original, con quien la escribió como «capturó».
 
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { logMutation } from "@/lib/audit";
 import { entrar, pacienteOculto, respuestaDeFallo, leerJson, ESCRIBIR } from "../../_lib/http";
 import { crearAclaracion, NOTA_KIND } from "../../_lib/service";
+import { capturoDeLaSesion, doctorVeAlPaciente } from "../../_lib/doctor";
+import { estaEnLaAgenda } from "@/lib/clinical/doctor-de-la-nota";
 
 export const dynamic = "force-dynamic";
 
@@ -28,8 +31,12 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
     const oculto = await pacienteOculto(ctx, fila.patientId);
     if (oculto) return oculto;
 
-    const r = await crearAclaracion(prisma, ctx.clinicId, params.id, { userId: ctx.userId }, body.body, new Date());
+    const enAgenda = await estaEnLaAgenda(prisma, ctx.clinicId, ctx.userId);
+    const r = await crearAclaracion(
+      prisma, ctx.clinicId, params.id, { ...capturoDeLaSesion(ctx), userId: ctx.userId, enAgenda }, body.body, new Date(),
+    );
     if (r.ok === false) return respuestaDeFallo(r);
+    if (r.value.pendiente) await doctorVeAlPaciente(ctx.clinicId, fila.patientId, r.value.doctorId);
 
     await logMutation({
       req,
@@ -39,8 +46,13 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
       entityId: r.value.id,
       action: "create",
       patientId: fila.patientId,
-      texto: "Agregó una nota aclaratoria a una nota de evolución firmada",
-      after: { documento: "NOTA_EVOLUCION", aclaraA: params.id, status: "SIGNED", autorId: ctx.userId },
+      texto: r.value.pendiente
+        ? `Capturó una nota aclaratoria para ${r.value.doctorNombre || "el doctor de la nota"} (pendiente de su firma)`
+        : "Agregó una nota aclaratoria a una nota de evolución firmada",
+      after: {
+        documento: "NOTA_EVOLUCION", aclaraA: params.id, status: r.value.status,
+        doctorId: r.value.doctorId, capturoId: ctx.userId, pendienteDeFirma: r.value.pendiente,
+      },
     });
     return NextResponse.json(r.value, { status: 201 });
   } catch (err) {

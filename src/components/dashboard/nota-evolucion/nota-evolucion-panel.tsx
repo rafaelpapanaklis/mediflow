@@ -54,6 +54,7 @@ type Vista =
       fuente: FuenteDelDoctor;
       /** Borrador guardado: quién lo capturó (si no fue su doctor). */
       capturoNombre: string | null;
+      capturoId: string | null;
     }
   | { tipo: "leer"; nota: NotaCompleta };
 
@@ -87,7 +88,6 @@ const conJson = (method: string, body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 });
 
-const esAdmin = (rol: string | undefined) => rol === "ADMIN" || rol === "SUPER_ADMIN";
 
 export function NotaEvolucionPanel({
   patientId, currentUserId, currentUserRole = "", canWrite, appointmentId = null, notaInicialId = null,
@@ -119,10 +119,10 @@ export function NotaEvolucionPanel({
     setOcupado(true);
     try {
       const nota = await pedir<NotaCompleta>(`/api/patient-documents/${encodeURIComponent(id)}`);
-      // Un borrador se sigue escribiendo si quien lo abre es su doctor, quien lo
-      // capturó o el administrador; todo lo demás se lee.
+      // Un borrador se sigue escribiendo si quien lo abre es su doctor o quien lo
+      // capturó (rev1, M6: el administrador ya no); el dueño lo abre para reasignarlo.
       const editable = nota.status === "DRAFT" && canWrite &&
-        (nota.doctorId === currentUserId || nota.capturoId === currentUserId || esAdmin(currentUserRole));
+        (nota.doctorId === currentUserId || nota.capturoId === currentUserId || currentUserRole === "SUPER_ADMIN");
       if (editable) {
         setVista({
           tipo: "editar",
@@ -130,6 +130,7 @@ export function NotaEvolucionPanel({
           doctorId: nota.doctorId,
           fuente: "elegido",
           capturoNombre: nota.capturoNombre,
+          capturoId: nota.capturoId,
           hoja: {
             templateId: null, title: nota.title, tituloPorDefecto: nota.title,
             body: nota.body, encabezado: nota.encabezado, faltantes: nota.faltantes,
@@ -165,6 +166,7 @@ export function NotaEvolucionPanel({
         doctorId: hoja.doctor?.doctorId ?? null,
         fuente: hoja.doctor?.fuente ?? "ninguno",
         capturoNombre: null,
+        capturoId: null,
       });
     } catch (err) {
       toast.error(mensajeDeError(err, t, { porDefecto: String(err) }));
@@ -215,6 +217,8 @@ export function NotaEvolucionPanel({
         doctorInicial={vista.doctorId}
         fuente={vista.fuente}
         capturoNombre={vista.capturoNombre}
+        // Escriben el doctor y quien la capturó; el dueño que no es ninguno de los dos solo la reasigna.
+        puedeEscribir={vista.notaId === null || vista.doctorId === currentUserId || vista.capturoId === currentUserId}
         currentUserId={currentUserId}
         currentUserRole={currentUserRole}
         ocupado={ocupado}
@@ -231,9 +235,9 @@ export function NotaEvolucionPanel({
         <NotaVisor nota={vista.nota} canWrite={canWrite} inicio={<Volver onClick={volver} />} />
         {aclaraciones.length > 0 ? (
           <CardNew title={t("notaEvolucionDoc.read.clarificationsOf")}>
-            <ul className="divide-y divide-border">
-              {aclaraciones.map((a) => (
-                <FilaNota key={a.id} n={a} ocupado={ocupado} onAbrir={() => void abrirPorId(a.id)} />
+            <ul>
+              {aclaraciones.map((a, i) => (
+                <FilaNota key={a.id} n={a} separador={i > 0} ocupado={ocupado} onAbrir={() => void abrirPorId(a.id)} />
               ))}
             </ul>
           </CardNew>
@@ -293,12 +297,12 @@ export function NotaEvolucionPanel({
 }
 
 function FilaNota({
-  n, ocupado, onAbrir, aclaraciones = 0,
-}: { n: NotaResumen; ocupado: boolean; onAbrir: () => void; aclaraciones?: number }) {
+  n, ocupado, onAbrir, aclaraciones = 0, separador = false,
+}: { n: NotaResumen; ocupado: boolean; onAbrir: () => void; aclaraciones?: number; separador?: boolean }) {
   const t = useT();
   const estado = n.status === "SIGNED" ? "signed" : n.pendiente ? "pending" : "draft";
   return (
-    <li>
+    <li style={separador ? { borderTop: "1px solid var(--border-soft)" } : undefined}>
       <button
         type="button"
         disabled={ocupado}
@@ -351,8 +355,10 @@ function Aclaracion({ notaId, onGuardada }: { notaId: string; onGuardada: () => 
     try {
       // Texto plano → párrafos: el servidor sanea igual que el editor.
       const html = texto.trim().split(/\n{2,}/).map((p) => `<p>${escaparHtml(p).replace(/\n/g, "<br>")}</p>`).join("");
-      await pedir<NotaCompleta>(`/api/patient-documents/${encodeURIComponent(notaId)}/aclaracion`, conJson("POST", { body: html }));
-      toast.success(t("notaEvolucionDoc.toast.clarificationSaved"));
+      const a = await pedir<NotaCompleta>(`/api/patient-documents/${encodeURIComponent(notaId)}/aclaracion`, conJson("POST", { body: html }));
+      // Quien no atiende no la firma: queda pendiente del doctor de la nota (rev1, m5).
+      if (a.pendiente) toast.success(t("notaEvolucionDoc.toast.savedPending", { doctor: a.doctorNombre }));
+      else toast.success(t("notaEvolucionDoc.toast.clarificationSaved"));
       setTexto("");
       setAbierta(false);
       await onGuardada();
@@ -425,7 +431,7 @@ interface Escrito {
 }
 
 function Editor({
-  hoja, esNueva, notaId, patientId, appointmentId, doctorInicial, fuente, capturoNombre,
+  hoja, esNueva, notaId, patientId, appointmentId, doctorInicial, fuente, capturoNombre, puedeEscribir,
   currentUserId, currentUserRole, ocupado, onVolver, onGuardar,
 }: {
   hoja: PreviewNota;
@@ -437,6 +443,8 @@ function Editor({
   doctorInicial: string | null;
   fuente: FuenteDelDoctor;
   capturoNombre: string | null;
+  /** `false` = el dueño abre la pendiente de otro solo para reasignarla: no escribe ni guarda. */
+  puedeEscribir: boolean;
   currentUserId: string;
   currentUserRole: string;
   ocupado: boolean;
@@ -607,7 +615,7 @@ function Editor({
       setTrayendo(false);
     }
   };
-  const quieto = ocupado || trayendo;
+  const quieto = ocupado || trayendo || !puedeEscribir;
 
   // Lo dictado entra en el cursor (o al final) con `insertText`: respeta el
   // formato de alrededor (negritas, listas, títulos) y deja la hoja como la
@@ -673,7 +681,7 @@ function Editor({
       <select
         className={`${estilos.selectorDoctor} ${doctorId ? "" : estilos.selectorDoctorVacio}`}
         value={doctorId ?? ""}
-        disabled={quieto || cambiandoDoctor || !puedeCambiarDoctor || doctores === null}
+        disabled={ocupado || trayendo || cambiandoDoctor || !puedeCambiarDoctor || doctores === null}
         onChange={(e) => void cambiarDoctor(e.target.value)}
         aria-label={t("notaEvolucionDoc.editor.doctorLabel")}
         title={puedeCambiarDoctor ? undefined : t("notaEvolucionDoc.editor.onlyOwnerChanges")}
@@ -720,7 +728,7 @@ function Editor({
         <div className={clasesDocumento.barra}>
           <Volver onClick={() => void salir()} />
           <div className={clasesDocumento.barraAcciones}>
-            {esElDoctor ? (
+            {!puedeEscribir ? null : esElDoctor ? (
               <>
                 <ButtonNew size="sm" disabled={ocupado} onClick={() => enviar(false)}>
                   {t("notaEvolucionDoc.editor.saveDraft")}

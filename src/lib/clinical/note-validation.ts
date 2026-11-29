@@ -23,6 +23,11 @@ const SPECIALTY_BOOKKEEPING_KEYS = new Set([
   "appointmentId",
   "attachments",
   "type",
+  // 28-nov-2026 (rev1): quién capturó la nota y si quedó absorbida en otra NO son contenido clínico. Sin esto, un
+  // borrador vacío que capturó otra persona pasaba por «escrito»: se cerraba la cita con la nota vacía (M2).
+  "capturadoPorId",
+  "capturadoPorNombre",
+  "absorbidaEnNota",
 ]);
 
 export interface ClinicalNoteContent {

@@ -5,18 +5,23 @@
 // consulta», «Nueva consulta»). Orden:
 //   1. el doctor que se ELIGIÓ en el selector de la nota (validado: activo, de la clínica, que atiende);
 //   2. el doctor de la CITA que viene en la dirección (?appointment=), si es de esta clínica y este paciente;
-//   3. el doctor de la cita de HOY del paciente — si hay varias con doctores distintos, la que está en
-//      curso y, si no, la más cercana a la hora actual;
-//   4. sin cita: quien escribe, si él mismo atiende citas; si no, NADIE (hay que elegirlo).
+//   3. el doctor de la cita de HOY del paciente — si quien escribe tiene la suya, ésa; si no, la que está
+//      en curso, luego la ya empezada más cercana y, al final, la próxima;
+//   4. sin cita: quien escribe, si está en la AGENDA; si no, NADIE (hay que elegirlo).
 //
 // Quien escribe (la sesión) se guarda APARTE como «capturó»: el doctor de la nota ya no es la sesión.
-// «Atender» es la regla única de src/lib/agenda/roles-que-atienden.ts: rol que atiende y cuenta activa
-// (ADMIN y SUPER_ADMIN también: en White Smile ningún dentista tiene rol DOCTOR).
+//
+// DOS REGLAS DISTINTAS (rev1, B1 — 28-nov-2026), las dos de src/lib/agenda/roles-que-atienden.ts:
+//   · VALIDAR un doctorId (el elegido, el de la cita, la reasignación) = ATIENDE_WHERE: rol que atiende +
+//     activo + de la clínica, SIN mirar «Aparece en la agenda» (como la factura). La casilla solo decide la
+//     agenda: el dueño o el doctor que la tiene apagada sigue siendo doctor de sus notas y las firma.
+//   · PROPONER por defecto sin cita = quien escribe SOLO si está en la agenda (RECIBE_CITAS_WHERE): la
+//     ADMIN que captura y no atiende (agendaActive = false) no queda por defecto como doctora.
 //
 // clinicId SIEMPRE de la sesión. Toda consulta lo lleva y se corta antes si falta.
 
 import type { PrismaClient } from "@prisma/client";
-import { RECIBE_CITAS_WHERE } from "@/lib/agenda/roles-que-atienden";
+import { ATIENDE_WHERE, RECIBE_CITAS_WHERE } from "@/lib/agenda/roles-que-atienden";
 import { calendarDayRangeUtc, todayInTz } from "@/lib/agenda/time-utils";
 import { esIdDeLaBase } from "@/lib/validation/id";
 
@@ -43,16 +48,28 @@ export interface CitaDeHoy {
 }
 
 /**
- * La cita de hoy que manda (PURO): primero la que está EN CURSO, si no la más cercana a `ahora`. Solo citas
- * con doctor y que no se cayeron. Con varias en curso, la que empezó más cerca de ahora.
+ * La cita de hoy que manda (PURO). Solo citas con doctor y que no se cayeron. En este orden (rev1, m6):
+ *   1. si quien escribe tiene SU cita hoy con el paciente, la suya (el Dr. A escribe a las 14:00 la nota
+ *      de su cita de las 10:00: no se la lleva la Dra. B por tener la de las 17:00);
+ *   2. la que está EN CURSO;
+ *   3. la ya empezada (`startsAt ≤ ahora`) más cercana;
+ *   4. la próxima.
+ * Dentro de cada grupo, la más cercana a `ahora`.
  */
-export function elegirCitaDeHoy(citas: CitaDeHoy[], ahora: Date): CitaDeHoy | null {
+export function elegirCitaDeHoy(citas: CitaDeHoy[], ahora: Date, quienEscribe?: string | null): CitaDeHoy | null {
   const vivas = citas.filter((c) => c.doctorId && !CITA_CAIDA.has(c.status));
   if (vivas.length === 0) return null;
   const distancia = (c: CitaDeHoy) => Math.abs(c.startsAt.getTime() - ahora.getTime());
-  const enCurso = vivas.filter((c) => c.status === "IN_PROGRESS");
-  const pool = enCurso.length > 0 ? enCurso : vivas;
-  return pool.slice().sort((a, b) => distancia(a) - distancia(b) || a.id.localeCompare(b.id))[0];
+  const masCercana = (pool: CitaDeHoy[]) =>
+    pool.slice().sort((a, b) => distancia(a) - distancia(b) || a.id.localeCompare(b.id))[0];
+  const grupos = [
+    quienEscribe ? vivas.filter((c) => c.doctorId === quienEscribe) : [],
+    vivas.filter((c) => c.status === "IN_PROGRESS"),
+    vivas.filter((c) => c.startsAt.getTime() <= ahora.getTime()),
+    vivas,
+  ];
+  for (const g of grupos) if (g.length > 0) return masCercana(g);
+  return null;
 }
 
 function exigir(nombre: string, valor: string): void {
@@ -62,14 +79,25 @@ function exigir(nombre: string, valor: string): void {
 }
 
 /**
- * ¿Este id es de alguien que ATIENDE en esta clínica? La MISMA regla que la lista
- * del selector (activo, rol que atiende y «Aparece en la agenda»): un ADMIN que no
- * recibe citas ni sale en la lista ni se acepta, ni queda por defecto como doctor.
+ * VALIDAR: ¿puede este id ser el doctor de una nota de esta clínica? Rol que atiende + activo + de la
+ * clínica (ATIENDE_WHERE, como la factura), SIN exigir «Aparece en la agenda»: «Iniciar consulta» con el
+ * doctor de una cita nunca da 400 porque luego le apagaran la casilla.
  */
 export async function esDoctorQueAtiende(db: DoctorDb, clinicId: string, doctorId: unknown): Promise<boolean> {
   exigir("clinicId", clinicId);
   if (!esIdDeLaBase(doctorId)) return false;
-  const u = await db.user.findFirst({ where: { id: doctorId, clinicId, ...RECIBE_CITAS_WHERE }, select: { id: true } });
+  const u = await db.user.findFirst({ where: { id: doctorId, clinicId, ...ATIENDE_WHERE }, select: { id: true } });
+  return Boolean(u);
+}
+
+/**
+ * PROPONER: ¿está en la agenda (recibe citas)? Solo para el doctor POR DEFECTO sin cita y para firmar al
+ * instante una nota aclaratoria: una ADMIN que captura y no atiende no queda como doctora.
+ */
+export async function estaEnLaAgenda(db: DoctorDb, clinicId: string, userId: unknown): Promise<boolean> {
+  exigir("clinicId", clinicId);
+  if (!esIdDeLaBase(userId)) return false;
+  const u = await db.user.findFirst({ where: { id: userId, clinicId, ...RECIBE_CITAS_WHERE }, select: { id: true } });
   return Boolean(u);
 }
 
@@ -124,13 +152,13 @@ export async function resolverDoctorDeLaNota(
     select: { id: true, doctorId: true, startsAt: true, status: true },
     take: 20,
   });
-  const deHoy = elegirCitaDeHoy(citas, ahora);
+  const deHoy = elegirCitaDeHoy(citas, ahora, sesionUserId);
   if (deHoy?.doctorId && (await esDoctorQueAtiende(db, clinicId, deHoy.doctorId))) {
     return { ok: true, value: { doctorId: deHoy.doctorId, fuente: "cita-de-hoy", appointmentId: deHoy.id } };
   }
 
-  // 4. Sin cita: quien escribe, si atiende; si no, nadie (se elige en la nota).
-  if (await esDoctorQueAtiende(db, clinicId, sesionUserId)) {
+  // 4. Sin cita: quien escribe, si está en la AGENDA; si no, nadie (se elige en la nota).
+  if (await estaEnLaAgenda(db, clinicId, sesionUserId)) {
     return { ok: true, value: { doctorId: sesionUserId, fuente: "quien-escribe", appointmentId: null } };
   }
   return { ok: true, value: { doctorId: null, fuente: "ninguno", appointmentId: null } };
@@ -143,20 +171,48 @@ export interface DoctorDeLaLista {
   tieneCedula: boolean;
 }
 
-/** La lista del selector: quien RECIBE CITAS en la clínica (la misma lista que la Agenda). */
-export async function doctoresDeLaNota(db: DoctorDb, clinicId: string): Promise<DoctorDeLaLista[]> {
+/**
+ * La lista del selector: quien RECIBE CITAS en la clínica (la misma lista que la Agenda) MÁS `ademas` —la
+ * propia sesión y el doctor sugerido— si atienden aunque no estén en la agenda (rev1, B1): el dueño o el
+ * doctor fuera de agenda se elige a sí mismo y firma lo suyo, y el doctor de la cita siempre sale.
+ */
+export async function doctoresDeLaNota(
+  db: DoctorDb,
+  clinicId: string,
+  ademas: (string | null | undefined)[] = [],
+): Promise<DoctorDeLaLista[]> {
   exigir("clinicId", clinicId);
-  const filas = await db.user.findMany({
+  const select = { id: true, firstName: true, lastName: true, cedulaProfesional: true };
+  const agenda = await db.user.findMany({
     where: { clinicId, ...RECIBE_CITAS_WHERE },
-    select: { id: true, firstName: true, lastName: true, cedulaProfesional: true },
+    select,
     orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
     take: 200,
   });
+  const faltan = [...new Set(ademas.filter((id): id is string => esIdDeLaBase(id)))].filter((id) => !agenda.some((u) => u.id === id));
+  const extra = faltan.length
+    ? await db.user.findMany({ where: { clinicId, id: { in: faltan }, ...ATIENDE_WHERE }, select, take: faltan.length })
+    : [];
+  const filas = [...agenda, ...extra].sort((a, b) =>
+    `${a.firstName ?? ""} ${a.lastName ?? ""}`.localeCompare(`${b.firstName ?? ""} ${b.lastName ?? ""}`, "es"),
+  );
   return filas.map((u) => ({
     id: u.id,
     nombre: `${u.firstName ?? ""} ${u.lastName ?? ""}`.trim() || "—",
     tieneCedula: Boolean((u.cedulaProfesional ?? "").trim()),
   }));
+}
+
+/**
+ * «Capturó: …» de una CONSULTA (medical_records.specialtyData), para el PDF, el expediente y la vista: el
+ * nombre de quien la escribió si NO fue su doctor; `null` si la escribió él (o es de antes del cambio).
+ */
+export function capturoDeLaConsulta(specialtyData: unknown, doctorId: string | null | undefined): string | null {
+  const spec = specialtyData && typeof specialtyData === "object" ? (specialtyData as Record<string, unknown>) : {};
+  const id = typeof spec.capturadoPorId === "string" ? spec.capturadoPorId : "";
+  if (!id || id === doctorId) return null;
+  const nombre = typeof spec.capturadoPorNombre === "string" ? spec.capturadoPorNombre.trim() : "";
+  return nombre || "—";
 }
 
 /** Nombre para «Capturó: …» (la sesión). */
@@ -167,7 +223,8 @@ export function nombreDe(u: { firstName?: string | null; lastName?: string | nul
 /**
  * ¿Quién puede hacer qué con una nota PENDIENTE (o borrador)?
  *  · firmar: SOLO el doctor de la nota (un ADMIN ya no firma el borrador de otro doctor);
- *  · editar: el doctor, quien la capturó y —como hasta hoy— el administrador de la clínica;
+ *  · editar: el doctor y quien la capturó. El administrador SOLO si `adminEdita` (la consulta de
+ *    medical_records, como hasta hoy); en la nota de evolución NO (rev1, M6: antes solo editaba su autor);
  *  · reasignar el doctor: solo el dueño (SUPER_ADMIN), y solo mientras no esté firmada.
  * `capturoId` ausente (nota de antes de este cambio) = la capturó su doctor.
  */
@@ -176,6 +233,8 @@ export function permisosSobreLaNota(input: {
   sesionRol: string;
   doctorId: string | null;
   capturoId: string | null | undefined;
+  /** La consulta (medical_records) conserva que el ADMIN edite el borrador ajeno; la nota de evolución no. */
+  adminEdita?: boolean;
 }): { firmar: boolean; editar: boolean; reasignar: boolean } {
   const { sesionUserId, sesionRol, doctorId } = input;
   const capturo = input.capturoId || doctorId;
@@ -183,7 +242,7 @@ export function permisosSobreLaNota(input: {
   const esAdmin = sesionRol === "ADMIN" || sesionRol === "SUPER_ADMIN";
   return {
     firmar: esDoctor,
-    editar: esDoctor || capturo === sesionUserId || esAdmin,
+    editar: esDoctor || capturo === sesionUserId || (input.adminEdita === true && esAdmin),
     reasignar: sesionRol === "SUPER_ADMIN",
   };
 }
