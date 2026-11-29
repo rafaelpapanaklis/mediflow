@@ -795,6 +795,13 @@ export interface EduNavItem {
   label: string;
   /** Ver EduNavItemDef.matchPrefixes. */
   matchPrefixes?: string[];
+  /**
+   * Cuántas cosas esperan a esta persona en esa opción («Autorizaciones 3»).
+   * Opcional: el layout NO lo calcula (correría en cada pantalla); lo llena
+   * el armazón con lo que contesta GET /api/instituto/avisos. Cero o ausente
+   * = no se pinta.
+   */
+  count?: number;
 }
 
 /**
