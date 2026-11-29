@@ -753,3 +753,45 @@ test("saldos: un renglón por paciente, con cita primero y luego el saldo mayor"
   assert.equal(r.personas, 4);
   assert.equal(r.totalCents, 911);
 });
+
+// ═══════════════════════════════════════════════════════════════════════
+// UNIÓN · el contador del menú (avisos) y la cifra del Inicio del docente
+// ═══════════════════════════════════════════════════════════════════════
+
+test("🔴 unión: «por firmar» y «por calificar» del Inicio cuentan lo mismo que los contadores del menú", async () => {
+  sembrar();
+  const casos = tablas.eduCase;
+  const de = (id: string) => casos.find((c) => c.id === id)!;
+  // Los bordes: una petición de un caso YA TERMINADO (no cuenta en ninguno),
+  // una ya firmada, y una urgencia de hace 30 días (fuera de la ventana de 14
+  // días de la campana, pero el contador no tiene ventana). Y un caso
+  // terminado hace más de un año sin nota: ninguno de los dos tiene límite.
+  tablas.eduCaseApproval.push(
+    aprobacion(de("c_s1_fin"), "a_cerrado"),
+    aprobacion(de("c_s2_abierto"), "a_firmada", { status: "APPROVED", decidedAt: AHORA }),
+    aprobacion(de("c_s2_sinproc"), "a_vieja", {
+      isEmergency: true,
+      requestedAt: new Date(AHORA.getTime() - 30 * DIA),
+    }),
+  );
+  casos.push({
+    ...caso(S.s1, "viejo", "COMPLETED"),
+    closedAt: new Date(AHORA.getTime() - 400 * DIA),
+  });
+
+  const docente = ctx("DOCENTE", "d1");
+  const { getEduInicioDocente } = await cargar();
+  const { eduAvisosAlcanceDeSesion, getEduAvisos } = await import("../avisos");
+
+  const inicio = await getEduInicioDocente(docente, planDe<"docente">("DOCENTE"), TZ, AHORA);
+  assert.ok(inicio.firmas?.ok && inicio.porCalificar?.ok);
+
+  const alcance = eduAvisosAlcanceDeSesion(docente, { role: "DOCENTE" });
+  assert.ok(alcance.firmasPendientes && alcance.sinCalificar);
+  const menu = await getEduAvisos(prismaFalso as never, docente, alcance, TZ, AHORA);
+
+  assert.equal(inicio.firmas.data.total, 3, "s1 y s2 abiertos + la urgencia vieja");
+  assert.equal(menu.contadores.autorizaciones, inicio.firmas.data.total);
+  assert.equal(inicio.porCalificar.data.total, 3, "s1, s2 y el de hace un año");
+  assert.equal(menu.contadores.evaluacion, inicio.porCalificar.data.total);
+});
