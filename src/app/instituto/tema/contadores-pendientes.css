@@ -1,0 +1,185 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   LOS CONTADORES QUE LLEVAN A ALGO
+   «Te pidieron cambios» en Casos y «Por calificar» en Evaluación.
+   Prefijos propios: .edu-pend y .edu-table--porcalificar. Las piezas del
+   tema (etiqueta, segmentado, botones, lista) se usan tal cual.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* ── El filtro de Evaluación ── */
+.edu-pend-seg {
+  align-self: flex-start;
+  justify-self: start;
+  max-width: 100%;
+}
+
+@media (max-width: 719.98px) {
+  .edu-pend-seg {
+    align-self: stretch;
+    justify-self: stretch;
+  }
+
+  .edu-pend-seg > .edu-seg__btn {
+    flex: 1;
+    padding: 0 8px;
+  }
+}
+
+/* ── Casos: la marca y lo que se devolvió ── */
+.edu-pend-marca {
+  align-self: flex-start;
+  margin-top: 4px;
+}
+
+.edu-pend-devs {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+/* El filo dice «aviso»; el fondo se queda como el del renglón. */
+.edu-pend-dev {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding-left: 12px;
+  border-left: 3px solid var(--edu-warn-dot);
+}
+
+.edu-pend-dev__titulo {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--edu-text-2);
+}
+
+.edu-pend-dev__titulo strong {
+  font-weight: 600;
+  color: var(--edu-text-1);
+}
+
+.edu-pend-dev__nota {
+  margin: 0;
+  max-width: 90ch;
+  font-size: 14px;
+  color: var(--edu-text-1);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+/* Botones de texto: a ras del comentario, como las acciones de un renglón. */
+.edu-pend-dev > .edu-actions {
+  margin-left: -8px;
+}
+
+/* Misma medida que la forma tabla de Casos (edu-theme.css): lo devuelto
+   ocupa todo el renglón, debajo de sus columnas. */
+@container edu-tabla (min-width: 1060px) {
+  .edu-table--casos > .edu-row > .edu-pend-devs {
+    grid-column: 1 / -1;
+    padding-bottom: 4px;
+  }
+}
+
+/* ── El renglón al que se llegó desde un enlace ── */
+.edu-pend-ancla {
+  scroll-margin-top: 76px;
+}
+
+.edu-nota.edu-pend-ancla[data-aqui] {
+  outline: 2px solid var(--edu-500);
+  outline-offset: 2px;
+}
+
+.edu-row.edu-pend-ancla[data-aqui] {
+  outline: 2px solid var(--edu-500);
+  outline-offset: -2px;
+}
+
+/* ── La lista «Por calificar» ──
+   Por defecto, la lista de la base (una caja con renglones). Forma tabla a
+   partir de 760 px de contenido:
+     160 + 150 + 150 + 104 + 112          = 676 px de pistas
+   + 4 huecos × 12 px                     =  48 px
+   + relleno 14 × 2 y borde               =  30 px
+   ──────────────────────────────────────────────── = 754 px */
+.edu-table--porcalificar {
+  --edu-cols: minmax(160px, 1.4fr) minmax(150px, 1.3fr) minmax(150px, 1.2fr) 104px 112px;
+}
+
+@container edu-tabla (max-width: 759.98px) {
+  .edu-table--porcalificar > .edu-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+
+@container edu-tabla (min-width: 760px) {
+  .edu-table--porcalificar {
+    gap: 0;
+    min-width: fit-content;
+    background: var(--edu-surface);
+    border: 1px solid var(--edu-line);
+    border-radius: var(--edu-radius);
+  }
+
+  .edu-table--porcalificar > .edu-rowhead {
+    display: grid;
+    grid-template-columns: var(--edu-cols);
+    gap: 12px;
+    align-items: center;
+    padding: 10px 14px;
+    background: var(--edu-surface-2);
+    border-radius: var(--edu-radius) var(--edu-radius) 0 0;
+    border-bottom: 1px solid var(--edu-line);
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--edu-text-3);
+  }
+
+  .edu-table--porcalificar > .edu-row {
+    grid-template-columns: var(--edu-cols);
+    gap: 12px;
+    align-items: center;
+    min-height: 54px;
+    padding: 8px 14px;
+    border: 0;
+    border-bottom: 1px solid var(--edu-line);
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .edu-table--porcalificar > .edu-row:last-child {
+    border-bottom: 0;
+    border-radius: 0 0 var(--edu-radius) var(--edu-radius);
+  }
+
+  .edu-table--porcalificar .edu-cell__label {
+    display: none;
+  }
+
+  .edu-table--porcalificar .edu-cell__actions {
+    grid-column: auto;
+    justify-content: flex-end;
+  }
+
+  .edu-table--porcalificar [class*="edu-cell--l-"] {
+    grid-column: auto;
+    grid-row: auto;
+    justify-self: auto;
+  }
+
+  .edu-table--porcalificar .edu-cell--l-linea {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 1px;
+  }
+
+  .edu-table--porcalificar .edu-cell__value {
+    font-size: 13.5px;
+  }
+
+  .edu-table--porcalificar .edu-cell__value--strong {
+    font-size: 14px;
+  }
+}

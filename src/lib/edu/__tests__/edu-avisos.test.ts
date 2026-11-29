@@ -146,14 +146,14 @@ test("docente: «Perla Sánchez pide tu firma para el plan de tratamiento», a l
   assert.equal(avisos[1].urgente, true);
 });
 
-test("docente: caso terminado sin calificar → la bitácora del estudiante", () => {
+test("docente: caso terminado sin calificar → la lista «Por calificar» de Evaluación", () => {
   const [a] = eduAvisosSinCalificar(
     [{ id: "c1", closedAt: hace(2), studentId: "st 1", patient: JUAN, student: { user: PERLA } }],
     DESDE,
   );
   assert.equal(a.titulo, "Caso terminado sin calificar");
   assert.equal(a.detalle, "Juan Pérez · Perla Sánchez");
-  assert.equal(a.href, "/instituto/evaluacion/st%201");
+  assert.equal(a.href, "/instituto/evaluacion?filtro=por-calificar");
 });
 
 function decision(p: Partial<EduAvisoFilaDecision> & { id: string }): EduAvisoFilaDecision {

@@ -26,6 +26,8 @@ import {
 import type { EduIaEstado } from "@/lib/edu/ia-core";
 import { EduDictadoMic } from "@/components/edu/expediente/dictado-mic";
 import { EduPersonaLink } from "@/components/edu/persona/persona-link";
+import { useEduIrAlAncla } from "@/components/edu/ancla/use-ir-al-ancla";
+import { eduAnclaNota } from "@/lib/edu/ancla-core";
 
 /**
  * /instituto/pacientes/[id]/expediente — las notas clínicas.
@@ -132,6 +134,7 @@ export function EduExpedienteScreen({
   iaDictado,
   retiradas,
 }: EduExpedienteScreenProps) {
+  useEduIrAlAncla(eduAnclaNota(""));
   const router = useRouter();
   const pathname = usePathname();
   const [navigating, startNav] = useTransition();
@@ -363,7 +366,9 @@ export function EduExpedienteScreen({
         return (
           <article
             key={n.id}
-            className={`edu-nota ${CLASS_BY_STATUS[n.status]} ${n.correctsId ? "edu-nota--correccion" : ""}`}
+            // Casos enlaza aquí cuando el docente devolvió esta nota.
+            id={eduAnclaNota(n.id)}
+            className={`edu-nota edu-pend-ancla ${CLASS_BY_STATUS[n.status]} ${n.correctsId ? "edu-nota--correccion" : ""}`}
           >
             <div className="edu-nota__head">
               <div>

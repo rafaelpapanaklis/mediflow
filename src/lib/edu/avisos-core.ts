@@ -28,6 +28,7 @@
  */
 
 import type { EduApprovalStage, EduApprovalStatus } from "@/lib/edu/types";
+import { EDU_HREF_POR_CALIFICAR } from "@/lib/edu/por-calificar-core";
 import type { EduVisibilityScope } from "@/lib/edu/visibility";
 
 // ── Las constantes que se pueden cambiar ─────────────────────────────────
@@ -337,7 +338,9 @@ export function eduAvisosSinCalificar(
         at: iso(f.closedAt as Date),
         titulo: "Caso terminado sin calificar",
         detalle: estudiante ? `${paciente} · ${estudiante}` : paciente,
-        href: `/instituto/evaluacion/${encodeURIComponent(f.studentId)}`,
+        // A la misma lista que abre el contador del menú: ahí está este caso
+        // junto a los demás que faltan, cada uno con su «Calificar».
+        href: EDU_HREF_POR_CALIFICAR,
         urgente: false,
       };
     });
@@ -394,6 +397,29 @@ export function eduAvisosDevueltosPendientes(
   });
 }
 
+/**
+ * Lo devuelto sin reenviar, AGRUPADO POR CASO (misma regla: la función de
+ * arriba). Es lo que cuenta el menú («Casos N» = N casos) y lo que Casos
+ * marca con «Te pidieron cambios»: una sola cuenta para los dos. Dentro de
+ * cada caso, lo decidido más recientemente va primero.
+ */
+export function eduAvisosCasosDevueltos(
+  filas: EduAvisoFilaDecision[],
+  yo: string,
+): Map<string, EduAvisoFilaDecision[]> {
+  const out = new Map<string, EduAvisoFilaDecision[]>();
+  for (const f of eduAvisosDevueltosPendientes(filas, yo)) {
+    const id = (f.case as NonNullable<EduAvisoFilaDecision["case"]>).id;
+    const lista = out.get(id);
+    if (lista) lista.push(f);
+    else out.set(id, [f]);
+  }
+  for (const lista of Array.from(out.values())) {
+    lista.sort((a, b) => (b.decidedAt as Date).getTime() - (a.decidedAt as Date).getTime());
+  }
+  return out;
+}
+
 function hrefDeDecision(f: EduAvisoFilaDecision): string {
   const pid = f.case?.patientId;
   if (!pid) return "/instituto/casos";
@@ -405,6 +431,12 @@ export function eduAvisosDecisiones(
   filas: EduAvisoFilaDecision[],
   yo: string,
   desde: Date,
+  /**
+   * Ids de las devoluciones SIN resolver cuyo aviso lleva a Casos (donde
+   * salen marcadas). Una ya reenviada, un rechazo o una firma llevan a la
+   * ficha, como siempre: en Casos no habría nada que las señale.
+   */
+  aCasos: ReadonlySet<string> = new Set(),
 ): EduAviso[] {
   const out: EduAviso[] = [];
   for (const f of filas) {
@@ -433,7 +465,7 @@ export function eduAvisosDecisiones(
       at: iso(f.decidedAt as Date),
       titulo,
       detalle: partes || null,
-      href: hrefDeDecision(f),
+      href: aCasos.has(f.id) ? "/instituto/casos" : hrefDeDecision(f),
       urgente: false,
     });
   }

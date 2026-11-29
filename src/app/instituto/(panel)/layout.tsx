@@ -35,6 +35,8 @@ import "../tema/lote-9-direccion-admin.css";
 // El Inicio del docente, del estudiante y de caja (y «Lo que te falta»).
 import "../tema/inicio-por-rol.css";
 import "../tema/reporte-generacion.css";
+// «Te pidieron cambios» en Casos y «Por calificar» en Evaluación.
+import "../tema/contadores-pendientes.css";
 
 export const metadata: Metadata = {
   title: EDU_BRAND.full,

@@ -43,7 +43,9 @@ import {
   useEduAvisos,
   type EduAvisosConfig,
 } from "@/components/edu/avisos/edu-avisos";
+import { EduContadoresContext } from "@/components/edu/avisos/contadores-contexto";
 import { eduAvisosCifra } from "@/lib/edu/avisos-core";
+import { eduNavDestino } from "@/lib/edu/por-calificar-core";
 
 /**
  * Chrome del panel de DaleControl Institucional.
@@ -428,7 +430,8 @@ export function EduShell({
                     return (
                       <Link
                         key={item.key}
-                        href={item.href}
+                        // Con contador encendido, a lo que cuenta (ver eduNavDestino).
+                        href={eduNavDestino(item)}
                         onClick={() => setOpen(false)}
                         aria-current={active ? "page" : undefined}
                         className={`edu-nav__item ${active ? "edu-nav__item--active" : ""}`}
@@ -531,7 +534,10 @@ export function EduShell({
         </header>
 
         <main id="main-content" tabIndex={-1} className="edu-main">
-          {children}
+          {/* Las pantallas leen los contadores que el armazón ya pidió. */}
+          <EduContadoresContext.Provider value={contadores ?? null}>
+            {children}
+          </EduContadoresContext.Provider>
         </main>
       </div>
 

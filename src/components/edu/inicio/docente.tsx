@@ -2,6 +2,7 @@ import Link from "next/link";
 import { EDU_SLOT_TAG_BY_STATUS, type EduAppointmentRow } from "@/lib/edu/agenda-core";
 import { EDU_APPOINTMENT_STATUS_LABELS } from "@/lib/edu/types";
 import { EDU_ATRASO_LABELS } from "@/lib/edu/evaluacion-core";
+import { EDU_HREF_POR_CALIFICAR } from "@/lib/edu/por-calificar-core";
 import type { EduInicioDocente } from "@/lib/edu/inicio";
 import {
   EDU_INICIO_MAX_FILAS,
@@ -113,10 +114,10 @@ export function EduInicioDocenteVista({
           id="edu-ixr-calificar"
           titulo="Por calificar"
           tono={!porCalificar.ok ? null : porCalificar.data.total === 0 ? "ok" : "vigilar"}
-          verTodo={{ href: "/instituto/evaluacion" }}
+          verTodo={{ href: EDU_HREF_POR_CALIFICAR }}
         >
           {!porCalificar.ok ? (
-            <EduIxrSinDatos href="/instituto/evaluacion" donde="Evaluación" />
+            <EduIxrSinDatos href={EDU_HREF_POR_CALIFICAR} donde="Evaluación" />
           ) : porCalificar.data.total === 0 ? (
             <EduIxrVacio titulo="No tienes casos por calificar">
               Cuando un estudiante tuyo termine un caso, aparecerá aquí para que lo califiques.

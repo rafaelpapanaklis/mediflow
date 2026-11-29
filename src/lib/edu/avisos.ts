@@ -60,8 +60,8 @@ import {
   eduAvisosAlcance,
   eduAvisoCitasManana,
   eduAvisosCalificaciones,
+  eduAvisosCasosDevueltos,
   eduAvisosDecisiones,
-  eduAvisosDevueltosPendientes,
   eduAvisosFirmasPedidas,
   eduAvisosOrdena,
   eduAvisosSinCalificar,
@@ -185,6 +185,59 @@ function desdeVentana(now: Date): Date {
 }
 
 /**
+ * La ÚNICA lectura de autorizaciones decididas del estudiante. La usan el
+ * contador y los avisos (getEduAvisos) y las marcas de Casos
+ * (listEduCasosDevueltos): mismo `where`, mismo orden y mismo tope, para que
+ * el número del menú y los casos marcados salgan de las mismas filas.
+ */
+async function leeEduDecisiones(
+  db: Pick<EduAvisosDb, "eduCaseApproval">,
+  ctx: EduClinicaContext,
+  now: Date,
+): Promise<EduAvisoFilaDecision[]> {
+  return (await db.eduCaseApproval.findMany({
+    where: eduAvisosWhereDecisiones(ctx, now, desdeVentana(now)),
+    orderBy: [{ requestedAt: "desc" }],
+    take: EDU_AVISOS_TOPE_FILAS,
+    select: {
+      id: true,
+      stage: true,
+      status: true,
+      targetType: true,
+      targetId: true,
+      requestedAt: true,
+      decidedAt: true,
+      decidedById: true,
+      decisionNote: true,
+      decidedBy: NOMBRE,
+      case: { select: { id: true, status: true, patientId: true, patient: NOMBRE } },
+    },
+  })) as unknown as EduAvisoFilaDecision[];
+}
+
+/**
+ * Los casos del ESTUDIANTE con algo devuelto y sin reenviar, para marcarlos
+ * en /instituto/casos. Una sola consulta agrupada, sean los casos que sean.
+ *
+ * 🔴 Solo contesta a quien lleva el contador en «Casos» (alcance «own» con
+ * permiso): docente, dirección y caja reciben un mapa vacío SIN consultar.
+ */
+export async function listEduCasosDevueltos(
+  db: Pick<EduAvisosDb, "eduCaseApproval">,
+  ctx: EduClinicaContext,
+  alcance: EduAvisosAlcance,
+  now: Date = new Date(),
+): Promise<Map<string, EduAvisoFilaDecision[]>> {
+  if (!ctx.institutionId || typeof ctx.institutionId !== "string") {
+    // 🔴 Un undefined borraría el filtro de tenant. Se corta antes de consultar.
+    throw new Error("listEduCasosDevueltos sin institutionId");
+  }
+  if (!alcance.decisiones || alcance.devueltosEn !== "casos") return new Map();
+  if (eduVisibility(ctx, "cases").kind !== "own") return new Map();
+  return eduAvisosCasosDevueltos(await leeEduDecisiones(db, ctx, now), ctx.eduUserId);
+}
+
+/**
  * Contadores + avisos de QUIEN PREGUNTA. Nada de lo que contesta depende del
  * cliente: el alcance sale de la sesión.
  */
@@ -275,29 +328,18 @@ export async function getEduAvisos(
   if (alcance.decisiones) {
     tareas.push(
       (async () => {
-        const filas = (await db.eduCaseApproval.findMany({
-          where: eduAvisosWhereDecisiones(ctx, now, desde),
-          orderBy: [{ requestedAt: "desc" }],
-          take: EDU_AVISOS_TOPE_FILAS,
-          select: {
-            id: true,
-            stage: true,
-            status: true,
-            targetType: true,
-            targetId: true,
-            requestedAt: true,
-            decidedAt: true,
-            decidedById: true,
-            decisionNote: true,
-            decidedBy: NOMBRE,
-            case: { select: { id: true, status: true, patientId: true, patient: NOMBRE } },
-          },
-        })) as unknown as EduAvisoFilaDecision[];
-        const devueltos = eduAvisosDevueltosPendientes(filas, ctx.eduUserId);
-        if (alcance.devueltosEn && devueltos.length > 0) {
-          contadores[alcance.devueltosEn] = devueltos.length;
+        const filas = await leeEduDecisiones(db, ctx, now);
+        const devueltos = eduAvisosCasosDevueltos(filas, ctx.eduUserId);
+        // El número son CASOS (los que Casos marca), no peticiones devueltas.
+        if (alcance.devueltosEn && devueltos.size > 0) {
+          contadores[alcance.devueltosEn] = devueltos.size;
         }
-        avisos.push(...eduAvisosDecisiones(filas, ctx.eduUserId, desde));
+        const aCasos = new Set<string>(
+          alcance.devueltosEn === "casos"
+            ? Array.from(devueltos.values()).flatMap((l) => l.map((f) => f.id))
+            : [],
+        );
+        avisos.push(...eduAvisosDecisiones(filas, ctx.eduUserId, desde, aCasos));
       })(),
     );
   }
