@@ -220,18 +220,19 @@ test("vencidas (EXPIRED), fuera de ventana o decididas por uno mismo no avisan",
 });
 
 test("devueltos pendientes: cuenta lo devuelto y SIN reenviar, en casos abiertos", () => {
+  // Por destino (procedimiento). Plan y alta se resuelven por caso: ver ws2-t3 · 5.
   const filas = [
     // devuelta y sin reenviar → cuenta
-    decision({ id: "a", status: "CHANGES_REQUESTED", targetId: "n1", requestedAt: hace(5), decidedAt: hace(4) }),
+    decision({ stage: "PROCEDURE", id: "a", status: "CHANGES_REQUESTED", targetId: "n1", requestedAt: hace(5), decidedAt: hace(4) }),
     // devuelta y YA reenviada (hay una petición posterior sobre n2) → no
-    decision({ id: "b", status: "CHANGES_REQUESTED", targetId: "n2", requestedAt: hace(5), decidedAt: hace(4) }),
-    decision({ id: "b2", status: "PENDING", targetId: "n2", requestedAt: hace(3), decidedAt: null, decidedById: null }),
+    decision({ stage: "PROCEDURE", id: "b", status: "CHANGES_REQUESTED", targetId: "n2", requestedAt: hace(5), decidedAt: hace(4) }),
+    decision({ stage: "PROCEDURE", id: "b2", status: "PENDING", targetId: "n2", requestedAt: hace(3), decidedAt: null, decidedById: null }),
     // sustituida por reenvío (nadie la decidió) → no
-    decision({ id: "c", status: "CHANGES_REQUESTED", targetId: "n3", decidedById: null }),
+    decision({ stage: "PROCEDURE", id: "c", status: "CHANGES_REQUESTED", targetId: "n3", decidedById: null }),
     // caso cerrado → no
-    decision({ id: "d", status: "CHANGES_REQUESTED", targetId: "n4", case: { id: "c9", status: "COMPLETED", patientId: "p", patient: JUAN } }),
+    decision({ stage: "PROCEDURE", id: "d", status: "CHANGES_REQUESTED", targetId: "n4", case: { id: "c9", status: "COMPLETED", patientId: "p", patient: JUAN } }),
     // devuelta hace 30 días y nunca reenviada → SÍ cuenta (el menú no tiene ventana)
-    decision({ id: "e", status: "CHANGES_REQUESTED", targetId: "n5", requestedAt: hace(31), decidedAt: hace(30) }),
+    decision({ stage: "PROCEDURE", id: "e", status: "CHANGES_REQUESTED", targetId: "n5", requestedAt: hace(31), decidedAt: hace(30) }),
   ];
   assert.deepEqual(
     eduAvisosDevueltosPendientes(filas, "yo").map((f) => f.id),
@@ -651,4 +652,35 @@ test("🔴 sin institutionId no se consulta (un undefined borraría el filtro de
   const alcance = eduAvisosAlcance({ kind: "supervised", supervisorUserId: "d1" }, { kind: "supervised", supervisorUserId: "d1" }, TODO);
   await assert.rejects(() => getEduAvisos(db, ctx, alcance, TZ, NOW));
   assert.deepEqual(llamadas, []);
+});
+
+test("🔴 (ws2-t3 · 5) plan o alta devueltos se resuelven por CASO + ETAPA: reenviar en otra nota cuenta", () => {
+  const caso2 = { id: "c2", status: "IN_TREATMENT", patientId: "p2", patient: JUAN };
+  const filas = [
+    // Plan devuelto en la nota 1 y plan nuevo en la nota 2 (ya firmado) → resuelto.
+    decision({ id: "plan-devuelto", stage: "PLAN", status: "CHANGES_REQUESTED", targetId: "nota1", requestedAt: hace(5), decidedAt: hace(4) }),
+    decision({ id: "plan-nuevo", stage: "PLAN", status: "APPROVED", targetId: "nota2", requestedAt: hace(3), decidedAt: hace(2) }),
+    // Alta devuelta y reenviada en otra nota, aún pendiente → resuelta.
+    decision({ id: "alta-devuelta", stage: "DISCHARGE", status: "CHANGES_REQUESTED", targetId: "nota3", requestedAt: hace(5), decidedAt: hace(4) }),
+    decision({ id: "alta-nueva", stage: "DISCHARGE", status: "PENDING", targetId: "nota4", requestedAt: hace(1), decidedAt: null, decidedById: null }),
+    // Un plan de OTRO caso no resuelve el del caso 2.
+    decision({ id: "plan-c2", stage: "PLAN", status: "CHANGES_REQUESTED", targetId: "nota5", requestedAt: hace(5), decidedAt: hace(4), case: caso2 }),
+    // Otra ETAPA del mismo caso tampoco: un alta no resuelve un plan.
+    decision({ id: "plan-c2-alta", stage: "DISCHARGE", status: "PENDING", targetId: "nota6", requestedAt: hace(1), decidedAt: null, decidedById: null, case: caso2 }),
+    // Una petición ANTERIOR de la etapa no resuelve nada.
+    decision({ id: "plan-viejo-c2", stage: "PLAN", status: "APPROVED", targetId: "nota0", requestedAt: hace(9), decidedAt: hace(8), case: caso2 }),
+  ];
+  assert.deepEqual(eduAvisosDevueltosPendientes(filas, "yo").map((f) => f.id), ["plan-c2"]);
+});
+
+test("(ws2-t3 · 5) procedimiento y sesión siguen resolviéndose por destino", () => {
+  const filas = [
+    decision({ id: "proc-devuelto", stage: "PROCEDURE", status: "CHANGES_REQUESTED", targetId: "nota1", requestedAt: hace(5), decidedAt: hace(4) }),
+    // Otro procedimiento del mismo caso, en otra nota: NO lo resuelve.
+    decision({ id: "proc-otro", stage: "PROCEDURE", status: "PENDING", targetId: "nota2", requestedAt: hace(1), decidedAt: null, decidedById: null }),
+    decision({ id: "sesion-devuelta", stage: "SESSION", status: "CHANGES_REQUESTED", targetType: "EduAppointment", targetId: "cita1", requestedAt: hace(5), decidedAt: hace(4) }),
+    // La misma cita reenviada: sí.
+    decision({ id: "sesion-reenviada", stage: "SESSION", status: "PENDING", targetType: "EduAppointment", targetId: "cita1", requestedAt: hace(1), decidedAt: null, decidedById: null }),
+  ];
+  assert.deepEqual(eduAvisosDevueltosPendientes(filas, "yo").map((f) => f.id), ["proc-devuelto"]);
 });

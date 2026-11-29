@@ -350,9 +350,25 @@ function decididaPorOtro(f: EduAvisoFilaDecision, yo: string): boolean {
 }
 
 /**
+ * Las etapas que se resuelven POR CASO y no por la nota: una nota firmada
+ * no se edita (se corrige con una nota nueva, expediente-core.ts), así que
+ * un plan o un alta devueltos se reenvían casi siempre en OTRA nota. Para
+ * ellas, cualquier petición posterior de la misma etapa en el mismo caso
+ * sustituye a la devuelta. Procedimiento y sesión siguen por destino: un
+ * caso tiene muchos y cada uno es suyo.
+ */
+const ETAPAS_POR_CASO: ReadonlySet<string> = new Set(["PLAN", "DISCHARGE"]);
+
+/** Qué cosa se está pidiendo: la llave con la que un reenvío sustituye a lo devuelto. */
+function claveDePeticion(f: EduAvisoFilaDecision): string {
+  if (ETAPAS_POR_CASO.has(f.stage) && f.case?.id) return `caso:${f.case.id}:${f.stage}`;
+  return `${f.targetType}:${f.targetId}`;
+}
+
+/**
  * Lo que el docente le devolvió con cambios y el estudiante TODAVÍA no
  * reenvía: CHANGES_REQUESTED decidida por alguien, en un caso abierto, sin
- * una petición posterior sobre la misma cosa (nota, cita o receta).
+ * una petición posterior sobre la misma cosa (ver claveDePeticion).
  */
 export function eduAvisosDevueltosPendientes(
   filas: EduAvisoFilaDecision[],
@@ -360,7 +376,7 @@ export function eduAvisosDevueltosPendientes(
 ): EduAvisoFilaDecision[] {
   const ultimaPeticion = new Map<string, number>();
   for (const f of filas) {
-    const k = `${f.targetType}:${f.targetId}`;
+    const k = claveDePeticion(f);
     const t = f.requestedAt.getTime();
     if ((ultimaPeticion.get(k) ?? -Infinity) < t) ultimaPeticion.set(k, t);
   }
@@ -368,7 +384,7 @@ export function eduAvisosDevueltosPendientes(
     if (f.status !== "CHANGES_REQUESTED") return false;
     if (!decididaPorOtro(f, yo)) return false;
     if (!f.case || CASO_CERRADO.has(f.case.status)) return false;
-    const ultima = ultimaPeticion.get(`${f.targetType}:${f.targetId}`) ?? -Infinity;
+    const ultima = ultimaPeticion.get(claveDePeticion(f)) ?? -Infinity;
     return ultima <= f.requestedAt.getTime();
   });
 }
