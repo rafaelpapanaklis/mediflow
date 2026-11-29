@@ -411,6 +411,15 @@ export function EduPortafolioScreen({ data, volver }: Props) {
                 Fotos.
               </p>
             )}
+            {data.fotosSinCasoFuera > 0 && (
+              <p className="edu-note">
+                {data.fotosSinCasoFuera === 1
+                  ? "Una foto subida sin caso no entra"
+                  : `${data.fotosSinCasoFuera} fotos subidas sin caso no entran`}
+                : su paciente tiene más de un caso o la foto no es de las fechas del caso. Para que
+                una foto entre, súbela ligada a su caso.
+              </p>
+            )}
             {data.fotosTruncadas && (
               <p className="edu-note">
                 Estos casos tienen más fotos de las que se pueden cargar de una vez: las más

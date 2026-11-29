@@ -21,6 +21,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   EDU_PORTAFOLIO_DEFECTO_MAX,
+  EDU_PORTAFOLIO_FOTO_MARGEN_ANTES_DIAS,
   EDU_PORTAFOLIO_ESTADOS_ELEGIBLES,
   EDU_PORTAFOLIO_HOJA,
   EDU_PORTAFOLIO_LEYENDA,
@@ -368,22 +369,95 @@ test("los casos traspasados, abandonados o en valoración no se presentan", () =
 
 test("una foto va al caso que dice; suelta, solo si el paciente tiene un único caso", () => {
   const casos = [
-    { id: "c1", patientId: "p1" },
-    { id: "c2", patientId: "p2" },
-    { id: "c3", patientId: "p2" },
+    { id: "c1", patientId: "p1", abierto: "2026-03-01T15:00:00.000Z", cerrado: null },
+    { id: "c2", patientId: "p2", abierto: "2026-03-01T15:00:00.000Z", cerrado: null },
+    { id: "c3", patientId: "p2", abierto: "2026-03-01T15:00:00.000Z", cerrado: null },
   ];
-  const reparto = eduPortafolioRepartirFotos(casos, [
-    { id: "f1", caseId: "c1", patientId: "p1" },
-    { id: "f2", caseId: null, patientId: "p1" }, // suelta, un solo caso → c1
-    { id: "f3", caseId: null, patientId: "p2" }, // suelta, dos casos → de nadie
-    { id: "f4", caseId: "c3", patientId: "p2" },
-    { id: "f5", caseId: "caso-de-otro-estudiante", patientId: "p1" }, // nunca
-    { id: "f6", caseId: null, patientId: "paciente-ajeno" },
-  ]);
+  const dia = "2026-04-01T15:00:00.000Z";
+  const { porCaso: reparto, sinCasoFuera } = eduPortafolioRepartirFotos(
+    casos,
+    [
+      { id: "f1", caseId: "c1", patientId: "p1", capturedAt: dia },
+      { id: "f2", caseId: null, patientId: "p1", capturedAt: dia }, // suelta, un solo caso → c1
+      { id: "f3", caseId: null, patientId: "p2", capturedAt: dia }, // suelta, dos casos → de nadie
+      { id: "f4", caseId: "c3", patientId: "p2", capturedAt: dia },
+      { id: "f5", caseId: "caso-de-otro-estudiante", patientId: "p1", capturedAt: dia }, // nunca
+      { id: "f6", caseId: null, patientId: "paciente-ajeno", capturedAt: dia },
+    ],
+    { casosPorPaciente: new Map([["p1", 1], ["p2", 2]]), now: new Date("2026-06-01T15:00:00.000Z") },
+  );
   assert.deepEqual(reparto.get("c1")!.map((f) => f.id), ["f1", "f2"]);
   assert.deepEqual(reparto.get("c2")!.map((f) => f.id), []);
   assert.deepEqual(reparto.get("c3")!.map((f) => f.id), ["f4"]);
   assert.equal(reparto.size, 3);
+  // f3 no entra y se cuenta; f6 ni es de este portafolio.
+  assert.equal(sinCasoFuera, 1);
+});
+
+test("REGLA (ws2-t3 · 2): una foto suelta NO entra si el paciente tiene otro caso, aunque sea de OTRO estudiante", () => {
+  // El estudiante A solo tiene un caso con el paciente; el estudiante B tiene otro.
+  const casosDeA = [{ id: "a1", patientId: "p1", abierto: "2026-03-01T15:00:00.000Z", cerrado: null }];
+  const foto = { id: "suelta", caseId: null, patientId: "p1", capturedAt: "2026-04-01T15:00:00.000Z" };
+  const now = new Date("2026-06-01T15:00:00.000Z");
+  const conOtro = eduPortafolioRepartirFotos(casosDeA, [foto], {
+    casosPorPaciente: new Map([["p1", 2]]),
+    now,
+  });
+  assert.deepEqual(conOtro.porCaso.get("a1"), []);
+  assert.equal(conOtro.sinCasoFuera, 1);
+  // Si de verdad es su único caso, entra.
+  const solo = eduPortafolioRepartirFotos(casosDeA, [foto], { casosPorPaciente: new Map([["p1", 1]]), now });
+  assert.deepEqual(solo.porCaso.get("a1")!.map((f) => f.id), ["suelta"]);
+  assert.equal(solo.sinCasoFuera, 0);
+  // Sin el conteo de la base (paciente desconocido) se falla cerrado.
+  const sinDato = eduPortafolioRepartirFotos(casosDeA, [foto], { casosPorPaciente: new Map(), now });
+  assert.deepEqual(sinDato.porCaso.get("a1"), []);
+});
+
+test("REGLA (ws2-t3 · 2): una foto suelta solo entra entre la apertura (menos el margen) y el cierre del caso", () => {
+  const DIA = 24 * 60 * 60 * 1000;
+  const abierto = new Date("2026-03-31T18:00:00.000Z");
+  const cerrado = new Date("2026-05-15T18:00:00.000Z");
+  const now = new Date("2026-08-01T18:00:00.000Z");
+  const casoCerrado = [{ id: "c", patientId: "p", abierto, cerrado }];
+  const en = (t: number, casos = casoCerrado) =>
+    eduPortafolioRepartirFotos(
+      casos,
+      [{ id: "f", caseId: null, patientId: "p", capturedAt: new Date(t) }],
+      { casosPorPaciente: new Map([["p", 1]]), now },
+    ).porCaso.get("c")!.length === 1;
+
+  assert.equal(EDU_PORTAFOLIO_FOTO_MARGEN_ANTES_DIAS, 30);
+  // El «antes» de la valoración: hasta 30 días antes de abrir.
+  assert.ok(en(abierto.getTime() - 29 * DIA));
+  assert.ok(en(abierto.getTime() - EDU_PORTAFOLIO_FOTO_MARGEN_ANTES_DIAS * DIA));
+  assert.ok(!en(abierto.getTime() - 31 * DIA), "de antes del margen: de otro tratamiento");
+  // Dentro del caso.
+  assert.ok(en(abierto.getTime() + 10 * DIA));
+  // Tras el cierre: solo la holgura del día del alta.
+  assert.ok(en(cerrado.getTime() + 2 * 60 * 60 * 1000));
+  assert.ok(!en(cerrado.getTime() + 2 * DIA), "de después del cierre: no es de este caso");
+  // Caso abierto: el cierre es hoy.
+  const abiertoHoy = [{ id: "c", patientId: "p", abierto, cerrado: null }];
+  assert.ok(en(now.getTime() - DIA, abiertoHoy));
+  assert.ok(!en(now.getTime() + 3 * DIA, abiertoHoy));
+});
+
+test("REGLA (ws2-t3 · 2): el servidor cuenta los casos del paciente de TODOS los estudiantes en una sola consulta agrupada", () => {
+  const src = fuente("src", "lib", "edu", "portafolio.ts");
+  const desde = src.indexOf("prisma.eduCase.groupBy(");
+  assert.ok(desde > -1, "una consulta agrupada, no una por paciente");
+  const consulta = src.slice(desde, desde + 260);
+  assert.match(consulta, /by:\s*\["patientId"\]/);
+  // Sin filtro de estudiante: cuenta los de cualquiera. Y dentro del instituto.
+  assert.match(consulta, /where:\s*\{\s*institutionId,\s*patientId:\s*\{\s*in:\s*patientIds\s*\}\s*\}/);
+  assert.ok(!/studentId/.test(consulta));
+  assert.match(src, /eduPortafolioRepartirFotos\([\s\S]*?\{\s*casosPorPaciente,\s*now\s*\}/);
+  assert.match(src, /fotosSinCasoFuera:\s*sinCasoFuera/);
+  // Y la pantalla lo dice.
+  const pantalla = fuente("src", "components", "edu", "portafolio", "portafolio-screen.tsx");
+  assert.match(pantalla, /data\.fotosSinCasoFuera > 0/);
+  assert.match(pantalla, /subidas sin caso no entran/);
 });
 
 test("los pares juntan el mismo ángulo: el antes más antiguo con el después más reciente", () => {

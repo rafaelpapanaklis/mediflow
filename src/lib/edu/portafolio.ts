@@ -157,7 +157,7 @@ export async function getEduPortafolio(
   const verFotos = alcanceFotos.ver && patientIds.length > 0;
   const puedeIncluirRestringidas = verFotos && alcanceFotos.restringidas;
 
-  const [extras, pacientesVisibles] = await Promise.all([
+  const [extras, pacientesVisibles, casosDelPaciente] = await Promise.all([
     caseIds.length === 0
       ? Promise.resolve([])
       : prisma.eduCase.findMany({
@@ -176,6 +176,16 @@ export async function getEduPortafolio(
             id: { in: patientIds },
           },
           select: { id: true },
+        })
+      : Promise.resolve([]),
+    // Cuántos casos tiene cada paciente EN TOTAL, de cualquier estudiante y
+    // en cualquier estado: una foto suelta solo se asigna si es uno. Una
+    // sola consulta agrupada; sin fotos que ver no se pregunta.
+    verFotos
+      ? prisma.eduCase.groupBy({
+          by: ["patientId"],
+          where: { institutionId, patientId: { in: patientIds } },
+          _count: { _all: true },
         })
       : Promise.resolve([]),
   ]);
@@ -211,9 +221,18 @@ export async function getEduPortafolio(
   const fotosTruncadas = leidas.length > EDU_PORTAFOLIO_MAX_FOTOS;
   const fotos = leidas.slice(0, EDU_PORTAFOLIO_MAX_FOTOS);
 
-  const reparto = eduPortafolioRepartirFotos(
-    elegibles.map((c) => ({ id: c.id, patientId: c.patientId })),
+  const casosPorPaciente = new Map(
+    casosDelPaciente.map((g) => [g.patientId, g._count._all] as [string, number]),
+  );
+  const { porCaso: reparto, sinCasoFuera } = eduPortafolioRepartirFotos(
+    elegibles.map((c) => ({
+      id: c.id,
+      patientId: c.patientId,
+      abierto: c.openedAt,
+      cerrado: extraPorCaso.get(c.id)?.closedAt ?? null,
+    })),
     fotos,
+    { casosPorPaciente, now },
   );
 
   // Solo se firman los enlaces de lo que VIAJA.
@@ -353,6 +372,7 @@ export async function getEduPortafolio(
     puedeIncluirRestringidas,
     sinPermisoDeFotos: opciones.puedeVerFotos !== true,
     fotosTruncadas,
+    fotosSinCasoFuera: sinCasoFuera,
     esPropio: alcanceClinico.kind === "own",
     comentariosIncluidos: incluirComentarios && hayComentarios,
     hayComentarios,

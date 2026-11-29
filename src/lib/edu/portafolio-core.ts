@@ -345,6 +345,11 @@ export interface EduPortafolioData {
   sinPermisoDeFotos: boolean;
   /** Había más fotos que el tope de la consulta: las más recientes pueden faltar. */
   fotosTruncadas: boolean;
+  /**
+   * Fotos subidas sin caso que NO entran: el paciente tiene más de un caso
+   * (de cualquier estudiante) o la foto es de otra fecha que el caso.
+   */
+  fotosSinCasoFuera: number;
   esPropio: boolean;
   /** Los comentarios del docente vienen en este documento (casilla encendida). */
   comentariosIncluidos: boolean;
@@ -357,37 +362,89 @@ export interface EduPortafolioData {
 // ═══════════════════════════════════════════════════════════════════════
 
 /**
+ * Cuántos días ANTES de abrir el caso puede estar tomada una foto suelta
+ * para contarse como suya: el «antes» se toma en la valoración, que suele
+ * ser previa a la apertura del caso. Decisión de producto (ws2-t3).
+ */
+export const EDU_PORTAFOLIO_FOTO_MARGEN_ANTES_DIAS = 30;
+/**
+ * Holgura tras el cierre (o tras hoy, si el caso sigue abierto). La fecha de
+ * una foto se captura a menudo SIN hora y queda a medianoche UTC, que en
+ * México es la tarde anterior; y la foto del alta a veces se sube un rato
+ * después de cerrar el caso. Un día cubre ambas cosas y nada más.
+ */
+export const EDU_PORTAFOLIO_FOTO_HOLGURA_CIERRE_MS = 24 * 60 * 60 * 1000;
+
+const DIA_MS = 24 * 60 * 60 * 1000;
+
+function instante(v: Date | string | null | undefined): number | null {
+  if (v === null || v === undefined) return null;
+  const t = (v instanceof Date ? v : new Date(v)).getTime();
+  return Number.isFinite(t) ? t : null;
+}
+
+/**
  * Reparte las fotos entre los casos del estudiante.
  *
- * Una foto es de un caso si lo dice ella (`caseId`). Y si no dice nada —se
- * subió «del paciente»— se le da al caso SOLO cuando el estudiante tiene un
- * único caso presentable con ese paciente: ahí no hay duda de a cuál
- * pertenece. Con dos casos del mismo paciente la foto suelta no se adivina.
+ * Una foto es de un caso si lo dice ella (`caseId`). Si no dice nada —se
+ * subió «del paciente»— se le da al caso SOLO cuando no hay duda:
+ *
+ *   · el paciente tiene UN ÚNICO CASO EN TOTAL, de cualquier estudiante
+ *     (`casosPorPaciente`, contado en la base, no solo entre los de este
+ *     estudiante: si a ese paciente lo atienden dos, la foto suelta puede
+ *     ser del otro), y
+ *   · la foto cae entre la apertura del caso (menos el margen de la
+ *     valoración) y su cierre (si sigue abierto, hoy).
+ *
+ * Las sueltas que no pasan no entran y se CUENTAN (`sinCasoFuera`), para
+ * que la pantalla lo diga.
  *
  * 🔴 Una foto ligada a un caso que NO es de esta lista (el de otro
  * estudiante con el mismo paciente) no entra nunca.
  */
-export function eduPortafolioRepartirFotos<F extends { caseId: string | null; patientId: string }>(
-  casos: { id: string; patientId: string }[],
+export function eduPortafolioRepartirFotos<
+  F extends { caseId: string | null; patientId: string; capturedAt: Date | string },
+>(
+  casos: { id: string; patientId: string; abierto: Date | string; cerrado: Date | string | null }[],
   fotos: F[],
-): Map<string, F[]> {
-  const out = new Map<string, F[]>();
-  const porPaciente = new Map<string, string[]>();
+  opciones: { casosPorPaciente: Map<string, number>; now: Date },
+): { porCaso: Map<string, F[]>; sinCasoFuera: number } {
+  const porCaso = new Map<string, F[]>();
+  const porPaciente = new Map<string, (typeof casos)[number][]>();
   for (const c of casos) {
-    out.set(c.id, []);
+    porCaso.set(c.id, []);
     const lista = porPaciente.get(c.patientId) ?? [];
-    lista.push(c.id);
+    lista.push(c);
     porPaciente.set(c.patientId, lista);
   }
+  const hoy = opciones.now.getTime();
+  let sinCasoFuera = 0;
   for (const f of fotos) {
     if (f.caseId) {
-      out.get(f.caseId)?.push(f);
+      porCaso.get(f.caseId)?.push(f);
       continue;
     }
     const candidatos = porPaciente.get(f.patientId) ?? [];
-    if (candidatos.length === 1) out.get(candidatos[0])!.push(f);
+    // Una suelta de un paciente sin caso en esta lista no es de este
+    // portafolio: ni entra ni se cuenta.
+    if (candidatos.length === 0) continue;
+    const caso = candidatos.length === 1 ? candidatos[0] : null;
+    const totales = opciones.casosPorPaciente.get(f.patientId) ?? 0;
+    const foto = instante(f.capturedAt);
+    const abre = caso ? instante(caso.abierto) : null;
+    const cierra = caso ? (instante(caso.cerrado) ?? hoy) : null;
+    const dentro =
+      caso !== null &&
+      totales === 1 &&
+      foto !== null &&
+      abre !== null &&
+      cierra !== null &&
+      foto >= abre - EDU_PORTAFOLIO_FOTO_MARGEN_ANTES_DIAS * DIA_MS &&
+      foto <= cierra + EDU_PORTAFOLIO_FOTO_HOLGURA_CIERRE_MS;
+    if (dentro) porCaso.get(caso.id)!.push(f);
+    else sinCasoFuera += 1;
   }
-  return out;
+  return { porCaso, sinCasoFuera };
 }
 
 export interface EduPortafolioPar<F> {
