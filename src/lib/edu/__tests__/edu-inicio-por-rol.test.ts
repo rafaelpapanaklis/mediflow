@@ -830,3 +830,11 @@ test("🔴 (ws2-t3 · 4) requisitos que se traslapan: la cifra grande son REQUIS
   assert.ok(!/casos te faltan/.test(pantalla));
   assert.ok(!/missingCount,\s*0\)/.test(pantalla), "la pantalla no suma lo que falta");
 });
+
+test("(ws2-t3 · 11) «Lo que te falta» en Mi agenda solo se calcula en la vista de hoy", () => {
+  const pagina = readFileSync(
+    join(__dirname, "..", "..", "..", "app", "instituto", "(panel)", "mi-dia", "page.tsx"),
+    "utf8",
+  );
+  assert.match(pagina, /const miAvance =\s*!semana && scope\.kind === "own" && plan\?\.rol === "alumno"/);
+});

@@ -157,9 +157,11 @@ export default async function InstitutoMiDiaPage(
   // Solo para el alcance «lo tuyo»: es su avance contra los requisitos y su
   // próxima cita, con la misma cuenta que su bitácora. Cada parte se cae
   // sola (inicio.ts): si falla, la agenda se pinta igual.
+  // 🔴 Solo en la vista de HOY (ws2-t3 · 11): la semana no lo pinta y no
+  // tiene por qué pagar su cuenta (próxima cita + todo su avance).
   const plan = eduInicioPlan(permUser);
   const miAvance =
-    scope.kind === "own" && plan?.rol === "alumno"
+    !semana && scope.kind === "own" && plan?.rol === "alumno"
       ? await getEduInicioAlumno(ctx, plan, tz, now)
       : null;
 
