@@ -78,6 +78,11 @@ export const EDU_PORTAFOLIO_MAX_FOTOS = 600;
 export const EDU_PORTAFOLIO_CRITERIO_COMENTARIO_MAX = 240;
 /** Renglones para firma autógrafa al final del resumen. */
 export const EDU_PORTAFOLIO_CON_FIRMAS = true;
+/**
+ * Lo que queda donde estaba el nombre o un apellido del paciente cuando el
+ * servidor lo encuentra en un comentario del docente.
+ */
+export const EDU_PORTAFOLIO_TACHADO = "[paciente]";
 
 export const EDU_PORTAFOLIO_TITULO = "Portafolio clínico";
 
@@ -164,6 +169,84 @@ export function eduPortafolioPaciente(p: {
     partes.push(p.ageYears === 1 ? "1 año" : `${Math.floor(p.ageYears)} años`);
   }
   return partes.join(" · ");
+}
+
+/** Palabras de un nombre que no son nombre: «María de la Luz» no tacha «de» ni «la». */
+const PARTICULAS_DE_NOMBRE = new Set([
+  "de", "del", "la", "las", "los", "lo", "y", "e", "da", "das", "do", "dos",
+  "van", "von", "der", "di", "san", "santa", "mc", "mac",
+]);
+
+function sinAcentos(t: string): string {
+  return t.normalize("NFD").replace(/\p{M}+/gu, "").toLocaleLowerCase("es");
+}
+
+/**
+ * EL REFUERZO DE LOS COMENTARIOS DEL DOCENTE: tacha el nombre y los
+ * apellidos del paciente.
+ *
+ * Los comentarios son texto libre y salen de la escuela solo si quien arma
+ * el documento los incluye. Aun así, el servidor busca cada palabra del
+ * nombre del paciente de ESE caso —sin distinguir mayúsculas ni acentos y
+ * solo como palabra entera— y la cambia por «[paciente]». No basta solo:
+ * un apodo o un error de dedo pasan, y por eso la casilla avisa.
+ */
+export function eduPortafolioTacharPaciente(
+  texto: string | null,
+  nombres: (string | null | undefined)[],
+): string | null {
+  if (!texto) return texto ?? null;
+  const tokens = new Set<string>();
+  for (const n of nombres) {
+    for (const p of sinAcentos(n ?? "").split(/[^\p{L}]+/u)) {
+      if (p.length >= 2 && !PARTICULAS_DE_NOMBRE.has(p)) tokens.add(p);
+    }
+  }
+  if (tokens.size === 0) return texto;
+  const tachado = texto.replace(/[\p{L}\p{M}]+/gu, (w) =>
+    tokens.has(sinAcentos(w)) ? EDU_PORTAFOLIO_TACHADO : w,
+  );
+  // «Juana Pérez» → «[paciente]», no «[paciente] [paciente]».
+  return tachado.replace(/\[paciente\](?:\s+\[paciente\])+/g, EDU_PORTAFOLIO_TACHADO);
+}
+
+/**
+ * La evaluación de un caso tal como viaja al navegador.
+ *
+ * 🔴 COMENTARIOS FUERA POR OMISIÓN. Sin `incluirComentarios` el general y
+ * los de cada criterio van en `null`: no viajan ocultos, no viajan. La
+ * calificación y los puntajes salen siempre. Con la casilla encendida
+ * viajan con el nombre del paciente tachado.
+ */
+export function eduPortafolioArmarEvaluacion(
+  g: {
+    puntaje: string;
+    escalaMax: number;
+    rubrica: string;
+    docente: string;
+    fecha: string;
+    comentario: string | null;
+    criterios: { nombre: string; peso: number; puntaje: string; comentario: string | null }[];
+  },
+  opciones: { incluirComentarios: boolean; nombresPaciente: (string | null | undefined)[] },
+): EduPortafolioEvaluacion {
+  const con = opciones.incluirComentarios === true;
+  const limpio = (t: string | null) =>
+    con ? eduPortafolioTacharPaciente(t, opciones.nombresPaciente) : null;
+  return {
+    puntaje: g.puntaje,
+    escalaMax: g.escalaMax,
+    rubrica: g.rubrica,
+    docente: g.docente,
+    fecha: g.fecha,
+    comentario: limpio(g.comentario),
+    criterios: g.criterios.map((c) => ({
+      nombre: c.nombre,
+      peso: c.peso,
+      puntaje: c.puntaje,
+      comentario: limpio(c.comentario),
+    })),
+  };
 }
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -263,6 +346,10 @@ export interface EduPortafolioData {
   /** Había más fotos que el tope de la consulta: las más recientes pueden faltar. */
   fotosTruncadas: boolean;
   esPropio: boolean;
+  /** Los comentarios del docente vienen en este documento (casilla encendida). */
+  comentariosIncluidos: boolean;
+  /** Algún caso tiene comentarios del docente que se podrían incluir. */
+  hayComentarios: boolean;
 }
 
 // ═══════════════════════════════════════════════════════════════════════

@@ -30,8 +30,15 @@ export const metadata: Metadata = {
  * alcance lo aplica `getEduPortafolio` por dentro: un id que no te toca se
  * ve igual que uno que no existe.
  */
-export default async function InstitutoPortafolioPage(props: { params: Promise<{ id: string }> }) {
+export default async function InstitutoPortafolioPage(props: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const params = await props.params;
+  // «Incluir comentarios del docente»: los comentarios se piden al servidor
+  // al marcar la casilla; sin ella no viajan al navegador.
+  const busqueda = await props.searchParams;
+  const incluirComentarios = busqueda?.comentarios === "1";
   const ctx = await getEduContext();
   if (!ctx) redirect("/instituto/login");
 
@@ -69,6 +76,7 @@ export default async function InstitutoPortafolioPage(props: { params: Promise<{
     },
     timeZone: ctx.institution.timezone,
     puedeVerFotos: hasEduPermission(permUser, "estudios.view"),
+    incluirComentarios,
   });
   if (!data) notFound();
 

@@ -24,7 +24,7 @@ export async function POST(request: Request, props: { params: Promise<{ id: stri
   if ("response" in g) return g.response;
 
   try {
-    let body: { caseIds?: unknown; conRestringidas?: unknown } = {};
+    let body: { caseIds?: unknown; conRestringidas?: unknown; conComentarios?: unknown } = {};
     try {
       body = (await request.json()) ?? {};
     } catch {
@@ -33,6 +33,7 @@ export async function POST(request: Request, props: { params: Promise<{ id: stri
     const out = await registrarEduPortafolioExport(g.ctx, params.id, {
       caseIds: body?.caseIds,
       conRestringidas: body?.conRestringidas,
+      conComentarios: body?.conComentarios,
       ...eduAuditRequestMeta(request),
     });
     return NextResponse.json({ ok: true, casos: out.casos });

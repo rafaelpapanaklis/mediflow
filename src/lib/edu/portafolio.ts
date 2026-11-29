@@ -48,6 +48,7 @@ import {
   EDU_PORTAFOLIO_MAX_CASOS,
   EDU_PORTAFOLIO_MAX_FOTOS,
   eduPortafolioAlcanceFotos,
+  eduPortafolioArmarEvaluacion,
   eduPortafolioFiltrarViaje,
   eduPortafolioFotoClase,
   eduPortafolioPaciente,
@@ -71,6 +72,11 @@ export interface EduPortafolioOpciones {
   timeZone: string;
   /** `estudios.view`: el permiso que hoy abre las fotos del paciente. */
   puedeVerFotos: boolean;
+  /**
+   * La casilla «Incluir comentarios del docente». Sin ella los comentarios
+   * NO salen de aquí (ver eduPortafolioArmarEvaluacion).
+   */
+  incluirComentarios?: boolean;
   now?: Date;
 }
 
@@ -225,26 +231,40 @@ export async function getEduPortafolio(
       ? await eduSignReadMany(rutas)
       : new Map<string, string>();
 
+  // 🔴 Los comentarios del docente son texto libre: fuera por omisión y,
+  // si se incluyen, con el nombre del paciente de ESE caso tachado.
+  const incluirComentarios = opciones.incluirComentarios === true;
+  const nombrePorCaso = new Map(elegibles.map((c) => [c.id, c.patientName]));
   const vigentes = new Map<string, EduPortafolioEvaluacion>();
+  let hayComentarios = false;
   for (const g of bitacora.grades) {
-    if (!g.current) continue;
-    vigentes.set(g.caseId, {
-      puntaje: g.finalScoreLabel,
-      escalaMax: g.scaleMax,
-      rubrica: g.rubricName,
-      docente: g.gradedByName,
-      fecha: fechaCorta(new Date(g.gradedAt), zona),
-      comentario: textoLimpio(g.comment),
-      criterios: g.items.map((i) => ({
-        nombre: i.criterionName,
-        peso: i.weightPercent,
-        puntaje: i.scoreLabel,
-        comentario: eduPortafolioRecortar(
-          textoLimpio(i.comment),
-          EDU_PORTAFOLIO_CRITERIO_COMENTARIO_MAX,
-        ),
-      })),
-    });
+    if (!g.current || !nombrePorCaso.has(g.caseId)) continue;
+    const general = textoLimpio(g.comment);
+    const criterios = g.items.map((i) => ({
+      nombre: i.criterionName,
+      peso: i.weightPercent,
+      puntaje: i.scoreLabel,
+      comentario: eduPortafolioRecortar(
+        textoLimpio(i.comment),
+        EDU_PORTAFOLIO_CRITERIO_COMENTARIO_MAX,
+      ),
+    }));
+    if (general || criterios.some((c) => c.comentario)) hayComentarios = true;
+    vigentes.set(
+      g.caseId,
+      eduPortafolioArmarEvaluacion(
+        {
+          puntaje: g.finalScoreLabel,
+          escalaMax: g.scaleMax,
+          rubrica: g.rubricName,
+          docente: g.gradedByName,
+          fecha: fechaCorta(new Date(g.gradedAt), zona),
+          comentario: general,
+          criterios,
+        },
+        { incluirComentarios, nombresPaciente: [nombrePorCaso.get(g.caseId)] },
+      ),
+    );
   }
 
   const casos: EduPortafolioCaso[] = elegibles.map((c) => {
@@ -334,6 +354,8 @@ export async function getEduPortafolio(
     sinPermisoDeFotos: opciones.puedeVerFotos !== true,
     fotosTruncadas,
     esPropio: alcanceClinico.kind === "own",
+    comentariosIncluidos: incluirComentarios && hayComentarios,
+    hayComentarios,
   };
 }
 
@@ -355,6 +377,7 @@ export async function getEduPortafolioPropio(ctx: EduClinicaContext): Promise<st
 export interface EduPortafolioExportInput {
   caseIds?: unknown;
   conRestringidas?: unknown;
+  conComentarios?: unknown;
   ip?: string | null;
   userAgent?: string | null;
 }
@@ -423,6 +446,7 @@ export async function registrarEduPortafolioExport(
       matricula: alumno.matricula,
       casos: casos.length,
       fotosDeRostro: conRostro ? "incluidas por dirección" : "no",
+      comentariosDelDocente: input?.conComentarios === true ? "incluidos" : "no",
     },
     ...meta,
   });

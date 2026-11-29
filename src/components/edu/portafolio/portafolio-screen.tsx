@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { ArrowDown, ArrowLeft, ArrowUp, Printer } from "lucide-react";
 import {
   EDU_PORTAFOLIO_MAX_CASOS,
@@ -65,6 +65,8 @@ function urlsDelDocumento(casos: EduPortafolioCaso[], incluirRestringidas: boole
 
 export function EduPortafolioScreen({ data, volver }: Props) {
   const router = useRouter();
+  const ruta = usePathname();
+  const [pidiendoComentarios, startComentarios] = useTransition();
   const elegibles = useMemo(() => data.casos.map((c) => c.id), [data.casos]);
   const porDefecto = useMemo(() => eduPortafolioSeleccionInicial(data.casos), [data.casos]);
 
@@ -156,7 +158,11 @@ export function EduPortafolioScreen({ data, volver }: Props) {
         method: "POST",
         keepalive: true,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ caseIds: orden, conRestringidas: incluir }),
+        body: JSON.stringify({
+          caseIds: orden,
+          conRestringidas: incluir,
+          conComentarios: data.comentariosIncluidos,
+        }),
       }).catch(() => undefined);
     } catch {
       // Sin red no hay renglón; el documento sale igual.
@@ -170,7 +176,19 @@ export function EduPortafolioScreen({ data, volver }: Props) {
     };
     window.addEventListener("afterprint", restaurar);
     window.print();
-  }, [data.studentId, data.estudiante, data.matricula, orden, incluir]);
+  }, [data.studentId, data.estudiante, data.matricula, data.comentariosIncluidos, orden, incluir]);
+
+  // Los comentarios del docente NO vienen con la página: al marcar la
+  // casilla se vuelven a pedir al servidor con ?comentarios=1.
+  const alternarComentarios = useCallback(
+    (si: boolean) => {
+      setFotos({});
+      startComentarios(() => {
+        router.replace(si ? `${ruta}?comentarios=1` : ruta, { scroll: false });
+      });
+    },
+    [router, ruta],
+  );
 
   const titulo = data.esPropio ? "Mi portafolio" : `Portafolio de ${data.estudiante}`;
   const totalFotos = claves.length;
@@ -340,6 +358,23 @@ export function EduPortafolioScreen({ data, volver }: Props) {
               Volver a la selección inicial
             </button>
           </div>
+
+          <label className="edu-check">
+            <input
+              type="checkbox"
+              checked={data.comentariosIncluidos}
+              disabled={pidiendoComentarios || !data.hayComentarios}
+              onChange={(e) => alternarComentarios(e.target.checked)}
+            />
+            <span className="edu-check__body">
+              <span className="edu-check__label">Incluir comentarios del docente</span>
+              <span className="edu-check__hint">
+                {data.hayComentarios
+                  ? "Revisa que no mencionen al paciente por su nombre. Si lo encontramos, lo cambiamos por «[paciente]»."
+                  : "Estos casos no tienen comentarios del docente."}
+              </span>
+            </span>
+          </label>
 
           {data.puedeIncluirRestringidas && (
             <label className="edu-check">

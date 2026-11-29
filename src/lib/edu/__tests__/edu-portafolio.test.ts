@@ -29,6 +29,9 @@ import {
   EDU_PORTAFOLIO_MAX_PROCESO,
   EDU_PORTAFOLIO_TIPOS_CLINICOS,
   EDU_PORTAFOLIO_TIPOS_ROSTRO,
+  EDU_PORTAFOLIO_TACHADO,
+  eduPortafolioArmarEvaluacion,
+  eduPortafolioTacharPaciente,
   eduPortafolioAlcanceFotos,
   eduPortafolioAlternar,
   eduPortafolioContarFotos,
@@ -212,8 +215,12 @@ test("lo que viaja a la pantalla no tiene dónde llevar el nombre del paciente",
   const servidor = fuente("src", "lib", "edu", "portafolio.ts");
   // Del paciente se piden SOLO fecha de nacimiento y sexo.
   assert.match(servidor, /patient:\s*\{\s*select:\s*\{\s*birthDate:\s*true,\s*sex:\s*true\s*\}\s*\}/);
-  // Y el nombre que trae la bitácora académica no se usa.
-  assert.ok(!servidor.includes("patientName"), "el portafolio no debe leer patientName");
+  // El nombre que trae la bitácora académica se usa UNA vez: para tacharlo
+  // de los comentarios del docente. Nada más lo toca.
+  assert.equal(servidor.split("patientName").length - 1, 1, "patientName se lee solo para tachar");
+  assert.match(servidor, /const nombrePorCaso = new Map\(elegibles\.map\(\(c\) => \[c\.id, c\.patientName\]\)\);/);
+  const usos = servidor.match(/nombrePorCaso\.[a-z]+\(g\.caseId\)/g) ?? [];
+  assert.deepEqual(usos.sort(), ["nombrePorCaso.get(g.caseId)", "nombrePorCaso.has(g.caseId)"]);
 });
 
 test("la leyenda de uso académico dice lo que tiene que decir", () => {
@@ -807,4 +814,79 @@ test("la plantilla lleva encabezado y pie con el número de hoja, y la leyenda e
   assert.match(doc, /edu-pf-portada__leyenda">\{EDU_PORTAFOLIO_LEYENDA\}/);
   // Las fotos se cargan de inmediato: una imagen perezosa sale en blanco al imprimir.
   assert.ok(!/loading="lazy"/.test(doc));
+});
+
+// ═══════════════════════════════════════════════════════════════════════
+// ws2-t3 · 1 · LOS COMENTARIOS DEL DOCENTE
+// ═══════════════════════════════════════════════════════════════════════
+
+const CALIFICACION_CON_NOMBRE = {
+  puntaje: "9.20",
+  escalaMax: 10,
+  rubrica: "Rúbrica clínica",
+  docente: "Docente de Prueba",
+  fecha: "3 jun 2026",
+  comentario: "Buen trato con la Sra. Juana Pérez.",
+  criterios: [
+    { nombre: "Diagnóstico", peso: 40, puntaje: "9.00", comentario: "Juana llegó con dolor." },
+    { nombre: "Técnica", peso: 60, puntaje: "9.33", comentario: null },
+  ],
+};
+
+test("REGLA: sin la casilla, los comentarios del docente NO viajan (general ni por criterio); la calificación sí", () => {
+  const e = eduPortafolioArmarEvaluacion(CALIFICACION_CON_NOMBRE, {
+    incluirComentarios: false,
+    nombresPaciente: ["Juana Pérez López"],
+  });
+  assert.equal(e.comentario, null);
+  assert.deepEqual(e.criterios.map((c) => c.comentario), [null, null]);
+  assert.equal(e.puntaje, "9.20");
+  assert.deepEqual(e.criterios.map((c) => c.puntaje), ["9.00", "9.33"]);
+  assert.ok(!JSON.stringify(e).includes("Juana"), "ni rastro del texto libre");
+  // Y lo que no dice nada también es «fuera»: el valor por omisión es apagado.
+  const porOmision = eduPortafolioArmarEvaluacion(CALIFICACION_CON_NOMBRE, {
+    incluirComentarios: undefined as unknown as boolean,
+    nombresPaciente: [],
+  });
+  assert.equal(porOmision.comentario, null);
+});
+
+test("REGLA: con la casilla, los comentarios salen con el nombre del paciente tachado", () => {
+  const e = eduPortafolioArmarEvaluacion(CALIFICACION_CON_NOMBRE, {
+    incluirComentarios: true,
+    nombresPaciente: ["Juana Pérez López"],
+  });
+  assert.equal(e.comentario, `Buen trato con la Sra. ${EDU_PORTAFOLIO_TACHADO}.`);
+  assert.equal(e.criterios[0].comentario, `${EDU_PORTAFOLIO_TACHADO} llegó con dolor.`);
+  assert.equal(e.criterios[1].comentario, null);
+});
+
+test("el tachado no distingue mayúsculas ni acentos, solo palabra entera, y deja las partículas", () => {
+  const nombres = ["María de la Luz Ñúñez"];
+  assert.equal(
+    eduPortafolioTacharPaciente("maria NUÑEZ y la doctora; Mariana sin tocar.", nombres),
+    `${EDU_PORTAFOLIO_TACHADO} y la doctora; Mariana sin tocar.`,
+  );
+  assert.equal(eduPortafolioTacharPaciente("Luz de la mañana", nombres), `${EDU_PORTAFOLIO_TACHADO} de la mañana`);
+  assert.equal(eduPortafolioTacharPaciente(null, nombres), null);
+  assert.equal(eduPortafolioTacharPaciente("Sin nombre aquí.", [null, ""]), "Sin nombre aquí.");
+});
+
+test("REGLA: el servidor arma la evaluación con la casilla y el nombre del caso; la página la lee de la URL; la bitácora lo anota", () => {
+  const src = fuente("src", "lib", "edu", "portafolio.ts");
+  assert.match(src, /eduPortafolioArmarEvaluacion\(/);
+  assert.match(src, /incluirComentarios = opciones\.incluirComentarios === true/);
+  assert.match(src, /nombresPaciente: \[nombrePorCaso\.get\(g\.caseId\)\]/);
+  // Ya no se copia el comentario directo a lo que viaja.
+  assert.ok(!/comentario:\s*textoLimpio\(g\.comment\)/.test(src));
+  assert.match(src, /comentariosDelDocente: input\?\.conComentarios === true \? "incluidos" : "no"/);
+  const pagina = fuente("src", "app", "instituto", "(panel)", "portafolio", "[id]", "page.tsx");
+  assert.match(pagina, /busqueda\?\.comentarios === "1"/);
+  assert.match(pagina, /incluirComentarios,/);
+  const pantalla = fuente("src", "components", "edu", "portafolio", "portafolio-screen.tsx");
+  assert.match(pantalla, /Incluir comentarios del docente/);
+  assert.match(pantalla, /Revisa que no mencionen al paciente por su nombre/);
+  assert.match(pantalla, /conComentarios: data\.comentariosIncluidos/);
+  const ruta = fuente("src", "app", "api", "instituto", "portafolio", "[id]", "exportar", "route.ts");
+  assert.match(ruta, /conComentarios: body\?\.conComentarios/);
 });
