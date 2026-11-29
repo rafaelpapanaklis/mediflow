@@ -39,7 +39,7 @@ import {
   eduInicioSillon,
 } from "../inicio-core";
 import type { EduAppointmentRow } from "../agenda-core";
-import type { EduEvaluacionRow, EduRequirementProgress } from "../evaluacion-core";
+import { eduAtrasoVerdict, type EduEvaluacionRow, type EduRequirementProgress } from "../evaluacion-core";
 import type { EduApprovalRow } from "../autorizaciones-core";
 import type { EduClinicaContext } from "../visibility";
 import type { EduRole } from "../types";
@@ -858,6 +858,25 @@ test("(ws2-t3-b · 2) con la cifra en 0 y requisitos de más adelante, la frase 
     "utf8",
   );
   assert.match(pantalla, /\{eduInicioFrasePendientes\(a, corta\)\}/);
+});
+
+test("(ws2-t3-b · 3) los esperados se redondean hacia arriba: nunca «lleva 9 · se esperaban 9» sin estar al día", () => {
+  assert.equal(eduInicioEsperados(0.4, "pasado"), "se esperaba 1");
+  assert.equal(eduInicioEsperados(9.4, "pasado"), "se esperaban 10");
+  assert.equal(eduInicioEsperados(8.2, "presente"), "se esperan 9");
+  // El ruido de coma flotante no sube un entero.
+  assert.equal(eduInicioEsperados(9.000000000000002, "presente"), "se esperan 9");
+  assert.equal(eduInicioEsperados(0, "presente"), "se esperan 0");
+  // Contra el semáforo de verdad: quien no sale «al día» lleva MENOS que la cifra.
+  for (const [hechos, esperados] of [[0, 0.4], [9, 9.4], [7, 7.5]]) {
+    const v = eduAtrasoVerdict(
+      [{ requiredCount: 20, doneCount: hechos, expectedRaw: esperados, met: false, missingCount: 20 - hechos } as EduRequirementProgress],
+      0.5,
+    );
+    assert.notEqual(v.estado, "AL_DIA");
+    const cifra = Number(eduInicioEsperados(v.esperados, "pasado").match(/\d+$/)![0]);
+    assert.ok(v.hechos < cifra, `lleva ${v.hechos} y se esperaban ${cifra}`);
+  }
 });
 
 test("(ws2-t3 · 11) «Lo que te falta» en Mi agenda solo se calcula en la vista de hoy", () => {

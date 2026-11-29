@@ -335,12 +335,18 @@ export function eduInicioFrasePendientes(
 }
 
 /**
- * «se esperaban 9» / «se espera 1»: los esperados van REDONDEADOS a entero
- * en el Inicio (ws2-t3 · 14). Nadie hace 8.66 casos; Evaluación y la
- * bitácora siguen enseñando el decimal, que es su oficio.
+ * «se esperaban 9» / «se espera 1»: los esperados van en entero en el Inicio
+ * (ws2-t3 · 14). Nadie hace 8.66 casos; Evaluación y la bitácora siguen
+ * enseñando el decimal, que es su oficio.
+ *
+ * 🔴 SIEMPRE HACIA ARRIBA, para no contradecir al semáforo: «al día» es
+ * llevar al menos lo esperado (hechos >= 9.4), o sea al menos el entero que
+ * se enseña (10). Redondeando al más cercano salía «Por vigilar · lleva 9 ·
+ * se esperaban 9». El épsilon evita que un 9 con ruido de coma flotante
+ * suba a 10.
  */
 export function eduInicioEsperados(esperados: number, tiempo: "presente" | "pasado"): string {
-  const n = Number.isFinite(esperados) ? Math.max(0, Math.round(esperados)) : 0;
+  const n = Number.isFinite(esperados) ? Math.max(0, Math.ceil(esperados - 1e-9)) : 0;
   if (tiempo === "pasado") return n === 1 ? "se esperaba 1" : `se esperaban ${n}`;
   return n === 1 ? "se espera 1" : `se esperan ${n}`;
 }
