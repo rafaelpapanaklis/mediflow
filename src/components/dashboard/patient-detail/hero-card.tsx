@@ -78,7 +78,11 @@ export interface HeroCardProps {
   } | null;
   lastVisitDate: string | null;
   visitCount: number;
-  pendingBalance: number;
+  /**
+   * Lo que se debe (el «Saldo pendiente» de Estado de cuenta). null = todavía no se sabe (ws1-t11): el botón
+   * dice «Cobrar …» sin cifra, en vez del saldo entero que luego cambiaría a lo que se debe.
+   */
+  pendingBalance: number | null;
   /** Link LEGACY de solo lectura (portalToken). Independiente de la cuenta real. */
   portalUrl: string | null;
   /** Estado del portal con CUENTA REAL: "none" sin cuenta, "invited" invitación
@@ -247,7 +251,8 @@ export function HeroCard({
   const initials = patientInitials(patient.firstName, patient.lastName);
   const genderShort = patient.gender === "F" ? "F" : patient.gender === "M" ? "M" : "O";
 
-  const hasBalance = pendingBalance > 0;
+  const saldoCargando = pendingBalance === null;
+  const hasBalance = (pendingBalance ?? 0) > 0;
   const hasNextAppt = nextAppointment !== null;
   // H18: «N/A», «Ninguna», «Niega» y vacíos no son alergias (no van en rojo).
   const alergias = alergiasReales(patient.allergies);
@@ -378,9 +383,12 @@ export function HeroCard({
         type="button"
         className={`${styles.btn} ${hasBalance ? styles.btnSuccess : ""}`}
         onClick={hasBalance ? onCharge : onCobrarHoy}
-        disabled={!hasBalance && !onCobrarHoy}
+        // Sin la cifra todavía no se sabe si hay algo que cobrar: el botón espera (1–3 s), no adivina.
+        disabled={saldoCargando || (!hasBalance && !onCobrarHoy)}
+        aria-busy={saldoCargando || undefined}
+        data-cobrar-cabecera
       >
-        <CreditCard size={13} strokeWidth={1.75} aria-hidden /> {hasBalance ? t("patients.heroCard.chargeAmount", { amount: formatCurrency(pendingBalance) }) : onCobrarHoy ? t("cobrarHoy.abrir") : t("patients.heroCard.charge")}
+        <CreditCard size={13} strokeWidth={1.75} aria-hidden /> {saldoCargando ? `${t("patients.heroCard.charge")} …` : hasBalance ? t("patients.heroCard.chargeAmount", { amount: formatCurrency(pendingBalance ?? 0) }) : onCobrarHoy ? t("cobrarHoy.abrir") : t("patients.heroCard.charge")}
       </button>
       )}
 

@@ -119,7 +119,8 @@ test("cableado: la cita sin nota abre la hoja; la ficha la ofrece y ?charge=1 la
   const ficha = leer("src/app/dashboard/patients/[id]/patient-detail-client.tsx");
   assert.match(ficha, /onCobrarHoy=\{canViewBilling \? \(\) => setCobrarHoyAbierto\(true\) : undefined\}/);
   assert.match(ficha, /if \(borradorDeHoy\) \{ void openDirectPayment\(borradorDeHoy\); return; \}\s*if \(canViewBilling\) \{ setCobrarHoyAbierto\(true\); return; \}/);
-  assert.match(ficha, /pendientes=\{pendientesPrevios\(invoices(, aunNoSeDebePorFactura)?\)\}/);
+  // ws1-t11 (montos iguales en toda pantalla): sin la cifra de «lo que aún no se debe», no hay aviso (era el saldo entero).
+  assert.match(ficha, /pendientes=\{montosListos \? pendientesPrevios\(invoices(, aunNoSeDebePorFactura)?\) : null\}/);
   const tarjeta = leer("src/components/dashboard/patient-detail/side-cards.tsx");
   assert.match(tarjeta, /\{onCobrarHoy && puedeCobrar && \(/);
 });
