@@ -234,6 +234,15 @@ function LoQueTeFalta({
             ))}
           </div>
           <SinProcedimiento n={a.sinProcedimiento} />
+          {/* Mismo permiso (evaluacion.view) y mismo alcance propio que la
+              entrada «Mi portafolio» del menú: este bloque solo existe así. */}
+          <p className="edu-ixr__nota">
+            Para presentar tus casos, abre{" "}
+            <Link href="/instituto/portafolio" className="edu-link">
+              Mi portafolio
+            </Link>
+            .
+          </p>
         </>
       )}
     </EduIxrBloque>
