@@ -362,5 +362,7 @@ export async function getEduAvisos(
     contadores,
     avisos: alcance.campana ? eduAvisosOrdena(avisos) : [],
     ahora: now.toISOString(),
+    // La zona del instituto, solo para quien tiene campana: es quien lee «ayer».
+    ...(alcance.campana ? { zona: tz } : {}),
   };
 }

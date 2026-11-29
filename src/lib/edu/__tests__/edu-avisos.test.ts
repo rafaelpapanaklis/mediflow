@@ -12,6 +12,8 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   EDU_AVISOS_MAX,
   eduAvisoCitasManana,
@@ -743,6 +745,29 @@ test("(ws2-t3 · 12) dos citas mañana del MISMO paciente son «2 citas», no «
   );
   assert.equal(aviso?.titulo, "Mañana tienes 2 citas; la primera a las 15:00");
   assert.ok(!/pacientes/.test(aviso?.titulo ?? ""));
+});
+
+test("(ws2-t3-b · 4) la campana dice «ayer» en la zona del INSTITUTO: viaja en la respuesta", async () => {
+  const ctx: EduClinicaContext = { role: "DOCENTE", eduUserId: "d1", institutionId: "i1" };
+  const alcance = eduAvisosAlcanceDeSesion(ctx, { role: "DOCENTE", permissionsOverride: null } as never);
+  const r = await getEduAvisos(MUNDO().db, ctx, alcance, "America/Tijuana", NOW);
+  assert.equal(r.zona, "America/Tijuana");
+  // El navegador la deja pasar; sin ella (o si no es texto) no la inventa.
+  const leida = eduAvisosLeeRespuesta(JSON.parse(JSON.stringify(r)));
+  assert.equal(leida?.zona, "America/Tijuana");
+  const sin = eduAvisosLeeRespuesta({ ahora: NOW.toISOString(), avisos: [], zona: 7 });
+  assert.ok(sin && !("zona" in sin));
+  // El caso de la revisión: en México es «ayer»; en Tijuana, anteayer.
+  const ahora = new Date("2026-11-27T20:00:00.000Z");
+  assert.equal(eduAvisoHace("2026-11-26T07:00:00.000Z", ahora), "ayer");
+  assert.equal(eduAvisoHace("2026-11-26T07:00:00.000Z", ahora, leida?.zona), "hace 2 días");
+  // Y la campana se la entrega a eduAvisoHace.
+  const campana = readFileSync(
+    join(__dirname, "..", "..", "..", "components", "edu", "avisos", "edu-avisos.tsx"),
+    "utf8",
+  );
+  assert.match(campana, /zona=\{datos\?\.zona\}/);
+  assert.match(campana, /eduAvisoHace\(aviso\.at, ahora, zona\)/);
 });
 
 test("(ws2-t3 · 14) «ayer» es solo el día natural anterior en hora de México", () => {

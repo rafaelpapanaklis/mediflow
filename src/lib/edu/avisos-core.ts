@@ -186,6 +186,11 @@ export interface EduAvisosRespuesta {
   avisos: EduAviso[];
   /** La hora del servidor al contestar (ISO): es la que se guarda como «visto». */
   ahora: string;
+  /**
+   * La zona horaria del instituto: con ella la campana dice «ayer». Sin ella
+   * (quien no recibe nada) vale la de México.
+   */
+  zona?: string;
 }
 
 // ── Textos ───────────────────────────────────────────────────────────────
@@ -601,5 +606,10 @@ export function eduAvisosLeeRespuesta(dato: unknown): EduAvisosRespuesta | null 
       urgente: a.urgente === true,
     });
   }
-  return { contadores, avisos, ahora: d.ahora };
+  return {
+    contadores,
+    avisos,
+    ahora: d.ahora,
+    ...(typeof d.zona === "string" && d.zona ? { zona: d.zona } : {}),
+  };
 }

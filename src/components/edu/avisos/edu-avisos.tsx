@@ -221,7 +221,20 @@ export function EduCampana({
   );
 }
 
-function Renglon({ aviso, nuevo, ahora, onIr }: { aviso: EduAviso; nuevo: boolean; ahora: Date; onIr: () => void }) {
+function Renglon({
+  aviso,
+  nuevo,
+  ahora,
+  zona,
+  onIr,
+}: {
+  aviso: EduAviso;
+  nuevo: boolean;
+  ahora: Date;
+  /** La del instituto; sin ella, México (el valor por omisión de eduAvisoHace). */
+  zona: string | undefined;
+  onIr: () => void;
+}) {
   return (
     <li className="edu-avisos__item">
       <Link
@@ -238,7 +251,7 @@ function Renglon({ aviso, nuevo, ahora, onIr }: { aviso: EduAviso; nuevo: boolea
           {aviso.detalle && <span className="edu-aviso__detalle">{aviso.detalle}</span>}
           <span className="edu-aviso__pie">
             <time className="edu-aviso__hace" dateTime={aviso.at}>
-              {eduAvisoHace(aviso.at, ahora)}
+              {eduAvisoHace(aviso.at, ahora, zona)}
             </time>
             {aviso.urgente && <span className="edu-tag edu-tag--danger">Urgencia</span>}
           </span>
@@ -290,7 +303,14 @@ export function EduAvisosHoja({
       {lista.length > 0 && (
         <ul className="edu-avisos" aria-label="Avisos, del más nuevo al más viejo">
           {lista.map((a) => (
-            <Renglon key={a.id} aviso={a} nuevo={marcados.has(a.id)} ahora={ahora} onIr={onClose} />
+            <Renglon
+              key={a.id}
+              aviso={a}
+              nuevo={marcados.has(a.id)}
+              ahora={ahora}
+              zona={datos?.zona}
+              onIr={onClose}
+            />
           ))}
         </ul>
       )}
