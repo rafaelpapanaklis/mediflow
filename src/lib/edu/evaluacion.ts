@@ -569,6 +569,15 @@ export interface EduEvaluacionOpciones {
   soloSemaforo?: boolean;
   /** Además, cada fila trae `requisitos` y `sinProcedimiento`. */
   conRequisitos?: boolean;
+  /**
+   * Quita el tope de estudiantes. SOLO se respeta con una generación
+   * concreta (`cohortId`), que es lo que acota la consulta: los totales de un
+   * reporte de acreditación son de la generación entera o son falsos.
+   */
+  sinTope?: boolean;
+  /** Recibe lo medido de cada renglón (el reporte por generación). Con
+   *  `soloSemaforo` las horas y las calificaciones llegan vacías. */
+  alMedir?: (medicion: EduMedicionEstudiante) => void;
 }
 
 /**
@@ -585,16 +594,6 @@ export interface EduMedicionEstudiante {
   casos: { status: EduCaseStatus; procedureId: string | null; procedureName: string | null }[];
   /** Sus calificaciones; `current` = no la corrigió otra. */
   calificaciones: { finalScoreX100: number; scaleMax: number; current: boolean }[];
-}
-
-export interface EduEvaluacionOpciones {
-  /**
-   * Quita el tope de estudiantes. SOLO se respeta con una generación
-   * concreta (`cohortId`), que es lo que acota la consulta: los totales de un
-   * reporte de acreditación son de la generación entera o son falsos.
-   */
-  sinTope?: boolean;
-  alMedir?: (medicion: EduMedicionEstudiante) => void;
 }
 
 /**
