@@ -477,6 +477,7 @@
     "test:facturapi-cliente": "tsx --test src/lib/__tests__/facturapi-cliente.test.ts",
     "test:cfdi-conceptos": "tsx --test src/lib/cfdi/__tests__/fiscal-concepto.test.ts",
     "test:orto-cajon-tablero": "tsx --test src/components/specialties/orthodontics/redesign/__tests__/cajon-tablero-y-elasticos.test.ts",
+    "test:pago-doctor-que-cobro": "tsx --tsconfig tsconfig.test.json --test src/lib/dinero/__tests__/pago-doctor-que-cobro.test.ts src/lib/dinero/__tests__/pago-doctor-que-cobro-db.test.ts",
     "test:paga-otra-persona": "tsx --tsconfig tsconfig.test.json --test src/lib/invoices/__tests__/pagadores.test.ts src/lib/invoices/__tests__/pagadores-db.test.ts src/components/dashboard/billing/__tests__/quien-paga-cargando.test.tsx",
     "test:factura-destinatarios": "tsx --tsconfig tsconfig.test.json --test --experimental-test-module-mocks src/lib/invoices/__tests__/destinatarios.test.ts",
     "test:cobro-panel-rapido": "tsx --test src/lib/__tests__/limitar-concurrencia.test.ts",

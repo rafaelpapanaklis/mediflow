@@ -33,6 +33,8 @@ import { mensajeDeError } from "@/lib/errores/mensaje-de-error";
 import { useT } from "@/i18n/i18n-provider";
 import { paidAtInstant } from "@/lib/billing/paid-at";
 import { useHoyDeLaClinica } from "@/lib/billing/zona-clinica";
+// ws1-t11 «Doctor que cobró» (solo interno; sin el SQL no se pinta).
+import { SelectorDoctorQueCobro, useDoctorQueCobro } from "./doctor-que-cobro";
 
 const fmt = new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN" });
 
@@ -93,6 +95,9 @@ export function ModalRegistrarAnticipo({ open, onClose, invoiceId, saldo, antici
   const [enviando, setEnviando] = useState(false);
   const freno = useFrenoCajaCerrada(open, method === "cash");
   const { frenar, ocultar } = freno;
+  // ws1-t11: el doctor que recibió el anticipo (por defecto el de la factura → la cita de hoy → nadie).
+  const doctorCobro = useDoctorQueCobro({ invoiceId, activo: open, version: open ? 1 : 0 });
+  const cuerpoDoctor = doctorCobro.cuerpo;
 
   // Este modal no se desmonta entre aperturas (vive dentro de
   // invoice-detail-modal.tsx, que sí se remonta, pero no en cada clic de
@@ -125,7 +130,7 @@ export function ModalRegistrarAnticipo({ open, onClose, invoiceId, saldo, antici
       const res = await fetch(`/api/invoices/${invoiceId}/anticipo/registrar`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ monto: montoNum, method, reference: reference.trim() || undefined, paidAt: paidAtInstant(fecha, undefined, hoy)?.toISOString() }),
+        body: JSON.stringify({ monto: montoNum, method, reference: reference.trim() || undefined, paidAt: paidAtInstant(fecha, undefined, hoy)?.toISOString(), ...cuerpoDoctor() }),
       });
       const out = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -144,7 +149,7 @@ export function ModalRegistrarAnticipo({ open, onClose, invoiceId, saldo, antici
     } finally {
       setEnviando(false);
     }
-  }, [monto, method, reference, fecha, hoy, invoiceId, onListo, onClose, frenar, ocultar]);
+  }, [monto, method, reference, fecha, hoy, invoiceId, onListo, onClose, frenar, ocultar, cuerpoDoctor]);
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
@@ -221,6 +226,8 @@ export function ModalRegistrarAnticipo({ open, onClose, invoiceId, saldo, antici
             <Label htmlFor="anticipo-fecha">Fecha en que se recibió</Label>
             <Input id="anticipo-fecha" type="date" value={fecha} max={hoy} onChange={(e) => setFecha(e.target.value || hoy)} />
           </div>
+
+          <SelectorDoctorQueCobro doctor={doctorCobro} bloqueado={enviando} />
 
           {freno.visible && <AvisoCajaCerrada onCobrarDeTodosModos={() => void registrar(true)} ocupado={enviando} />}
         </div>

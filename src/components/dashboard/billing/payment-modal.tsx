@@ -34,6 +34,8 @@ import { mensajeDeError } from "@/lib/errores/mensaje-de-error";
 import { AvisoCobroAutomaticoEnCobro, useAvisoCobroAutomatico } from "@/components/cobro-automatico/aviso-en-cobro";
 // ws1-t10 «Paga otra persona»: «¿Quién paga?» (sin el SQL no se pinta).
 import { SelectorQuienPaga, usePagadoresDeFactura } from "./paga-otra-persona";
+// ws1-t11 «Doctor que cobró» (solo interno; sin el SQL no se pinta).
+import { SelectorDoctorQueCobro, useDoctorQueCobro } from "./doctor-que-cobro";
 
 export type PaymentMethod = "cash" | "debit" | "credit" | "transfer" | "check" | "other";
 /**
@@ -112,6 +114,7 @@ export function PaymentModal({ open, invoice, onClose, onSuccess, rediseno = fal
   const orto = useSaldoOrto(invoice?.id ?? null, open);
   const cobroAuto = useAvisoCobroAutomatico(invoice?.id ?? null, Number(amount) || 0, open && method !== "mercadopago");
   const pagadores = usePagadoresDeFactura(invoice?.id ?? null, open);
+  const doctorCobro = useDoctorQueCobro({ invoiceId: invoice?.id ?? null, activo: open });
   // `cx(vieja, nueva)`: la clase del diseño nuevo con el interruptor, la de siempre sin él.
   // ELIGE una de las dos, nunca las junta: con el interruptor la cadena vieja
   // (y su `font-mono`) no llega al DOM. Lo vigila factura-rediseno.test.ts.
@@ -160,7 +163,7 @@ export function PaymentModal({ open, invoice, onClose, onSuccess, rediseno = fal
     setSaving(true);
     try {
       if (adelanto) {
-        const r = await registrarCobroConAdelanto({ invoiceId: invoice.id, amount: amountNum, method, paidAt, reference, notes, pagadorId });
+        const r = await registrarCobroConAdelanto({ invoiceId: invoice.id, amount: amountNum, method, paidAt, reference, notes, pagadorId, doctorCobro: doctorCobro.cuerpo() });
         toast.success(r.aFavor > 0
           ? `Pago registrado · ${fmtMXNdec(r.aFavor)} quedan a favor del paciente`
           : t("clinical.paymentModal.registerSuccess"));
@@ -178,6 +181,7 @@ export function PaymentModal({ open, invoice, onClose, onSuccess, rediseno = fal
           notes: notes.trim() || undefined,
           confirmarCobroAutomatico: cobroAuto.confirmado || undefined,
           pagadorId: pagadorId || undefined,
+          ...doctorCobro.cuerpo(),
         }),
       });
       if (!res.ok) {
@@ -262,6 +266,7 @@ export function PaymentModal({ open, invoice, onClose, onSuccess, rediseno = fal
             {/* ws1-t6 (F1): qué pasa con el cargo de Mercado Pago si se cobra esto (fuera del cobro automático, nada). */}
             <AvisoCobroAutomaticoEnCobro estado={cobroAuto} />
             <SelectorQuienPaga datos={pagadores} valor={pagadorId} alCambiar={setPagadorId} bloqueado={saving} />
+            <SelectorDoctorQueCobro doctor={doctorCobro} bloqueado={saving} />
           </div>
           )}
 

@@ -14,6 +14,9 @@ import { cerrarLinksDeFactura } from "@/lib/factura-mp/servicio.server";
 import { cerrarAnticiposDePanel } from "@/lib/anticipos/panel.server";
 import { METODO_ANTICIPO } from "@/lib/patient-credit-core";
 import { montoParaTexto } from "@/lib/movimientos-paciente/textos";
+import { DEFAULT_INVOICE_TZ } from "@/lib/invoices/due-date";
+import { guardarDoctorDePagos, resolverDoctorDelCobro } from "@/lib/dinero/doctor-que-cobro-db";
+import { textoDoctorEnMovimiento } from "@/lib/dinero/doctor-que-cobro";
 
 // Contexto vía el helper CENTRAL: misma resolución cookie→clínica que la
 // copia local que había aquí, pero aplicando el gate de plan vencido
@@ -21,7 +24,10 @@ import { montoParaTexto } from "@/lib/movimientos-paciente/textos";
 async function getCtx() {
   const ctx = await getAuthContext();
   if (!ctx) return null;
-  return { clinicId: ctx.clinicId, userId: ctx.userId, role: ctx.role, permissionsOverride: ctx.permissionsOverride };
+  return {
+    clinicId: ctx.clinicId, userId: ctx.userId, role: ctx.role, permissionsOverride: ctx.permissionsOverride,
+    timezone: (ctx.clinic?.timezone as string | null | undefined) || DEFAULT_INVOICE_TZ,
+  };
 }
 
 /**
@@ -41,7 +47,7 @@ async function cashOutsideRegisterWarning(clinicId: string, method: unknown): Pr
   return open ? null : "Efectivo cobrado sin caja abierta — no entra en ningún corte";
 }
 
-// POST /api/invoices/[id]/mark-paid — body { method?: string }
+// POST /api/invoices/[id]/mark-paid — body { method?: string, doctorCobroId?: string | null }
 // Atajo: cobra el saldo restante en una sola operación. Crea Payment y
 // marca status=PAID. Default method="cash". El usuario lo usa cuando
 // cobra en efectivo y no necesita capturar referencia.
@@ -54,7 +60,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
   if (denied) return denied;
   const { clinicId } = ctx;
 
-  const { method } = await req.json().catch(() => ({ method: undefined }));
+  const { method, doctorCobroId } = await req.json().catch(() => ({ method: undefined, doctorCobroId: undefined }));
   const payMethod = (method ?? "cash") as string;
   // «anticipo» solo lo escribe la aplicación del saldo a favor (patient-credit-aplicar.ts).
   if (payMethod === METODO_ANTICIPO) return NextResponse.json({ error: "El anticipo se aplica solo al emitir la factura; cobra con el método real" }, { status: 400 });
@@ -75,7 +81,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
   // Pre-check FUERA de la tx: dentro solo va el flujo con lock FOR UPDATE.
   const invoicePeek = await prisma.invoice.findFirst({
     where: { id: params.id, clinicId },
-    select: { patientId: true },
+    select: { patientId: true, doctorId: true },
   });
   if (!invoicePeek) return NextResponse.json({ error: "Factura no encontrada" }, { status: 404 });
   if (invoicePeek.patientId) {
@@ -86,6 +92,12 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
     });
     if (visDenied) return visDenied;
   }
+
+  // ws1-t11 «Doctor que cobró»: sin mandarlo, el de la factura → el de la cita de hoy → nadie; uno que no es
+  // de la lista → 400. Sin el SQL pegado, nada.
+  const doctorR = await resolverDoctorDelCobro({ clinicId, pedido: doctorCobroId, facturaDoctorId: invoicePeek.doctorId ?? null, patientId: invoicePeek.patientId ?? null, timezone: ctx.timezone });
+  if ("error" in doctorR) return NextResponse.json({ error: doctorR.error }, { status: doctorR.status });
+  const doctorCobro = doctorR.doctor;
 
   const now = new Date();
   // Fuera de la transacción: es una lectura y no tiene por qué alargar el lock.
@@ -122,12 +134,15 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
       return { invoice, amount: 0 };
     }
 
-    await tx.payment.create({
+    const pago = await tx.payment.create({
       data: {
         invoiceId: params.id, amount, method: payMethod, paidAt: now,
         ...(cashWarning ? { notes: `⚠️ ${cashWarning}` } : {}),
       },
+      select: { id: true },
     });
+    // ws1-t11: qué doctor cobró, en la MISMA transacción.
+    await guardarDoctorDePagos(tx, { clinicId, paymentIds: [pago?.id], doctor: doctorCobro });
     await tx.invoice.updateMany({
       where: { id: params.id, clinicId },
       data:  { paid: round2(invoice.paid + amount), balance: 0, status: "PAID", paidAt: now, paymentMethod: payMethod },
@@ -143,13 +158,13 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
 
   await logMutation({
       patientId: invoice.patientId,
-      texto: `Marcó como pagada la factura ${invoice.invoiceNumber} (${montoParaTexto(amount)})`,
+      texto: `Marcó como pagada la factura ${invoice.invoiceNumber} (${montoParaTexto(amount)})${amount > 0 ? textoDoctorEnMovimiento(doctorCobro?.nombre) : ""}`,
     req, clinicId, userId: ctx.userId,
     entityType: "invoice", entityId: params.id, action: "update",
     before: { paid: invoice.paid, balance: invoice.balance, status: invoice.status },
     after:  {
       paid: round2(invoice.paid + amount), balance: 0, status: "PAID",
-      payment: { amount, method: payMethod, shortcut: "mark-paid" },
+      payment: { amount, method: payMethod, shortcut: "mark-paid", ...(doctorCobro && amount > 0 ? { doctorCobro: doctorCobro.nombre ?? "Sin asignar", doctorCobroId: doctorCobro.doctorId } : {}) },
       ...(cashWarning && amount > 0 ? { cashWarning } : {}),
     },
   });

@@ -39,6 +39,8 @@ import { cobrosAsignados } from "@/lib/dinero/ajustes.server";
 import { cobrosFueraDeCorte, diasAbierta, medianocheAnterior } from "@/lib/dinero/caja-core";
 import { bajasEnVentana, bajasSinFecha, partirDescuento } from "@/lib/dinero/bajas";
 import { aliasDe, grupoDelArqueo, metodoCanonico } from "@/lib/dinero/metodo-pago";
+import { doctorEfectivoDelPago } from "@/lib/dinero/doctor-que-cobro";
+import { leerDoctoresDePagos } from "@/lib/dinero/doctor-que-cobro-db";
 
 /**
  * Lo único que Caja LEE de la base, y nada más.
@@ -232,7 +234,12 @@ export interface CajaListRow {
   /** ws1-t5: solo en reembolsos — "saldo_a_favor" si fue un traspaso, o por dónde salió el dinero. */
   refundMethod?: string | null;
   discount:    number; // parte del descuento de la factura que le toca a ESTE movimiento (negativa si es reembolso)
-  doctorName:  string; // vía invoice.appointment.doctor → Invoice.doctorId → "—"
+  /**
+   * ws1-t11: el «Doctor que cobró» del pago (payments."doctorId", elegido al cobrar o cambiado después);
+   * si nunca se eligió (pagos de antes, automáticos), la regla de siempre: invoice.appointment.doctor →
+   * Invoice.doctorId → "—". Así las cifras de los pagos viejos no cambian.
+   */
+  doctorName:  string;
   /** C-17: la factura del movimiento y su descuento COMPLETO (la tabla lo enseña una vez por factura). */
   invoiceId?:      string;
   invoiceDiscount?: number;
@@ -518,11 +525,16 @@ export async function deriveWindow(
   const anticiposCobrados = await leerAnticiposCobrados(clinicId, from, to, db);
   const bajasFechadas = await leerBajasFechadas(clinicId, from, to, db);
 
+  // ws1-t11: el doctor que cobró cada pago (SQL crudo detrás de una sonda; sin el SQL, mapa vacío y todo
+  // sale como antes). Nunca lanza por la sonda; acotado a la clínica por la factura.
+  const doctorDelPago = await leerDoctoresDePagos(clinicId, payments.map((p) => p.id), db as typeof prisma);
+
   // Nombres de los doctores atribuidos a mano (facturas creadas desde Caja, que
-  // no nacen de una cita y por tanto no tienen invoice.appointment.doctor).
+  // no nacen de una cita y por tanto no tienen invoice.appointment.doctor), y de
+  // los doctores que cobraron (ws1-t11).
   // Acotado a la clínica: el doctorId de la factura nunca se muestra a ciegas.
   const attributedIds = Array.from(new Set(
-    payments.map((p) => (p.invoice as any)?.doctorId).filter(Boolean) as string[],
+    [...payments.map((p) => (p.invoice as any)?.doctorId), ...Array.from(doctorDelPago.values())].filter(Boolean) as string[],
   ));
   const attributedById = new Map<string, { firstName: string | null; lastName: string | null }>();
   if (attributedIds.length > 0) {
@@ -598,6 +610,7 @@ export async function deriveWindow(
         else if (grupo === "credit") cardCreditIncome += amount;
       }
     }
+    const doctorQueCobro = doctorEfectivoDelPago({ pagoDoctorId: doctorDelPago.get(p.id) ?? null });
     return {
       paymentId:   p.id,
       at:          p.paidAt.toISOString(),
@@ -614,9 +627,12 @@ export async function deriveWindow(
       discount:    money(discountPortion),
       invoiceId:       p.invoiceId,
       invoiceDiscount: money(partes.comercial),
-      // La cita manda (es el dato clínico); si la factura se creó suelta desde
-      // Caja, se cae al doctor que el usuario eligió en el editor.
-      doctorName:  fullName(p.invoice?.appointment?.doctor ?? attributedById.get((p.invoice as any)?.doctorId ?? "")),
+      // ws1-t11: manda el doctor que cobró (si se eligió en el pago; «Sin asignar» elegido = "—"). Si no,
+      // la cita manda (es el dato clínico); si la factura se creó suelta desde Caja, se cae al doctor que el
+      // usuario eligió en el editor.
+      doctorName:  doctorQueCobro.guardado
+        ? (doctorQueCobro.doctorId ? fullName(attributedById.get(doctorQueCobro.doctorId)) : "—")
+        : fullName(p.invoice?.appointment?.doctor ?? attributedById.get((p.invoice as any)?.doctorId ?? "")),
     };
   });
 

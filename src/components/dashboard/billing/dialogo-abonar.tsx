@@ -30,6 +30,8 @@ import { CLASES_CALENDARIO_REDISENO, CLASES_FACTURA_REDISENO, clasesFactura as c
 import u from "@/components/dashboard/factura-un-popup/un-popup.module.css";
 import { conservarSeleccion, seleccionarAlEnfocar } from "@/components/dashboard/factura-un-popup/seleccionar-al-enfocar";
 import { SelectorQuienPaga, usePagadoresDeFactura, type DatosPagadoresDeFactura } from "./paga-otra-persona";
+// ws1-t11 «Doctor que cobró» (solo interno; sin el SQL no se pinta).
+import { SelectorDoctorQueCobro, useDoctorQueCobro } from "./doctor-que-cobro";
 
 export interface DatosAbono {
   abonables: FacturaAbonable[];
@@ -79,6 +81,8 @@ export function DialogoAbonar({ open, onClose, invoice, datos, onHecho, pagadore
   const pagadoresPropios = usePagadoresDeFactura(invoice.id, open && !pagadoresDeFuera);
   const pagadores = pagadoresDeFuera ?? pagadoresPropios;
   const [pagadorId, setPagadorId] = useState("");
+  // ws1-t11: el doctor que cobró el dinero que entra ahora (por defecto el de esta factura).
+  const doctorCobro = useDoctorQueCobro({ invoiceId: invoice.id, activo: open });
   const esperaPagadores = origen === "pago" && pagadores.esperando;
 
   useEffect(() => {
@@ -122,6 +126,7 @@ export function DialogoAbonar({ open, onClose, invoice, datos, onHecho, pagadore
             paidAt: paidAtInstant(fecha, undefined, hoy)?.toISOString(),
             reference: referencia.trim() || undefined,
             pagadorId: pagadorId || undefined,
+            ...doctorCobro.cuerpo(),
           };
       const res = await fetch(`/api/invoices/${encodeURIComponent(invoice.id)}/abonar`, {
         method: "POST",
@@ -237,6 +242,7 @@ export function DialogoAbonar({ open, onClose, invoice, datos, onHecho, pagadore
                     </div>
                   </div>
                   <SelectorQuienPaga datos={pagadores} valor={pagadorId} alCambiar={setPagadorId} bloqueado={guardando} />
+                  <SelectorDoctorQueCobro doctor={doctorCobro} bloqueado={guardando} />
                 </>
               )}
 

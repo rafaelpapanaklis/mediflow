@@ -18,6 +18,9 @@ import { calcularCalendario, esMetodoPago, hayCondiciones, METODOS_PAGO } from "
 import { CASH_METHOD } from "@/lib/caja";
 import { METODO_MERCADO_PAGO } from "@/lib/factura-mp/core";
 import { METODO_ANTICIPO } from "@/lib/patient-credit-core";
+import { guardarDoctorDePagos, resolverDoctorDelCobro } from "@/lib/dinero/doctor-que-cobro-db";
+import { leerDoctorCobroDelCuerpo, textoDoctorEnMovimiento } from "@/lib/dinero/doctor-que-cobro";
+import type { Prisma } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
 
@@ -135,7 +138,10 @@ export async function POST(req: NextRequest, props: Params) {
 
   // El abono es dinero que entra HOY: las puertas de «Registrar pago».
   const abonoNum = Number(body.abono ?? 0);
-  let pago: { method: string; reference: string | null; paidAt: Date; avisoDeCaja: string | null } | null = null;
+  let pago: {
+    method: string; reference: string | null; paidAt: Date; avisoDeCaja: string | null;
+    alRegistrarPago?: (tx: Prisma.TransactionClient, paymentId: string, factura: { id: string; doctorId: string | null }) => Promise<string | void>;
+  } | null = null;
   if (Number.isFinite(abonoNum) && abonoNum > 0) {
     const denegado = denyIfMissingPermission(ctx, "billing.charge");
     if (denegado) return denegado;
@@ -155,7 +161,25 @@ export async function POST(req: NextRequest, props: Params) {
       const abierta = await prisma.cashRegister.findFirst({ where: { clinicId: ctx.clinicId, status: "OPEN" }, orderBy: { openedAt: "desc" }, select: { id: true } });
       if (!abierta) avisoDeCaja = "Efectivo cobrado sin caja abierta — no entra en ningún corte";
     }
-    pago = { method, reference: referencia || null, paidAt, avisoDeCaja };
+    // ws1-t11 «Doctor que cobró» del abono. Elegido: se valida YA (ajeno o basura → 400, sin crear nada).
+    // Sin mandarlo: el de la factura que recibe el abono → el de la cita de hoy → nadie, dentro de la
+    // transacción (la factura puede nacer ahí mismo).
+    const pedido = leerDoctorCobroDelCuerpo(body.doctorCobroId);
+    if (pedido.error) return NextResponse.json({ error: pedido.error }, { status: 400 });
+    const zona = (ctx.clinic?.timezone as string | null | undefined) ?? null;
+    let elegido: Awaited<ReturnType<typeof resolverDoctorDelCobro>> | null = null;
+    if (!pedido.omitido) {
+      elegido = await resolverDoctorDelCobro({ clinicId: ctx.clinicId, pedido: body.doctorCobroId, timezone: zona });
+      if ("error" in elegido) return NextResponse.json({ error: elegido.error }, { status: elegido.status });
+    }
+    const pacienteDelPresupuesto = r.quote.patientId;
+    const alRegistrarPago = async (tx: Prisma.TransactionClient, paymentId: string, factura: { id: string; doctorId: string | null }) => {
+      const d = elegido ?? await resolverDoctorDelCobro({ clinicId: ctx.clinicId, pedido: undefined, facturaDoctorId: factura.doctorId, patientId: pacienteDelPresupuesto, timezone: zona }, tx);
+      if (!d.ok) return;
+      await guardarDoctorDePagos(tx, { clinicId: ctx.clinicId, paymentIds: [paymentId], doctor: d.doctor });
+      return textoDoctorEnMovimiento(d.doctor?.nombre);
+    };
+    pago = { method, reference: referencia || null, paidAt, avisoDeCaja, alRegistrarPago };
   }
 
   try {

@@ -45,6 +45,8 @@ import toast from "react-hot-toast";
 import { textosDinero } from "@/lib/dinero/textos";
 import { METHODS } from "@/components/dashboard/billing/payment-modal";
 import s from "./aceptacion-y-cobro.module.css";
+// ws1-t11 «Doctor que cobró» del abono (solo interno; sin el SQL no se pinta).
+import { SelectorDoctorQueCobro, useDoctorQueCobro } from "@/components/dashboard/billing/doctor-que-cobro";
 
 /* ── Cuadro base (portal + Escape + foco) ──────────────────────────────── */
 
@@ -270,6 +272,8 @@ export function CobrarPresupuesto({ quote, onCerrar, onCargado, onVerFactura, ca
   const [abonoA, setAbonoA] = useState("");
   const [metodoAbono, setMetodoAbono] = useState<string>("cash");
   const [referenciaAbono, setReferenciaAbono] = useState("");
+  // ws1-t11: por defecto, el doctor con el que nace la factura del presupuesto → la cita de hoy → nadie.
+  const doctorCobro = useDoctorQueCobro({ patientId: quote.patientId, quoteId: quote.id });
   const txP = textosDinero(useLocale()).presupuesto;
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -329,7 +333,7 @@ export function CobrarPresupuesto({ quote, onCerrar, onCargado, onVerFactura, ca
         body: JSON.stringify({
           itemIds: elegidos,
           abono: abonoNum || 0,
-          ...(abonoNum > 0 ? { abonoA: plan.plan.abono?.quoteItemId, metodo: metodoAbono, referencia: referenciaAbono.trim() || undefined } : {}),
+          ...(abonoNum > 0 ? { abonoA: plan.plan.abono?.quoteItemId, metodo: metodoAbono, referencia: referenciaAbono.trim() || undefined, ...doctorCobro.cuerpo() } : {}),
         }),
       });
       const out = await res.json().catch(() => ({}));
@@ -516,6 +520,7 @@ export function CobrarPresupuesto({ quote, onCerrar, onCargado, onVerFactura, ca
                       <input value={referenciaAbono} onChange={(e) => setReferenciaAbono(e.target.value)} />
                     </label>
                   )}
+                  <SelectorDoctorQueCobro doctor={doctorCobro} bloqueado={ocupado} clases={{ campo: s.abonoCampo, ayuda: s.pista }} />
                 </div>
               )}
               <p className={s.pista}>{txP.pista}</p>

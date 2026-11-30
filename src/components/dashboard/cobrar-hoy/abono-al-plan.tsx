@@ -33,6 +33,8 @@ import { AvisoCajaCerrada, AvisoCajaDeOtraPersona } from "@/components/dashboard
 import { abonoAlPlan } from "@/lib/invoices/cobrar-hoy";
 import type { ModoCobroHoy, PlanConCuenta } from "@/lib/treatments/sin-doble-cobro";
 import h from "./cobrar-hoy.module.css";
+// ws1-t11 «Doctor que cobró» (solo interno; sin el SQL no se pinta).
+import { SelectorDoctorQueCobro, useDoctorQueCobro } from "@/components/dashboard/billing/doctor-que-cobro";
 
 export interface AbonoAlPlanProps {
   titulo: string;
@@ -47,6 +49,8 @@ export interface AbonoAlPlanProps {
   onListo?: (nota: { id: string; invoiceNumber: string }) => void;
   /** «¿Qué se cobra hoy?» (abono al plan u otra cosa): lo pinta la hoja, arriba del cuerpo. */
   selector?: React.ReactNode;
+  /** ws1-t11: el paciente, para proponer el «Doctor que cobró» cuando el plan aún no tiene nota. */
+  patientId?: string;
 }
 
 const LLAVE_FALTA = {
@@ -55,7 +59,7 @@ const LLAVE_FALTA = {
   pago_mayor: "planTratamiento.cobro.faltaAbonoMayor",
 } as const;
 
-export function AbonoAlPlan({ titulo, plan: planInicial, modo: modoInicial, puedeCobrar, puedeEnviarComprobante, releer, ocupado, onClose, onListo, selector }: AbonoAlPlanProps) {
+export function AbonoAlPlan({ titulo, plan: planInicial, modo: modoInicial, puedeCobrar, puedeEnviarComprobante, releer, ocupado, onClose, onListo, selector, patientId }: AbonoAlPlanProps) {
   const t = useT();
   const locale = useLocale();
   const hoy = useHoyDeLaClinica();
@@ -73,6 +77,9 @@ export function AbonoAlPlan({ titulo, plan: planInicial, modo: modoInicial, pued
   const dudoso = useRef(false);
   const [hecho, setHecho] = useState<{ folios: string[]; primera: string; cobrado: number; queda: number; comprobante: string | null } | null>(null);
   const freno = useFrenoCajaCerrada(true, metodo === "cash");
+  // ws1-t11: el doctor que cobra el abono (por defecto el de la nota del plan → la cita de hoy → nadie).
+  const notaDelPlan = planInicial.notas[0]?.invoiceId ?? null;
+  const doctorCobro = useDoctorQueCobro({ invoiceId: notaDelPlan, patientId: notaDelPlan ? null : patientId ?? null });
 
   const notas = useMemo(
     () => plan.notas.map((n) => ({ invoiceId: n.invoiceId, invoiceNumber: n.invoiceNumber, status: n.status, total: n.total, paid: n.paid, createdAt: n.createdAt })),
@@ -105,6 +112,7 @@ export function AbonoAlPlan({ titulo, plan: planInicial, modo: modoInicial, pued
           method: metodo,
           paidAt: paidAtInstant(hoy, undefined, hoy)?.toISOString(),
           reference: referencia.trim() || undefined,
+          ...doctorCobro.cuerpo(),
         }),
       });
     } catch (e) {
@@ -349,6 +357,8 @@ export function AbonoAlPlan({ titulo, plan: planInicial, modo: modoInicial, pued
               <input className={c.input} value={referencia} onChange={(e) => setReferencia(e.target.value)} disabled={guardando} required={metodo === "transfer"} aria-required={metodo === "transfer"} />
             </label>
           )}
+          {/* ws1-t11: «Doctor que cobró» (por defecto el de la factura; solo interno). */}
+          {pagoHoy > 0 && <SelectorDoctorQueCobro doctor={doctorCobro} bloqueado={guardando} clases={{ campo: c.campo, rotulo: c.campoRotulo, input: c.input, ayuda: c.ayuda }} />}
           {puedeEnviarComprobante && pagoHoy > 0 && freno.whatsappConectado === false && (
             <p className={c.ayuda}>{textosDinero(locale).cobro.sinWhatsapp}</p>
           )}

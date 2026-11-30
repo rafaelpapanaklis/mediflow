@@ -120,6 +120,13 @@ export const ALL_PERMISSIONS = {
   // identificada. Quien ya tiene "billing.charge" también puede — no se le
   // quita nada a quien ya cobraba en Caja, ver los dos route handlers.
   "billing.deposit.register": "Registrar anticipo recibido",
+  // ws1-t11 (30-nov-2026, White Smile): corregir DESPUÉS «Doctor que cobró» de un
+  // pago ya registrado (solo la atribución interna: no toca dinero, ni la caja,
+  // ni lo que ve el paciente). ADMIN y SUPER_ADMIN pueden SIEMPRE, aunque su
+  // override no lo traiga (puedeCambiarDoctorDePago, en lib/dinero); los demás roles
+  // no lo traen por default: se da persona a persona en Equipo → Permisos. No
+  // acaba en ".view": READONLY no lo hereda. Sin backfill (decisión de Rafael).
+  "billing.paymentDoctor": "Cambiar el doctor de un pago",
   "analytics.view":       "Ver Analítica y Finanzas",
   // ws1-t4: POST/DELETE /api/gastos pedían "analytics.view" — key que
   // TERMINA en ".view", así que READONLY la recibía por construcción (línea
@@ -200,7 +207,7 @@ export const PERMISSION_GROUPS: { title: string; keys: PermissionKey[] }[] = [
   { title: "Planes de tratamiento", keys: ["treatments.view", "treatments.edit"] },
   { title: "Comunicación",   keys: ["inbox.view", "inbox.send", "inbox.delete", "whatsapp.view", "whatsapp.send"] },
   { title: "Catálogo",       keys: ["resources.view", "resources.edit", "inventory.view", "inventory.edit", "suppliers.view", "suppliers.order"] },
-  { title: "Facturación",    keys: ["billing.view", "billing.create", "billing.charge", "billing.deposit", "billing.deposit.register", "billing.refund", "billing.edit"] },
+  { title: "Facturación",    keys: ["billing.view", "billing.create", "billing.charge", "billing.deposit", "billing.deposit.register", "billing.refund", "billing.edit", "billing.paymentDoctor"] },
   { title: "Reportes y TV",  keys: ["analytics.view", "reports.view", "expenses.edit", "tvModes.view", "tvModes.edit"] },
   { title: "Equipo",         keys: ["team.view", "team.edit"] },
   { title: "Configuración",  keys: ["settings.view", "settings.edit", "landing.view", "landing.edit", "procedures.view", "procedures.edit", "clinicLayout.view", "clinicLayout.edit", "sede.clave"] },
@@ -440,6 +447,7 @@ const ACCION_SIN_PERMISO: Partial<Record<PermissionKey, string>> = {
   "billing.refund": "reembolsar o cancelar facturas",
   "billing.deposit": "pedir anticipos",
   "billing.deposit.register": "registrar anticipos recibidos",
+  "billing.paymentDoctor": "cambiar el doctor de un pago",
   "billing.edit": "editar facturas",
   "billing.create": "crear facturas",
   "billing.view": "ver la facturación",

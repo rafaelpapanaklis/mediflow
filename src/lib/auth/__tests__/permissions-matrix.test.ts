@@ -80,6 +80,9 @@ const ENFORCED_KEYS: PermissionKey[] = [
   "arco.manage",
   // Saldo IA (27-oct-2026): src/lib/ai-wallet/permiso-recarga.ts, en las rutas de recarga y auto-recarga.
   "aiWallet.topup",
+  // ws1-t11 (30-nov-2026): cambiar el «Doctor que cobró» de un pago (src/lib/dinero/doctor-que-cobro.ts,
+  // PATCH /api/invoices/[id]/doctor-que-cobro). ADMIN y SUPER_ADMIN además pueden siempre, por rol.
+  "billing.paymentDoctor",
 ];
 
 /** Lo que cada rol DEBE poder hacer por default (true) o no (false). */
@@ -119,6 +122,8 @@ const EXPECTED: Record<Role, Record<string, boolean>> = {
     "arco.manage": false,
     // Recargar Saldo IA: por default solo el dueño y ADMIN; a los demás se lo dan en Equipo → Permisos.
     "aiWallet.topup": false,
+    // Cambiar el doctor de un pago: apagado por defecto; se da en Equipo → Permisos.
+    "billing.paymentDoctor": false,
   },
   RECEPTIONIST: {
     "agenda.view": true, "agenda.create": true, "agenda.edit": true, "agenda.delete": true,
@@ -149,6 +154,8 @@ const EXPECTED: Record<Role, Record<string, boolean>> = {
     "arco.manage": false,
     // Recargar Saldo IA: por default solo el dueño y ADMIN; a los demás se lo dan en Equipo → Permisos.
     "aiWallet.topup": false,
+    // Cambiar el doctor de un pago: apagado por defecto; se da en Equipo → Permisos.
+    "billing.paymentDoctor": false,
   },
   READONLY: {
     "agenda.view": true, "agenda.create": false, "agenda.edit": false, "agenda.delete": false,
@@ -182,6 +189,8 @@ const EXPECTED: Record<Role, Record<string, boolean>> = {
     "arco.manage": false,
     // Recargar Saldo IA: por default solo el dueño y ADMIN; a los demás se lo dan en Equipo → Permisos.
     "aiWallet.topup": false,
+    // Cambiar el doctor de un pago: apagado por defecto; se da en Equipo → Permisos.
+    "billing.paymentDoctor": false,
   },
 };
 

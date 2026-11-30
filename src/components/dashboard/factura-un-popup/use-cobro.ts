@@ -68,9 +68,17 @@ export interface OpcionesCobro {
   montoSugerido?: number;
   /** QA de Rafael #1: la factura a la que se abonó lo de más también se refresca en la ficha. */
   alAbonarA?: (invoiceId: string) => void;
+  /**
+   * ws1-t11 «Doctor que cobró»: lo que se suma al cuerpo del cobro (`useDoctorQueCobro().cuerpo`). Lo da el
+   * detalle, que es quien pinta el selector y el historial. Sin él no se manda nada (el servidor pone el defecto).
+   */
+  cuerpoDoctor?: () => { doctorCobroId?: string | null };
 }
 
-export function useCobro({ abierta, factura, confirmarAntes, alOcupar, alCobrar, montoSugerido, alAbonarA }: OpcionesCobro) {
+/** Sin selector de doctor: no se manda nada y el servidor pone el defecto (factura → cita de hoy → nadie). */
+const sinDoctorElegido = (): { doctorCobroId?: string | null } => ({});
+
+export function useCobro({ abierta, factura, confirmarAntes, alOcupar, alCobrar, montoSugerido, alAbonarA, cuerpoDoctor }: OpcionesCobro) {
   const t = useT();
   const txDinero = textosDinero(useLocale());
   const txCobro = txDinero.cobro;
@@ -85,6 +93,8 @@ export function useCobro({ abierta, factura, confirmarAntes, alOcupar, alCobrar,
   // ws1-t10 («Paga otra persona»): quién paga ESTE cobro; "" = el paciente (lo de siempre).
   const [pagadorId, setPagadorId] = useState("");
   const [saving, setSaving]       = useState(false);
+  // ws1-t11: el mismo nombre que en la ventana de cobro (payment-modal), para que el cuerpo sea letra por letra el mismo.
+  const doctorCobro = { cuerpo: cuerpoDoctor ?? sinDoctorElegido };
   // Id del borrador que ESTA apertura ya confirmó (ver arriba, «BORRADORES»).
   const confirmadaRef = useRef<string | null>(null);
   const freno = useFrenoCajaCerrada(abierta, method === "cash");
@@ -189,6 +199,7 @@ export function useCobro({ abierta, factura, confirmarAntes, alOcupar, alCobrar,
             destino: destino || null,
             confirmarCobroAutomatico: cobroAuto.confirmado || undefined,
             pagadorId: pagadorId || undefined,
+            ...doctorCobro.cuerpo(),
           }),
         });
         const out = await res.json().catch(() => ({}));
@@ -200,7 +211,7 @@ export function useCobro({ abierta, factura, confirmarAntes, alOcupar, alCobrar,
         return;
       }
       if (adelanto) {
-        const r = await registrarCobroConAdelanto({ invoiceId: invoice.id, amount: amountNum, method, paidAt, reference, notes, pagadorId });
+        const r = await registrarCobroConAdelanto({ invoiceId: invoice.id, amount: amountNum, method, paidAt, reference, notes, pagadorId, doctorCobro: doctorCobro.cuerpo() });
         toast.success(r.aFavor > 0
           ? `Pago registrado · ${fmtMXNdec(r.aFavor)} quedan a favor del paciente`
           : t("clinical.paymentModal.registerSuccess"));
@@ -219,6 +230,7 @@ export function useCobro({ abierta, factura, confirmarAntes, alOcupar, alCobrar,
           notes: notes.trim() || undefined,
           confirmarCobroAutomatico: cobroAuto.confirmado || undefined,
           pagadorId: pagadorId || undefined,
+          ...doctorCobro.cuerpo(),
         }),
       });
       if (!res.ok) {

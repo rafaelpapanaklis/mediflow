@@ -89,7 +89,8 @@ test("misma validación y mismos valores iniciales que la ventana de cobro", () 
     "const adelanto = isOverpay && orto.esOrto;",
     "const isInvalid = !amountNum || amountNum <= 0 || (isOverpay && !adelanto);",
     // ws1-t10 («Paga otra persona»): el adelanto también lleva quién paga.
-    "const r = await registrarCobroConAdelanto({ invoiceId: invoice.id, amount: amountNum, method, paidAt, reference, notes, pagadorId });",
+    // ws1-t11 («Doctor que cobró»): y el doctor que cobró, igual en las dos.
+    "const r = await registrarCobroConAdelanto({ invoiceId: invoice.id, amount: amountNum, method, paidAt, reference, notes, pagadorId, doctorCobro: doctorCobro.cuerpo() });",
     'setMethod("cash");',
     // C-33 (ws1-t5): el «hoy» de la clínica.
     "setPaidAt(hoy);",

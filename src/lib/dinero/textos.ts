@@ -121,6 +121,24 @@ const es = {
     } as Record<string, string>,
     sinDoctor: "Sin doctor, este cobro no entra a la comisión de nadie.",
   },
+  // ws1-t11 (White Smile): «Doctor que cobró» en cada pago. Solo interno: el paciente nunca lo ve.
+  doctorQueCobro: {
+    rotulo: "Doctor que cobró",
+    sinAsignar: "Sin asignar",
+    origen: {
+      factura: "Lo tomamos de la factura. Puedes cambiarlo.",
+      cita_de_hoy: "Lo tomamos de la cita de hoy del paciente. Puedes cambiarlo.",
+    } as Record<string, string>,
+    soloInterno: "Registro interno: el paciente no lo ve.",
+    cobro: (nombre: string) => `Cobró: ${nombre}`,
+    cambiar: "Cambiar",
+    tituloCambiar: "Cambiar el doctor que cobró",
+    ayudaCambiar: "Solo cambia el registro interno: no toca el dinero, la caja ni lo que ve el paciente.",
+    guardar: "Guardar",
+    cancelar: "Cancelar",
+    guardando: "Guardando…",
+    error: "No se pudo cambiar el doctor. Inténtalo de nuevo.",
+  },
   cancelarConPagos: {
     texto: (pagado: string, resto: string) => `Esta factura tiene ${pagado} cobrados y ${resto} por cobrar. Elige qué hacer:`,
     devolver: (pagado: string) => `Devolver lo pagado (${pagado}) y cancelar`,
@@ -305,6 +323,23 @@ const en: Textos = {
       cabecera: "Taken from their primary doctor. You can change it.",
     } as Record<string, string>,
     sinDoctor: "With no doctor, this payment won't count toward anyone's commission.",
+  },
+  doctorQueCobro: {
+    rotulo: "Doctor who collected",
+    sinAsignar: "Unassigned",
+    origen: {
+      factura: "Taken from the invoice. You can change it.",
+      cita_de_hoy: "Taken from the patient's appointment today. You can change it.",
+    } as Record<string, string>,
+    soloInterno: "Internal record: the patient doesn't see it.",
+    cobro: (nombre: string) => `Collected by: ${nombre}`,
+    cambiar: "Change",
+    tituloCambiar: "Change the doctor who collected",
+    ayudaCambiar: "Only changes the internal record: it doesn't touch the money, the cash register or what the patient sees.",
+    guardar: "Save",
+    cancelar: "Cancel",
+    guardando: "Saving…",
+    error: "Couldn't change the doctor. Please try again.",
   },
   cancelarConPagos: {
     texto: (pagado: string, resto: string) => `This invoice has ${pagado} collected and ${resto} still due. Choose what to do:`,
