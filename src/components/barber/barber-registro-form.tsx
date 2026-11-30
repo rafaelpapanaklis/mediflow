@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Scissors } from "lucide-react";
 import { FormField } from "@/components/public/auth/form-field";
 import { BARBER_PASSWORD_WEAK_MESSAGE, problemaContrasenaNueva } from "@/lib/barber/contrasena";
@@ -13,6 +13,7 @@ import {
   BARBER_DEFAULT_PHONE_COUNTRY,
   normalizeBarberPhone,
 } from "@/lib/barber/phone-countries";
+import { apuntarPrimeraVisitaBarber, leerPrimeraVisitaBarber } from "@/lib/barber/origen-navegador";
 
 /**
  * Llave de sessionStorage: cuando el correo ya tenía cuenta, el registro lo
@@ -98,6 +99,11 @@ export function BarberRegistroForm({
   captchaSiteKey?: string | null;
 }) {
   const captcha = useRef<BarberCaptchaHandle>(null);
+  // Origen de anuncio (ws6-t5): si se llega DIRECTO aquí desde el anuncio,
+  // esta es la primera visita; si ya había una, no se pisa.
+  useEffect(() => {
+    apuntarPrimeraVisitaBarber(window.location.pathname, window.location.search);
+  }, []);
   const [shopName, setShopName] = useState("");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
@@ -168,6 +174,8 @@ export function BarberRegistroForm({
           state: state.trim() || undefined,
           teamSize,
           captchaToken,
+          // Origen de la primera visita con anuncio (ws6-t5); null si no hubo.
+          origen: leerPrimeraVisitaBarber(),
         }),
       });
 

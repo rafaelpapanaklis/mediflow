@@ -1,10 +1,10 @@
 // ═══════════════════════════════════════════════════════════════════════
 // DaleControl BARBER — «de dónde llegó» una barbería, para su ficha en
 // /admin/barberias/[id] (ws6-t1). El dental enseña el «Origen» de la
-// clínica (clinic_ads_clicks: Meta / Google Ads / orgánico, con UTM). El
-// alta de barber NO guarda clic de anuncio ni UTM; lo único que sí guarda
+// clínica (clinic_ads_clicks: Meta / Google Ads / orgánico, con UTM). Esto
 // es si llegó REFERIDA por otra barbería del programa de socios
-// (barber_affiliate_referrals: primer toque gana, una por barbería).
+// (barber_affiliate_referrals: primer toque gana, una por barbería). El
+// anuncio y los UTM van aparte: origen-store.ts (ws6-t5).
 //
 // La cuenta es la matriz: una sucursal enseña el origen de su matriz.
 // Sin sql/barber_afiliados.sql: «sin dato», nunca lanza por eso.

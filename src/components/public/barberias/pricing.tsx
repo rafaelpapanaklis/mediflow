@@ -7,6 +7,7 @@ import { desgloseConIva } from "@/lib/billing/iva-cobro";
 import {
   BARBER_LANDING_ANCHORS,
   BARBER_REGISTER_PATH,
+  BARBER_WEB_TEMPLATE_COUNT,
   barberPathWithPlan,
   type BarberPlanCardVM,
 } from "@/lib/barber/marketing";
@@ -39,7 +40,8 @@ import { rd } from "./problem";
  */
 function featureText(t: TFunction, key: string): string {
   const k = `pricing.features.${key}`;
-  const out = t(k);
+  // {count} = plantillas que ofrece «Mi web» (miniWebEditor), de la fuente.
+  const out = t(k, { count: BARBER_WEB_TEMPLATE_COUNT });
   // makeBarberT devuelve la llave COMPLETA (con prefijo) cuando no resuelve.
   return out === k || out.endsWith(`.${k}`) ? barberFeatureLabel(key) : out;
 }
