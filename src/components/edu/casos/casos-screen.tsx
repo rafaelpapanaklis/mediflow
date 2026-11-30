@@ -11,6 +11,7 @@ import {
   type EduCasosPanelFilters,
   type EduCasosPanelRow,
 } from "@/lib/edu/casos-core";
+import type { EduCasoDevolucion } from "@/lib/edu/casos-devueltos-core";
 import { EDU_CASE_STATUSES, EDU_CASE_STATUS_LABELS, type EduCaseStatus } from "@/lib/edu/types";
 import { EduPersonaLink } from "@/components/edu/persona/persona-link";
 
@@ -47,6 +48,9 @@ export interface EduCasosScreenProps {
    */
   alumnosTruncados: boolean;
   docentesTruncados: boolean;
+  /** Por id de caso: lo que el docente devolvió y sigue sin reenviarse. Solo
+   *  llega lleno para el estudiante; la lista ya viene con esos primero. */
+  devueltos?: Record<string, EduCasoDevolucion[]>;
 }
 
 const TAG_BY_CASE_STATUS: Record<EduCaseStatus, string> = {
@@ -70,6 +74,7 @@ export function EduCasosScreen({
   docentes,
   alumnosTruncados,
   docentesTruncados,
+  devueltos = {},
 }: EduCasosScreenProps) {
   const router = useRouter();
   const [navigating, startNav] = useTransition();
@@ -410,6 +415,12 @@ export function EduCasosScreen({
 
             {rows.map((c) => {
               const cerrado = c.espera.kind === "cerrado";
+              const cambios = devueltos[c.id] ?? null;
+              // Con algo devuelto, «nada pendiente» o «falta mandar el plan»
+              // contradirían la marca: lo que toca es corregir. Una firma
+              // pendiente o una puerta ya firmada de OTRA cosa sí se dicen.
+              const suCorreccion =
+                cambios !== null && (c.espera.kind === "nada" || c.espera.kind === "falta");
               return (
                 <div key={c.id} className={`edu-row ${cerrado ? "edu-row--off" : ""}`}>
                   <div className="edu-cell edu-cell--l-pri">
@@ -443,12 +454,18 @@ export function EduCasosScreen({
                       ) : (
                         /* A la pestaña Casos de su ficha: ahí están el detalle
                            del gate y las acciones. */
-                        <Link href={`/instituto/pacientes/${c.patientId}/casos`} className="edu-link">
+                        <Link
+                          href={cambios?.[0]?.destino.href ?? `/instituto/pacientes/${c.patientId}/casos`}
+                          className="edu-link"
+                        >
                           {c.patientName}
                         </Link>
                       )}
                     </span>
                     <span className="edu-cell__sub">Folio {c.patientFolio}</span>
+                    {cambios && (
+                      <span className="edu-tag edu-tag--warn edu-pend-marca">Te pidieron cambios</span>
+                    )}
                   </div>
 
                   <div className="edu-cell edu-cell--l-linea">
@@ -495,6 +512,8 @@ export function EduCasosScreen({
                     <span className="edu-cell__label">Esperando</span>
                     {cerrado ? (
                       <span className="edu-cell__value">—</span>
+                    ) : suCorreccion ? (
+                      <span className="edu-cell__value">Tu corrección</span>
                     ) : (
                       <span className={`edu-tag ${EDU_CASO_ESPERA_TAG[c.espera.kind]}`}>
                         {c.espera.label}
@@ -511,6 +530,29 @@ export function EduCasosScreen({
                       </span>
                     )}
                   </div>
+
+                  {cambios && (
+                    <div className="edu-cell edu-cell--wide edu-pend-devs">
+                      {cambios.map((d) => (
+                        <div key={d.id} className="edu-pend-dev">
+                          <p className="edu-pend-dev__titulo">
+                            <strong>{d.titulo}</strong> · {d.quien}
+                          </p>
+                          {d.comentario && <p className="edu-pend-dev__nota">“{d.comentario}”</p>}
+                          <div className="edu-actions">
+                            <Link href={d.destino.href} className="edu-btn edu-btn--quiet edu-btn--sm">
+                              {d.destino.label}
+                            </Link>
+                            {d.caso && (
+                              <Link href={d.caso.href} className="edu-btn edu-btn--quiet edu-btn--sm">
+                                {d.caso.label}
+                              </Link>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               );
             })}

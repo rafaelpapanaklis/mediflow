@@ -510,7 +510,13 @@ export function eduRequirementProgress(
     ? `Cumplido: ${done} de ${required} ${comoCuenta} ${queCuenta}.`
     : aunNoExigible
       ? `Se exige a partir de ${req.semesterFrom}º semestre. Llevas ${done} de ${required} ${comoCuenta} ${queCuenta}.`
-      : `Te faltan ${missing} de ${required}. Llevas ${done} ${comoCuenta} ${queCuenta}.`;
+      : `Te faltan ${missing} de ${required}. Llevas ${done} ${
+          done === 1
+            ? req.onlyCompleted
+              ? "caso terminado"
+              : "caso abierto o terminado"
+            : comoCuenta
+        } ${queCuenta}.`;
 
   return {
     requirementId: req.id,
@@ -723,6 +729,24 @@ export function parseEduSemaforo(raw: unknown): string | null {
  * un caso por debajo, y la dirección dejaría de mirarlo a la semana.
  */
 export const EDU_ATRASO_UMBRAL_VIGILAR = 0.75;
+
+/**
+ * El margen de la coma flotante, NO un umbral: los esperados son una suma de
+ * fracciones (rangos de semestres) y un 3 exacto puede salir
+ * 3.0000000000000004. Sin este margen, quien lleva justo lo esperado salía
+ * «Vigilar · lleva 3 · se esperan 3».
+ */
+const EDU_ATRASO_TOLERANCIA = 1e-9;
+
+/**
+ * El color que le toca a una razón hechos / esperados. La usan el semáforo
+ * del estudiante y el agregado por especialidad de dirección.
+ */
+export function eduAtrasoEstadoPorRatio(ratio: number): EduAtrasoEstado {
+  if (ratio >= 1 - EDU_ATRASO_TOLERANCIA) return "AL_DIA";
+  if (ratio >= EDU_ATRASO_UMBRAL_VIGILAR - EDU_ATRASO_TOLERANCIA) return "VIGILAR";
+  return "ATRASADO";
+}
 
 /**
  * Cuánto ha transcurrido de la generación, de 0 a 1.
@@ -1019,10 +1043,7 @@ export function eduAtrasoVerdict(
   const ratio = hechos / esperados;
   const esperadosTexto = eduScoreLabel(Math.round(esperados * 100));
 
-  let estado: EduAtrasoEstado;
-  if (ratio >= 1) estado = "AL_DIA";
-  else if (ratio >= EDU_ATRASO_UMBRAL_VIGILAR) estado = "VIGILAR";
-  else estado = "ATRASADO";
+  const estado = eduAtrasoEstadoPorRatio(ratio);
 
   const puntas = faltantes
     .slice(0, 3)
@@ -1337,6 +1358,11 @@ export interface EduEvaluacionRow {
   averageX100: number | null;
   averageLabel: string | null;
   averageScaleMax: number | null;
+  /** Solo si se pidió `conRequisitos` (el Inicio y Mi agenda): el avance
+   *  requisito por requisito, el MISMO que alimenta el semáforo de arriba. */
+  requisitos?: EduRequirementProgress[];
+  /** Solo con `conRequisitos`: sus casos sin procedimiento capturado. */
+  sinProcedimiento?: number;
 }
 
 /**

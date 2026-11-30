@@ -3,13 +3,16 @@ export const dynamic = "force-dynamic";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getEduContext } from "@/lib/edu-auth";
-import { hasEduPermission } from "@/lib/edu/permissions";
+import { hasEduPermission, type EduPermissionKey } from "@/lib/edu/permissions";
 import { EDU_CLINICA_MAX_ROWS } from "@/lib/edu/agenda-core";
 import { parseEduCasosPanelFilters } from "@/lib/edu/casos-core";
 import { listEduCasosPanel } from "@/lib/edu/casos";
 import { listEduPrograms, listEduCurrentAssignments } from "@/lib/edu/padron";
 import { listEduStudentOptions, listEduSupervisorOptions } from "@/lib/edu/agenda";
 import { eduVisibility, EDU_VISIBILITY_NONE_DETAIL } from "@/lib/edu/visibility";
+import { prisma } from "@/lib/prisma";
+import { eduAvisosAlcanceDeSesion, listEduCasosDevueltos } from "@/lib/edu/avisos";
+import { eduCasosDevueltosPrimero, eduCasosDevueltosVista } from "@/lib/edu/casos-devueltos-core";
 import { EduDenied } from "@/components/edu/edu-denied";
 import { EduCasosScreen } from "@/components/edu/casos/casos-screen";
 
@@ -41,6 +44,10 @@ export const metadata: Metadata = {
  * 🔴 Las OPCIONES de los filtros también se recortan aquí (P1-4): a un
  * docente le viajan SUS alumnos vigentes, no el padrón; a un alumno no le
  * viaja ninguna lista.
+ *
+ * Al ESTUDIANTE, los casos con algo devuelto y sin reenviar le salen
+ * primero y marcados «Te pidieron cambios»: los mismos que cuenta
+ * «Casos N» en el menú (listEduCasosDevueltos, una sola consulta).
  */
 export default async function InstitutoCasosPage(
   props: {
@@ -81,7 +88,7 @@ export default async function InstitutoCasosPage(
   const now = new Date();
   const filters = parseEduCasosPanelFilters(searchParams);
 
-  const [page, programas, alumnos, docentes] = await Promise.all([
+  const [page, programas, alumnos, docentes, devueltos] = await Promise.all([
     listEduCasosPanel(ctx, filters, ctx.institution.timezone, now),
     listEduPrograms(ctx),
     // Alumnos para el filtro, por ALCANCE: dirección ve el padrón activo,
@@ -100,7 +107,15 @@ export default async function InstitutoCasosPage(
     // docente ya está mirando lo suyo, y a un alumno le daría una lista de
     // nombres que no le toca recorrer.
     scope.kind === "all" ? listEduSupervisorOptions(ctx) : Promise.resolve([]),
+    // Quien no lleva el contador en Casos (docente, dirección) no consulta.
+    listEduCasosDevueltos(prisma, ctx, eduAvisosAlcanceDeSesion(ctx, permUser), now),
   ]);
+
+  const cambios = eduCasosDevueltosVista(
+    devueltos,
+    (k) => hasEduPermission(permUser, k as EduPermissionKey),
+    ctx.institution.timezone,
+  );
 
   return (
     <div className="edu-page">
@@ -118,7 +133,8 @@ export default async function InstitutoCasosPage(
       </header>
 
       <EduCasosScreen
-        rows={page.rows}
+        rows={eduCasosDevueltosPrimero(page.rows, cambios)}
+        devueltos={cambios}
         truncated={page.truncated}
         maxRows={EDU_CLINICA_MAX_ROWS}
         filters={filters}

@@ -470,6 +470,21 @@ export const EDU_APPOINTMENT_TRANSITIONS: Record<EduAppointmentStatus, EduAppoin
   NO_SHOW: [],
 };
 
+/**
+ * Diseño A · el estado de una cita se lee con DOS señales: el tono y el
+ * punto. Punto hueco = «todavía no» (Agendada, En el sillón); lleno = «ya»
+ * (Llegó, En tratamiento). Lo usan Mi agenda, Valoración y el Inicio.
+ */
+export const EDU_SLOT_TAG_BY_STATUS: Record<EduAppointmentStatus, string> = {
+  SCHEDULED: "edu-tag--info edu-tag--hueca",
+  CHECKED_IN: "edu-tag--info",
+  IN_CHAIR: "edu-tag--warn edu-tag--hueca",
+  IN_PROGRESS: "edu-tag--warn",
+  COMPLETED: "edu-tag--ok",
+  CANCELLED: "edu-tag--muted",
+  NO_SHOW: "edu-tag--danger",
+};
+
 export function eduAppointmentCanTransition(
   from: EduAppointmentStatus,
   to: EduAppointmentStatus,

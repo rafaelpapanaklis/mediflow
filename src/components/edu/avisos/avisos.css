@@ -1,0 +1,153 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   AVISOS · la campana del armazón y su lista
+   (src/components/edu/avisos/edu-avisos.tsx)
+
+   Hoja de UNA pieza y solo de ella: clases `edu-campana*`, `edu-avisos*` y
+   `edu-aviso*`, que no existen en ninguna otra hoja. No redefine ninguna
+   pieza común: la lista se abre en <EduModal lado> (hoja inferior en el
+   teléfono, lateral en computadora) y el contador del menú es el
+   `.edu-nav__count` de la base, tal cual.
+
+   La importa el componente y no el layout: así el layout no gana un import
+   y la hoja viaja con la pieza que la usa. Por eso se carga ANTES que
+   edu-theme.css; donde una regla de aquí toca algo que la base también
+   pinta (el botón de icono), el selector lleva dos clases para no depender
+   del orden.
+
+   Reglas del diseño A: solo var(--edu-…); nada por debajo de 12.5 px;
+   el color dice estatus o «nuevo», no adorna.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* ── El botón ───────────────────────────────────────────────────────── */
+
+.edu-iconbtn.edu-campana {
+  position: relative;
+}
+
+/* La barra de arriba solo existe por debajo de 1024 px; la cabecera del
+   menú lateral, en computadora. Una copia por sitio, como el selector de
+   sede. */
+.edu-iconbtn.edu-campana--lateral {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .edu-iconbtn.edu-campana--lateral {
+    display: grid;
+  }
+
+  .edu-iconbtn.edu-campana--barra {
+    display: none;
+  }
+}
+
+/* La pastilla: chica, en tinta y no en índigo. Dice «hay algo nuevo» sin
+   competir con el botón lleno de la pantalla. */
+.edu-campana__cifra {
+  position: absolute;
+  top: 3px;
+  right: 2px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border: 2px solid var(--edu-surface);
+  border-radius: 10px;
+  background: var(--edu-text-1);
+  color: var(--edu-surface);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+/* ── La lista ───────────────────────────────────────────────────────── */
+
+.edu-avisos {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+  background: var(--edu-surface);
+  overflow: hidden;
+}
+
+.edu-avisos__item + .edu-avisos__item {
+  border-top: 1px solid var(--edu-line);
+}
+
+.edu-aviso {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 44px;
+  padding: 12px 14px 12px 12px;
+  color: var(--edu-text-1);
+  text-decoration: none;
+}
+
+.edu-aviso:hover {
+  background: var(--edu-hover);
+}
+
+/* El punto ocupa su sitio siempre, nuevo o no: así los textos no bailan
+   de un renglón a otro. */
+.edu-aviso__punto {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 7px;
+  border-radius: 50%;
+  background: transparent;
+}
+
+.edu-aviso--nuevo .edu-aviso__punto {
+  background: var(--edu-500);
+}
+
+.edu-aviso__cuerpo {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.edu-aviso__titulo {
+  font-size: 14.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.edu-aviso--nuevo .edu-aviso__titulo {
+  font-weight: 600;
+}
+
+.edu-aviso__detalle {
+  font-size: 13.5px;
+  line-height: 1.4;
+  color: var(--edu-text-2);
+  overflow-wrap: anywhere;
+}
+
+.edu-aviso__pie {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.edu-aviso__hace {
+  font-size: 12.5px;
+  color: var(--edu-text-3);
+}
+
+.edu-avisos__cargando {
+  margin: 0;
+  font-size: 14px;
+  color: var(--edu-text-2);
+}
