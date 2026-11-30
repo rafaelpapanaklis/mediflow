@@ -11,6 +11,7 @@ import { ConnectionPanel } from "./connection-panel";
 import { AcusePanel } from "./acuse-panel";
 import { TemplatesPanel, type TemplateRow } from "./templates-panel";
 import { CampaignsPanel } from "./campaigns-panel";
+import { PlantillasAvisos } from "./plantillas-avisos";
 import { WaI18n, useWaT } from "./ui";
 import s from "./whatsapp.module.css";
 
@@ -103,6 +104,34 @@ function Screen({
     }
   }, []);
 
+  // ws6-t5 (29-nov): al abrir la pantalla con el WhatsApp conectado, se piden
+  // SOLAS las plantillas que falten. El servidor decide si toca (como mucho
+  // 1 vez por hora por barbería) y no llama a Meta si no. Si dio de alta
+  // alguna, se relee el estado y los avisos.
+  const [avisosKey, setAvisosKey] = useState(0);
+  const connected = status.connection.state !== "DISCONNECTED";
+  useEffect(() => {
+    if (!connected) return;
+    let alive = true;
+    void (async () => {
+      try {
+        const r = await apiCall<{ ran: boolean; created: number }>("/api/barber/whatsapp/plantillas/auto", {
+          method: "POST",
+          json: {},
+        });
+        if (alive && r.ran) {
+          if (r.created > 0) await refresh();
+          setAvisosKey((k) => k + 1);
+        }
+      } catch {
+        // Silencioso: el botón «Dar de alta las que falten» sigue ahí.
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [connected, refresh]);
+
   // Tras conectar, Meta tarda unos segundos en dar de alta las plantillas.
   // Una sola relectura diferida evita que la barbería vea "sin dar de alta"
   // justo después de conectar y crea que algo falló.
@@ -132,6 +161,9 @@ function Screen({
           <p className={s.subtitle}>{t("subtitle")}</p>
         </div>
       </header>
+
+      {/* Plantillas que Meta rechazó, pausó o desactivó: qué deja de funcionar. */}
+      <PlantillasAvisos refreshKey={avisosKey} showLink={false} />
 
       <nav className={s.tabs} aria-label={t("title")}>
         {tabs.map((item) => (

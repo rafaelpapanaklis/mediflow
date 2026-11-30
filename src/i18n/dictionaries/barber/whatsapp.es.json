@@ -207,5 +207,36 @@
   },
   "common": {
     "cancel": "Cancelar"
+  },
+  "plantillasAviso": {
+    "title": {
+      "REJECTED": "Meta rechazó la plantilla «{template}»",
+      "PAUSED": "Meta pausó la plantilla «{template}»",
+      "DISABLED": "Meta desactivó la plantilla «{template}»"
+    },
+    "impact": {
+      "reminder": "Mientras tanto, si la de botones también falla, tus clientes no reciben el recordatorio de su visita.",
+      "reminderButtons": "Mientras tanto, el recordatorio sale con la plantilla de texto (sin botones de Confirmar, Cambiar y Cancelar).",
+      "portalCode": "Mientras tanto, tus clientes no reciben el código para entrar a «Mi cuenta».",
+      "walkinTurn": "Mientras tanto, a quien espera en la fila no le llega el aviso de «ya casi es tu turno» si no te escribió en las últimas 24 horas.",
+      "bookingConfirmed": "Mientras tanto, tus clientes no reciben la confirmación de su reserva si no te escribieron en las últimas 24 horas.",
+      "birthday": "Mientras tanto, no salen las felicitaciones de cumpleaños.",
+      "winback": "Mientras tanto, no sale la campaña «Te extrañamos».",
+      "ownerOrder": "Mientras tanto, no te llega por WhatsApp el aviso de pedido nuevo en tu tienda.",
+      "starsCard": "Mientras tanto, tus clientes no reciben su tarjeta de estrellas después de cobrar.",
+      "giftCard": "Mientras tanto, no sale por WhatsApp la liga de la tarjeta de regalo.",
+      "waitlistOffer": "Mientras tanto, a la lista de espera no le llega el aviso de «se liberó un lugar».",
+      "autoReview": "Mientras tanto, no sale el mensaje automático que pide la reseña en Google.",
+      "autoRebook": "Mientras tanto, no sale el mensaje automático «Ya te toca».",
+      "other": "Mientras tanto, los mensajes que usan esta plantilla no les llegan a tus clientes fuera de las 24 horas siguientes a su último mensaje."
+    },
+    "action": {
+      "REJECTED": "Qué hacer: abre WhatsApp → Plantillas para ver el motivo. Si crees que es un error, puedes pedir una revisión desde el Administrador de WhatsApp de Meta; si no, escríbenos a soporte y la corregimos.",
+      "PAUSED": "Qué hacer: Meta la pausa cuando muchos clientes la bloquean o la reportan. Suele reactivarse sola en unas horas; mientras, revisa que solo la reciban clientes que la esperan. Si sigue en pausa, escríbenos a soporte.",
+      "DISABLED": "Qué hacer: Meta la apagó tras varias pausas y ya no se reactiva sola. Escríbenos a soporte para darla de alta de nuevo."
+    },
+    "reasonLabel": "Motivo de Meta",
+    "open": "Ver plantillas en WhatsApp",
+    "dismiss": "Entendido"
   }
 }
