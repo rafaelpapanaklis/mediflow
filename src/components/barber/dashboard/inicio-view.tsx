@@ -26,6 +26,7 @@ import type { TFunction } from "@/i18n/t";
 import type { InicioSummary } from "@/lib/barber/stats";
 import type { OrdersNotice } from "@/lib/barber/tienda-avisos";
 import { PedidosCard } from "./pedidos-card";
+import { PlantillasAvisos } from "@/components/barber/whatsapp/plantillas-avisos";
 import { VendidoHoyCard } from "./vendido-hoy-card";
 import { fmtInt, fmtLongDay, fmtMoney, fmtPctSigned, fmtTime, weekdayOfKey } from "./format";
 import { RefreshButton } from "./refresh-button";
@@ -275,6 +276,10 @@ export function InicioView({
           />
         </section>
       )}
+
+      {/* ws6-t5: una plantilla de WhatsApp que Meta rechazó, pausó o
+          desactivó — qué deja de funcionar y qué hacer. Sin avisos no sale. */}
+      <PlantillasAvisos />
 
       <div className="bdash-grid">
         <div className="bdash-stack">

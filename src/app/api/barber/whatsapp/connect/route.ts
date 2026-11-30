@@ -30,11 +30,16 @@ import {
 import { asString, jsonError, openWaGate, readJson } from "../_server";
 import { pickBarberSignupNumber, type WabaListing } from "@/lib/barber/wa-signup-core";
 import { respuestaSiVerComo } from "@/lib/barber/ver-como";
+import { afterResponse } from "@/lib/barber/tienda-pedido-nuevo";
+import { claimPlantillasRun } from "@/lib/barber/wa-plantillas-estado";
 
 /** Cuántas cuentas compartidas se revisan como mucho al buscar el número. */
 const MAX_WABAS_TO_SEARCH = 5;
 
 export const dynamic = "force-dynamic";
+// El alta de plantillas corre después de responder (afterResponse) y vive
+// dentro de este tope: ~14 plantillas × hasta 20 s cada una.
+export const maxDuration = 300;
 
 const GRAPH = "https://graph.facebook.com/v19.0";
 
@@ -196,7 +201,18 @@ export async function POST(req: Request) {
     // 5) Plantillas del catálogo dentro de la WABA recién conectada, en
     //    segundo plano: son varias llamadas a Meta y el onboarding no puede
     //    demorarse ni fallar por esto. El botón de la pantalla lo repite.
-    void provisionBarberTemplates(shopId)
+    //
+    //    🔴 ws6-t5 (29-nov): con `void` la tarea corría DESPUÉS de devolver la
+    //    respuesta, y en Vercel la función se congela al responder: las
+    //    plantillas se piden una por una en el orden del catálogo, así que
+    //    entraban las primeras (recordatorio, reserva…) y la de código de
+    //    acceso —séptima— podía no pedirse nunca. Ahora va en afterResponse
+    //    (after de next/server), que mantiene viva la función hasta terminar.
+    //    Se RECLAMA la pasada antes de responder (siempre gana: tope 0): así la
+    //    pantalla, que al ver el número conectado pide su propia pasada, queda
+    //    frenada una hora y no se piden las mismas plantillas dos veces.
+    await claimPlantillasRun(shopId, { throttleMs: 0 });
+    afterResponse(() => provisionBarberTemplates(shopId)
       .then((r) => {
         // Antes la lista `failed` se ignoraba: una plantilla rechazada por
         // Meta (la de código de acceso, 15-nov) no dejaba rastro. Sin token.
@@ -211,7 +227,7 @@ export async function POST(req: Request) {
       })
       .catch((e) => {
         console.error(`[barber/whatsapp/connect] alta de plantillas (${shopId}):`, e);
-      });
+      }));
 
     return NextResponse.json({ ok: true, displayName, verified, subscribed });
   } catch (err) {

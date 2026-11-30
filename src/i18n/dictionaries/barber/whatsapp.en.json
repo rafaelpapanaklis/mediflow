@@ -208,5 +208,36 @@
   },
   "common": {
     "cancel": "Cancel"
+  },
+  "plantillasAviso": {
+    "title": {
+      "REJECTED": "Meta rejected the template \"{template}\"",
+      "PAUSED": "Meta paused the template \"{template}\"",
+      "DISABLED": "Meta disabled the template \"{template}\""
+    },
+    "impact": {
+      "reminder": "Until it's fixed, if the buttons version also fails, your clients won't get their visit reminder.",
+      "reminderButtons": "Until it's fixed, reminders go out with the text template (no Confirm, Change and Cancel buttons).",
+      "portalCode": "Until it's fixed, your clients won't get the code to sign in to \"My account\".",
+      "walkinTurn": "Until it's fixed, people waiting in line won't get the \"you're almost up\" message unless they wrote to you in the last 24 hours.",
+      "bookingConfirmed": "Until it's fixed, your clients won't get their booking confirmation unless they wrote to you in the last 24 hours.",
+      "birthday": "Until it's fixed, birthday messages won't go out.",
+      "winback": "Until it's fixed, the \"We miss you\" campaign won't go out.",
+      "ownerOrder": "Until it's fixed, you won't get the new-order notice for your shop on WhatsApp.",
+      "starsCard": "Until it's fixed, your clients won't get their stars card after checkout.",
+      "giftCard": "Until it's fixed, the gift card link won't go out on WhatsApp.",
+      "waitlistOffer": "Until it's fixed, your waitlist won't get the \"a spot opened up\" message.",
+      "autoReview": "Until it's fixed, the automatic Google review request won't go out.",
+      "autoRebook": "Until it's fixed, the automatic \"Time for your cut\" message won't go out.",
+      "other": "Until it's fixed, messages that use this template won't reach your clients outside the 24 hours after their last message."
+    },
+    "action": {
+      "REJECTED": "What to do: open WhatsApp → Templates to see the reason. If you think it's a mistake, you can request a review from Meta's WhatsApp Manager; otherwise, contact support and we'll fix it.",
+      "PAUSED": "What to do: Meta pauses a template when many clients block or report it. It usually comes back on its own within hours; meanwhile, make sure only clients who expect it receive it. If it stays paused, contact support.",
+      "DISABLED": "What to do: Meta turned it off after several pauses and it won't come back on its own. Contact support so we can set it up again."
+    },
+    "reasonLabel": "Meta's reason",
+    "open": "See templates in WhatsApp",
+    "dismiss": "Got it"
   }
 }
