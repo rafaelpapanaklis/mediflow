@@ -14,6 +14,8 @@ import {
   normalizeBarberPhone,
 } from "@/lib/barber/phone-countries";
 import { apuntarPrimeraVisitaBarber, leerPrimeraVisitaBarber } from "@/lib/barber/origen-navegador";
+import { nuevoEventIdRegistroBarber } from "@/lib/barber/medicion-core";
+import { medirRegistroBarberNavegador } from "@/lib/barber/medicion-navegador";
 
 /**
  * Llave de sessionStorage: cuando el correo ya tenía cuenta, el registro lo
@@ -120,6 +122,12 @@ export function BarberRegistroForm({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  /**
+   * Medición (ws6-t2): event_id del CompleteRegistration, UNO por formulario. Viaja
+   * en el cuerpo y el servidor lo usa en su envío a Meta solo si creó la barbería;
+   * el píxel manda el mismo al terminar. La respuesta del alta no cambia (m3).
+   */
+  const [metaEventId] = useState(() => nuevoEventIdRegistroBarber());
 
   /** Deja el correo listo para /barber/entrar (ver BARBER_ENTRAR_CORREO_KEY). */
   function recordarCorreo() {
@@ -176,6 +184,7 @@ export function BarberRegistroForm({
           captchaToken,
           // Origen de la primera visita con anuncio (ws6-t5); null si no hubo.
           origen: leerPrimeraVisitaBarber(),
+          metaEventId,
         }),
       });
 
@@ -189,6 +198,9 @@ export function BarberRegistroForm({
       }
 
       recordarCorreo();
+      // Medición (ws6-t2): CompleteRegistration (píxel, mismo event_id que el
+      // servidor) + sign_up (GA4). Nunca lanza ni retrasa la pantalla.
+      medirRegistroBarberNavegador(metaEventId);
       setSuccess(true);
     } catch (err: unknown) {
       if (captchaToken) captcha.current?.reset();
