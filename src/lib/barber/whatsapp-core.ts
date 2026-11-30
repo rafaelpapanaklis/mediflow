@@ -270,7 +270,9 @@ export type BarberWaKind =
    * «Reserva vencida» (ws6-t6 r1): lista pero FUERA del catálogo hasta que
    * Rafael la decida (REQUEST_EXPIRED_WA_TEMPLATE, solicitudes-avisos-core.ts).
    */
-  | "requestExpired";
+  | "requestExpired"
+  /** Acceso a «Mi cuenta»: usuario + clave temporal (ws6-t2, 29-nov). */
+  | "portalAccess";
 
 export interface BarberWaTemplate {
   kind: BarberWaKind;
@@ -529,6 +531,38 @@ export const BARBER_WA_TEMPLATES: readonly BarberWaTemplate[] = [
     sample: ["Luis", "Barbería El Corte", "28"],
     optional: true,
     urlButton: { text: "Reservar", path: "/b/{{1}}", sample: "barberia-el-corte/reservar" },
+  },
+  {
+    // ACCESO A «MI CUENTA» (ws6-t2, 29-nov). La barbería toca «Crear cuenta
+    // en Mi cuenta» o «Restablecer contraseña» en la ficha del cliente y le
+    // llega su usuario (el teléfono) y una clave TEMPORAL que cambia al
+    // entrar. UTILITY y no AUTHENTICATION: esa categoría solo admite el texto
+    // fijo de Meta para un código de un solo uso (sin liga ni variables
+    // propias). Se dice «clave temporal», no «código de verificación», para
+    // que Meta no la lea como un código de un solo uso. Va ANTES del aviso al
+    // dueño, que sigue al final (lo piden la pantalla y sus pruebas).
+    // La clave NUNCA queda en barber_messages (sendBarberPortalAccess).
+    // Variables, en este orden (portalAccessWaParams, portal-password-core.ts):
+    // cliente, barbería, usuario, clave temporal y liga a «Mi cuenta».
+    kind: "portalAccess",
+    name: "dc_barber_acceso_cuenta",
+    category: "UTILITY",
+    lang: BARBER_WA_LANG,
+    body:
+      // Sirve igual para «crear» y para «restablecer» (por eso no dice «te creó»).
+      "Hola {{1}}, estos son tus datos para entrar a tu cuenta de {{2}} y ver tus citas.\n\n" +
+      "Usuario: {{3}}\nClave temporal: {{4}}\n\n" +
+      "Entra aquí: {{5}}\n\n" +
+      "Te pediremos cambiarla al entrar.",
+    variables: ["cliente", "barbería", "usuario (su teléfono)", "clave temporal", "liga a Mi cuenta"],
+    sample: [
+      "Luis",
+      "Barbería El Corte",
+      "999 123 4567",
+      "k7m2qx4p",
+      "https://dalecontrol.com/b/barberia-el-corte/mi-cuenta",
+    ],
+    optional: false,
   },
   {
     // AVISO AL DUEÑO (no al cliente): «entró un pedido a tu tienda». Sale del

@@ -116,6 +116,9 @@ test("todo lo transaccional es `utility` — nada se cuela como marketing", () =
     autoReview: "MARKETING",
     // «Ya te toca» (ws6-t4): invitar a volver es marketing.
     autoRebook: "MARKETING",
+    // Acceso a «Mi cuenta» con clave temporal (ws6-t2): aviso de SU cuenta.
+    // No AUTHENTICATION: esa solo admite el texto fijo de Meta para un código.
+    portalAccess: "UTILITY",
   };
   for (const tpl of BARBER_WA_TEMPLATES) {
     assert.equal(tpl.category, esperado[tpl.kind], `plantilla ${tpl.kind}`);
@@ -224,6 +227,9 @@ test("🔴 CONTRATO: la cantidad de variables es la que pasa el emisor (132000)"
     autoReview: 3,
     // autoRebook → rebookParams(): cliente, barbería, días (+ el final de la liga del botón aparte).
     autoRebook: 3,
+    // portalAccess → portalAccessWaParams() (portal-password-core): cliente,
+    // barbería, usuario, clave temporal, liga a «Mi cuenta».
+    portalAccess: 5,
   };
   for (const tpl of BARBER_WA_TEMPLATES) {
     assert.equal(tpl.variables.length, contrato[tpl.kind], `variables de ${tpl.kind}`);

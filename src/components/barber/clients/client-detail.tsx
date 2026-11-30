@@ -18,6 +18,7 @@ import {
   Crown,
   History,
   ImageIcon,
+  KeyRound,
   LayoutGrid,
   Mail,
   MoreHorizontal,
@@ -78,6 +79,7 @@ import {
   useToast,
 } from "./ui";
 import f from "./ficha.module.css";
+import { PortalAccesoModal, usePortalAcceso } from "./portal-acceso";
 
 /**
  * La ficha del cliente «A» (ws6-t3, elegida por Rafael el 16-nov): cabecera
@@ -212,6 +214,9 @@ export function BarberClientDetailScreen({
   const [salesReload, setSalesReload] = useState(0);
   const chargeEnabled = canCharge && Boolean(cajaDict && cobrosDict) && !client.blockedAt;
   const [showBlock, setShowBlock] = useState(false);
+  // «Mi cuenta» con contraseña (ws6-t2): ¿se puede y ya tiene una?
+  const [showPortalAcceso, setShowPortalAcceso] = useState(false);
+  const portalAcceso = usePortalAcceso(client.id, canEdit);
   const [lightbox, setLightbox] = useState<BarberVisitPhotoView | null>(null);
   const [selling, setSelling] = useState<{ planId: string | null } | null>(null);
   const [historySeg, setHistorySeg] = useState<"visits" | "stars">(() =>
@@ -566,6 +571,21 @@ export function BarberClientDetailScreen({
                     <a role="menuitem" className={f.menuItem} href={telHref(client.phone)} onClick={() => setMenuOpen(false)}>
                       <Phone size={15} aria-hidden="true" /> {t("detail.call")}
                     </a>
+                    {canEdit && portalAcceso.estado?.disponible && !blocked ? (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className={f.menuItem}
+                        onClick={() => {
+                          setMenuOpen(false);
+                          setShowPortalAcceso(true);
+                        }}
+                        data-accion="portal-acceso"
+                      >
+                        <KeyRound size={15} aria-hidden="true" />{" "}
+                        {portalAcceso.estado.tieneContrasena ? t("portalAcceso.restablecer") : t("portalAcceso.crear")}
+                      </button>
+                    ) : null}
                     {canEdit ? (
                       <>
                         <span className={f.menuSep} role="separator" />
@@ -1019,6 +1039,19 @@ export function BarberClientDetailScreen({
             toast.show(t("form.saved"));
           }}
           onMessage={toast.show}
+        />
+      ) : null}
+
+      {showPortalAcceso ? (
+        <PortalAccesoModal
+          clientId={client.id}
+          clientName={client.name}
+          shopName={shopName}
+          phoneLabel={prettyPhone(client.phone)}
+          reset={portalAcceso.estado?.tieneContrasena === true}
+          t={t}
+          onClose={() => setShowPortalAcceso(false)}
+          onDone={() => void portalAcceso.refresh()}
         />
       ) : null}
 
