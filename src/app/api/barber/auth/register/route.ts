@@ -17,6 +17,7 @@ import {
   correoDeConfirmacionDisponible,
   enviarLigaDeConfirmacion,
 } from "@/lib/barber/correo-confirmacion";
+import { enviarRegistroBarberMetaEnSegundoPlano } from "@/lib/barber/medicion-servidor";
 
 // Alta pública de barbería (DaleControl Barber) — espejo de
 // /api/laboratorios/auth/register. Crea el usuario en Supabase Auth y, en UNA
@@ -269,6 +270,18 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     console.error("[barber-register] atribución de socio (ignorada)", err);
   }
+
+  // g2) MEDICIÓN DE ANUNCIOS (ws6-t2): CompleteRegistration de Meta por la API
+  // de Conversiones, SOLO aquí (la barbería sí se creó) y en segundo plano. El
+  // event_id lo generó el formulario (metaEventId) y su píxel manda el mismo:
+  // Meta junta los dos. La respuesta no cambia (m3). Nunca lanza.
+  enviarRegistroBarberMetaEnSegundoPlano({
+    barbershopId: shopId,
+    eventIdDelNavegador: b.metaEventId,
+    email,
+    phone,
+    req,
+  });
 
   // h) La liga para confirmar el correo (m3). Si no sale (sin proveedor de
   // correo, tope), el alta NO se cae: al intentar pagar se le vuelve a mandar.

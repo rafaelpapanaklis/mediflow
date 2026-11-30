@@ -13,6 +13,7 @@ import {
   type VarianteAnuncio,
 } from "@/lib/barber/blog/anuncios";
 import { BarberPole } from "../pole";
+import { EnlaceWhatsappMedido } from "../enlace-whatsapp-medido";
 
 /* ═══════════════════════════════════════════════════════════════════════
    Los 2 anuncios del artículo (los coloca cuerpo.tsx, no el texto):
@@ -183,15 +184,15 @@ function Botones({ href, waHref, compacto }: { href: string; waHref: string; com
       <a href={href} className={`dcbl-btn dcbl-btn--primary${compacto ? " dcbl-btn--sm" : ""}`}>
         Ver planes
       </a>
-      <a
+      {/* Medición (ws6-t2): Lead + generate_lead con origen «blog». */}
+      <EnlaceWhatsappMedido
+        origen="blog"
         href={waHref}
-        target="_blank"
-        rel="noopener noreferrer"
         className={`dcbl-btn dcbb-ad__wa${compacto ? " dcbl-btn--sm" : ""}`}
       >
         <WhatsAppGlyph size={compacto ? 16 : 18} />
         Escríbenos
-      </a>
+      </EnlaceWhatsappMedido>
     </div>
   );
 }

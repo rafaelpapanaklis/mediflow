@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { WhatsAppGlyph } from "@/components/ui/whatsapp-glyph";
 import { barraVisible } from "@/components/public/landing/sales/v2/barra-movil-logica";
 import { abrirTarjetaWhatsapp } from "@/components/public/landing/sales/v2/whatsapp-widget-eventos";
+import { medirLeadWhatsappBarber } from "@/lib/barber/medicion-navegador";
 import "./barra-movil.css";
 
 /**
@@ -79,7 +80,13 @@ export function BarberBarraMovil({
           tabIndex={visible ? undefined : -1}
           onClick={(e) => {
             // e.detail === 0: activado con teclado → la tarjeta enfoca «Nombre».
-            if (abrirTarjetaWhatsapp(e.detail === 0)) e.preventDefault();
+            if (abrirTarjetaWhatsapp(e.detail === 0)) {
+              // Abrió la tarjeta del flotante: el Lead lo cuenta ella (origen barra_movil).
+              e.preventDefault();
+              return;
+            }
+            // Sin flotante el enlace va directo a wa.me: aquí sí es contacto (ws6-t2).
+            medirLeadWhatsappBarber("barra_movil");
           }}
         >
           <WhatsAppGlyph size={19} />

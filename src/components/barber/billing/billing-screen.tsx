@@ -12,6 +12,7 @@ import { SubscriptionPanel } from "./subscription-panel";
 import { InvoicesTable } from "./invoices-table";
 import { AvisoCorreo } from "./aviso-correo";
 import type { AvisoDeCorreo } from "@/lib/barber/correo-confirmacion-core";
+import { medirCompraBarberNavegador } from "@/lib/barber/medicion-navegador";
 import {
   BARBER_IVA_PCT_UI,
   barberAhorroAnual,
@@ -190,6 +191,9 @@ export function BillingScreen({
       try {
         const { data } = await postJson("/api/barber/billing/confirm", { sessionId: checkout.sessionId });
         if (data?.active) {
+          // Medición (ws6-t2): primer pago → purchase (GA4), «Pago completado»
+          // (Google Ads) y Purchase (píxel). Solo si el servidor mandó `medicion`.
+          medirCompraBarberNavegador(data?.medicion);
           setConfirming(false);
           setNotice({
             tone: "ok",

@@ -9,6 +9,7 @@ import {
 } from "@/lib/barber/billing";
 import { revalidarWebPublicaBarber } from "@/lib/barber/cobros";
 import { esSesionDeSaldoIa, procesarSesionSaldoIa } from "@/lib/barber/saldo-ia-recarga";
+import { medirPrimerPagoBarber } from "@/lib/barber/medicion-servidor";
 
 // Raw body para verificar la firma: sin body-parsing automático.
 export const runtime = "nodejs";
@@ -91,7 +92,12 @@ export async function POST(req: NextRequest) {
 
   try {
     const plans = await getBarberPlans();
-    const outcome = await handleBarberStripeEvent(stripe, prismaBillingDb(), event, { plans });
+    // medirPrimerPago (ws6-t2): Purchase de Meta del PRIMER pago, una vez por
+    // barbería (barber_medicion_eventos). Nunca lanza ni cambia la respuesta.
+    const outcome = await handleBarberStripeEvent(stripe, prismaBillingDb(), event, {
+      plans,
+      medirPrimerPago: medirPrimerPagoBarber,
+    });
     // Pagó (o dejó de pagar): su web /b/<slug> se oculta o vuelve AL MOMENTO
     // y no hasta que caduque el ISR de 5 min. Nunca lanza.
     if (outcome.handled && outcome.shopId) await revalidarWebPublicaBarber([outcome.shopId]);
