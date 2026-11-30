@@ -14,7 +14,6 @@ import {
 import { portalPasswordReady, registerPortalAccount } from "@/lib/barber/portal-password";
 import {
   PORTAL_REGISTER_EXISTS_MESSAGE,
-  PORTAL_REGISTER_NEUTRAL_MESSAGE,
   PORTAL_REGISTER_RL_IP,
   portalPasswordProblem,
   portalRegisterName,
@@ -26,7 +25,8 @@ import {
  * Teléfono + nombre + contraseña (mín. 8, con confirmación). Sin verificar el
  * número: Rafael aceptó el riesgo (29-nov). Si el teléfono ya es cliente de
  * ESTA barbería sin contraseña, se la pone a ese cliente; si ya tiene, se le
- * dice que entre; un bloqueado recibe un texto neutro. Captcha como /code.
+ * dice que entre. Un bloqueado recibe LO MISMO que «ya tienes cuenta» (r2 ·
+ * m2): la respuesta no dice a quién bloqueó la barbería. Captcha como /code.
  */
 
 export const dynamic = "force-dynamic";
@@ -69,12 +69,14 @@ export async function POST(req: NextRequest, props: { params: Promise<{ slug: st
 
     const result = await registerPortalAccount({ barbershopId: shop.id, phone, name, password });
     if (!result.ok || !result.clientId) {
-      return result.reason === "exists"
-        ? NextResponse.json({ error: PORTAL_REGISTER_EXISTS_MESSAGE, code: "EXISTS" }, { status: 409 })
-        : NextResponse.json({ error: PORTAL_REGISTER_NEUTRAL_MESSAGE, code: "NEUTRAL" }, { status: 403 });
+      // r2 · m2: el BLOQUEADO recibe exactamente lo mismo que «ya tiene
+      // cuenta»; un 403 propio decía quién está bloqueado. Después, al entrar,
+      // recibe el INVALID de siempre, que tampoco lo delata.
+      return NextResponse.json({ error: PORTAL_REGISTER_EXISTS_MESSAGE, code: "EXISTS" }, { status: 409 });
     }
 
-    const { value, expiresAt } = packPortalSession(result.clientId, shop.id);
+    // Firmada con la hora que se guardó como `setAt` (una sola regla con el login).
+    const { value, expiresAt } = packPortalSession(result.clientId, shop.id, result.issuedAt);
     const res = NextResponse.json({ ok: true, name: result.name });
     res.cookies.set(BARBER_PORTAL_COOKIE, value, portalCookieOptions(expiresAt));
     return res;
