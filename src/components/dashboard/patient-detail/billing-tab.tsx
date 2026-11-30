@@ -47,7 +47,9 @@ interface BillingTabProps {
   invoices: PatientBillingInvoice[];
   /** Totales YA calculados por el parent (los mismos del rail — sin queries nuevas). */
   /** `balance` (v7) = lo que se debe de verdad; `aunNoSeDebe` (aparte): lo por hacer de planes y lo por vencer de ortodoncia. */
-  summary: { total: number; paid: number; balance: number; aunNoSeDebe?: number; pagadoDeLoPorHacer?: number; cuotasPorVencer?: number };
+  /** ws1-t11 (28-nov): `cargando` = lo que se debe aún no es el de las facturas de ahora: «…» y nada de «Además…»; nunca un número que segundos después cambia. */
+  summary: { total: number; paid: number; balance: number; aunNoSeDebe?: number; pagadoDeLoPorHacer?: number; cuotasPorVencer?: number; cargando?: boolean; fallo?: boolean; onReintentar?: () => void };
+  /* arreglos1 (M1 de t12): `fallo` = la lectura de lo que se debe falló tras sus reintentos: «—» y «No se pudo calcular lo que se debe · Reintentar» (`onReintentar`). */
   facturApiEnabled: boolean;
   onNewInvoice: () => void;
   /** Click en la fila — abre el InvoiceDetailModal. */
@@ -104,15 +106,23 @@ export function BillingTab({
         >
           <KpiCard label={t("patients.sideCards.treatmentTotal")} value={fmtMXNdec(summary.total)} icon={Receipt} />
           <KpiCard label={t("patients.sideCards.paid")} value={fmtMXNdec(summary.paid)} icon={CheckCircle2} />
-          <KpiCard label={t("patients.sideCards.pendingBalance")} value={fmtMXNdec(summary.balance)} icon={Clock} />
+          <KpiCard label={t("patients.sideCards.pendingBalance")} value={summary.fallo ? "—" : summary.cargando ? "…" : fmtMXNdec(summary.balance)} icon={Clock} />
         </div>
       )}
-      {!redesignOn && (summary.aunNoSeDebe ?? 0) > 0.005 && (
+      {!redesignOn && summary.fallo && (
+        <p style={{ margin: "-6px 0 14px", fontSize: 12, color: "var(--text-3)" }} data-debe-sin-calcular>
+          {t("patients.sideCards.noSeCalculoDebe")}
+          {summary.onReintentar && (
+            <> · <button type="button" className="underline" onClick={summary.onReintentar}>{t("patients.sideCards.reintentar")}</button></>
+          )}
+        </p>
+      )}
+      {!redesignOn && !summary.cargando && !summary.fallo && (summary.aunNoSeDebe ?? 0) > 0.005 && (
         <p style={{ margin: "-6px 0 14px", fontSize: 12, color: "var(--text-3)" }} data-aun-no-se-debe>
           {t("patients.sideCards.aunNoSeDebe", { monto: fmtMXNdec(summary.aunNoSeDebe ?? 0) })}
         </p>
       )}
-      {!redesignOn && (summary.cuotasPorVencer ?? 0) > 0.005 && (
+      {!redesignOn && !summary.cargando && !summary.fallo && (summary.cuotasPorVencer ?? 0) > 0.005 && (
         <p style={{ margin: "-6px 0 14px", fontSize: 12, color: "var(--text-3)" }} data-cuotas-por-vencer>
           {t("patients.sideCards.cuotasPorVencer", { monto: fmtMXNdec(summary.cuotasPorVencer ?? 0) })}
         </p>
@@ -120,7 +130,7 @@ export function BillingTab({
       {/* v16 (t5 de la v15, m1): «Pagado por adelantado» en su propia línea, después de las cuotas (ya no
           « · » detrás de «Además…»: suma también el adelanto de las notas a plazos, que no está ahí). Con
           Debe, el texto de la tarjeta («… sobre lo hecho»). */}
-      {!redesignOn && (summary.pagadoDeLoPorHacer ?? 0) > 0.005 && (
+      {!redesignOn && !summary.cargando && !summary.fallo && (summary.pagadoDeLoPorHacer ?? 0) > 0.005 && (
         <p style={{ margin: "-6px 0 14px", fontSize: 12, color: "var(--text-3)" }} data-pagado-de-lo-por-hacer>
           {textoPagadoPorAdelantado(t, summary.pagadoDeLoPorHacer ?? 0, summary.balance)}
         </p>

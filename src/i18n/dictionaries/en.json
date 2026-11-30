@@ -3485,6 +3485,8 @@
       "activePlans": "Active treatment plan",
       "paid": "Paid",
       "pendingBalance": "Pending balance",
+      "noSeCalculoDebe": "Couldn't work out what's owed",
+      "reintentar": "Retry",
       "creditBalance": "Credit balance",
       "pctCovered": "{pct}% of what was invoiced is paid",
       "chargeNow": "Charge now",

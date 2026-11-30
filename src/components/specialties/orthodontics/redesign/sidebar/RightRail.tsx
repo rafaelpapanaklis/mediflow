@@ -58,6 +58,10 @@ export function RightRail(props: RightRailProps) {
   // misma cifra de la Sección F, la cabecera, Cobranza y Casos.
   const deuda = listo?.deuda ?? null;
   const remaining = deuda?.porCobrar ?? 0;
+  // ws1-t11 arreglos1 (m3 de t12, decisión del gerente): «Saldo» en rojo decía TODO lo que falta del caso
+  // ($25,000) mientras la cabecera de la ficha decía «Cobrar $5,000»: dos «Estado de cuenta» con dos cifras.
+  // Ahora, como `PatientHeaderG16`: «Saldo del tratamiento» en neutro y, debajo, «Vencido $Y» en rojo.
+  const vencido = deuda?.vencido ?? 0;
   return (
     <aside className={orto.riel}>
       <NextAppointmentCard
@@ -81,11 +85,12 @@ export function RightRail(props: RightRailProps) {
               <KV k="Pagado" v={fmtMoney(deuda?.pagado ?? 0)} vClass={orto.tonoExito} />
               {deuda && deuda.extras > 0 ? <KV k="Extras sin pagar" v={fmtMoney(deuda.extras)} /> : null}
               <KV
-                k="Saldo"
+                k="Saldo del tratamiento"
                 v={fmtMoney(remaining)}
                 className={orto.filaTotal}
-                vClass={remaining > 0 ? orto.tonoPeligro : orto.tonoExito}
+                vClass={remaining > 0 ? undefined : orto.tonoExito}
               />
+              {vencido > 0 ? <KV k="Vencido" v={fmtMoney(vencido)} vClass={orto.tonoPeligro} /> : null}
               {listo?.cobranza?.proximoVencimiento ? (
                 <KV k="Próximo vencimiento" v={fmtDayLong(listo.cobranza.proximoVencimiento)} />
               ) : null}

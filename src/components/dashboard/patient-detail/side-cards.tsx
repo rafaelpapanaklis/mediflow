@@ -29,7 +29,9 @@ interface SideCardsProps {
   /** `balance` (v7) = lo que se debe de verdad; `aunNoSeDebe` (aparte): lo por hacer de planes y lo por vencer de ortodoncia. */
   /** v8: `aunNoSeDebe` es lo por hacer completo; `pagadoDeLoPorHacer`, lo ya pagado de eso; `credit`, solo el libro. */
   /** v12: `cuotasPorVencer`, las cuotas acordadas que aún no vencen (aparte, sin «ya pagados»). */
-  finance: { total: number; paid: number; balance: number; credit?: number; pct: number; plan?: number; aunNoSeDebe?: number; pagadoDeLoPorHacer?: number; cuotasPorVencer?: number };
+  /** ws1-t11 (28-nov): `cargando` = lo que se debe aún no es el de las facturas de ahora: «…» y nada de «Además…»; nunca un número que segundos después cambia. */
+  finance: { total: number; paid: number; balance: number; credit?: number; pct: number; plan?: number; aunNoSeDebe?: number; pagadoDeLoPorHacer?: number; cuotasPorVencer?: number; cargando?: boolean; fallo?: boolean; onReintentar?: () => void };
+  /* arreglos1 (M1 de t12): `fallo` = la lectura de lo que se debe falló tras sus reintentos: «—» y «No se pudo calcular lo que se debe · Reintentar» (`onReintentar`). */
   patientId: string;
   patientName: string;
   patientPhone: string | null;
@@ -226,22 +228,32 @@ export function SideCards({
                 <span>{t("patients.sideCards.paid")}</span>
                 <strong>{fmtMXNdec(finance.paid)}</strong>
               </div>
-              <div className={`${styles.financeRow} ${finance.balance > 0 ? styles.danger : ""}`}>
+              <div className={`${styles.financeRow} ${!finance.cargando && !finance.fallo && finance.balance > 0 ? styles.danger : ""}`} aria-busy={finance.cargando || undefined} data-saldo-pendiente>
                 <span>{t("patients.sideCards.pendingBalance")}</span>
-                <strong>{fmtMXNdec(finance.balance)}</strong>
+                <strong>{finance.fallo ? "—" : finance.cargando ? "…" : fmtMXNdec(finance.balance)}</strong>
               </div>
-              {(finance.aunNoSeDebe ?? 0) > 0.005 && (
+              {finance.fallo && (
+                <div className={styles.financeRow} data-debe-sin-calcular>
+                  <span>
+                    {t("patients.sideCards.noSeCalculoDebe")}
+                    {finance.onReintentar && (
+                      <> · <button type="button" className="underline" onClick={finance.onReintentar}>{t("patients.sideCards.reintentar")}</button></>
+                    )}
+                  </span>
+                </div>
+              )}
+              {!finance.cargando && !finance.fallo && (finance.aunNoSeDebe ?? 0) > 0.005 && (
                 <div className={styles.financeRow} data-aun-no-se-debe>
                   <span>{t("patients.sideCards.aunNoSeDebe", { monto: fmtMXNdec(finance.aunNoSeDebe ?? 0) })}</span>
                 </div>
               )}
-              {(finance.cuotasPorVencer ?? 0) > 0.005 && (
+              {!finance.cargando && !finance.fallo && (finance.cuotasPorVencer ?? 0) > 0.005 && (
                 <div className={styles.financeRow} data-cuotas-por-vencer>
                   <span>{t("patients.sideCards.cuotasPorVencer", { monto: fmtMXNdec(finance.cuotasPorVencer ?? 0) })}</span>
                 </div>
               )}
               {/* v16 (t5 de la v15, m1): después de las cuotas, en su línea; con Debe, el texto de la tarjeta. */}
-              {(finance.pagadoDeLoPorHacer ?? 0) > 0.005 && (
+              {!finance.cargando && !finance.fallo && (finance.pagadoDeLoPorHacer ?? 0) > 0.005 && (
                 <div className={styles.financeRow} data-pagado-de-lo-por-hacer>
                   <span>{textoPagadoPorAdelantado(t, finance.pagadoDeLoPorHacer ?? 0, finance.balance)}</span>
                 </div>
@@ -312,7 +324,7 @@ export function SideCards({
           {onCobrarHoy && puedeCobrar && (
             <button
               type="button"
-              className={`${styles.sideBtn} ${finance.balance > 0 ? "" : styles.primary} ${styles.fullWidth}`}
+              className={`${styles.sideBtn} ${finance.cargando || finance.fallo || finance.balance > 0 ? "" : styles.primary} ${styles.fullWidth}`}
               onClick={onCobrarHoy}
               title={t("cobrarHoy.abrirAyuda")}
             >

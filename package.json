@@ -363,6 +363,8 @@
     "test:ayuda": "tsx --test --experimental-test-module-mocks src/lib/ayuda/__tests__/ayuda-contenido.test.ts src/lib/ayuda/__tests__/ayuda-consultas.test.ts src/lib/ayuda/__tests__/ayuda-cableado.test.ts src/lib/ayuda/__tests__/ayuda-categorias.test.ts src/lib/ayuda/__tests__/ayuda-extras.test.ts",
     "test:invoice-due-date": "tsx --test src/lib/invoices/__tests__/due-date.test.ts",
     "test:aviso-por-pagar-vencido": "tsx --test src/lib/invoices/__tests__/aviso-por-pagar-vencido.test.ts",
+    "//test:montos-iguales": "ws1-t11: los montos de la ficha no cambian según la pantalla ni el momento — lectura con tope y reintentos, cabecera y Estado de cuenta sin cifra cuando falla, ruta en paralelo, el portal por enlace con la regla del portal con cuenta, riel de ortodoncia. La prueba de navegador por anchos va aparte: scripts/montos-iguales/prueba.mjs (base y next dev LOCALES).",
+    "test:montos-iguales": "tsx --tsconfig tsconfig.test.json --test src/lib/dinero/__tests__/leer-con-reintentos.test.ts src/lib/dinero/__tests__/debe-en-el-portal.test.ts src/app/api/patients/__tests__/lo-que-aun-no-se-debe-paralelo.test.ts src/components/dashboard/patient-detail/__tests__/montos-sin-cifra.test.tsx",
     "test:cobrar-hoy": "tsx --test src/lib/invoices/__tests__/cobrar-hoy.test.ts",
     "test:plan-y-estado-de-cuenta": "tsx --test --experimental-test-module-mocks src/lib/treatments/__tests__/plan-y-estado-de-cuenta.test.ts",
     "test:doctor-de-factura": "tsx --test --experimental-test-module-mocks src/lib/invoices/__tests__/doctor-de-factura.test.ts",

@@ -57,7 +57,9 @@ export function PatientPortalClient({ patient }: { patient: any }) {
   // portal una deuda que ya no debe. Reembolsada ≠ cancelada.
   const activeInvoices = patient.invoices.filter((i: any) => i.status !== "CANCELLED");
   const totalPaid = activeInvoices.reduce((s: number, i: any) => s + i.paid, 0);
-  const totalOwed = activeInvoices.reduce((s: number, i: any) => s + i.balance, 0);
+  // arreglos1 (m2 de t12): lo que se debe lo calcula el servidor (page.tsx) con la regla del portal con
+  // cuenta (`debe-en-el-portal.ts`): sin borradores y sin lo que aún no se debe.
+  const totalOwed = Number(patient.saldoQueSeDebe) || 0;
   const images    = patient.files.filter((f: any) => f.mimeType?.startsWith("image/") || f.url?.match(/\.(jpg|jpeg|png|gif|webp)/i));
 
   return (
@@ -328,12 +330,20 @@ export function PatientPortalClient({ patient }: { patient: any }) {
                   <div>
                     <div className="text-xs text-slate-500">Pendiente</div>
                     {/* Cancelar no pone balance a 0 en BD: en una cancelada el
-                        saldo mostrado sería el monto completo. No se debe nada. */}
-                    <div className={`text-sm font-bold ${inv.status !== "CANCELLED" && inv.balance > 0 ? "text-amber-400" : "text-slate-400"}`}>
-                      {inv.status === "CANCELLED" ? "—" : formatCurrency(inv.balance)}
+                        saldo mostrado sería el monto completo. No se debe nada.
+                        ws1-t11 (rev2 m1): «Pendiente» = lo que ya se debe de esta factura, con la MISMA regla
+                        que el «Pendiente» de arriba (page.tsx → `pendienteDeFacturaEnElPortal`): nunca dos
+                        «Pendiente» distintos. Borrador: sin cifra. Lo que aún no se debe va aparte, en gris. */}
+                    <div className={`text-sm font-bold ${(inv.pendiente ?? 0) > 0 ? "text-amber-400" : "text-slate-400"}`} data-pendiente-factura>
+                      {inv.status === "CANCELLED" ? "—" : inv.status === "DRAFT" ? "Borrador" : formatCurrency(Number(inv.pendiente) || 0)}
                     </div>
                   </div>
                 </div>
+                {(inv.porHacer ?? 0) > 0.005 && (
+                  <div className="text-xs text-slate-500 text-right mt-1" data-por-hacer-factura>
+                    +{formatCurrency(inv.porHacer)} por hacer
+                  </div>
+                )}
               </div>
             ))}
           </>
