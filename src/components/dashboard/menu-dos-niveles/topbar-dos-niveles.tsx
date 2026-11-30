@@ -13,6 +13,7 @@ import { CommandPalette } from "@/components/dashboard/command-palette";
 import { KeyboardShortcutsPanel } from "@/components/dashboard/keyboard-shortcuts-panel";
 import { NotificationsPopover } from "@/components/dashboard/notifications-popover";
 import { InsightsPopover } from "@/components/dashboard/insights-popover";
+import { BotonAyudaPantalla } from "@/components/ayuda/boton-ayuda-pantalla";
 import { ROUTE_LABELS } from "@/components/dashboard/topbar";
 import { useCommandPalette } from "@/hooks/use-command-palette";
 import { useActiveConsult } from "@/hooks/use-active-consult";
@@ -134,6 +135,8 @@ export function TopbarDosNiveles({ clinicName, userRole }: { clinicName: string;
               tampoco sondea /api/analytics/waiting-room cada 60 s. La barra
               de siempre (topbar.tsx) lo sigue montando igual que hoy. */}
           {(userRole === "ADMIN" || userRole === "SUPER_ADMIN") && <InsightsPopover apariencia="nueva" />}
+          {/* «?»: el artículo del Centro de Ayuda de esta pantalla (ws1-t1). */}
+          <BotonAyudaPantalla apariencia="nueva" />
           <NotificationsPopover apariencia="nueva" />
         </div>
       </div>

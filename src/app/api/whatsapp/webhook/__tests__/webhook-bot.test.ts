@@ -73,6 +73,10 @@ const e = {
   botConfig: { enabled: true, canBookAppointments: true },
   clinicLookups: [] as unknown[],
   hilosActualizados: [] as any[],
+  /** ws1-t2 — Clinic.waBillingOk de CLINICA, y las escrituras que recibió. */
+  billingOk: false,
+  billingEscrituras: [] as boolean[],
+  billingFalla: null as Error | null,
 };
 let seq = 0;
 
@@ -90,6 +94,8 @@ function coincide(m: Msg, w: any): boolean {
   if (w.sentAt?.gt && !(m.sentAt > w.sentAt.gt)) return false;
   if (w.sentAt?.gte && !(m.sentAt >= w.sentAt.gte)) return false;
   if (w.isInternal === false && m.isInternal) return false;
+  if (typeof w.deliveryStatus === "string" && m.deliveryStatus !== w.deliveryStatus) return false;
+  if (typeof w.errorCode === "number" && m.errorCode !== w.errorCode) return false;
   if (w.attachments && m.attachments != null) return false;
   return true;
 }
@@ -99,7 +105,17 @@ const prismaFalso = {
     findUnique: async ({ where }: any) => {
       e.clinicLookups.push(where.waPhoneNumberId);
       if (where.waPhoneNumberId === undefined) throw new Error("findUnique sin clave única (Prisma lanza)");
+      if (where.waPhoneNumberId === CLINICA.waPhoneNumberId) return { ...CLINICA, waBillingOk: e.billingOk };
       return [CLINICA, OTRA_CLINICA].find((c) => c.waPhoneNumberId === where.waPhoneNumberId) ?? null;
+    },
+    // ws1-t2 — solo la usa waBillingOk (billing-ok.ts); respeta el where como Prisma.
+    updateMany: async ({ where, data }: any) => {
+      if (e.billingFalla) throw e.billingFalla;
+      if (where?.id !== CLINICA.id || typeof data?.waBillingOk !== "boolean") return { count: 0 };
+      if (typeof where.waBillingOk === "boolean" && where.waBillingOk !== e.billingOk) return { count: 0 };
+      e.billingOk = data.waBillingOk;
+      e.billingEscrituras.push(data.waBillingOk);
+      return { count: 1 };
     },
     // Lo que hace Prisma de verdad con `undefined`: descarta la clave y
     // devuelve la primera fila. Solo lo usa la ruta vieja.
@@ -137,7 +153,11 @@ const prismaFalso = {
       e.mensajes.push(m);
       return { id: m.id };
     },
-    update: async () => ({}),
+    update: async ({ where, data }: any) => {
+      const m = e.mensajes.find((x) => x.id === where?.id);
+      if (m) Object.assign(m, data);
+      return {};
+    },
   },
   inboxThread: {
     findUnique: async () => ({ botActive: e.hilo.botActive, botState: e.hilo.botState }),
@@ -151,6 +171,17 @@ const prismaFalso = {
   whatsAppReminder: {
     findMany: async () => e.recordatorios,
     updateMany: async () => ({ count: 0 }),
+    // ws1-t2 — los 131042 que solo quedan en whatsapp_reminders (billing-ok.ts).
+    findFirst: async ({ where }: any) =>
+      e.recordatorios.find(
+        (r) =>
+          r.clinicId === where.clinicId &&
+          r.status === where.status &&
+          (r.errorMsg ?? "").includes(where.errorMsg?.contains ?? "") &&
+          (where.OR ?? []).some((o: any) =>
+            o.sentAt?.gte ? r.sentAt && r.sentAt >= o.sentAt.gte : r.sentAt == null && r.createdAt >= o.createdAt.gte,
+          ),
+      ) ?? null,
   },
   whatsAppBotConfig: { findUnique: async () => e.botConfig },
   appointment: {
@@ -257,6 +288,9 @@ beforeEach(() => {
   e.botConfig = { enabled: true, canBookAppointments: true };
   e.clinicLookups = [];
   e.hilosActualizados = [];
+  e.billingOk = false;
+  e.billingEscrituras = [];
+  e.billingFalla = null;
 });
 
 // ── Payloads ────────────────────────────────────────────────────────────────
@@ -791,5 +825,195 @@ describe("ws1-t11 — lo que Meta no entrega: sin respuesta del bot y con nota i
     assert.equal(e.turnos.length, 1);
     assert.equal(e.turnos[0].incomingText, "hola, quiero una cita");
     assert.equal(notas().length, 1);
+  });
+});
+
+// ── ws1-t2: «Con método de pago» (Clinic.waBillingOk) por el webhook ────────
+describe("ws1-t2 — waBillingOk sigue al resultado REAL de Meta, no a la aceptación", () => {
+  const COBRADA = { billable: true, pricing_model: "PMP", category: "utility", type: "regular" };
+  const GRATIS = { billable: false, pricing_model: "PMP", category: "service", type: "free_customer_service" };
+  let n = 0;
+  /** Una plantilla nuestra ya en el Inbox (como la deja sendWhatsAppLogged). */
+  function plantillaEnviada(minutosAtras: number, over: Partial<Msg> = {}): Msg {
+    const wamid = `wamid.TPL.${++n}`;
+    const m: Msg = {
+      id: `tpl${n}`,
+      threadId: "th1",
+      direction: "OUT",
+      body: "Hola Ana, te recordamos tu cita…",
+      externalId: `sys:reminder:${wamid}`,
+      sentAt: new Date(Date.now() - minutosAtras * 60_000),
+      isInternal: false,
+      sentById: null,
+      attachments: null,
+      deliveryStatus: null,
+      errorCode: null,
+      errorTitle: null,
+      ...over,
+    };
+    e.mensajes.push(m);
+    return m;
+  }
+  const wamidDe = (m: Msg) => m.externalId!.replace(/^sys:reminder:/, "");
+  const fallo131042 = (m: Msg) => ({
+    id: wamidDe(m),
+    status: "failed",
+    timestamp: String(Math.floor(Date.now() / 1000)),
+    errors: [{ code: 131042, title: "Business eligibility payment issue" }],
+  });
+  const exito = (m: Msg, status: string, pricing: unknown) => ({
+    id: wamidDe(m),
+    status,
+    timestamp: String(Math.floor(Date.now() / 1000)),
+    ...(pricing ? { pricing } : {}),
+  });
+  const estados = (statuses: any[]) =>
+    POST(peticion({ entry: [{ id: "waba", changes: [{ field: "messages", value: { metadata: { phone_number_id: PNID }, statuses } }] }] }));
+
+  it("131042 por webhook → waBillingOk=false (el caso de White Smile) y el mensaje queda FAILED", async () => {
+    e.billingOk = true;
+    const m = plantillaEnviada(5);
+    const res = await estados([fallo131042(m)]);
+    assert.equal(res.status, 200);
+    assert.equal(e.billingOk, false);
+    assert.deepEqual(e.billingEscrituras, [false]);
+    assert.equal(m.deliveryStatus, "FAILED");
+    assert.equal(m.errorCode, 131042);
+  });
+
+  it("un `failed` con otro código (131026, número sin WhatsApp) no toca el método de pago", async () => {
+    e.billingOk = true;
+    const m = plantillaEnviada(5);
+    await estados([{ ...fallo131042(m), errors: [{ code: 131026, title: "Message undeliverable" }] }]);
+    assert.equal(e.billingOk, true);
+    assert.deepEqual(e.billingEscrituras, []);
+  });
+
+  it("entregado SIN pricing (no se sabe si fue plantilla) → no se pone verde", async () => {
+    const m = plantillaEnviada(5);
+    await estados([exito(m, "delivered", null)]);
+    assert.equal(e.billingOk, false);
+    assert.deepEqual(e.billingEscrituras, []);
+  });
+
+  it("texto libre gratis dentro de la ventana (category service, billable false) → no se pone verde", async () => {
+    const m = plantillaEnviada(5);
+    await estados([exito(m, "delivered", GRATIS)]);
+    assert.equal(e.billingOk, false);
+  });
+
+  it("plantilla que Meta reporta COBRADA → waBillingOk=true", async () => {
+    const m = plantillaEnviada(5);
+    await estados([exito(m, "sent", COBRADA)]);
+    assert.equal(e.billingOk, true);
+    assert.deepEqual(e.billingEscrituras, [true]);
+  });
+
+  it("ya en verde: un cobro más no escribe nada (cero consultas extra en el caso común)", async () => {
+    e.billingOk = true;
+    const m = plantillaEnviada(5);
+    await estados([exito(m, "delivered", COBRADA)]);
+    assert.deepEqual(e.billingEscrituras, []);
+  });
+
+  it("cobro de una plantilla VIEJA llega tarde, con un 131042 más nuevo ya anotado → sigue en rojo", async () => {
+    const vieja = plantillaEnviada(60);
+    plantillaEnviada(5, { deliveryStatus: "FAILED", errorCode: 131042 });
+    await estados([exito(vieja, "delivered", COBRADA)]);
+    assert.equal(e.billingOk, false);
+    assert.deepEqual(e.billingEscrituras, []);
+  });
+
+  it("cobro de una plantilla NUEVA después de un 131042 viejo (la clínica puso tarjeta) → verde", async () => {
+    plantillaEnviada(60, { deliveryStatus: "FAILED", errorCode: 131042 });
+    const nueva = plantillaEnviada(5);
+    await estados([exito(nueva, "delivered", COBRADA)]);
+    assert.equal(e.billingOk, true);
+  });
+
+  it("Meta manda `sent` (cobrable) y luego `failed` 131042 del MISMO mensaje → termina en rojo", async () => {
+    const m = plantillaEnviada(5);
+    await estados([exito(m, "sent", COBRADA)]);
+    assert.equal(e.billingOk, true);
+    await estados([fallo131042(m)]);
+    assert.equal(e.billingOk, false);
+  });
+
+  it("desordenado: llega el `failed` 131042 y DESPUÉS el `sent` cobrable del mismo mensaje → sigue en rojo", async () => {
+    e.billingOk = true;
+    const m = plantillaEnviada(5);
+    await estados([fallo131042(m)]);
+    await estados([exito(m, "sent", COBRADA)]);
+    assert.equal(e.billingOk, false);
+    assert.equal(m.deliveryStatus, "FAILED");
+  });
+
+  it("mismo lote: gana el mensaje enviado más tarde (rechazo nuevo > cobro viejo → rojo; al revés → verde)", async () => {
+    e.billingOk = true;
+    const viejo = plantillaEnviada(30);
+    const nuevo = plantillaEnviada(2);
+    await estados([exito(viejo, "delivered", COBRADA), fallo131042(nuevo)]);
+    assert.equal(e.billingOk, false, "el rechazo es de la plantilla más reciente");
+
+    const viejo2 = plantillaEnviada(20);
+    const nuevo2 = plantillaEnviada(1);
+    // El 131042 de una plantilla anterior a la cobrada: la cobrada manda.
+    // (Nota: `nuevo` sigue FAILED 131042 con sentAt de hace 2 min, anterior a nuevo2.)
+    await estados([fallo131042(viejo2), exito(nuevo2, "delivered", COBRADA)]);
+    assert.equal(e.billingOk, true);
+  });
+
+  it("un reintento de Meta de un 131042 YA anotado no vuelve a poner rojo tras un cobro posterior", async () => {
+    const m = plantillaEnviada(30);
+    await estados([fallo131042(m)]);
+    assert.equal(e.billingOk, false);
+    const nueva = plantillaEnviada(2);
+    await estados([exito(nueva, "delivered", COBRADA)]);
+    assert.equal(e.billingOk, true);
+    await estados([fallo131042(m)]); // el mismo status, repetido por Meta
+    assert.equal(e.billingOk, true);
+  });
+
+  it("un 131042 SÍNCRONO más nuevo (solo en whatsapp_reminders, sin fila en el Inbox) frena el verde de un cobro viejo", async () => {
+    const vieja = plantillaEnviada(60);
+    // La cola lo marcó FAILED al lanzar Meta el 131042 en la llamada (claim → sentAt).
+    e.recordatorios = [
+      recordatorio({ status: "FAILED", sentAt: new Date(Date.now() - 5 * 60_000), errorMsg: "(#131042) Business eligibility payment issue" }),
+    ];
+    await estados([exito(vieja, "read", COBRADA)]);
+    assert.equal(e.billingOk, false);
+
+    // Y el manual que falla al enviar (sin sentAt, cuenta su createdAt).
+    e.recordatorios = [
+      recordatorio({ type: "MANUAL", status: "FAILED", sentAt: null, createdAt: new Date(), errorMsg: "(#131042) Business eligibility payment issue" }),
+    ];
+    await estados([exito(vieja, "read", COBRADA)]);
+    assert.equal(e.billingOk, false);
+
+    // Un recordatorio fallido por OTRO motivo no frena nada.
+    e.recordatorios = [recordatorio({ status: "FAILED", sentAt: new Date(), errorMsg: "(#131026) Message undeliverable" })];
+    const nueva = plantillaEnviada(1);
+    await estados([exito(nueva, "delivered", COBRADA)]);
+    assert.equal(e.billingOk, true);
+  });
+
+  it("si la escritura de waBillingOk revienta, el webhook responde 200 y el estado del mensaje se aplica igual", async () => {
+    e.billingOk = true;
+    e.billingFalla = new Error("pooler saturado");
+    const m = plantillaEnviada(5);
+    const otro = plantillaEnviada(4);
+    const res = await estados([fallo131042(m), exito(otro, "delivered", null)]);
+    assert.equal(res.status, 200);
+    assert.equal(m.deliveryStatus, "FAILED");
+    assert.equal(otro.deliveryStatus, "DELIVERED");
+    assert.equal(e.billingOk, true, "no se pudo escribir, pero nada se rompió");
+  });
+
+  it("aislamiento: un 131042 en el número de OTRA clínica no toca esta", async () => {
+    e.billingOk = true;
+    const m = plantillaEnviada(5);
+    await POST(peticion({ entry: [{ id: "waba", changes: [{ field: "messages", value: { metadata: { phone_number_id: OTRA_CLINICA.waPhoneNumberId }, statuses: [fallo131042(m)] } }] }] }));
+    assert.equal(e.billingOk, true);
+    assert.deepEqual(e.billingEscrituras, []);
   });
 });

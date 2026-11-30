@@ -208,6 +208,17 @@ export function chipsDelPlan(
   return [...chips.filter((c) => c.tipo === "por_hacer"), ...chips.filter((c) => c.tipo !== "por_hacer"), ...encadenadas];
 }
 
+/**
+ * Lo que entra con «Agregar todo» (ws1-t10, decisión 3 de Rafael del 24-nov): SOLO lo marcado en
+ * rojo («por hacer») que aún falta y que no está ya en otro plan. Nunca un hallazgo suelto, una
+ * sugerencia encadenada, ni nada que llegó en azul («Realizado» o «De otra clínica (previo)», como
+ * un «Ausente» de otra clínica): esos se siguen ofreciendo como chip y el doctor los toca a mano.
+ */
+export function chipsParaAgregarTodo(chips: Chip[]): Chip[] {
+  return chips.filter((c) =>
+    c.tipo === "por_hacer" && !c.puesto && c.enOtroPlan == null && c.hallazgos.every((h) => h.porHacer && !h.previo));
+}
+
 export interface ContextoAgregar {
   tarifario: ProcedimientoTarifario[];
   entradas: Entradas;

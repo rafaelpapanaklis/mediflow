@@ -64,6 +64,20 @@ export async function sendEmail(payload: EmailPayload): Promise<{ delivered: boo
 }
 
 /**
+ * Guía de inicio del Centro de Ayuda (artículo 1.1, público: el correo se abre
+ * sin sesión). Va en los dos correos de bienvenida: el del registro y el de
+ * «Plan activado» (ws1-t1, 25-nov-2026).
+ */
+const GUIA_DE_INICIO_URL = `${(process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.dalecontrol.com").replace(/\/+$/, "")}/ayuda/primeros-pasos`;
+
+function botonGuiaDeInicio(): string {
+  return `
+    <a href="${GUIA_DE_INICIO_URL}" style="display: inline-block; padding: 11px 20px; border: 1px solid rgba(167,139,250,0.45); color: #c4b5fd; font-weight: 600; text-decoration: none; border-radius: 10px; font-size: 14px; margin: 0 0 28px 0;">
+      Ver la guía de inicio
+    </a>`;
+}
+
+/**
  * Email de bienvenida post-signup (modelo sin prueba gratis: se paga para activar).
  */
 export async function sendWelcomeEmail(opts: {
@@ -102,6 +116,7 @@ export async function sendWelcomeEmail(opts: {
     <a href="${dashboardUrl}" style="display: inline-block; padding: 14px 28px; background: linear-gradient(180deg, #8b5cf6, #7c3aed); color: #fff; font-weight: 600; text-decoration: none; border-radius: 10px; font-size: 15px; margin: 8px 0 32px 0;">
       Ir al dashboard →
     </a>
+    <br />${botonGuiaDeInicio()}
 
     <div style="font-size: 13px; color: rgba(245,245,247,0.6); line-height: 1.6;">
       <div style="font-weight: 600; color: rgba(245,245,247,0.85); margin-bottom: 10px;">Tips para empezar:</div>
@@ -130,6 +145,7 @@ export async function sendWelcomeEmail(opts: {
     `Tu cuenta de DaleControl está lista y tu clínica "${clinicName}" ya puede empezar a operar.\n\n` +
     `Activa tu plan para empezar a usar todos los módulos.\n\n` +
     `Accede a tu dashboard: ${dashboardUrl}\n\n` +
+    `Guía de inicio: ${GUIA_DE_INICIO_URL}\n\n` +
     `Tips para empezar:\n` +
     `• Agrega tu primer paciente desde Pacientes\n` +
     `• Agenda tu primera cita con WhatsApp\n` +
@@ -356,6 +372,7 @@ export async function sendPlanActivatedEmail(opts: {
     <a href="${dashboardUrl}" style="display: inline-block; padding: 14px 28px; background: linear-gradient(180deg, #8b5cf6, #7c3aed); color: #fff; font-weight: 600; text-decoration: none; border-radius: 10px; font-size: 15px; margin: 8px 0 32px 0;">
       Ir a mi panel →
     </a>
+    <br />${botonGuiaDeInicio()}
 
     <div style="font-size: 13px; color: rgba(245,245,247,0.6); line-height: 1.6;">
       <div style="font-weight: 600; color: rgba(245,245,247,0.85); margin-bottom: 10px;">Primeros pasos:</div>
@@ -383,6 +400,7 @@ export async function sendPlanActivatedEmail(opts: {
     `¡Listo${hi}! Tu plan ${planName} está activo.\n\n` +
     `Confirmamos tu pago. Tu clínica "${clinicName}" ya está operando con el plan ${planName} y todos sus módulos desbloqueados.\n\n` +
     `Ir a mi panel: ${dashboardUrl}\n\n` +
+    `Guía de inicio: ${GUIA_DE_INICIO_URL}\n\n` +
     `Primeros pasos:\n` +
     `• Agrega tu primer paciente desde Pacientes\n` +
     `• Agenda una cita y activa los recordatorios por WhatsApp\n` +

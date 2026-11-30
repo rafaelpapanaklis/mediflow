@@ -412,6 +412,7 @@
       "settings": "Configuración",
       "auditoria": "Bitácora de actividad",
       "facturacion": "Facturación",
+      "ayuda": "Centro de Ayuda",
       "soporte": "Soporte Técnico",
       "resenas": "Reseñas"
     },
@@ -506,6 +507,7 @@
       "messages": "WhatsApp y recordatorios",
       "settings": "Configuración",
       "auditoria": "Bitácora de actividad",
+      "ayuda": "Centro de Ayuda",
       "soporte": "Soporte Técnico",
       "pediatrics": "Odontopediatría",
       "endodontics": "Endodoncia",
@@ -609,6 +611,7 @@
     }
   },
   "shell": {
+    "ayudaPantalla": "Ayuda de esta pantalla",
     "topbar": {
       "routeHoy": "Hoy",
       "routeAgenda": "Agenda",
@@ -1603,6 +1606,7 @@
       "whatsappDesc": "En Administración → WhatsApp y recordatorios, conecta tu número"
     },
     "onboardingSteps": {
+      "verComo": "Ver cómo",
       "doctorLabel": "Agrega un doctor",
       "doctorDesc": "Ve a Equipo → Nuevo usuario",
       "scheduleLabel": "Configura tu horario",
@@ -1823,6 +1827,27 @@
       "yesterday": "Ayer",
       "prevDay": "Día anterior",
       "nextDay": "Día siguiente"
+    },
+    "recibo": {
+      "titulo": "Recibo de la visita",
+      "subtitulo": "{paciente} · {dia}",
+      "cargando": "Buscando lo que se cobró en esta visita…",
+      "error": "No se pudo leer el recibo de la visita.",
+      "nadaTitulo": "En esta visita no se cobró nada.",
+      "nadaAyuda": "No hay notas ni pagos de {paciente} ese día.",
+      "cobrar": "Cobrar",
+      "cerrar": "Cerrar",
+      "pagada": "Pagada",
+      "debe": "Debe {monto}",
+      "borrador": "Borrador",
+      "sinPagosHoy": "Sin pagos en esta visita",
+      "devolucion": "Devolución",
+      "comprobante": "Comprobante (PDF)",
+      "abrirNota": "Abrir nota",
+      "cobrarNota": "Cobrar esta nota",
+      "totalCobrado": "Total cobrado",
+      "faltaCobrar": "Falta por cobrar",
+      "verRecibo": "Ver recibo"
     },
     "enEstaCita": {
       "titulo": "En esta cita",
@@ -2563,7 +2588,7 @@
       "emptyHint": "Sube un escaneo intraoral (STL, PLY u OBJ), una tomografía DICOM (.dcm) o un set CBCT en .zip para verlo aquí.",
       "view": "Ver en 3D",
       "viewerTitle": "Modelo 3D: {name}",
-      "viewerHint": "Arrastra para rotar · scroll para zoom",
+      "viewerHint": "Arrastra para girar · rueda o pellizco para zoom · doble clic para volver al inicio",
       "diagnosticDisclaimer": "Solo apoyo visual — no para diagnóstico primario; no sustituye una estación diagnóstica certificada",
       "deleteConfirm": "¿Eliminar el modelo \"{name}\"?",
       "deleteSuccess": "Modelo eliminado",
@@ -2616,7 +2641,23 @@
       "formatNotAllowed": "Formato no permitido. Solo STL, PLY, OBJ o DICOM (.dcm).",
       "dicomTitle": "Tomografía DICOM",
       "dicomSoon": "La vista volumétrica 3D llega pronto. Por ahora puedes descargar el archivo y abrirlo en tu visor DICOM.",
-      "download": "Descargar archivo"
+      "download": "Descargar archivo",
+      "mando": {
+        "titulo": "Mando del visor",
+        "mostrar": "Mostrar mando",
+        "ocultar": "Ocultar mando",
+        "arriba": "Girar hacia arriba",
+        "abajo": "Girar hacia abajo",
+        "izquierda": "Girar a la izquierda",
+        "derecha": "Girar a la derecha",
+        "ladearIzq": "Ladear a la izquierda",
+        "ladearDer": "Ladear a la derecha",
+        "acercar": "Acercar",
+        "alejar": "Alejar",
+        "enderezar": "Enderezar",
+        "enderezarAyuda": "Pone el modelo derecho sin cambiar desde dónde se mira",
+        "inicio": "Volver a la vista inicial"
+      }
     },
     "severity": {
       "alta": "Prioridad alta",
@@ -3538,8 +3579,8 @@
       "title": "Tratamientos detectados",
       "noChanges": "No se detectaron cambios en el odontograma.",
       "changesDetected": {
-        "one": "{count} cambio respecto al snapshot anterior. Edita o elimina antes de facturar.",
-        "other": "{count} cambios respecto al snapshot anterior. Edita o elimina antes de facturar."
+        "one": "{count} procedimiento marcado en esta consulta. Edita o elimina antes de facturar.",
+        "other": "{count} procedimientos marcados en esta consulta. Edita o elimina antes de facturar."
       },
       "colTreatment": "Tratamiento",
       "colTooth": "Pieza",
@@ -6467,8 +6508,8 @@
       "tplBillingBody": "Meta le cobra cada plantilla a la cuenta de WhatsApp de tu clínica, no a DaleControl. Son unos centavos por mensaje, y sin un método de pago dado de alta Meta las rechaza.",
       "tplBillingOk": "Con método de pago",
       "tplBillingUnknown": "Sin confirmar",
-      "tplBillingOkHint": "La última plantilla que enviaste salió sin problema.",
-      "tplBillingUnknownHint": "Todavía no se ha enviado ninguna plantilla desde esta cuenta, así que no podemos confirmarlo.",
+      "tplBillingOkHint": "Meta ya cobró una plantilla de esta cuenta y no ha rechazado por falta de pago ninguna enviada después.",
+      "tplBillingUnknownHint": "Meta todavía no ha confirmado el cobro de ninguna plantilla de esta cuenta, o rechazó la última por falta de pago. Revisa el método de pago en Meta.",
       "tplBillingCta": "Añadir método de pago en Meta",
       "tplHowTitle": "Cómo funciona",
       "tplHow1": "Pulsa «Crear mis plantillas»: las damos de alta dentro de tu cuenta de WhatsApp.",

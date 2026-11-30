@@ -430,7 +430,11 @@ export function Models3DTab({
 
       {/* Tarjetas de modelos */}
       {files.map((f) => (
-        <div key={f.id} className="bg-card border border-border rounded-xl p-4 flex items-center gap-4">
+        // flex-wrap: en celular los botones bajan a su propia línea (w-full) y el
+        // nombre conserva el ancho; desde sm (640 px) todo va en una fila, como antes.
+        // Los 44 px de los botones van con «!»: la regla táctil de globals.css
+        // (main :where(button):not(…):not(.switch), 36 px) pesa más que una clase.
+        <div key={f.id} className="bg-card border border-border rounded-xl p-4 flex flex-wrap sm:flex-nowrap items-center gap-x-4 gap-y-3">
           {isZipFile(f) ? (
             <button
               type="button"
@@ -484,11 +488,11 @@ export function Models3DTab({
               </p>
             )}
           </div>
-          <div className="flex gap-2 flex-shrink-0">
+          <div className="flex gap-2 flex-shrink-0 w-full sm:w-auto justify-end">
             <button
               type="button"
               onClick={() => openViewer(f)}
-              className="flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-lg bg-brand-600 text-white hover:bg-brand-700 transition-colors"
+              className="flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 max-sm:!min-h-[44px] rounded-lg bg-brand-600 text-white hover:bg-brand-700 transition-colors"
             >
               <Box className="w-3.5 h-3.5" /> {t("patients.models3d.view")}
             </button>
@@ -498,7 +502,7 @@ export function Models3DTab({
             <button
               type="button"
               onClick={() => downloadFile(f)}
-              className="flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-lg border border-border hover:bg-muted transition-colors"
+              className="flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 max-sm:!min-h-[44px] rounded-lg border border-border hover:bg-muted transition-colors"
               aria-label={t("patients.models3d.downloadAria", { name: f.name })}
             >
               <Download className="w-3.5 h-3.5" aria-hidden />
@@ -507,9 +511,9 @@ export function Models3DTab({
             <button
               type="button"
               onClick={() => onDelete(f)}
-              className="flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-lg text-rose-600 border border-rose-200 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+              className="flex items-center justify-center gap-1.5 text-xs font-bold px-3 py-1.5 max-sm:!min-h-[44px] max-sm:!min-w-[44px] rounded-lg text-rose-600 border border-rose-200 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
               aria-label={t("patients.models3d.deleteAria", { name: f.name })}
-              title={t("patients.models3d.view")}
+              title={t("patients.models3d.deleteAria", { name: f.name })}
             >
               <Trash2 className="w-3.5 h-3.5" />
             </button>
@@ -520,14 +524,16 @@ export function Models3DTab({
       {/* Modal del visor */}
       {viewer && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+          // Si no cabe (celular horizontal), el fondo hace scroll; centrado con my-auto
+          // para no cortar la cabecera como lo hace items-center.
+          className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto overscroll-contain bg-black/70 p-4"
           role="dialog"
           aria-modal="true"
           aria-label={t("patients.models3d.viewerTitle", { name: viewer.name })}
           onClick={() => setViewer(null)}
         >
           <div
-            className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-6xl overflow-hidden"
+            className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-6xl my-auto overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between px-4 py-3 border-b border-border gap-3">
@@ -551,7 +557,7 @@ export function Models3DTab({
                   · .dcm / .dicom  → DicomViewer2D (corte único 2D)
                   · .stl/.ply/.obj → Model3DViewer (malla 3D)
                 El clinicId y la signed URL los resuelve el API; multi-tenant intacto. */}
-            <div className="p-3 max-h-[80vh] overflow-y-auto">
+            <div className="p-3 max-h-[80vh] supports-[height:100dvh]:max-h-[calc(100dvh_-_160px)] overflow-y-auto">
               {isZipFile(viewer) ? (
                 <DicomSetViewer
                   url={viewer.url}

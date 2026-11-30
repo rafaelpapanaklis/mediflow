@@ -70,7 +70,7 @@ async function abrir(chromium: { launch(o?: any): Promise<any> }, paquete: strin
     return ruta.fulfill({ status: 404, body: "" });
   });
   await pagina.goto("http://plan.prueba/");
-  // Esperar a que lleguen tarifario y odontograma: el último chip es la limpieza de toda la boca.
+  // Esperar a que lleguen tarifario y odontograma: la limpieza de toda la boca junta tres hallazgos.
   await pagina.waitForSelector(esc.esperar ?? '[data-chip="g:limpieza"]');
   return { navegador, pagina, posts, pedidas };
 }
@@ -110,17 +110,19 @@ test("un plan de 5 procedimientos en ≤ 10 toques, guardado como filas, y «Pro
     const cuerpo = posts[0].cuerpo;
     assert.deepEqual(
       { totalSessions: cuerpo.totalSessions, sessionIntervalDays: cuerpo.sessionIntervalDays, totalCost: cuerpo.totalCost, doctorId: cuerpo.doctorId },
-      { totalSessions: 5, sessionIntervalDays: 30, totalCost: 7500, doctorId: "doc1" },
+      // ws1-t10: cada procedimiento en su fase → 6 citas (urgencia 120 min = 2, I = 1, II = 1, III 75 min = 2);
+      // antes, con resinas y extracción en la I, salían 5.
+      { totalSessions: 6, sessionIntervalDays: 30, totalCost: 7500, doctorId: "doc1" },
     );
     assert.match(cuerpo.description, /Endodoncia multirradicular — 36/, "el texto del plan sigue yendo (planes sin SQL)");
     const filas = leerFilas(cuerpo.items);
     assert.equal(filas.ok, true);
     assert.deepEqual(filas.filas!.map((f) => [f.fase, f.nombre, f.precioCentavos, f.procedureId]), [
       ["urgencia", "Endodoncia multirradicular", 450000, "proc7"],
-      ["higienica", "Restauración resina 2 caras", 90000, "proc4"],
-      ["higienica", "Extracción simple", 80000, "proc2"],
-      ["higienica", "Restauración resina 1 cara", 70000, "proc3"],
       ["higienica", "Profilaxis (limpieza)", 60000, "proc1"],
+      ["correctiva", "Extracción simple", 80000, "proc2"],
+      ["restauradora", "Restauración resina 2 caras", 90000, "proc4"],
+      ["restauradora", "Restauración resina 1 cara", 70000, "proc3"],
     ]);
   } finally {
     await navegador.close();

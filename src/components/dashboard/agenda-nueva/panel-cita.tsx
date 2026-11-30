@@ -14,11 +14,12 @@
  *                         (y como allí, solo en canceladas y no asistidas)
  *   · WhatsApp          → POST /api/whatsapp/send
  *   · cobrar            → GET /api/invoices/by-appointment/:id + `InvoiceDetailModal`
+ *   · ver recibo        → GET /api/appointments/:id/recibo + `ReciboDeLaVisitaVentana` (ws1-t11)
  * El servidor revalida permisos y transiciones en todos los casos; los
  * booleanos de `permissions` solo esconden lo que la API va a rechazar.
  */
 
-import { Fragment, startTransition, useCallback, useMemo, useState } from "react";
+import { Fragment, startTransition, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import toast from "react-hot-toast";
@@ -49,6 +50,9 @@ import { InvoiceDetailModal } from "@/components/dashboard/billing/invoice-detai
 import { ModalPedirAnticipo } from "@/components/dashboard/billing/modal-pedir-anticipo";
 // ws1-t4 (8d): una cita terminada SIN nota se cobra en un paso (concepto + pago).
 import { CobrarHoy } from "@/components/dashboard/cobrar-hoy/cobrar-hoy";
+// ws1-t11 (arreglo 6): «Ver recibo» enseña lo que se cobró en la visita, no «Cobrar hoy».
+import { ReciboDeLaVisitaVentana, type ReciboRespuesta } from "./recibo-de-la-visita";
+import { botonDeCitaTerminada } from "@/lib/agenda/recibo-de-la-visita";
 import { AgendaEditAppointmentModal } from "@/components/dashboard/agenda/agenda-edit-appointment-modal";
 import { RanuraCita } from "@/components/specialties/orthodontics/agenda/RanuraCita";
 // ws1-t10: indicaciones de cuidado y constancia de asistencia de la cita.
@@ -219,6 +223,12 @@ export function PanelCita({ clinicTaxMode, userRole, userId }: PanelCitaProps) {
     null,
   );
   const [buscandoFactura, setBuscandoFactura] = useState(false);
+  // ws1-t11 (arreglo 6): abrir la nota con el cobro abierto («Cobrar») o solo a verla (desde el recibo, ya pagada).
+  const [facturaConCobro, setFacturaConCobro] = useState(true);
+  // ws1-t11 (arreglo 6): el recibo de la visita de una cita terminada (null = no aplica o sin permiso).
+  const [recibo, setRecibo] = useState<{ cita: string; datos: ReciboRespuesta | "cargando" | "error" } | null>(null);
+  const [viendoRecibo, setViendoRecibo] = useState(false);
+  const [releerRecibo, setReleerRecibo] = useState(0);
   // ws1-t4 (8d): la cita sin nota que se está cobrando con «Cobrar hoy».
   const [cobrarHoy, setCobrarHoy] = useState<{ id: string; motivo: string | null } | null>(null);
   const [editando, setEditando] = useState(false);
@@ -257,6 +267,21 @@ export function PanelCita({ clinicTaxMode, userRole, userId }: PanelCitaProps) {
         : null,
     [dto, state.timezone, state.doctors, state.resources, ahora, t],
   );
+
+  // ws1-t11 (arreglo 6): con la cita terminada, qué se cobró en la visita. Decide el botón grande («Cobrar» o, ya
+  // pagada, el siguiente paso con «Ver recibo» al lado) y es lo que enseña «Ver recibo». Sin `billing.view` el
+  // servidor contesta 403 y todo queda como antes.
+  const citaTerminadaId = dto && (dto.status === "COMPLETED" || dto.status === "CHECKED_OUT") ? dto.id : null;
+  useEffect(() => {
+    if (!citaTerminadaId) { setRecibo(null); return; }
+    let vivo = true;
+    setRecibo((r) => (r?.cita === citaTerminadaId && typeof r.datos === "object" ? r : { cita: citaTerminadaId, datos: "cargando" }));
+    fetch(`/api/appointments/${encodeURIComponent(citaTerminadaId)}/recibo`, { credentials: "include" })
+      .then(async (r) => (r.ok ? ((await r.json()) as ReciboRespuesta) : r.status === 403 ? null : "error" as const))
+      .then((d) => { if (vivo) setRecibo(d === null ? null : { cita: citaTerminadaId, datos: d }); })
+      .catch(() => { if (vivo) setRecibo({ cita: citaTerminadaId, datos: "error" }); });
+    return () => { vivo = false; };
+  }, [citaTerminadaId, dto?.status, releerRecibo]);
 
   /** La siguiente cita del mismo responsable ese día — la tarjeta gris del pie. */
   const siguiente = useMemo(() => {
@@ -437,12 +462,39 @@ export function PanelCita({ clinicTaxMode, userRole, userId }: PanelCitaProps) {
     }
   }, [dto]);
 
-  const abrirCobro = useCallback(async () => {
+  const abrirCobro = useCallback(async (opciones: { sinMirarElRecibo?: boolean } = {}) => {
     if (!dto) return;
+    // ws1-t11 (arreglo 6): con el recibo de la visita ya leído y algo por cobrar, se cobra LA nota que debe (no la
+    // ligada a la cita, que puede estar pagada); si deben varias, el recibo, para elegir.
+    const yaLeido = recibo && recibo.cita === dto.id && typeof recibo.datos === "object" ? recibo.datos : null;
+    if (!opciones.sinMirarElRecibo && yaLeido?.estado === "con_saldo") {
+      const deben = yaLeido.notas.filter((n) => n.debe > 0.005 && n.status !== "DRAFT");
+      const unica = deben.length === 1 ? yaLeido.facturas.find((f) => f.id === deben[0].id) : null;
+      if (unica) {
+        setFacturaConCobro(true);
+        setFactura(unica as unknown as NonNullable<typeof factura>);
+        return;
+      }
+      if (deben.length > 1) {
+        setViendoRecibo(true);
+        return;
+      }
+    }
     setBuscandoFactura(true);
     try {
       const res = await fetch(`/api/invoices/by-appointment/${dto.id}`);
       if (res.status === 404) {
+        // ws1-t11 (arreglo 6): la nota de la visita pudo cobrarse sin ligarse a la cita («Cobrar hoy» del
+        // expediente). Si la visita ya tiene notas, se enseña su recibo (cobrar ESA nota), no una nota nueva.
+        if (!opciones.sinMirarElRecibo && (dto.status === "COMPLETED" || dto.status === "CHECKED_OUT")) {
+          const r = await fetch(`/api/appointments/${encodeURIComponent(dto.id)}/recibo`, { credentials: "include" }).catch(() => null);
+          const datos = r?.ok ? ((await r.json().catch(() => null)) as ReciboRespuesta | null) : null;
+          if (datos && Array.isArray(datos.notas) && datos.notas.length > 0) {
+            setRecibo({ cita: dto.id, datos });
+            setViendoRecibo(true);
+            return;
+          }
+        }
         // ws1-t4 #70: un control de ortodoncia no lleva factura propia (va en la
         // mensualidad, o se cobra desde su caso): decir «no tiene factura» y dejar
         // al usuario sin camino era el «Cobrar» que no sirve; el que sirve es el
@@ -466,15 +518,24 @@ export function PanelCita({ clinicTaxMode, userRole, userId }: PanelCitaProps) {
       }
       const cuerpo = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(cuerpo?.error ?? "No se pudo abrir el cobro.");
+      setFacturaConCobro(true);
       setFactura(cuerpo.invoice);
     } catch (err) {
       toast.error(mensajeDeError(err, t, { porDefecto: "No se pudo abrir el cobro." }));
     } finally {
       setBuscandoFactura(false);
     }
-  }, [dto, permissions.canCreateInvoice]);
+  }, [dto, permissions.canCreateInvoice, recibo]);
 
   if (!cita || !dto) return null;
+
+  // ws1-t11 (arreglo 6): «Ver recibo» — lo que se cobró en la visita. Si no se pudo leer, se vuelve a pedir; sin
+  // permiso de ver cobros (no hay recibo), el cobro de siempre, que lo dice.
+  const verRecibo = () => {
+    if (!recibo) { void abrirCobro(); return; }
+    if (recibo.cita !== dto.id || recibo.datos === "error") setReleerRecibo((n) => n + 1);
+    setViendoRecibo(true);
+  };
 
   const permitida = (e: AppointmentStatus) => transiciones.includes(e);
   // ws1-t11 (D3) — un DOCTOR con una «Sin doctor»: puede tomarla, marcar la llegada e iniciarla; no
@@ -498,10 +559,19 @@ export function PanelCita({ clinicTaxMode, userRole, userId }: PanelCitaProps) {
   const esCobro = cita.estado === "COMPLETED" || cita.estado === "CHECKED_OUT";
   const candidatos = (SIGUIENTES[cita.estado] ?? []).filter(permitida);
   const principal = candidatos[0] ? aAccion(candidatos[0]) : null;
-  // Con la cita terminada el botón grande es «Cobrar», así que el paso
-  // principal («Marcar salida») baja con los secundarios. Antes se quedaba
-  // fuera de los dos sitios y el paso «Salió» era inalcanzable desde aquí.
-  const otrosPasos = (esCobro ? candidatos : candidatos.slice(1))
+  // ws1-t11 (arreglo 6): el recibo de ESTA cita, ya leído.
+  const reciboListo = recibo && recibo.cita === dto.id && typeof recibo.datos === "object" ? recibo.datos : null;
+  // Con la cita terminada el botón grande es «Cobrar» («Ver recibo» si ya salió). Con la visita ya PAGADA, el
+  // botón grande es el siguiente paso («Marcar salida») y «Ver recibo» va con los secundarios (ws1-t11).
+  const botonTerminada = esCobro
+    ? botonDeCitaTerminada(cita.estado === "CHECKED_OUT" ? "CHECKED_OUT" : "COMPLETED", reciboListo?.estado ?? null)
+    : null;
+  // Pagada pero sin un siguiente paso que este rol pueda dar: el botón grande es «Ver recibo».
+  const botonGrande = botonTerminada === "siguiente_paso" && !principal ? "ver_recibo" : botonTerminada;
+  // Con «Cobrar» o «Ver recibo» de botón grande, el paso principal («Marcar salida») baja con los secundarios.
+  // Antes se quedaba fuera de los dos sitios y el paso «Salió» era inalcanzable desde aquí.
+  const cobroArriba = botonGrande === "cobrar" || botonGrande === "ver_recibo";
+  const otrosPasos = (cobroArriba ? candidatos : candidatos.slice(1))
     .map(aAccion)
     .filter((a): a is AccionEstado => a !== null);
   // `cita.estado` y no `dto.status`: ya viene normalizado, así que una fila
@@ -708,7 +778,7 @@ export function PanelCita({ clinicTaxMode, userRole, userId }: PanelCitaProps) {
               {/* ws1-t1 (N-43): el camino para registrar la transferencia recibida o volver a copiar el texto vive en
                   la factura de la cita («Registrar anticipo recibido» / «Pedir anticipo»): un clic hasta ahí. */}
               {permissions.canDeposit && (
-                <button type="button" className={s.accionSecundaria} style={{ marginTop: 8, width: "100%" }} onClick={abrirCobro} disabled={buscandoFactura}>
+                <button type="button" className={s.accionSecundaria} style={{ marginTop: 8, width: "100%" }} onClick={() => void abrirCobro()} disabled={buscandoFactura}>
                   <Wallet size={16} strokeWidth={2} />
                   {buscandoFactura ? "Abriendo…" : "Registrar el anticipo o copiar el texto otra vez"}
                 </button>
@@ -730,22 +800,23 @@ export function PanelCita({ clinicTaxMode, userRole, userId }: PanelCitaProps) {
 
         {/* ── Pie ── */}
         <div className={s.panelPie}>
-          {esCobro ? (
+          {cobroArriba ? (
             <button
               type="button"
               className={s.accionPrincipal}
-              onClick={abrirCobro}
+              onClick={() => (botonGrande === "ver_recibo" ? verRecibo() : void abrirCobro())}
               disabled={buscandoFactura}
+              data-boton-terminada={botonGrande}
             >
-              {cita.estado === "CHECKED_OUT" ? (
+              {botonGrande === "ver_recibo" ? (
                 <Receipt size={20} strokeWidth={2} />
               ) : (
                 <CreditCard size={20} strokeWidth={2} />
               )}
               {buscandoFactura
                 ? "Abriendo…"
-                : cita.estado === "CHECKED_OUT"
-                  ? "Ver recibo"
+                : botonGrande === "ver_recibo"
+                  ? t("agenda.recibo.verRecibo")
                   : "Cobrar"}
             </button>
           ) : principal ? (
@@ -769,6 +840,14 @@ export function PanelCita({ clinicTaxMode, userRole, userId }: PanelCitaProps) {
           ) : null}
 
           <div className={s.accionesSecundarias}>
+            {/* ws1-t11 (arreglo 6): visita ya pagada → «Ver recibo» al lado del siguiente paso; con algo por
+                cobrar y notas en la visita, también (para ver qué se cobró y qué falta). */}
+            {(botonGrande === "siguiente_paso" || (botonGrande === "cobrar" && (reciboListo?.notas.length ?? 0) > 0)) && (
+              <button type="button" className={s.accionSecundaria} onClick={verRecibo} data-ver-recibo>
+                <Receipt size={18} strokeWidth={2} />
+                {t("agenda.recibo.verRecibo")}
+              </button>
+            )}
             {/* Mover una cita VIVA es editarla, no crear otra: «Reagendar» abría
                 Nueva cita sin tocar la original, así que quedaban dos citas
                 vivas y el paciente recibía los recordatorios de las dos. Igual
@@ -954,13 +1033,31 @@ export function PanelCita({ clinicTaxMode, userRole, userId }: PanelCitaProps) {
           invoice={factura}
           patientName={cita.nombrePaciente}
           clinicTaxMode={clinicTaxMode}
-          // ws1-t4: se abre desde «Cobrar» → el pago ya abierto.
-          abrirCobro
+          // ws1-t4: se abre desde «Cobrar» → el pago ya abierto. ws1-t11: desde el recibo, una nota ya pagada
+          // se abre solo a verla.
+          abrirCobro={facturaConCobro}
           onClose={() => setFactura(null)}
           onMutated={() => {
             invalidateRangeCache();
+            setReleerRecibo((n) => n + 1);
             router.refresh();
           }}
+        />
+      )}
+
+      {viendoRecibo && recibo && recibo.cita === dto.id && (
+        <ReciboDeLaVisitaVentana
+          paciente={cita.nombrePaciente}
+          zona={state.timezone}
+          recibo={recibo.datos}
+          onClose={() => setViendoRecibo(false)}
+          onAbrirNota={(f, cobrar) => {
+            setViendoRecibo(false);
+            setFacturaConCobro(cobrar);
+            setFactura(f as unknown as NonNullable<typeof factura>);
+          }}
+          // Nada cobrado: el cobro de siempre, sin volver a mirar el recibo (ya se vio).
+          onCobrar={permissions.canCreateInvoice ? () => { setViendoRecibo(false); void abrirCobro({ sinMirarElRecibo: true }); } : undefined}
         />
       )}
 
@@ -977,6 +1074,7 @@ export function PanelCita({ clinicTaxMode, userRole, userId }: PanelCitaProps) {
           puedeCobrar={permissions.canCharge === true}
           onListo={() => {
             invalidateRangeCache();
+            setReleerRecibo((n) => n + 1);
             router.refresh();
           }}
         />

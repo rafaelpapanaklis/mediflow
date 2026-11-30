@@ -6,9 +6,11 @@
  * Run: npm run test:plan-ventana
  */
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import assert from "node:assert/strict";
 import { hallazgosPorTratar, totalProcedimientos, type EntradaOdontograma, type Renglon } from "../plan-clinico";
-import { agregarDesdeChip, chipsDelPlan, filasParaGuardar, nombrePorDefecto, sillon, type Chip } from "../armar-plan";
+import { agregarDesdeChip, chipsDelPlan, chipsParaAgregarTodo, filasParaGuardar, nombrePorDefecto, sillon, type Chip } from "../armar-plan";
 import { cuerpoDeAlta, guardarPlan, presentarDisponible, presentarPlan, RUTA_PRESENTAR, type AltaDePlan } from "../guardar-plan";
 import { leerFilas } from "@/lib/treatments/items";
 import type { ProcedimientoTarifario } from "@/lib/treatments/sugerir-procedimiento";
@@ -49,11 +51,12 @@ const tocar = (renglones: Renglon[], clave: string): Renglon[] => {
 test("un chip por hallazgo, el cálculo de toda la boca en uno solo, cada uno con lo que entra al tocarlo", () => {
   const cs = chips([]);
   assert.deepEqual(cs.map((c) => [c.clave, c.dientes.join(","), c.sugerencia?.nombre, c.puesto]), [
+    // en orden de fase (ws1-t10): urgencia, I higiénica, II correctiva, III restauradora
     ["h:36:pulpitis", "36", "Endodoncia multirradicular", false],
-    ["h:16:caries", "16", "Restauración resina 2 caras", false],
-    ["h:18:ext_indicated", "18", "Extracción simple", false],
-    ["h:26:caries", "26", "Restauración resina 1 cara", false],
     ["g:limpieza", "31,41,42", "Profilaxis (limpieza)", false],
+    ["h:18:ext_indicated", "18", "Extracción simple", false],
+    ["h:16:caries", "16", "Restauración resina 2 caras", false],
+    ["h:26:caries", "26", "Restauración resina 1 cara", false],
   ]);
 });
 
@@ -63,9 +66,9 @@ test("plan de 5 procedimientos con 5 toques; la corona sugerida aparece tras la 
   assert.equal(r.length, 5);
   assert.deepEqual(r.map((x) => [x.fase, x.procedimiento, x.dientes, x.caras.join(""), x.precio, x.minutos]), [
     ["urgencia", "Endodoncia multirradicular", "36", "", "4500", 120],
-    ["higienica", "Restauración resina 2 caras", "16", "MO", "900", 45],
-    ["higienica", "Extracción simple", "18", "", "800", 30],
-    ["higienica", "Restauración resina 1 cara", "26", "O", "700", 30],
+    ["restauradora", "Restauración resina 2 caras", "16", "MO", "900", 45],
+    ["correctiva", "Extracción simple", "18", "", "800", 30],
+    ["restauradora", "Restauración resina 1 cara", "26", "O", "700", 30],
     ["higienica", "Profilaxis (limpieza)", "", "", "600", 30],  // toda la boca: sin dientes
   ]);
   assert.equal(totalProcedimientos(r), 4500 + 900 + 800 + 700 + 600);
@@ -125,7 +128,7 @@ test("lo que se llena solo: el nombre del plan y el sillón", () => {
   assert.equal(nombrePorDefecto(new Date(2026, 9, 20), "en"), "Plan Oct 20, 2026");
   let r: Renglon[] = [];
   for (const c of ["h:36:pulpitis", "h:16:caries"]) r = tocar(r, c);
-  assert.deepEqual(sillon(r), { minutos: 165, citas: 3 }); // urgencia 120 min = 2 citas; higiénica 45 min = 1
+  assert.deepEqual(sillon(r), { minutos: 165, citas: 3 }); // urgencia 120 min = 2 citas; restauradora 45 min = 1
   assert.deepEqual(sillon([]), { minutos: 0, citas: 0 });
 });
 
@@ -142,12 +145,70 @@ test("las filas que se mandan pasan TAL CUAL el contrato de t12 (leerFilas)", ()
   assert.equal(leidas.ok, true, JSON.stringify(leidas));
   assert.deepEqual(leidas.filas!.map((f) => [f.nombre, f.fase, f.dientes.join(","), f.caras.join(""), f.cantidad, f.precioCentavos, f.estado, f.hallazgo?.condicion ?? null]), [
     ["Endodoncia multirradicular", "urgencia", "36", "", 1, 450000, "pendiente", "pulpitis"],
-    ["Restauración resina 2 caras", "higienica", "16", "MO", 1, 90000, "pendiente", "caries"],
     ["Profilaxis (limpieza)", "higienica", "", "", 1, 60000, "pendiente", "calculus"],
+    ["Restauración resina 2 caras", "restauradora", "16", "MO", 1, 90000, "pendiente", "caries"],
     ["Revisión", "mantenimiento", "", "", 2, 35050, "pendiente", null],
   ]);
   assert.equal(leidas.filas![0].procedureId, TARIFARIO.find((x) => x.name === "Endodoncia multirradicular")!.id);
-  assert.deepEqual(leidas.filas![2].hallazgo, { condicion: "calculus", diente: null, caras: [], entryId: null });
+  assert.deepEqual(leidas.filas![1].hallazgo, { condicion: "calculus", diente: null, caras: [], entryId: null });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════
+// ws1-t10 · decisión 3 de Rafael: lo previo (de otra clínica) se ofrece, pero no entra con «Agregar todo»
+// ═══════════════════════════════════════════════════════════════════════════
+
+test("«Agregar todo» toma solo lo rojo: un «Ausente» de otra clínica se ofrece (implante) y se agrega a mano", () => {
+  const tarifa = [...TARIFARIO, p("Implante dental", 18000, 90)];
+  const ent: EntradaOdontograma[] = [
+    { toothNumber: 16, surface: "O", conditionId: "restoration", estado: "por_hacer" },
+    { toothNumber: 48, surface: null, conditionId: "ext_indicated", estado: "por_hacer" },
+    // De otra clínica. OJO: hoy el odontograma NO guarda estado en «Ausente» (`admiteEstado` lo deja fuera) y
+    // llega sin él; si un día lo guarda, esto vigila que siga sin entrar solo. Sin estado da lo mismo: un
+    // hallazgo nunca es chip rojo.
+    { toothNumber: 18, surface: null, conditionId: "missing", estado: "previo" },
+    { toothNumber: 27, surface: null, conditionId: "crown", estado: "previo" },     // corona de otra clínica: ni se ofrece
+    { toothNumber: 26, surface: "O", conditionId: "caries" },                       // hallazgo suelto
+  ];
+  const hs = hallazgosPorTratar(ent);
+  assert.equal(hs.find((h) => h.clave === "18:missing")?.previo, true);
+  assert.equal(hs.some((h) => h.clave === "27:crown"), false);
+  const cs = chipsDelPlan(hs, tarifa, ent, []);
+  const ausente = cs.find((c) => c.clave === "h:18:missing")!;
+  assert.ok(ausente, "el ausente previo se sigue ofreciendo");
+  assert.deepEqual([ausente.tipo, ausente.sugerencia?.nombre], ["hallazgo", "Implante dental"]);
+
+  const todo = chipsParaAgregarTodo(cs);
+  assert.deepEqual(todo.map((c) => c.clave), ["r:h:48:ext_indicated", "r:h:16:restoration"]);
+  const r = todo.reduce((rs, c) => agregarDesdeChip(rs, c, { ...ctx(), tarifario: tarifa, entradas: ent }), [] as Renglon[]);
+  assert.deepEqual(r.map((x) => [x.fase, x.procedimiento, x.dientes]), [
+    ["correctiva", "Extracción simple", "48"],
+    ["restauradora", "Restauración resina 1 cara", "16"],
+  ]);
+  assert.equal(r.some((x) => x.clave === "implante"), false, "el implante del ausente previo NO entra solo");
+  // A mano sí: el doctor toca el chip y entra con su precio, en la III.
+  const conImplante = agregarDesdeChip(r, chipsDelPlan(hs, tarifa, ent, r).find((c) => c.clave === "h:18:missing")!, { ...ctx(), tarifario: tarifa, entradas: ent });
+  assert.deepEqual(conImplante.at(-1) && [conImplante.at(-1)!.fase, conImplante.at(-1)!.procedimiento, conImplante.at(-1)!.precio], ["restauradora", "Implante dental", "18000"]);
+  // Ya puesto todo lo rojo, «Agregar todo» no tiene nada (el botón se esconde).
+  assert.deepEqual(chipsParaAgregarTodo(chipsDelPlan(hs, tarifa, ent, r)), []);
+});
+
+test("«Agregar todo» nunca toma un chip con algo previo dentro, ni encadenados, ni lo que ya está en otro plan", () => {
+  const ent: EntradaOdontograma[] = [{ toothNumber: 36, surface: null, conditionId: "crown", estado: "por_hacer" }];
+  const [rojo] = chipsDelPlan(hallazgosPorTratar(ent), TARIFARIO, ent, []);
+  assert.equal(chipsParaAgregarTodo([rojo]).length, 1);
+  // aunque alguien armara un chip «por hacer» con un hallazgo previo dentro, no entra
+  assert.deepEqual(chipsParaAgregarTodo([{ ...rojo, hallazgos: [{ ...rojo.hallazgos[0], previo: true }] }]), []);
+  assert.deepEqual(chipsParaAgregarTodo([{ ...rojo, hallazgos: [{ ...rojo.hallazgos[0], porHacer: false }] }]), []);
+  assert.deepEqual(chipsParaAgregarTodo([{ ...rojo, enOtroPlan: { plan: "A", hechoEn: null } }]), []);
+  assert.deepEqual(chipsParaAgregarTodo([{ ...rojo, puesto: true }]), []);
+  assert.deepEqual(chipsParaAgregarTodo([{ ...rojo, tipo: "encadenada" }, { ...rojo, tipo: "hallazgo" }]), []);
+});
+
+test("la ventana usa chipsParaAgregarTodo para el botón y para lo que agrega (no otro filtro a mano)", () => {
+  const src = readFileSync(join(__dirname, "..", "ventana-nuevo-plan.tsx"), "utf8");
+  assert.match(src, /const paraAgregarTodo = useMemo\(\(\) => chipsParaAgregarTodo\(chipsRojos\)/);
+  assert.match(src, /renglones: paraAgregarTodo\.reduce\(/);
+  assert.match(src, /\{paraAgregarTodo\.length > 0 && \(/);
 });
 
 // ═══════════════════════════════════════════════════════════════════════════

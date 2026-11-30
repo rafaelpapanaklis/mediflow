@@ -157,8 +157,9 @@ function renderPreview(body: string, params: string[]): string {
  *   1. `waConnected` primero: sin conexión no hay nada que discutir.
  *   2. El ESTADO de las plantillas ANTES que `billingOk`. Parece al revés
  *      (el método de pago es más "de raíz"), pero `Clinic.waBillingOk` es
- *      `@default(false)` y solo pasa a true cuando un envío de plantilla SALE
- *      bien. O sea: toda clínica que aún no ha mandado ninguna —hoy, todas—
+ *      `@default(false)` y solo pasa a true cuando Meta reporta COBRADA
+ *      una plantilla (webhook, ws1-t2; antes bastaba con que la aceptara).
+ *      O sea: toda clínica que aún no ha mandado ninguna —hoy, todas—
  *      lo tiene en false sin que eso signifique nada. Ponerlo antes hacía que
  *      la clínica sin plantillas leyera "revisa tu tarjeta en Meta" y se fuera
  *      a la pantalla equivocada… para volver a false, porque para levantar la

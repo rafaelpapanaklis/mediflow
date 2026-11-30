@@ -20,13 +20,15 @@ const w = window as unknown as {
   __NOTA__?: { id: string; startsAt: string };
   __PRESUPUESTO__?: unknown;
   __ABONAR__?: boolean;
+  /** ws1-t10: la descripción del plan (el texto que escribe la ventana), para ver su resumen en la tarjeta. */
+  __DESCRIPCION__?: string | null;
 };
 
 function Tarjeta() {
   const { cuentas, cargando, poner } = useCuentasDelPaciente("pac1", true, 1);
   return (
     <PlanTratamiento
-      tratamientos={[{ id: "plan1", name: "Plan Ana", status: "ACTIVE", totalSessions: 3, sessionIntervalDays: 30, totalCost: 2050.5, sessions: [], doctorId: "doc-ana", doctor: { firstName: "Ana", lastName: "Ruiz" }, description: null }]}
+      tratamientos={[{ id: "plan1", name: "Plan Ana", status: "ACTIVE", totalSessions: 3, sessionIntervalDays: 30, totalCost: 2050.5, sessions: [], doctorId: "doc-ana", doctor: { firstName: "Ana", lastName: "Ruiz" }, description: w.__DESCRIPCION__ ?? null }]}
       puedeEditar
       onNuevo={() => {}}
       onVer={() => {}}

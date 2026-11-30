@@ -656,3 +656,75 @@ test("v7 m1: estadoDesde se guarda en UTC aunque la sesión tenga otra zona hora
     await base.db.exec(`SET TIME ZONE 'UTC'`);
   }
 });
+
+/* ─────── ws1-t11 (arreglo 7, Rafael 24-nov): «Tratamientos detectados» solo con lo de ESTA consulta ─────── */
+
+/** La secuencia NUEVA de appointments/[id]/complete: diff + solo lo tocado desde el corte + nada ya facturado. */
+async function detectadosDeEstaConsulta(desde: Date, citaId = "cita-hoy") {
+  const s = await import("@/lib/odontogram/snapshot");
+  const l = await import("@/lib/odontogram/lo-de-esta-consulta");
+  const srv = await import("@/lib/odontogram/lo-de-esta-consulta.server");
+  const actual = await s.readCurrentEntries("pac-c1");
+  const prev = await s.findPreviousSnapshot("pac-c1", new Date(), citaId);
+  const cambios = prev
+    ? s.diffSnapshots(prev, actual)
+    : actual.map((e) => ({ toothNumber: e.toothNumber, surface: e.surface, conditionId: e.conditionId, type: "added" as const, estado: e.estado ?? null }));
+  const deHoy = l.soloCambiosDeEstaConsulta(cambios, await srv.marcasTocadasDesde("pac-c1", desde));
+  const propuestos = await s.changesToTreatments(deHoy, "c1");
+  const ya = await srv.lineasYaFacturadasEnLaVisita({ clinicId: "c1", patientId: "pac-c1", appointmentId: citaId, desde });
+  return l.sinLoYaFacturado(propuestos, ya).map((t) => `${t.code}@${t.toothNumber}${t.surface ?? ""}`).sort();
+}
+/** Hace «vieja» una marca: creada y pintada hace 3 días (otra visita). */
+const envejecer = (diente: number, cara: string | null, cond: string) =>
+  base.db.query(
+    `UPDATE "odontogram_entries" SET "createdAt" = now() - interval '3 days', "estadoDesde" = timezone('UTC', now()) - interval '3 days'
+      WHERE "patientId" = 'pac-c1' AND "toothNumber" = $1 AND "surface" IS NOT DISTINCT FROM $2 AND "conditionId" = $3`,
+    [diente, cara, cond],
+  );
+
+test("ws1-t11 · el caso de t12: sin foto anterior, la resina del 14 «Realizado» en otra visita NO se propone; lo marcado hoy, sí", async (t) => {
+  if (salta(t)) return;
+  await usar();
+  await put(14, "O", "restoration", "hecho");
+  await put(37, "O", "sealant", "hecho");
+  await put(16, "O", "restoration", "por_hacer");
+  for (const [d, c, k] of [[14, "O", "restoration"], [37, "O", "sealant"], [16, "O", "restoration"]] as const) await envejecer(d, c, k);
+  const corte = new Date(Date.now() - 1000);
+  assert.deepEqual(await detectados(), ["ODO_RESINA@14O"], "la regla de antes: la resina vieja salía a cobrar ($1,500 en la QA)");
+  assert.deepEqual(await detectadosDeEstaConsulta(corte), [], "ahora: nada de otra visita");
+
+  // En la consulta: la resina roja del 16 se hace (pasa a azul) y se pone una corona nueva en el 36.
+  await put(16, "O", "restoration", "hecho");
+  await put(36, null, "crown", "hecho");
+  assert.deepEqual(await detectadosDeEstaConsulta(corte), ["ODO_CORONA@36", "ODO_RESINA@16O"]);
+  // Lo de días antes sigue fuera aunque el corte sea el inicio del día (una cita cerrada sin «Pasar a consulta»).
+  const l = await import("@/lib/odontogram/lo-de-esta-consulta");
+  assert.deepEqual(await detectadosDeEstaConsulta(l.inicioDeLaConsulta({ startsAt: new Date() }, new Date(), "UTC")), ["ODO_CORONA@36", "ODO_RESINA@16O"]);
+});
+
+test("ws1-t11 · nada ya facturado: lo que ya está en una nota de esta visita no se propone otra vez; lo de otra visita no estorba", async (t) => {
+  if (salta(t)) return;
+  await usar();
+  const corte = new Date(Date.now() - 1000);
+  await put(14, "O", "restoration", "hecho");
+  await put(46, null, "crown", "hecho");
+  await base.db.query(`INSERT INTO "invoices" ("id","clinicId","patientId","invoiceNumber","items","subtotal","total","balance","status","createdAt") VALUES
+    ('hoy','c1','pac-c1','MF-0001',$1,1500,1500,0,'PAID',now()),
+    ('cancelada','c1','pac-c1','MF-0002',$2,4500,4500,4500,'CANCELLED',now()),
+    ('vieja','c1','pac-c1','MF-0003',$2,4500,4500,0,'PAID',now() - interval '5 days')`,
+    [JSON.stringify([{ code: "ODO_RESINA", description: "Restauración con resina", toothNumber: 14, quantity: 1, unitPrice: 1500 }]),
+     JSON.stringify([{ code: "ODO_CORONA", description: "Corona dental", toothNumber: 46, quantity: 1, unitPrice: 4500 }])]);
+  assert.deepEqual(await detectadosDeEstaConsulta(corte), ["ODO_CORONA@46"], "la resina del 14 ya se cobró hoy; la corona solo está en una cancelada y en una de otra visita");
+
+  // La nota ligada a ESTA cita cuenta aunque sea de antes (el anticipo).
+  await base.db.query(`INSERT INTO "invoices" ("id","clinicId","patientId","appointmentId","invoiceNumber","items","subtotal","total","balance","status","createdAt") VALUES
+    ('ligada','c1','pac-c1','cita-hoy','MF-0004',$1,4500,4500,4500,'PENDING',now() - interval '5 days')`,
+    [JSON.stringify([{ code: "ODO_CORONA", description: "Corona dental", toothNumber: 46, quantity: 1, unitPrice: 4500 }])]);
+  assert.deepEqual(await detectadosDeEstaConsulta(corte), []);
+  // Las notas de OTRA clínica no cuentan (el `clinicId` de la sesión va en la consulta).
+  await base.db.query(`DELETE FROM "invoices" WHERE "id" IN ('hoy','ligada')`);
+  await base.db.query(`INSERT INTO "invoices" ("id","clinicId","patientId","invoiceNumber","items","subtotal","total","balance","status","createdAt") VALUES
+    ('ajena','c2','pac-c1','MF-0001',$1,1500,1500,0,'PAID',now())`,
+    [JSON.stringify([{ code: "ODO_RESINA", description: "Restauración con resina", toothNumber: 14, quantity: 1, unitPrice: 1500 }])]);
+  assert.deepEqual(await detectadosDeEstaConsulta(corte), ["ODO_CORONA@46", "ODO_RESINA@14O"]);
+});

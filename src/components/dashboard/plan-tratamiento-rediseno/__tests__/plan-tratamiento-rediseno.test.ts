@@ -14,7 +14,7 @@ import { join } from "node:path";
 import {
   PLAN_VACIO, alternarDiente, avisosDeOrden, componerDescripcion, esDescripcionDePlan, esFdi,
   HALLAZGO_FASE, hallazgosPorTratar, importeRenglon, leerDientes, letraCentro, sesionesSugeridas, subtotalesPorFase,
-  totalProcedimientos, type Renglon, type Rotulos,
+  resumenDeDescripcion, totalProcedimientos, type Renglon, type Rotulos,
 } from "../plan-clinico";
 
 const SRC = join(__dirname, "..", "..", "..", "..");           // src/
@@ -226,6 +226,47 @@ test("el plan clínico se escribe como texto ordenado por fase", () => {
   ].join("\n\n"));
 });
 
+test("ws1-t10: la tarjeta resume TODAS las fases (antes, sin diagnóstico, solo la Fase I)", () => {
+  // Con los rótulos de la ventana de hoy: «Total de procedimientos:» con el espacio duro, dinero con comas.
+  const ROT_HOY: Rotulos = {
+    ...ROTULOS, total: "Total de procedimientos", exacto: true,
+    fase: (f) => ({ higienica: "Fase I · Higiénica", correctiva: "Fase II · Correctiva", restauradora: "Fase III · Restauradora" } as Record<string, string>)[f] ?? f,
+    dinero: (n) => `$${n.toLocaleString("en-US")}`,
+  };
+  const renglones = [
+    renglon({ fase: "restauradora", procedimiento: "Restauración resina 1 cara", dientes: "16", caras: ["O"], precio: "700" }),
+    renglon({ fase: "correctiva", procedimiento: "Endodoncia multirradicular", dientes: "46", precio: "4500" }),
+    renglon({ fase: "correctiva", procedimiento: "Extracción dental", dientes: "48", precio: "1200" }),
+    renglon({ fase: "restauradora", procedimiento: "Corona dental", dientes: "36", precio: "4500" }),
+  ];
+  // El plan de la captura 13 de t12, ya en sus fases y sin diagnóstico: el resumen no se queda en la primera.
+  const sinDx = resumenDeDescripcion(componerDescripcion({ ...PLAN_VACIO, renglones }, ROT_HOY));
+  assert.deepEqual(sinDx, { texto: null, fases: ["Fase II · Correctiva — $5,700", "Fase III · Restauradora — $5,200"] });
+  // Con diagnóstico, pronóstico, alternativa y notas: el diagnóstico arriba y las fases debajo (ni total ni notas).
+  const conDx = resumenDeDescripcion(componerDescripcion({
+    diagnostico: "Caries múltiple\nDolor en 46", pronostico: "reservado", alternativa: "Puente fijo", notas: "Ansioso", renglones,
+  }, ROT_HOY));
+  assert.deepEqual(conDx, { texto: "Diagnóstico: Caries múltiple", fases: ["Fase II · Correctiva — $5,700", "Fase III · Restauradora — $5,200"] });
+  // Sin renglones (solo diagnóstico y notas): como antes, el primer renglón y ninguna fase.
+  assert.deepEqual(resumenDeDescripcion(componerDescripcion({ ...PLAN_VACIO, diagnostico: "Gingivitis", notas: "x" }, ROT_HOY)),
+    { texto: "Diagnóstico: Gingivitis", fases: [] });
+  // Editado a mano en «Editar plan» sin las líneas en blanco (revisor de ws1-t10): no se pierde ninguna fase,
+  // y las notas con viñetas no se leen como fase.
+  const aMano = componerDescripcion({ ...PLAN_VACIO, diagnostico: "Caries", notas: "Ansioso", renglones }, ROT_HOY)
+    .replace(/\n\n/g, "\n") + "\n• viñeta de las notas";
+  assert.deepEqual(resumenDeDescripcion(aMano), { texto: "Diagnóstico: Caries", fases: ["Fase II · Correctiva — $5,700", "Fase III · Restauradora — $5,200"] });
+  // Una descripción de las de antes se pinta tal cual.
+  assert.deepEqual(resumenDeDescripcion("Revisar en 6 meses"), { texto: "Revisar en 6 meses", fases: [] });
+  // Renglones sin precio: la fase sale sin subtotal, pero sale.
+  const sinPrecio = resumenDeDescripcion(componerDescripcion({ ...PLAN_VACIO, renglones: [renglon({ fase: "higienica", procedimiento: "Limpieza" })] }, ROT_HOY));
+  assert.deepEqual(sinPrecio, { texto: null, fases: ["Fase I · Higiénica"] });
+  // La tarjeta usa el resumen (no el primer renglón a mano).
+  const tarjeta = leer("components/dashboard/expediente-rediseno/plan-tratamiento.tsx");
+  assert.match(tarjeta, /resumenDeDescripcion\(descripcion\)/);
+  assert.match(tarjeta, /<ResumenDescripcion descripcion=\{plan\.description\} \/>/);
+  assert.ok(!tarjeta.includes('split("\\n")[0]'));
+});
+
 test("del odontograma salen los hallazgos por tratar, con sus caras juntas", () => {
   const hs = hallazgosPorTratar([
     { toothNumber: 16, surface: "O", conditionId: "caries" },
@@ -237,7 +278,7 @@ test("del odontograma salen los hallazgos por tratar, con sus caras juntas", () 
   ]);
   assert.deepEqual(hs.map((h) => [h.diente, h.conditionId, h.fase, h.caras.join("")]), [
     [46, "pulpitis", "urgencia", ""],
-    [16, "caries", "higienica", "OM"],
+    [16, "caries", "restauradora", "OM"],   // ws1-t10: la resina es de la III, no de la I
     [36, "missing", "restauradora", ""],
   ]);
   // Cada id que se da por «problema» existe en el catálogo del odontograma.

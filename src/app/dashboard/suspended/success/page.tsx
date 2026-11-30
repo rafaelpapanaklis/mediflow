@@ -7,6 +7,8 @@ import { conversionPagoConfirmada } from "./conversion-pago.server";
 import { ConversionPagoCompletadoGads } from "./conversion-pago-cliente";
 import { ConversionPagoCompletadoMeta } from "./conversion-pago-meta";
 import { normalizarCorreo, sha256 } from "@/lib/analytics/meta-capi";
+import { normalizarCorreoGoogle, normalizarTelefonoGoogle } from "@/lib/gtag";
+import { prisma } from "@/lib/prisma";
 import { menuDosNivelesEncendido } from "@/lib/menu-dos-niveles/interruptor";
 import { RaizCuenta } from "@/components/dashboard/cuenta-rediseno/raiz";
 import {
@@ -16,6 +18,23 @@ import {
 } from "@/components/dashboard/cuenta-rediseno/suspendida";
 
 export const dynamic = "force-dynamic";
+
+const hashHex = (normalizado: string | null) => (normalizado ? sha256(normalizado) : null);
+
+/**
+ * Teléfono para las conversiones mejoradas de Google: el de la persona y, si no lo tiene, el de la clínica
+ * (siempre de la SESIÓN: `clinicId` jamás de la URL; sin él no se consulta). Nunca lanza.
+ */
+async function telefonoDeContacto(user: { phone?: string | null; clinicId: string }): Promise<string | null> {
+  if (user.phone) return user.phone;
+  if (!user.clinicId) return null;
+  try {
+    const c = await prisma.clinic.findUnique({ where: { id: user.clinicId }, select: { phone: true } });
+    return c?.phone ?? null;
+  } catch {
+    return null;
+  }
+}
 
 interface PageProps {
   searchParams?: Promise<{ session_id?: string }>;
@@ -59,9 +78,16 @@ export default async function SuspendedSuccessPage(props: PageProps) {
   });
   // Purchase del píxel de Meta (WS1-T4): la MISMA conversión confirmada, con
   // eventID = session_id para deduplicar contra la API de Conversiones del webhook.
+  // Conversiones mejoradas de Google (ws1-t5): correo y teléfono NORMALIZADOS como pide Google y ya en SHA-256
+  // desde el servidor; al navegador solo llega el hash. Solo cuando hay conversión (no se consulta nada más).
+  const telefono = conversion ? await telefonoDeContacto(user) : null;
   const conversionGads = conversion ? (
     <>
-      <ConversionPagoCompletadoGads {...conversion} />
+      <ConversionPagoCompletadoGads
+        {...conversion}
+        emailSha256={hashHex(normalizarCorreoGoogle(user.email))}
+        phoneSha256={hashHex(normalizarTelefonoGoogle(telefono))}
+      />
       <ConversionPagoCompletadoMeta
         {...conversion}
         emailSha256={(() => { const c = normalizarCorreo(user.email); return c ? sha256(c) : null; })()}

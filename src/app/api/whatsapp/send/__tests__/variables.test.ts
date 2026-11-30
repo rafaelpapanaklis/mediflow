@@ -132,6 +132,8 @@ test("el texto guardado por la clínica sale renderizado: ni una llave hacia el 
   assert.match(body, /Confirma tu asistencia aquí: https?:\/\/\S+\/cita\/tok-existente\/confirmar$/);
   assert.equal(tokenWrites.length, 0, "con token ya existente no se escribe otro");
   assert.equal(reminderRows[0]?.status, "SENT");
+  // ws1-t2 — con el wamid el webhook puede pasarlo a FAILED si Meta lo rechaza después.
+  assert.deepEqual(reminderRows[0]?.payload, { wamid: "wamid.doble" });
 });
 
 test("con las variables nuevas y sus alias también sustituye todo, y {link} no se repite", async () => {

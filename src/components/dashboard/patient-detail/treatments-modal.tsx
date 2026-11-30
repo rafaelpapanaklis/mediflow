@@ -13,6 +13,7 @@ import { mensajeDeError } from "@/lib/errores/mensaje-de-error";
 import { rotuloCara } from "@/components/dashboard/odontogram-v2/adapter";
 import { emparejarConElPlan, filaTomable, soloLoDeFuera, type FilaParaEmparejar } from "@/lib/treatments/sin-doble-cobro";
 import { marcarHecho } from "@/lib/treatments/marcar-hecho-cliente";
+import { hechaEnEstaConsulta } from "@/lib/odontogram/lo-de-esta-consulta";
 import type { FilaDto } from "@/lib/treatments/items";
 
 export interface SuggestedTreatment {
@@ -44,6 +45,11 @@ interface TreatmentsModalProps {
   onCobrarHoy?: () => void;
   /** Se marcó algo hecho: la ficha refresca planes y cuentas. */
   onHechos?: () => void;
+  /**
+   * ws1-t11 (arreglo 7): desde cuándo es «esta consulta» (ISO, lo contesta /complete). «Ya hecho» enseña solo lo
+   * del plan hecho en esta consulta, no lo de otra visita. Sin él (respuesta de antes), lo hecho en esta cita.
+   */
+  consultaDesde?: string | null;
 }
 
 /** Un plan del paciente tal como lo contesta GET /api/treatments. */
@@ -74,7 +80,7 @@ function buildRows(treatments: SuggestedTreatment[]): Row[] {
 }
 
 export function TreatmentsModal({
-  open, appointmentId, initialTreatments, onClose, onInvoiced, patientId, puedeMarcarHecho = false, onCobrarHoy, onHechos,
+  open, appointmentId, initialTreatments, onClose, onInvoiced, patientId, puedeMarcarHecho = false, onCobrarHoy, onHechos, consultaDesde = null,
 }: TreatmentsModalProps) {
   const t = useT();
   const [rows, setRows] = useState<Row[]>(() => buildRows(initialTreatments));
@@ -121,7 +127,10 @@ export function TreatmentsModal({
   }, [open, detectados, emparejado, filasPlan]);
 
   const porHacer = filasPlan.filter((f) => !f.cancelado && f.estado !== "hecho" && !hechasHoy.has(f.id));
-  const yaHechas = filasPlan.filter((f) => !f.cancelado && (f.estado === "hecho" || hechasHoy.has(f.id)));
+  // «Ya hecho» = lo del plan hecho en ESTA consulta (ws1-t11, arreglo 7): nada de otra visita. También la fila hecha
+  // que se llevó algo detectado hoy (no se factura aparte por ella): así lo detectado no desaparece sin decirlo.
+  const reconocidasHechas = new Set(emparejado.delPlan.map((m) => m.filaId));
+  const yaHechas = filasPlan.filter((f) => !f.cancelado && (hechasHoy.has(f.id) || (f.estado === "hecho" && (hechaEnEstaConsulta(f.dto, appointmentId, consultaDesde) || reconocidasHechas.has(f.id)))));
   const hayPlan = filasPlan.some((f) => !f.cancelado);
   // Presupuesto y factura, solo con lo que NO es de un plan (lo del plan ya tiene su nota).
   const ofreceFactura = rows.length > 0 || !hayPlan;

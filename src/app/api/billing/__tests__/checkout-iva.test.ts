@@ -535,6 +535,9 @@ test("el IVA nuevo solo lo usan los sitios que crean cobros nuevos por plan (che
     .filter((f) => !f.startsWith("src/lib/billing/iva-cobro") && !f.startsWith("src/lib/billing/spei-directo") && !f.startsWith("src/components/") && !f.startsWith("src/app/dashboard/suspended/"))
     .sort();
   assert.deepEqual(usan, [
+    // ws1-t5 (CSV de conversiones para Google Ads): SOLO LEE `IVA_FECHA_CORTE` e `ivaDeSubtotalCents` para quitarle el IVA a
+    // lo ya cobrado (valor «sin IVA» de la conversión). No crea ningún cobro ni escribe una tasa.
+    "src/app/api/admin/conversiones-google/csv.ts",
     "src/app/api/admin/stripe/create-subscription/route.ts",
     "src/app/api/billing/change-plan/preview/route.ts",
     "src/app/api/billing/change-plan/route.ts",

@@ -360,12 +360,17 @@ test("v2 m3: la caries de OTRA cara no se la come la resina roja: sale y se junt
   assert.deepEqual(chipsDelPlan(hallazgosPorTratar(soloO), TARIFARIO, soloO, []).map((c) => c.clave), ["r:h:16:restoration"]);
 });
 
-test("v2 m4 y M2: Movimientos dice «Marcó por hacer…» sin valores clínicos; el rótulo fuera del odontograma", () => {
+test("v2 m4 y M2: Movimientos dice «Marcó por hacer…» (con diente desde ws1-t9); el rótulo fuera del odontograma", () => {
   const fila = (after: Record<string, unknown>) => ({ entityType: "patient", action: "odontogram_write", changes: { _odontogram: { after } } });
-  assert.equal(redactarMovimiento(fila({ toothNumber: 16, surface: "O", conditionId: "restoration", estado: "hecho", existia: true })), "Marcó realizado un procedimiento en el odontograma");
-  assert.equal(redactarMovimiento(fila({ toothNumber: 16, surface: "O", conditionId: "restoration", estado: "por_hacer", existia: true })), "Marcó por hacer un procedimiento en el odontograma");
-  assert.equal(redactarMovimiento(fila({ toothNumber: 26, surface: null, conditionId: "crown", estado: "previo", existia: false })), "Registró un procedimiento previo (de otra clínica) en el odontograma");
-  assert.equal(redactarMovimiento(fila({ toothNumber: 36, surface: "O", conditionId: "caries" })), "Registró un hallazgo en el odontograma", "sin estado, como siempre");
+  // ws1-t9 (24-nov-2026, aprobado por Rafael): con el diente guardado, la frase dice qué, dónde y en qué cara
+  assert.equal(redactarMovimiento(fila({ toothNumber: 16, surface: "O", conditionId: "restoration", estado: "hecho", existia: true })), "Marcó realizado: restauración (resina/amalgama) en el 16 (oclusal)");
+  assert.equal(redactarMovimiento(fila({ toothNumber: 16, surface: "O", conditionId: "restoration", estado: "por_hacer", existia: true })), "Marcó por hacer: restauración (resina/amalgama) en el 16 (oclusal)");
+  assert.equal(redactarMovimiento(fila({ toothNumber: 26, surface: null, conditionId: "crown", estado: "previo", existia: false })), "Registró previo (de otra clínica): corona en el 26");
+  assert.equal(redactarMovimiento(fila({ toothNumber: 36, surface: "O", conditionId: "caries" })), "Registró caries en el 36 (oclusal)", "sin estado");
+  // sin diente (filas de antes): como siempre
+  assert.equal(redactarMovimiento(fila({ conditionId: "restoration", estado: "hecho", existia: true })), "Marcó realizado un procedimiento en el odontograma");
+  assert.equal(redactarMovimiento(fila({ conditionId: "crown", estado: "previo", existia: false })), "Registró un procedimiento previo (de otra clínica) en el odontograma");
+  assert.equal(redactarMovimiento(fila({ conditionId: "caries" })), "Registró un hallazgo en el odontograma");
   assert.equal(rotuloDeEstado("por_hacer"), "(por hacer)");
   assert.equal(rotuloDeEstado("previo"), "(previo, otra clínica)");
   assert.equal(rotuloDeEstado("hecho"), "");

@@ -13,20 +13,30 @@ const e = {
   llamadas: [] as Array<{ tipo: string; args: any[] }>,
   interactivoFalla: null as Error | null,
   bandeja: [] as any[],
+  /** ws1-t2 — escrituras a Clinic (waBillingOk) y fallo forzado de la plantilla. */
+  clinicaEscrituras: [] as any[],
+  plantillaFalla: null as Error | null,
 };
 
 mock.module("@/lib/prisma", {
   namedExports: {
     prisma: {
       inboxMessage: { create: async ({ data }: any) => (e.bandeja.push(data), { id: "m" }) },
-      clinic: { updateMany: async () => ({ count: 0 }), findUnique: async () => null },
+      clinic: {
+        updateMany: async (args: any) => (e.clinicaEscrituras.push(args), { count: 1 }),
+        findUnique: async () => null,
+      },
     },
   },
 });
 mock.module("@/lib/whatsapp", {
   namedExports: {
     sendWhatsAppMessage: async (...args: any[]) => (e.llamadas.push({ tipo: "texto", args }), { messages: [{ id: "w.t" }] }),
-    sendWhatsAppTemplate: async (...args: any[]) => (e.llamadas.push({ tipo: "plantilla", args }), { messages: [{ id: "w.p" }] }),
+    sendWhatsAppTemplate: async (...args: any[]) => {
+      if (e.plantillaFalla) throw e.plantillaFalla;
+      e.llamadas.push({ tipo: "plantilla", args });
+      return { messages: [{ id: "w.p" }] };
+    },
     sendWhatsAppInteractive: async (...args: any[]) => {
       if (e.interactivoFalla) throw e.interactivoFalla;
       e.llamadas.push({ tipo: "interactivo", args });
@@ -64,6 +74,8 @@ beforeEach(() => {
   e.llamadas = [];
   e.interactivoFalla = null;
   e.bandeja = [];
+  e.clinicaEscrituras = [];
+  e.plantillaFalla = null;
 });
 
 describe("recordatorio con botones — sendWhatsAppLogged", () => {
@@ -113,5 +125,38 @@ describe("recordatorio con botones — sendWhatsAppLogged", () => {
     await sendWhatsAppLogged({ clinic: clinica(), to: "5215512345678", body: "Tu receta", kind: "prescription" });
     assert.deepEqual(e.llamadas.map((l) => l.tipo), ["texto"]);
     assert.equal(e.bandeja[0].body, "Tu receta");
+  });
+});
+
+// ws1-t2 — «Con método de pago»: que Meta ACEPTE la plantilla ya no pone verde
+// (el 131042 llega después por el webhook); un 131042 síncrono sí pone rojo.
+describe("ws1-t2 — waBillingOk desde sendWhatsAppLogged", () => {
+  const TPL = { reminder: { name: "dc_recordatorio_cita", lang: "es_MX", status: "APPROVED" } };
+
+  it("plantilla ACEPTADA por Meta → no escribe waBillingOk (antes lo ponía en true)", async () => {
+    e.ventanaAbierta = false;
+    await sendWhatsAppLogged({ clinic: clinica(TPL), to: "5215512345678", body: "x", kind: "reminder", templateParams: PARAMS });
+    assert.deepEqual(e.llamadas.map((l) => l.tipo), ["plantilla"]);
+    assert.deepEqual(e.clinicaEscrituras, [], "aceptar la petición no prueba que la cuenta pague");
+  });
+
+  it("131042 al llamar (síncrono) → waBillingOk=false y el error sube igual", async () => {
+    e.ventanaAbierta = false;
+    e.plantillaFalla = new WhatsAppApiError({ message: "(#131042) Business eligibility payment issue", code: 131042, httpStatus: 400 });
+    await assert.rejects(
+      sendWhatsAppLogged({ clinic: clinica(TPL), to: "5215512345678", body: "x", kind: "reminder", templateParams: PARAMS }),
+      (err: any) => err.code === 131042,
+    );
+    assert.equal(e.clinicaEscrituras.length, 1);
+    assert.deepEqual(e.clinicaEscrituras[0], { where: { id: "cl1", waBillingOk: true }, data: { waBillingOk: false } });
+  });
+
+  it("otro error de Meta (132001 plantilla inexistente) no toca el método de pago", async () => {
+    e.ventanaAbierta = false;
+    e.plantillaFalla = new WhatsAppApiError({ message: "(#132001) Template name does not exist", code: 132001, httpStatus: 404 });
+    await assert.rejects(
+      sendWhatsAppLogged({ clinic: clinica(TPL), to: "5215512345678", body: "x", kind: "reminder", templateParams: PARAMS }),
+    );
+    assert.deepEqual(e.clinicaEscrituras, []);
   });
 });

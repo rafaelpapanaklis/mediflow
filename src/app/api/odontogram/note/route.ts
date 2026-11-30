@@ -9,6 +9,7 @@ import {
 } from "@/lib/odontogram/api-auth";
 import { sesionDistinta } from "@/lib/odontogram/sesion-pestana";
 import { registrarMovimientoDelPaciente } from "@/lib/movimientos-paciente/registrar";
+import { textoDeNota } from "@/lib/movimientos-paciente/catalogo";
 
 export const dynamic = "force-dynamic";
 
@@ -42,7 +43,11 @@ function unexpectedError(err: unknown) {
   });
 }
 
-/** ws1-t12 — la nota por diente queda en los movimientos del paciente (sin el texto de la nota ni el diente). */
+/**
+ * ws1-t12 — la nota por diente queda en los movimientos del paciente, sin el texto de la nota.
+ * ws1-t9 (24-nov-2026): con el diente, «Escribió una nota en el 46», como el resto de las acciones
+ * del odontograma (`textoDeNota`). Las filas de antes guardaron la frase sin diente y se quedan así.
+ */
 async function anotarNota(
   req: NextRequest,
   dbUser: { id: string; clinicId: string },
@@ -101,7 +106,7 @@ export async function PUT(req: NextRequest) {
     const note = parsed.data.note.trim();
     if (!note) {
       await clearNote(patientId, toothNumber);
-      await anotarNota(req, dbUser, patientId, "Quitó la nota de un diente del odontograma", "delete");
+      await anotarNota(req, dbUser, patientId, textoDeNota(toothNumber, true), "delete");
       return NextResponse.json({ ok: true, note: null });
     }
 
@@ -132,7 +137,7 @@ export async function PUT(req: NextRequest) {
         });
       }
     });
-    await anotarNota(req, dbUser, patientId, "Escribió una nota en un diente del odontograma", "update");
+    await anotarNota(req, dbUser, patientId, textoDeNota(toothNumber, false), "update");
     return NextResponse.json({ ok: true, note });
   } catch (err) {
     return unexpectedError(err);
@@ -162,7 +167,7 @@ export async function DELETE(req: NextRequest) {
       return jsonError("patient_not_found", 404);
     }
     await clearNote(parsed.data.patientId, parsed.data.toothNumber);
-    await anotarNota(req, dbUser, parsed.data.patientId, "Quitó la nota de un diente del odontograma", "delete");
+    await anotarNota(req, dbUser, parsed.data.patientId, textoDeNota(parsed.data.toothNumber, true), "delete");
     return NextResponse.json({ ok: true });
   } catch (err) {
     return unexpectedError(err);

@@ -18,7 +18,16 @@ import { useEffect } from "react";
 import type { ConversionPagoCompletado } from "./conversion-pago";
 import { MAX_REINTENTOS_GTAG, medirPagoCompletado, REINTENTO_GTAG_MS } from "./medicion-pago";
 
-export function ConversionPagoCompletadoGads(conversion: ConversionPagoCompletado) {
+export function ConversionPagoCompletadoGads({
+  emailSha256,
+  phoneSha256,
+  ...conversion
+}: ConversionPagoCompletado & {
+  /** SHA-256 hex del correo (normalizado como pide Google), calculado en el servidor: nunca el correo en claro. */
+  emailSha256?: string | null;
+  /** SHA-256 hex del teléfono en E.164, ídem. */
+  phoneSha256?: string | null;
+}) {
   const { transactionId, valueMxn, currency, plan } = conversion;
 
   useEffect(() => {
@@ -26,7 +35,14 @@ export function ConversionPagoCompletadoGads(conversion: ConversionPagoCompletad
     let intentos = 0;
 
     const intentar = () => {
-      const resultado = medirPagoCompletado({ transactionId, valueMxn, currency, plan });
+      // Conversiones mejoradas: los hashes viajan hasta el `set user_data` que va justo antes del evento.
+      const resultado = medirPagoCompletado(
+        { transactionId, valueMxn, currency, plan },
+        {
+          ...(emailSha256 ? { sha256_email_address: emailSha256 } : {}),
+          ...(phoneSha256 ? { sha256_phone_number: phoneSha256 } : {}),
+        },
+      );
       if (resultado !== "sin-gtag") return;
       if (intentos++ >= MAX_REINTENTOS_GTAG) return; // gtag bloqueado → se deja pasar
       timer = window.setTimeout(intentar, REINTENTO_GTAG_MS);
@@ -36,7 +52,7 @@ export function ConversionPagoCompletadoGads(conversion: ConversionPagoCompletad
     return () => window.clearTimeout(timer);
     // Si `plan` cambia de identidad (router.refresh) el efecto repite, pero la
     // marca local ya impide el segundo envío.
-  }, [transactionId, valueMxn, currency, plan]);
+  }, [transactionId, valueMxn, currency, plan, emailSha256, phoneSha256]);
 
   return null;
 }

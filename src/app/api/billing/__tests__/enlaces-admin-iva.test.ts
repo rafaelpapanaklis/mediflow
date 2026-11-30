@@ -195,3 +195,38 @@ test("create-subscription: de antes que ya tuvo tarjeta → con IVA (reactivar);
   clinicaEnBase = null;
   assert.equal((await post({ clinicId: "nope", plan: "PRO" })).status, 404);
 });
+
+/* ── Medición de Meta (ws1-t4): los dos enlaces estampan kind + firstContract, sin tocar monto ni IVA ── */
+
+test("medición: enlace de clínica NUEVA sin periodo → kind + firstContract 1 + adminLink, y el cobro (monto, IVA) idéntico al de siempre", async () => {
+  Object.assign(clinicaEnBase, { createdAt: new Date("2026-10-05"), planOverrideFor: null, priceMxnMonthlyOverride: null, nextBillingDate: null });
+  await enlace("PRO");
+  await post({ clinicId: "cA", plan: "PRO" });
+  for (const s of sesiones) {
+    assert.equal(s.metadata.kind, "platform-subscription");
+    assert.equal(s.metadata.firstContract, "1");
+    assert.equal(s.metadata.adminLink, "1");
+    assert.equal(s.metadata.clinicId, "cA");
+    assert.equal(s.metadata.plan, "PRO");
+    assert.equal(s.mode, "subscription");
+    assert.deepEqual(s.line_items[0].tax_rates, [TASA]);
+  }
+  assert.equal(sesiones[0].line_items[0].price_data.unit_amount, 68900);
+  assert.equal(sesiones[1].line_items[0].price, "price_PRO");
+  assert.equal(sesiones[0].metadata.billing, undefined, "no se inventa el ciclo: lo lee manual-upgrade");
+});
+
+test("medición: renovación o reactivación (periodo o suscripción previos) → firstContract 0; sin el dato del periodo, tampoco se afirma", async () => {
+  Object.assign(clinicaEnBase, { createdAt: new Date("2026-10-05"), planOverrideFor: null, priceMxnMonthlyOverride: null, nextBillingDate: new Date("2026-12-01") });
+  await enlace("PRO");
+  await post({ clinicId: "cA", plan: "PRO" });
+  assert.equal(sesiones[0].metadata.firstContract, "0");
+  assert.equal(sesiones[1].metadata.firstContract, "0");
+  sesiones = [];
+  Object.assign(clinicaEnBase, { nextBillingDate: null, stripeSubscriptionId: "sub_vieja" });
+  await post({ clinicId: "cA", plan: "PRO" });
+  assert.equal(sesiones[0].metadata.firstContract, "0", "ya tuvo suscripción");
+  sesiones = [];
+  await crearEnlace({ customerId: "cus_a", plan: "PRO", clinicId: "cA", successUrl: "u", cancelUrl: "u" });
+  assert.equal(sesiones[0].metadata.firstContract, "0", "sin la clínica → no se cuenta de más");
+});

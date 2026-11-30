@@ -117,7 +117,7 @@ test("cada marca roja sale con su procedimiento, la pieza, la cara y el precio d
     const filas = leerFilas(posts[0].items);
     assert.equal(filas.ok, true);
     assert.deepEqual(filas.filas!.map((f) => [f.fase, f.nombre, f.dientes, f.caras, f.precioCentavos, f.motivo]), [
-      ["higienica", "Restauración resina 1 cara", [16], ["O"], 70000, "Marcado por hacer en el odontograma"],
+      ["restauradora", "Restauración resina 1 cara", [16], ["O"], 70000, "Marcado por hacer en el odontograma"],  // ws1-t10: III, no I
       ["restauradora", "Corona metal-porcelana", [26], [], 450000, "Marcado por hacer en el odontograma"],
     ]);
   } finally {

@@ -14,7 +14,7 @@ import {
   FASES, HALLAZGO_FASE, hallazgosPorTratar, importeRenglon,
 } from "../../../components/dashboard/plan-tratamiento-rediseno/plan-clinico";
 import {
-  CONDICIONES_CLINICAS, ORDEN_FASE, PROCEDIMIENTOS, carasDelNombre, claveDeProcedimiento, cobrosAlMarcar,
+  CONDICIONES_CLINICAS, FASE_DE_PROCEDIMIENTO, ORDEN_FASE, PROCEDIMIENTOS, carasDelNombre, claveDeProcedimiento, cobrosAlMarcar,
   elegirDelTarifario, fasesDeHallazgos, raicesDelNombre, sugerenciaARenglon, sugerirPlan, sugerirProcedimiento,
   type ClaveProcedimiento, type ProcedimientoTarifario,
 } from "../sugerir-procedimiento";
@@ -84,16 +84,51 @@ test("cada condición o sugiere algo o declara por qué no; lo que se sugiere ex
   assert.equal(sin("trabajo_hecho").length, 19);
 });
 
-test("el plan sigue viendo los MISMOS hallazgos por tratar con las MISMAS fases que antes de unificar", () => {
+test("el plan ve los MISMOS hallazgos por tratar, cada uno en su fase clínica (ws1-t10: resina, endodoncia y extracción ya no en la I)", () => {
   const antes = {
-    pulpitis: "urgencia", fracture: "urgencia", caries: "higienica", caries_inc: "higienica", necrosis: "higienica",
-    periapical1: "higienica", periapical2: "higienica", periapical3: "higienica", ext_indicated: "higienica",
-    root_remnant: "higienica", temp_rest: "higienica", calculus: "higienica", pocket: "higienica", bleeding: "higienica",
+    pulpitis: "urgencia", fracture: "urgencia", caries: "restauradora", caries_inc: "higienica", necrosis: "correctiva",
+    periapical1: "correctiva", periapical2: "correctiva", periapical3: "correctiva", ext_indicated: "correctiva",
+    root_remnant: "correctiva", temp_rest: "restauradora", calculus: "higienica", pocket: "higienica", bleeding: "higienica",
     impacted: "correctiva", recession: "correctiva", furcation: "correctiva", mobility: "correctiva",
     perio_mobility: "correctiva", missing: "restauradora",
   };
   assert.deepEqual(fasesDeHallazgos(), antes);
   assert.deepEqual(HALLAZGO_FASE, antes);
+});
+
+test("ws1-t10: cada procedimiento en su fase clínica; en la I · Higiénica solo lo higiénico/periodontal no quirúrgico", () => {
+  const por = (f: string) => Object.entries(FASE_DE_PROCEDIMIENTO).filter(([, x]) => x === f).map(([k]) => k).sort();
+  assert.deepEqual(por("higienica"), ["fluor", "limpieza", "raspado", "sellante"]);
+  assert.deepEqual(por("correctiva"), [
+    "apicectomia", "endodoncia", "extraccion", "extraccion_quirurgica", "ferulizacion", "injerto_gingival",
+    "mantenedor", "pulpectomia", "pulpotomia", "retratamiento",
+  ]);
+  assert.deepEqual(por("restauradora"), ["carilla", "corona", "corona_acero", "implante", "incrustacion", "perno", "resina"]);
+  // Todo procedimiento tiene fase (el tipo lo exige; esto vigila que nadie lo vuelva parcial).
+  assert.deepEqual(Object.keys(FASE_DE_PROCEDIMIENTO).sort(), Object.keys(PROCEDIMIENTOS).sort());
+});
+
+test("ws1-t10: un hallazgo cae en la fase de lo que pide, salvo urgencias (pulpitis, fractura) y la furca", () => {
+  const excepciones: Record<string, string> = { pulpitis: "urgencia", fracture: "urgencia", furcation: "correctiva" };
+  for (const [id, c] of Object.entries(CONDICIONES_CLINICAS)) {
+    if (!c.fase || !c.sugiere) continue;
+    assert.equal(c.fase, excepciones[id] ?? FASE_DE_PROCEDIMIENTO[c.sugiere], id);
+  }
+});
+
+test("ws1-t10: las marcas ROJAS de la captura 13 de t12 caen cada una en su fase (antes, tres en la I)", () => {
+  const entradas = [
+    { toothNumber: 16, surface: "O", conditionId: "restoration", estado: "por_hacer" },
+    { toothNumber: 46, surface: null, conditionId: "rct", estado: "por_hacer" },
+    { toothNumber: 48, surface: null, conditionId: "ext_indicated", estado: "por_hacer" },
+    { toothNumber: 36, surface: null, conditionId: "crown", estado: "por_hacer" },
+  ];
+  const hs = hallazgosPorTratar(entradas);
+  assert.deepEqual(hs.map((h) => [h.diente, h.conditionId, h.fase]), [
+    [46, "rct", "correctiva"], [48, "ext_indicated", "correctiva"],
+    [16, "restoration", "restauradora"], [36, "crown", "restauradora"],
+  ]);
+  assert.ok(hs.every((h) => h.fase !== "higienica"));
 });
 
 test("«Completar consulta» cobra lo de siempre MENOS «Ausente» (decisión 6, 21-oct): ni una condición más", () => {
@@ -141,7 +176,7 @@ test("caries → resina por número de caras, con precio y minutos del tarifario
   assert.equal(dos.sugerencias.length, 1);
   const s = dos.sugerencias[0];
   assert.deepEqual([s.clave, s.nombre, s.precio, s.minutos, s.fase, s.caras.join(""), s.elegir, s.revisar],
-    ["resina", "Restauración resina 2 caras", 900, 45, "higienica", "MO", false, false]);
+    ["resina", "Restauración resina 2 caras", 900, 45, "restauradora", "MO", false, false]);
   assert.deepEqual(s.origen, ["16:caries"]);
 
   const una1 = una({ diente: 16, caras: ["O"], conditionId: "caries" }, FABRICA).sugerencias[0];
@@ -204,7 +239,7 @@ test("diente temporal: pulpotomía o pulpectomía y corona de acero; sin ellas e
 
 test("extracción indicada → extracción simple; impactado → quirúrgica; resto radicular → extracción", () => {
   const ext = una({ diente: 38, conditionId: "ext_indicated" }, FABRICA).sugerencias[0];
-  assert.deepEqual([ext.nombre, ext.precio, ext.fase], ["Extracción simple", 800, "higienica"]);
+  assert.deepEqual([ext.nombre, ext.precio, ext.fase], ["Extracción simple", 800, "correctiva"]);
   const imp = una({ diente: 48, conditionId: "impacted" }, FABRICA).sugerencias[0];
   assert.deepEqual([imp.nombre, imp.precio, imp.fase], ["Extracción quirúrgica", 2500, "correctiva"]);
   assert.equal(una({ diente: 24, conditionId: "root_remnant" }, ODO).sugerencias[0].nombre, "Extracción dental");
@@ -283,13 +318,13 @@ test("un plan típico de 5 hallazgos sale ordenado por fase, sin repetir y con s
   const plan = sugerirPlan(hallazgosPorTratar(entradas), FABRICA, entradas);
   assert.deepEqual(plan.map((s) => [s.fase, s.clave, s.dientes.join(","), s.caras.join(""), s.nombre]), [
     ["urgencia", "endodoncia", "46", "", "Endodoncia multirradicular"],
-    ["higienica", "resina", "16", "MOD", "Restauración resina 3 caras"],
     ["higienica", "limpieza", "31,41", "", "Tartrectomía"],
-    ["higienica", "extraccion", "38", "", "Extracción simple"],
+    ["correctiva", "extraccion", "38", "", "Extracción simple"],
+    ["restauradora", "resina", "16", "MOD", "Restauración resina 3 caras"],
     ["restauradora", "corona", "46", "", "Corona porcelana"],
   ]);
   assert.deepEqual(plan[0].origen, ["46:pulpitis", "46:periapical2"]);
-  assert.deepEqual(plan[1].origen, ["16:caries", "16:temp_rest"]);
+  assert.deepEqual(plan[3].origen, ["16:caries", "16:temp_rest"]);
   const total = plan.reduce((a, s) => a + (s.precio ?? 0) * s.cantidad, 0);
   assert.equal(total, 4500 + 1200 + 900 + 800 + 6500);
 });
@@ -322,7 +357,7 @@ test("la sugerencia entra como renglón de la ventana de hoy y su importe es el 
   const [s] = una({ diente: 16, caras: ["M", "O"], conditionId: "caries" }, FABRICA).sugerencias;
   const r = sugerenciaARenglon(s, { id: "r1", motivo: "Caries" });
   assert.deepEqual(r, {
-    id: "r1", fase: "higienica", procedimiento: "Restauración resina 2 caras", procedimientoId: s.procedimientoId,
+    id: "r1", fase: "restauradora", procedimiento: "Restauración resina 2 caras", procedimientoId: s.procedimientoId,
     dientes: "16", caras: ["M", "O"], motivo: "Caries", cantidad: "1", precio: "900", precioDelTarifario: true, minutos: 45,
     origen: ["16:caries"], clave: "resina", revisar: false,
   });

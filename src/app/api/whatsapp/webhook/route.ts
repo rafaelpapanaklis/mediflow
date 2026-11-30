@@ -55,6 +55,8 @@ import {
   waErrorCode,
 } from "@/lib/whatsapp/errors";
 import { markWhatsAppDisconnected } from "@/lib/whatsapp/connection";
+import { esPruebaDeCobro, esRechazoPorPago } from "@/lib/whatsapp/billing-evidence";
+import { marcarMetodoDePagoComprobado, marcarSinMetodoDePago } from "@/lib/whatsapp/billing-ok";
 import { ingestTemplateStatusUpdate } from "@/lib/whatsapp/provision-templates";
 import { cancelPendingRemindersForAppointment } from "@/lib/reminders/reschedule.server";
 import type { BotHistoryItem } from "@/lib/whatsapp/bot/types";
@@ -1128,7 +1130,7 @@ async function ingestDeliveryStatuses(value: any): Promise<void> {
 
   const clinic = await prisma.clinic.findUnique({
     where: { waPhoneNumberId: phoneNumberId },
-    select: { id: true },
+    select: { id: true, waBillingOk: true },
   });
   if (!clinic) {
     // ── DaleControl Barber ─────────────────────────────────────────────
@@ -1169,6 +1171,11 @@ async function ingestDeliveryStatuses(value: any): Promise<void> {
 
   const now = new Date();
   let revokedReason: string | null = null;
+  // ws1-t2 — método de pago (Clinic.waBillingOk). Se decide UNA vez por lote,
+  // con la fecha de ENVÍO del mensaje más reciente de cada lado (Meta agrupa y
+  // desordena los status). Ver billing-ok.ts para la regla.
+  let rechazoPorPagoMasNuevo: Date | null = null;
+  let cobroMasNuevo: { enviadoEn: Date; mensajeId: string } | null = null;
 
   for (const st of statuses) {
     const wamid = typeof st?.id === "string" ? st.id : null;
@@ -1202,15 +1209,32 @@ async function ingestDeliveryStatuses(value: any): Promise<void> {
     try {
       const msg = await prisma.inboxMessage.findFirst({
         where: { externalId: { in: candidates }, thread: { clinicId: clinic.id } },
-        select: { id: true, deliveryStatus: true },
+        select: { id: true, deliveryStatus: true, sentAt: true },
       });
 
+      let patch: ReturnType<typeof applyDeliveryStatus> = null;
       if (msg) {
-        const patch = applyDeliveryStatus(msg.deliveryStatus, incoming);
+        patch = applyDeliveryStatus(msg.deliveryStatus, incoming);
         // null = status desconocido, repetido, o que haría retroceder el
         // estado → no se escribe nada (idempotencia).
         if (patch) {
           await prisma.inboxMessage.update({ where: { id: msg.id }, data: patch });
+        }
+      }
+
+      // ws1-t2 — 131042 por webhook. Un reintento de Meta de un rechazo que ya
+      // estaba anotado (patch null) no cuenta otra vez: si entretanto la
+      // clínica puso tarjeta y una plantilla salió cobrada, el duplicado viejo
+      // no puede volver a ponerla en rojo.
+      if (esRechazoPorPago(st) && (!msg || patch)) {
+        const enviadoEn = msg?.sentAt ?? incoming.at;
+        if (!rechazoPorPagoMasNuevo || enviadoEn > rechazoPorPagoMasNuevo) rechazoPorPagoMasNuevo = enviadoEn;
+      }
+      // Prueba de cobro: solo de un mensaje NUESTRO (está en el Inbox, así
+      // sabemos cuándo salió) que no haya quedado como fallido.
+      if (msg && esPruebaDeCobro(st) && (patch?.deliveryStatus ?? msg.deliveryStatus) !== "FAILED") {
+        if (!cobroMasNuevo || msg.sentAt > cobroMasNuevo.enviadoEn) {
+          cobroMasNuevo = { enviadoEn: msg.sentAt, mensajeId: msg.id };
         }
       }
 
@@ -1232,6 +1256,19 @@ async function ingestDeliveryStatuses(value: any): Promise<void> {
   // esta auditoría persigue.
   if (revokedReason) {
     await markWhatsAppDisconnected(clinic.id, revokedReason);
+  }
+
+  // ws1-t2 — «Con método de pago». Gana el mensaje enviado MÁS TARDE: un cobro
+  // de una plantilla posterior al rechazo pone verde; si no, el rechazo pone
+  // rojo. Ante empate (mismo segundo) gana el rojo. Ambas son best-effort y
+  // nunca lanzan: el 200 a Meta no depende de esto.
+  if (cobroMasNuevo && (!rechazoPorPagoMasNuevo || cobroMasNuevo.enviadoEn > rechazoPorPagoMasNuevo)) {
+    // Ya en verde: nada que escribir (es el caso de casi todos los status).
+    if (!clinic.waBillingOk) {
+      await marcarMetodoDePagoComprobado({ clinicId: clinic.id, ...cobroMasNuevo });
+    }
+  } else if (rechazoPorPagoMasNuevo) {
+    await marcarSinMetodoDePago(clinic.id);
   }
 }
 

@@ -4,7 +4,7 @@ import type { CSSProperties } from "react";
 import type {
   Surface2DProps, ToothMeta, ToothRecord, SurfaceLetter, Condition,
 } from "./types";
-import { COND_BY_ID } from "./data";
+import { COND_BY_ID, nombreCara } from "./data";
 import { colorDe, patronDe, tonoDe } from "./colores";
 
 /* ---------- geometry helpers (ported 1:1 from design jsx/surface2d.jsx) ---------- */
@@ -50,7 +50,7 @@ interface ZoneStyle {
    Surface2D — the 5-zone clickable circle
    props: meta, record, onSurface(letter), onTooth(), dimmed, size
    ========================================================= */
-export function Surface2D({ meta, record, onSurface, dimmed, size = 64 }: Surface2DProps) {
+export function Surface2D({ meta, record, onSurface, dimmed, size = 64, nombres }: Surface2DProps) {
   const cx = 50, cy = 50, ri = 20, ro = 46;
   const surfaces = record.surfaces || {};
 
@@ -101,7 +101,10 @@ export function Surface2D({ meta, record, onSurface, dimmed, size = 64 }: Surfac
             style={{ cursor: "pointer", fill: st.fill, stroke: st.stroke || "#cfd6e0" }}
             data-cara={letter}
             onClick={(e) => { e.stopPropagation(); onSurface(letter); }}
-          />
+          >
+            {/* «L» abajo es Lingual y arriba Palatino (ws1-t9) */}
+            {nombres && <title>{nombreCara(letter, meta.fdi, nombres)}</title>}
+          </path>
         );
       })}
 
@@ -117,7 +120,9 @@ export function Surface2D({ meta, record, onSurface, dimmed, size = 64 }: Surfac
             style={{ cursor: "pointer", fill: st.fill, stroke: st.stroke || "#cfd6e0" }}
             data-cara={letter}
             onClick={(e) => { e.stopPropagation(); onSurface(letter); }}
-          />
+          >
+            {nombres && <title>{nombreCara(letter, meta.fdi, nombres)}</title>}
+          </circle>
         );
       })()}
 

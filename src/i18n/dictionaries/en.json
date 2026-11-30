@@ -412,6 +412,7 @@
       "settings": "Settings",
       "auditoria": "Activity log",
       "facturacion": "Billing",
+      "ayuda": "Help Center",
       "soporte": "Technical support",
       "resenas": "Reviews"
     },
@@ -506,6 +507,7 @@
       "messages": "WhatsApp & reminders",
       "settings": "Settings",
       "auditoria": "Activity log",
+      "ayuda": "Help Center",
       "soporte": "Tech support",
       "pediatrics": "Pediatric dentistry",
       "endodontics": "Endodontics",
@@ -609,6 +611,7 @@
     }
   },
   "shell": {
+    "ayudaPantalla": "Help for this screen",
     "topbar": {
       "routeHoy": "Today",
       "routeAgenda": "Agenda",
@@ -1603,6 +1606,7 @@
       "whatsappDesc": "In Administration → WhatsApp & reminders, connect your number"
     },
     "onboardingSteps": {
+      "verComo": "How to",
       "doctorLabel": "Add a doctor",
       "doctorDesc": "Go to Team → New user",
       "scheduleLabel": "Set up your schedule",
@@ -1823,6 +1827,27 @@
       "yesterday": "Yesterday",
       "prevDay": "Previous day",
       "nextDay": "Next day"
+    },
+    "recibo": {
+      "titulo": "Visit receipt",
+      "subtitulo": "{paciente} · {dia}",
+      "cargando": "Looking up what was charged at this visit…",
+      "error": "Couldn't load the visit receipt.",
+      "nadaTitulo": "Nothing was charged at this visit.",
+      "nadaAyuda": "There are no invoices or payments for {paciente} that day.",
+      "cobrar": "Charge",
+      "cerrar": "Close",
+      "pagada": "Paid",
+      "debe": "Owes {monto}",
+      "borrador": "Draft",
+      "sinPagosHoy": "No payments at this visit",
+      "devolucion": "Refund",
+      "comprobante": "Receipt (PDF)",
+      "abrirNota": "Open invoice",
+      "cobrarNota": "Charge this invoice",
+      "totalCobrado": "Total charged",
+      "faltaCobrar": "Still to charge",
+      "verRecibo": "View receipt"
     },
     "enEstaCita": {
       "titulo": "In this appointment",
@@ -2563,7 +2588,7 @@
       "emptyHint": "Upload an intraoral scan (STL, PLY or OBJ), a DICOM (.dcm) tomography or a CBCT set as .zip to view it here.",
       "view": "View in 3D",
       "viewerTitle": "3D model: {name}",
-      "viewerHint": "Drag to rotate · scroll to zoom",
+      "viewerHint": "Drag to rotate · wheel or pinch to zoom · double-click to reset",
       "diagnosticDisclaimer": "Visual aid only — not for primary diagnosis; not a substitute for a certified diagnostic workstation",
       "deleteConfirm": "Delete model \"{name}\"?",
       "deleteSuccess": "Model deleted",
@@ -2616,7 +2641,23 @@
       "formatNotAllowed": "Format not allowed. Only STL, PLY, OBJ or DICOM (.dcm).",
       "dicomTitle": "DICOM tomography",
       "dicomSoon": "Volumetric 3D view is coming soon. For now you can download the file and open it in your DICOM viewer.",
-      "download": "Download file"
+      "download": "Download file",
+      "mando": {
+        "titulo": "Viewer controls",
+        "mostrar": "Show controls",
+        "ocultar": "Hide controls",
+        "arriba": "Rotate up",
+        "abajo": "Rotate down",
+        "izquierda": "Rotate left",
+        "derecha": "Rotate right",
+        "ladearIzq": "Tilt left",
+        "ladearDer": "Tilt right",
+        "acercar": "Zoom in",
+        "alejar": "Zoom out",
+        "enderezar": "Straighten",
+        "enderezarAyuda": "Turns the model upright without changing the viewing direction",
+        "inicio": "Back to the starting view"
+      }
     },
     "severity": {
       "alta": "High priority",
@@ -3538,8 +3579,8 @@
       "title": "Detected treatments",
       "noChanges": "No changes were detected in the odontogram.",
       "changesDetected": {
-        "one": "{count} change from the previous snapshot. Edit or remove before invoicing.",
-        "other": "{count} changes from the previous snapshot. Edit or remove before invoicing."
+        "one": "{count} procedure marked in this visit. Edit or remove before invoicing.",
+        "other": "{count} procedures marked in this visit. Edit or remove before invoicing."
       },
       "colTreatment": "Treatment",
       "colTooth": "Tooth",
@@ -6467,8 +6508,8 @@
       "tplBillingBody": "Meta charges every template to your clinic's WhatsApp account, not to DaleControl. It's a few cents per message, and without a payment method on file Meta rejects them.",
       "tplBillingOk": "Payment method on file",
       "tplBillingUnknown": "Unconfirmed",
-      "tplBillingOkHint": "The last template you sent went through without problems.",
-      "tplBillingUnknownHint": "No template has been sent from this account yet, so we can't confirm it.",
+      "tplBillingOkHint": "Meta has already charged a template from this account and hasn't rejected any sent after it for lack of payment.",
+      "tplBillingUnknownHint": "Meta hasn't confirmed charging any template from this account yet, or it rejected the last one for lack of payment. Check the payment method in Meta.",
       "tplBillingCta": "Add a payment method in Meta",
       "tplHowTitle": "How it works",
       "tplHow1": "Press “Create my templates”: we register them inside your WhatsApp account.",

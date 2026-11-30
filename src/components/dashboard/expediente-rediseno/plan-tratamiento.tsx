@@ -4,7 +4,7 @@ import { fechaPanel } from "@/lib/formato-fecha-panel";
 import { Calendar, CheckCircle2, Clock, CreditCard, Edit, Hourglass, ListChecks, Pill, Plus, Trash2 } from "lucide-react";
 import { formatCurrency } from "@/lib/utils";
 import { useLocale, useT } from "@/i18n/i18n-provider";
-import { esDescripcionDePlan, MARCA_PLAN } from "@/components/dashboard/plan-tratamiento-rediseno/plan-clinico";
+import { resumenDeDescripcion } from "@/components/dashboard/plan-tratamiento-rediseno/plan-clinico";
 import { lineaDelCasoTraducida, type ResumenOrtoParaFicha } from "@/lib/orthodontics/resumen-para-ficha";
 import { RaizExpediente } from "./raiz";
 import { CuentaDelPlan, cuentaConAlgo, type CuentasDelPaciente } from "./cuenta-del-plan";
@@ -83,12 +83,24 @@ const ESTADO_PLAN: Record<string, { labelKey: string; tono: string }> = {
 
 /**
  * La ventana nueva escribe en `description` el plan clínico entero (varias
- * líneas que empiezan con «▸ »). En la tarjeta cabe su primer renglón —el
- * diagnóstico—; el plan completo se lee al abrirlo, como siempre. Una
- * descripción de las de antes (una frase) se pinta tal cual.
+ * líneas que empiezan con «▸ »). En la tarjeta caben el diagnóstico (si lo
+ * hay) y TODAS sus fases con su subtotal (ws1-t10: antes, sin diagnóstico,
+ * salía solo «Fase I · Higiénica — $…»); el plan completo se lee al abrirlo.
+ * Una descripción de las de antes (una frase) se pinta tal cual.
  */
-const resumenDescripcion = (descripcion: string) =>
-  esDescripcionDePlan(descripcion) ? descripcion.split("\n")[0].slice(MARCA_PLAN.length) : descripcion;
+function ResumenDescripcion({ descripcion }: { descripcion: string }) {
+  const { texto, fases } = resumenDeDescripcion(descripcion);
+  return (
+    <>
+      {texto && <div className={s.planDescripcion}>{texto}</div>}
+      {fases.length > 0 && (
+        <div className={`${s.planDescripcion} ${s.planFases}`} data-fases-del-plan>
+          {fases.map((f, i) => <span key={i}>{f}</span>)}
+        </div>
+      )}
+    </>
+  );
+}
 
 const sesionesHechas = (sesiones: any[] | undefined) =>
   (sesiones ?? []).filter((x: any) => x.completedAt).length;
@@ -237,7 +249,7 @@ export function PlanTratamiento({
                   <div className={s.planSub}>
                     {t("patients.doctorPrefix")} {plan.doctor?.firstName} {plan.doctor?.lastName}
                   </div>
-                  {plan.description && <div className={s.planDescripcion}>{resumenDescripcion(plan.description)}</div>}
+                  {plan.description && <ResumenDescripcion descripcion={plan.description} />}
                 </div>
                 <div className={s.planLado}>
                   <span className={`${s.etiqueta} ${(s as Record<string, string>)[estado.tono]}`}>{t(estado.labelKey)}</span>

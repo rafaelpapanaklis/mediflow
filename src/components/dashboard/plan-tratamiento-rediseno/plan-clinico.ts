@@ -295,6 +295,27 @@ export function esDescripcionDePlan(descripcion: string | null | undefined): boo
   return !!descripcion && descripcion.startsWith(MARCA_PLAN);
 }
 
+/**
+ * Lo que cabe en la TARJETA del plan (ws1-t10): antes se enseñaba solo el primer renglón del texto
+ * y, en un plan sin diagnóstico, ese renglón es la primera fase («Fase I · Higiénica — $6,400»),
+ * como si el plan fuera solo eso.
+ *  · `texto`: el primer renglón si es diagnóstico o pronóstico (o la descripción de las de antes,
+ *    tal cual); null si el plan empieza directo con una fase.
+ *  · `fases`: el título de CADA fase con su subtotal, en su orden («Fase II · Correctiva — $5,700»).
+ * Un título de fase es un renglón «▸ » sin «:» (diagnóstico, total, alternativa y notas llevan
+ * «Rótulo:») cuya siguiente línea con texto es un renglón «• ». No depende de las líneas en blanco:
+ * el texto se puede editar a mano en «Editar plan» y alguien puede borrarlas.
+ */
+export function resumenDeDescripcion(descripcion: string): { texto: string | null; fases: string[] } {
+  if (!esDescripcionDePlan(descripcion)) return { texto: descripcion, fases: [] };
+  const lineas = descripcion.split("\n").map((l) => l.trim());
+  const siguienteConTexto = (i: number) => lineas.slice(i + 1).find((l) => l !== "") ?? "";
+  const esTituloDeFase = (i: number) =>
+    lineas[i].startsWith(MARCA_PLAN.trim()) && !lineas[i].includes(":") && siguienteConTexto(i).startsWith("•");
+  const fases = lineas.flatMap((l, i) => (esTituloDeFase(i) ? [l.slice(MARCA_PLAN.length)] : []));
+  return { texto: esTituloDeFase(0) ? null : lineas[0].slice(MARCA_PLAN.length), fases };
+}
+
 function lineaRenglon(r: Renglon, rot: Rotulos): string {
   const { dientes } = leerDientes(r.dientes);
   const centro = letraCentro(dientes);
@@ -366,6 +387,12 @@ export interface Hallazgo {
   /** Una marca ROJA del odontograma (ws1-t6): el procedimiento ya está decidido (resina, corona…). */
   porHacer?: boolean;
   /**
+   * El hallazgo llegó en AZUL: «Realizado» o «De otra clínica (previo)» (ws1-t10, decisión 3 de
+   * Rafael del 24-nov). P. ej. un «Ausente» de otra clínica: se sigue ofreciendo (implante…), pero
+   * no entra con «Agregar todo»; el doctor lo agrega a mano si quiere (`chipsParaAgregarTodo`).
+   */
+  previo?: boolean;
+  /**
    * Cuándo se marcó (la más nueva de sus caras), solo si TODAS traen fecha (ws1-t6 v5): una fila
    * hecha en otro plan tapa el chip solo si se hizo después (`ya-en-planes.ts`).
    */
@@ -398,6 +425,8 @@ export function hallazgosPorTratar(entradas: EntradaOdontograma[]): Hallazgo[] {
     if (!fase || !esFdi(e.toothNumber)) continue;
     const clave = `${e.toothNumber}:${e.conditionId}`;
     const h = mapa.get(clave) ?? { clave, diente: e.toothNumber, caras: [], conditionId: e.conditionId, fase, ...(porHacer ? { porHacer } : {}) };
+    // Un hallazgo en azul (realizado / de otra clínica) se ofrece, pero no se agrega solo (ws1-t10).
+    if (e.estado === "hecho" || e.estado === "previo") h.previo = true;
     if (e.surface && (CARAS as readonly string[]).includes(e.surface) && !h.caras.includes(e.surface)) h.caras.push(e.surface);
     // la fecha del hallazgo: la de su cara más nueva; si alguna no la trae, no hay fecha fiable
     const en = e.marcadaEn ? Date.parse(e.marcadaEn) : NaN;

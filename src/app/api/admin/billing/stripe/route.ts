@@ -22,6 +22,8 @@ export async function POST(req: NextRequest) {
         id: true, name: true, email: true, stripeCustomerId: true, stripeSubscriptionId: true,
         // Para la exención de IVA de las clínicas de antes (iva-cobro.ts).
         createdAt: true, subscriptionId: true,
+        // Medición (Meta): «primera contratación» se estampa al generar el enlace.
+        nextBillingDate: true,
         ...CLINIC_OVERRIDE_SELECT,
       },
     });

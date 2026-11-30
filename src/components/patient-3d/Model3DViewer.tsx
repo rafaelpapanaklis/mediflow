@@ -6,9 +6,12 @@
 // expediente cuando nadie abre un modelo.
 //
 // El modelo es ESTÁTICO por defecto: solo se mueve cuando el usuario arrastra
-// (OrbitControls manual). Hay un toggle "Auto-rotar" APAGADO por defecto que
-// gira el modelo con CUALQUIER herramienta activa y respeta
-// prefers-reduced-motion (con movimiento reducido nunca rota).
+// (giro en ejes de PANTALLA alrededor del centro del modelo, ./giro-libre: el
+// modelo sigue al puntero respecto de lo que se ve, sin topes y sin inercia;
+// dos dedos: pellizco, pan y ladeo). Mando superpuesto (./mando-visor-3d): girar 15°,
+// ladear, zoom, Enderezar e Inicio; doble clic sobre el modelo = Inicio.
+// Hay un toggle "Auto-rotar" APAGADO por defecto que gira el modelo con
+// CUALQUIER herramienta activa y respeta prefers-reduced-motion (con movimiento reducido nunca rota).
 //
 // Herramientas (selector de modo Rotar | Medir | Marcar):
 //  - Medir: dos clics en la superficie (raycasting) O un arrastre (presiona en
@@ -22,11 +25,12 @@
 // patientId+fileId, el popup muestra un panel de notas (PatientFile.doctorNotes)
 // y la lista de marcas, persistidos vía PATCH del endpoint del modelo.
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
-import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { crearGiroLibre, distanciaDeEncuadre, poseDeVista, type TipoGiro } from "./giro-libre";
+import { MandoVisor3D, type AccionesMando } from "./mando-visor-3d";
 import { CSS2DRenderer, CSS2DObject } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from "three-mesh-bvh";
 import {
@@ -187,6 +191,7 @@ interface ViewerApi {
   removePin: (id: string) => void;
   clearPins: () => void;
   setPinLabel: (id: string, label: string) => void;
+  mando: AccionesMando;
 }
 
 // Clase de botón del control segmentado (modo, vistas, render, mm/cm).
@@ -293,7 +298,7 @@ export default function Model3DViewer({
     ldom.style.position = "absolute";
     ldom.style.top = "0";
     ldom.style.left = "0";
-    ldom.style.pointerEvents = "none"; // los punteros pasan a OrbitControls.
+    ldom.style.pointerEvents = "none"; // los punteros pasan a los controles de cámara.
     container.appendChild(ldom);
 
     // Iluminación: ambiental + dos direccionales para dar volumen al escaneo.
@@ -310,54 +315,36 @@ export default function Model3DViewer({
     const markGroup = new THREE.Group();
     scene.add(markGroup);
 
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.08;
-    controls.autoRotateSpeed = 1.2;
-    controls.autoRotate = false; // ESTÁTICO por defecto; solo rota al arrastrar.
-    // En modo medir el arrastre dibuja la cota (no rota). enableRotate se
-    // re-sincroniza con la herramienta vía applyMode; aquí fija el estado inicial
-    // por si el visor se (re)monta ya en modo medir.
-    controls.enableRotate = modeRef.current !== "measure";
-
     let object: THREE.Object3D | null = null;
     let disposed = false;
     let markerRadius = 1;
 
-    // ---- Render ON-DEMAND ----
+    // ---- Cámara de giro libre + render ON-DEMAND (./giro-libre) ----
     // El modelo es estático: en vez de renderizar a 60fps perpetuos (GPU/CPU,
     // batería y ventilador al 100% con la imagen quieta), solo dibujamos cuando
-    // algo cambia. requestRender() pide un frame y arranca el loop; el loop se
-    // mantiene vivo únicamente mientras la cámara se mueve (damping de
-    // OrbitControls en curso o autoRotate) y se detiene al asentarse.
-    let raf = 0;
-    let needsRender = false;
-    const loop = () => {
-      if (disposed) {
-        raf = 0;
-        return;
-      }
-      // controls.update() devuelve true mientras la cámara cambia (damping o
-      // autoRotate); así sabemos si hay que seguir pidiendo frames.
-      const moving = controls.update();
-      if (needsRender || moving) {
-        needsRender = false;
+    // algo cambia. requestRender() pide un frame y arranca el bucle; el bucle
+    // sigue vivo mientras hay un arrastre en curso, mientras dura la inercia o
+    // con auto-rotar, y se detiene al asentarse.
+    const giro = crearGiroLibre(camera, renderer.domElement, {
+      dibujar: () => {
         renderer.render(scene, camera);
         // labelRenderer SIEMPRE acoplado a renderer: las etiquetas CSS2D se
         // reproyectan a pantalla en cada render, junto con la escena.
         labelRenderer.render(scene, camera);
-      }
-      raf = moving || controls.autoRotate ? requestAnimationFrame(loop) : 0;
-    };
-    // Pide un frame; si el loop estaba detenido, lo reactiva.
-    const requestRender = () => {
-      if (disposed) return;
-      needsRender = true;
-      if (raf === 0) raf = requestAnimationFrame(loop);
-    };
-    // OrbitControls emite 'change' en cada arrastre/zoom/pan → reactiva el loop
-    // ante cualquier interacción de cámara aunque estuviera en reposo.
-    controls.addEventListener("change", requestRender);
+      },
+      autoRotar: () => autoRotateRef.current && !reduceMotion,
+      // Doble clic (o doble toque) SOBRE el modelo, solo en Rotar: en Marcar y
+      // Medir el clic ya pone pins y puntos.
+      alDobleClic: (x, y) => {
+        if (modeRef.current === "rotate" && pickSurface(x, y)) controls.irAInicio();
+      },
+    });
+    const controls = giro.controles;
+    // En modo medir el arrastre dibuja la cota (no gira). noRotate se
+    // re-sincroniza con la herramienta vía applyMode; aquí fija el estado inicial
+    // por si el visor se (re)monta ya en modo medir.
+    controls.noRotate = modeRef.current === "measure";
+    const requestRender = giro.pedirFrame;
 
     // Pérdida/recuperación de contexto WebGL (GPU reset, tab en segundo plano,
     // driver): preventDefault deja que el navegador restaure el contexto en vez
@@ -405,13 +392,14 @@ export default function Model3DViewer({
       obj.position.sub(center);
       const size = box.getSize(new THREE.Vector3()).length() || 1;
       markerRadius = Math.max(size * 0.012, 0.001);
-      camera.up.set(0, 1, 0);
-      camera.position.set(0, 0, size * 1.3);
       camera.near = Math.max(size / 100, 0.01);
       camera.far = size * 100;
       camera.updateProjectionMatrix();
-      controls.target.set(0, 0, 0);
-      controls.update();
+      // Sin acercarse hasta atravesar el centro (la cámara perdería la dirección).
+      controls.minDistance = size * 0.05;
+      controls.maxDistance = size * 20;
+      // Centro de giro = centro de la caja (el objeto ya quedó en el origen).
+      controls.ponerPose(poseDeVista("front", distanciaDeEncuadre(size, camera.aspect)));
       requestRender();
     };
 
@@ -420,28 +408,17 @@ export default function Model3DViewer({
       if (!object) return;
       const box = new THREE.Box3().setFromObject(object);
       const size = box.getSize(new THREE.Vector3()).length() || 1;
-      const d = size * 1.3;
-      if (kind === "front") {
-        camera.up.set(0, 1, 0);
-        camera.position.set(0, 0, d);
-      } else if (kind === "occlusal") {
-        camera.up.set(0, 0, -1); // mirada cenital (desde arriba).
-        camera.position.set(0, d, 0);
-      } else {
-        camera.up.set(0, 1, 0);
-        camera.position.set(d, 0, 0); // lateral.
-      }
-      controls.target.set(0, 0, 0);
-      camera.lookAt(0, 0, 0);
-      controls.update();
+      // Pose absoluta (posición Y «arriba»): deja el modelo derecho aunque antes
+      // se haya volteado, y vuelve a girar alrededor del centro de la caja.
+      controls.ponerPose(poseDeVista(kind, distanciaDeEncuadre(size, camera.aspect)));
       requestRender();
     };
 
     const syncAutoRotate = () => {
       // Auto-rotar funciona con CUALQUIER herramienta activa (sin candado de
       // modo); solo respeta prefers-reduced-motion.
-      controls.autoRotate = autoRotateRef.current && !reduceMotion;
-      requestRender(); // arranca el loop si se activó autoRotate.
+      // (el bucle de giro-libre lee autoRotateRef en cada frame).
+      requestRender(); // arranca el bucle si se activó auto-rotar.
     };
 
     const onLoadError = (err: unknown) => {
@@ -506,6 +483,7 @@ export default function Model3DViewer({
       object = obj;
       scene.add(obj);
       frameObject(obj);
+      controls.guardarInicio(); // «Inicio» = esta vista y este zoom, exactos.
       // Aplica el estado actual (color/wireframe/auto-rotar) tras encuadrar.
       setObjectColor(COLOR_PRESETS[colorRef.current]);
       setObjectWireframe(wireframeRef.current);
@@ -721,9 +699,9 @@ export default function Model3DViewer({
     // pointerdown fija el inicio sobre la superficie; pointermove dibuja la cota
     // en vivo (línea + extremos + etiqueta); pointerup la fija. Coexiste con el
     // flujo de 2 clics: un clic sin arrastre cae a placePoint(). En modo medir la
-    // rotación de OrbitControls está apagada (applyMode), así el arrastre
+    // rotación de la cámara está apagada (applyMode → noRotate), así el arrastre
     // izquierdo mide en vez de girar; rueda (zoom) y botón derecho (paneo) siguen.
-    // OrbitControls captura el puntero en su propio pointerdown → el pointermove/up
+    // giro-libre captura el puntero en su propio pointerdown → el pointermove/up
     // siguen llegando aunque el arrastre salga del lienzo.
     interface PreviewRec {
       startMarker: THREE.Mesh;
@@ -886,7 +864,7 @@ export default function Model3DViewer({
       applyMode: (m) => {
         // En medir, el arrastre dibuja la cota → apaga la rotación de cámara;
         // en otras herramientas, el arrastre vuelve a rotar.
-        controls.enableRotate = m !== "measure";
+        controls.noRotate = m === "measure";
         if (m !== "measure") cancelDragMeasure(); // cambiar de herramienta cancela una cota a medias.
       },
       applyWireframe: setObjectWireframe,
@@ -902,6 +880,13 @@ export default function Model3DViewer({
         if (rec) rec.labelEl.textContent = label || "•";
         requestRender();
       },
+      mando: {
+        paso: (tipo, signo) => controls.paso(tipo, signo),
+        iniciarContinuo: giro.iniciarContinuo,
+        detenerContinuo: giro.detenerContinuo,
+        enderezar: () => controls.enderezar(),
+        inicio: () => controls.irAInicio(),
+      },
     };
 
     // Primer frame: dibuja la escena/fondo inicial. El modelo dispara su propio
@@ -915,13 +900,13 @@ export default function Model3DViewer({
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
       labelRenderer.setSize(w, h);
+      giro.medir();
       requestRender();
     };
     window.addEventListener("resize", onResize);
 
     return () => {
       disposed = true;
-      cancelAnimationFrame(raf);
       window.removeEventListener("resize", onResize);
       renderer.domElement.removeEventListener("pointerdown", onPointerDown);
       renderer.domElement.removeEventListener("pointermove", onPointerMove);
@@ -932,8 +917,7 @@ export default function Model3DViewer({
       clearMeasurements();
       clearPinObjects();
       lineMat.dispose();
-      controls.removeEventListener("change", requestRender);
-      controls.dispose();
+      giro.dispose();
       if (object) disposeObject(object);
       renderer.dispose();
       apiRef.current = null;
@@ -967,7 +951,43 @@ export default function Model3DViewer({
 
   // Atajos cuando el viewport tiene foco: R rotar, M medir, P marcar,
   // F encuadrar, C limpiar mediciones.
+  // Teclas SOLO con el foco en el lienzo (nada global: al lado se escriben notas).
+  // Flechas: 15° por pulsación; mantenidas, giro continuo. +/−: zoom. 0: Inicio.
+  const continuoPorTecla = useRef(false);
+  const teclaDeGiro = (key: string): [TipoGiro, 1 | -1] | null => {
+    if (key === "ArrowLeft") return ["h", -1];
+    if (key === "ArrowRight") return ["h", 1];
+    if (key === "ArrowUp") return ["v", 1];
+    if (key === "ArrowDown") return ["v", -1];
+    if (key === "+" || key === "=") return ["zoom", 1];
+    if (key === "-" || key === "_") return ["zoom", -1];
+    return null;
+  };
+  const onViewportKeyUp = (e: React.KeyboardEvent) => {
+    if (teclaDeGiro(e.key) && continuoPorTecla.current) {
+      continuoPorTecla.current = false;
+      apiRef.current?.mando.detenerContinuo();
+    }
+  };
   const onViewportKey = (e: React.KeyboardEvent) => {
+    if (e.target !== e.currentTarget) return; // el mando y sus botones manejan sus propias teclas.
+    const giroTecla = teclaDeGiro(e.key);
+    if (giroTecla) {
+      e.preventDefault();
+      const mando = apiRef.current?.mando;
+      if (!mando) return;
+      if (!e.repeat) mando.paso(giroTecla[0], giroTecla[1]);
+      else if (!continuoPorTecla.current) {
+        continuoPorTecla.current = true;
+        mando.iniciarContinuo(giroTecla[0], giroTecla[1]);
+      }
+      return;
+    }
+    if (e.key === "0") {
+      e.preventDefault();
+      apiRef.current?.mando.inicio();
+      return;
+    }
     const k = e.key.toLowerCase();
     if (k === "r") setMode("rotate");
     else if (k === "m") setMode("measure");
@@ -975,6 +995,8 @@ export default function Model3DViewer({
     else if (k === "f") apiRef.current?.resetView();
     else if (k === "c") apiRef.current?.clearMeasure();
   };
+
+  const obtenerMando = useCallback(() => apiRef.current?.mando ?? null, []);
 
   const updateMarkLabel = (id: string, label: string) => {
     setMarks((prev) => prev.map((p) => (p.id === id ? { ...p, label } : p)));
@@ -1220,10 +1242,19 @@ export default function Model3DViewer({
             tabIndex={0}
             role="application"
             aria-label={t("patients.models3d.viewerHint")}
-            aria-keyshortcuts="r m p f c"
+            aria-keyshortcuts="r m p f c 0 + - ArrowUp ArrowDown ArrowLeft ArrowRight"
             onKeyDown={onViewportKey}
-            className="relative w-full focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
-            style={{ height: 520, background: "#0b0d11", borderRadius: 8, border: "1px solid var(--border)" }}
+            onKeyUp={onViewportKeyUp}
+            onBlur={() => {
+              if (continuoPorTecla.current) {
+                continuoPorTecla.current = false;
+                apiRef.current?.mando.detenerContinuo();
+              }
+            }}
+            // 520 px, salvo en una pantalla baja (iPhone con las barras de Safari,
+            // ~664 px): ahí el lienzo cede alto para que el modal quepa entero.
+            className="relative w-full h-[520px] supports-[height:100dvh]:h-[min(520px,max(300px,calc(100dvh_-_330px)))] focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+            style={{ background: "#0b0d11", borderRadius: 8, border: "1px solid var(--border)" }}
           >
             {status === "loading" && (
               <div className="absolute inset-0 z-10 flex items-center justify-center text-xs text-white/70">
@@ -1236,6 +1267,7 @@ export default function Model3DViewer({
                 {t(errorCode && errorCode !== "download" ? `patients.models3d.fileError_${errorCode}` : "patients.models3d.loadError")}
               </div>
             )}
+            {status === "ready" && <MandoVisor3D acciones={obtenerMando} />}
           </div>
           )}
         </div>
