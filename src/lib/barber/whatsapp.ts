@@ -5084,6 +5084,13 @@ export async function sendBarberPortalAccess(args: {
         data: { status: "FAILED", errorMessage: core.scrubPortalSecret(raw, args.password).slice(0, 500) },
       })
       .catch(() => {});
+    // ws6-t5: #132001 = la plantilla no está en la WABA. Se anota para la
+    // siguiente pasada del alta automática, como en los otros envíos (no se
+    // reintenta aquí). markPlantillasMissing no lanza; el catch es por el
+    // «nunca lanza» de esta función.
+    if (code === WA_ERROR_CODE.TEMPLATE_NOT_FOUND) {
+      await markPlantillasMissing(barberWaTemplateScope(shop), [tpl.name]).catch(() => {});
+    }
     return { ok: false, motivo: core.portalAccessMotivoFromWaCode(code) };
   }
 }

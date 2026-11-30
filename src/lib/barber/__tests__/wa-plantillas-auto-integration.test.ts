@@ -23,7 +23,7 @@ import {
 } from "./_wa-arnes";
 import { test, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { listBarberTemplates, sendBarberPortalCode } from "../whatsapp";
+import { listBarberTemplates, sendBarberPortalAccess, sendBarberPortalCode } from "../whatsapp";
 import {
   loadBarberTemplateAlerts,
   runBarberTemplateAutoCron,
@@ -240,6 +240,70 @@ test("#132001 al mandar el código: se anota, la siguiente pasada la da de alta 
   assert.ok(altas(t.wabaId).includes(CODIGO));
   e = await readPlantillasEstado(t.id);
   assert.deepEqual(e.missing, {});
+});
+
+// ws6-t6 (unión push12): el acceso a «Mi cuenta» (ws6-t2) anota el #132001
+// igual que el código: la siguiente pasada la da de alta y la desanota.
+test("#132001 al mandar el acceso a «Mi cuenta»: se anota, sin reintento ni alta propia, y la pasada la desanota", { skip }, async () => {
+  const ACCESO = "dc_barber_acceso_cuenta";
+  assert.ok(NO_OPCIONALES.includes(ACCESO), "el acceso es de utilidad, no opcional");
+  const t = await nueva();
+  wabaCon(t, NO_OPCIONALES.filter((n) => n !== ACCESO));
+  await runBarberTemplateAutoForShop(t.id, { source: "screen" });
+  wabas.get(t.wabaId)!.delete(ACCESO);
+  limpiar();
+  onGraph((call) =>
+    call.method === "POST" && call.url.endsWith("/messages")
+      ? { status: 400, json: { error: { message: "(#132001) Template name does not exist in the translation", code: 132001 } } }
+      : null,
+  );
+
+  const r = await sendBarberPortalAccess({
+    barbershopId: t.id,
+    phone: telefono(),
+    clientName: "Cliente Prueba",
+    shopName: "Barbería Prueba",
+    password: "zz9zz9zz",
+    url: "https://example.test/b/x/mi-cuenta",
+  });
+  assert.equal(r.ok, false);
+  assert.equal(r.motivo, "plantilla");
+  assert.equal(graph.filter((c) => c.url.endsWith("/messages")).length, 1, "un solo intento");
+  assert.equal(altas().length, 0, "el envío no da de alta por su cuenta");
+  let e = await readPlantillasEstado(t.id);
+  assert.ok(e.missing[ACCESO], JSON.stringify(e.missing));
+  assert.ok(!JSON.stringify(e).includes("zz9zz9zz"), "la clave no queda en el estado");
+
+  await envejecer(t);
+  limpiar();
+  metaSimulado();
+  const c = await runBarberTemplateAutoCron();
+  assert.ok(c.shops.find((s) => s.scope === t.id)?.ran);
+  assert.ok(altas(t.wabaId).includes(ACCESO));
+  e = await readPlantillasEstado(t.id);
+  assert.deepEqual(e.missing, {});
+});
+
+// Contraste: otro error de Meta (no #132001) no anota nada.
+test("acceso a «Mi cuenta» con otro error de Meta: no se anota", { skip }, async () => {
+  const t = await nueva();
+  wabaCon(t, NO_OPCIONALES);
+  limpiar();
+  onGraph((call) =>
+    call.method === "POST" && call.url.endsWith("/messages")
+      ? { status: 400, json: { error: { message: "(#131026) Message undeliverable", code: 131026 } } }
+      : null,
+  );
+  const r = await sendBarberPortalAccess({
+    barbershopId: t.id,
+    phone: telefono(),
+    clientName: "Cliente Prueba",
+    shopName: "Barbería Prueba",
+    password: "zz9zz9zz",
+    url: "https://example.test/b/x/mi-cuenta",
+  });
+  assert.equal(r.ok, false);
+  assert.deepEqual((await readPlantillasEstado(t.id)).missing, {});
 });
 
 test("aviso: rechazada → se ve con qué deja de funcionar; cerrada no vuelve; otro estado sí", { skip }, async () => {
