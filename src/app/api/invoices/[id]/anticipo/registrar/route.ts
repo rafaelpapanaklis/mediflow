@@ -41,7 +41,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
   const denied = denyIfMissingAnyPermission(ctx, ["billing.deposit.register", "billing.charge"]);
   if (denied) return denied;
 
-  const inv = await prisma.invoice.findFirst({ where: { id: params.id, clinicId: ctx.clinicId }, select: { patientId: true, doctorId: true } });
+  const inv = await prisma.invoice.findFirst({ where: { id: params.id, clinicId: ctx.clinicId }, select: { patientId: true } });
   if (!inv) return NextResponse.json({ error: "Factura no encontrada" }, { status: 404 });
   if (inv.patientId) {
     const deniedPatient = await assertPatientVisible(inv.patientId, { userId: ctx.userId, role: ctx.role, clinicId: ctx.clinicId });
@@ -61,9 +61,10 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
   const fecha = typeof body?.paidAt === "string" ? new Date(body.paidAt) : null;
   const paidAt = fecha && !isNaN(fecha.getTime()) ? fecha : null;
 
-  // ws1-t11 «Doctor que cobró»: sin mandarlo, el de la factura → el de la cita de hoy → nadie. Ajeno → 400.
+  // ws1-t11 «Doctor que cobró»: lo que enseñó el selector; sin él, la regla de Caja (cita de la factura →
+  // factura → cita de hoy → nadie). Ajeno → 400.
   const doctorR = await resolverDoctorDelCobro({
-    clinicId: ctx.clinicId, pedido: body?.doctorCobroId, facturaDoctorId: inv.doctorId ?? null, patientId: inv.patientId ?? null,
+    clinicId: ctx.clinicId, pedido: body?.doctorCobroId, invoiceId: params.id,
     timezone: (ctx.clinic?.timezone as string | null | undefined) ?? null,
   });
   if ("error" in doctorR) return NextResponse.json({ error: doctorR.error }, { status: doctorR.status });

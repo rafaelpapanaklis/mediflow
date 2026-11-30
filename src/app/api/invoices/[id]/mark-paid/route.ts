@@ -81,7 +81,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
   // Pre-check FUERA de la tx: dentro solo va el flujo con lock FOR UPDATE.
   const invoicePeek = await prisma.invoice.findFirst({
     where: { id: params.id, clinicId },
-    select: { patientId: true, doctorId: true },
+    select: { patientId: true },
   });
   if (!invoicePeek) return NextResponse.json({ error: "Factura no encontrada" }, { status: 404 });
   if (invoicePeek.patientId) {
@@ -93,9 +93,9 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
     if (visDenied) return visDenied;
   }
 
-  // ws1-t11 «Doctor que cobró»: sin mandarlo, el de la factura → el de la cita de hoy → nadie; uno que no es
-  // de la lista → 400. Sin el SQL pegado, nada.
-  const doctorR = await resolverDoctorDelCobro({ clinicId, pedido: doctorCobroId, facturaDoctorId: invoicePeek.doctorId ?? null, patientId: invoicePeek.patientId ?? null, timezone: ctx.timezone });
+  // ws1-t11 «Doctor que cobró»: lo que enseñó el selector; sin él, la regla de Caja (cita de la factura →
+  // factura → cita de hoy → nadie). Uno que no es de la lista → 400. Sin el SQL pegado, nada.
+  const doctorR = await resolverDoctorDelCobro({ clinicId, pedido: doctorCobroId, invoiceId: params.id, timezone: ctx.timezone });
   if ("error" in doctorR) return NextResponse.json({ error: doctorR.error }, { status: doctorR.status });
   const doctorCobro = doctorR.doctor;
 

@@ -129,9 +129,9 @@ function CuerpoCobrarHoy({
   const [doctorTocado, setDoctorTocado] = useState(false);
   const doctorTocadoRef = useRef(false);
   const [origenDoctor, setOrigenDoctor] = useState<string | null>(null);
-  // ws1-t11: el doctor que COBRA el pago de hoy. Por defecto, el de la factura que se va a crear (el
-  // selector «Doctor» de arriba) → la cita de hoy → nadie; la misma regla que aplica el servidor.
-  const doctorCobro = useDoctorQueCobro({ patientId, facturaDoctorId: doctorId || null });
+  // ws1-t11: el doctor que COBRA el pago de hoy, con la regla de Caja para la factura que se va a crear:
+  // su cita (si se cobra desde una) → su doctor (el selector «Doctor» de arriba) → la cita de hoy → nadie.
+  const doctorCobro = useDoctorQueCobro({ patientId, facturaDoctorId: doctorId || null, citaId: cita?.id ?? null });
   useEffect(() => {
     let vivo = true;
     fetch("/api/agenda/doctors")

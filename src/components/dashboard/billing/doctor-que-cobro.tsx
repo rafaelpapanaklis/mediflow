@@ -5,17 +5,17 @@
 //   · SelectorDoctorQueCobro → el selector al cobrar, con el texto de dónde salió el sugerido;
 //   · LineaCobro             → «Cobró: Mariana Cortés» bajo un pago del historial + «Cambiar» en línea.
 //
-// Regla del cuerpo (la misma del servidor, lib/dinero/doctor-que-cobro.ts): si nadie toca el selector NO se
-// manda `doctorCobroId` y el servidor aplica el mismo defecto que aquí se enseña (factura → cita de hoy →
-// nadie). Tocado: se manda lo elegido ("" = «Sin asignar»). Sin el SQL pegado (`activo: false`) no se pinta
-// nada y no se manda nada.
+// Regla del cuerpo (arreglos 1, m3/m4): mientras el selector está PINTADO se manda SIEMPRE lo que enseña
+// (`doctorCobroId: valor || null`), se toque o no: lo que se ve = lo que se guarda. Lo propuesto es la regla de
+// Caja (cita de la factura → factura → cita de hoy → nadie). Sin selector pintado no se manda nada y el
+// servidor aplica esa misma regla. Sin el SQL pegado (`activo: false`) no se pinta nada y no se manda nada.
 //
 // ⛔ Solo panel. Nada de esto se usa en el portal, recibos, PDF, WhatsApp ni correos (regla 5).
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useLocale } from "@/i18n/i18n-provider";
 import { textosDinero } from "@/lib/dinero/textos";
-import type { OrigenDoctorQueCobro } from "@/lib/dinero/doctor-que-cobro";
+import { cuerpoDelCobro, editorDeCambio, type OrigenDoctorQueCobro } from "@/lib/dinero/doctor-que-cobro";
 
 const BORDE = { borderColor: "var(--border-soft)" } as const;
 /** En la fila del rediseño (grid de 2 columnas) la línea ocupa la fila entera; en la clásica (flex) no cambia nada. */
@@ -42,8 +42,10 @@ export interface DoctorQueCobro {
   valor: string;
   tocado: boolean;
   elegir: (id: string) => void;
-  /** Lo que se suma al cuerpo del cobro: nada si no se tocó (o sin el SQL). */
+  /** Lo que se suma al cuerpo del cobro: lo que enseña el selector pintado; nada si no está pintado (o sin el SQL). */
   cuerpo: () => { doctorCobroId?: string | null };
+  /** Lo llama el selector al pintarse; devuelve con qué avisar que dejó de pintarse. */
+  registrarPintado: () => () => void;
   recargar: () => void;
   /** Pinta localmente el doctor de un pago tras cambiarlo. */
   ponerDePago: (paymentId: string, c: CobroDePago) => void;
@@ -59,16 +61,19 @@ export function useDoctorQueCobro(args: {
   patientId?: string | null;
   quoteId?: string | null;
   facturaDoctorId?: string | null;
+  /** La cita con la que nace la factura (sin `invoiceId`): cuenta primero, como en Caja. */
+  citaId?: string | null;
   activo?: boolean;
   /** Cambia cuando cambian los pagos de la factura (p. ej. su número): se relee y el selector vuelve al sugerido. */
   version?: number | string;
 }): DoctorQueCobro {
-  const { invoiceId, patientId, quoteId, facturaDoctorId, version } = args;
+  const { invoiceId, patientId, quoteId, facturaDoctorId, citaId, version } = args;
   const encendido = args.activo !== false;
   const [datos, setDatos] = useState<DatosDoctorQueCobro | null>(null);
   const [valor, setValor] = useState("");
   const [tocado, setTocado] = useState(false);
   const tocadoRef = useRef(false);
+  const pintadoRef = useRef(0);
   const [vuelta, setVuelta] = useState(0);
 
   // Otra factura u otro cobro: lo elegido para el anterior no se arrastra.
@@ -85,6 +90,7 @@ export function useDoctorQueCobro(args: {
       const q = new URLSearchParams({ patientId });
       if (quoteId) q.set("quoteId", quoteId);
       if (facturaDoctorId) q.set("facturaDoctorId", facturaDoctorId);
+      if (citaId) q.set("appointmentId", citaId);
       url = `/api/invoices/doctor-que-cobro?${q.toString()}`;
     }
     if (!url) return;
@@ -99,7 +105,7 @@ export function useDoctorQueCobro(args: {
       })
       .catch(() => {});
     return () => { vivo = false; };
-  }, [encendido, invoiceId, patientId, quoteId, facturaDoctorId, vuelta, version]);
+  }, [encendido, invoiceId, patientId, quoteId, facturaDoctorId, citaId, vuelta, version]);
 
   const elegir = useCallback((id: string) => {
     tocadoRef.current = true;
@@ -107,17 +113,22 @@ export function useDoctorQueCobro(args: {
     setValor(id);
   }, []);
 
-  const cuerpo = useCallback((): { doctorCobroId?: string | null } => {
-    if (!datos?.activo || !tocadoRef.current) return {};
-    return { doctorCobroId: valor || null };
-  }, [datos?.activo, valor]);
+  const cuerpo = useCallback(
+    () => cuerpoDelCobro({ activo: !!datos?.activo, pintado: pintadoRef.current > 0, valor }),
+    [datos?.activo, valor],
+  );
+
+  const registrarPintado = useCallback(() => {
+    pintadoRef.current += 1;
+    return () => { pintadoRef.current -= 1; };
+  }, []);
 
   const recargar = useCallback(() => setVuelta((n) => n + 1), []);
   const ponerDePago = useCallback((paymentId: string, c: CobroDePago) => {
     setDatos((d) => (d ? { ...d, porPago: { ...(d.porPago ?? {}), [paymentId]: c } } : d));
   }, []);
 
-  return { datos, valor, tocado, elegir, cuerpo, recargar, ponerDePago };
+  return { datos, valor, tocado, elegir, cuerpo, registrarPintado, recargar, ponerDePago };
 }
 
 /** Clases para vestir el selector como la ventana que lo usa (rediseño). Sin ellas, las de siempre. */
@@ -136,7 +147,10 @@ export function SelectorDoctorQueCobro({ doctor, bloqueado, clases }: {
 }) {
   const tx = textosDinero(useLocale()).doctorQueCobro;
   const id = useId();
-  const { datos, valor } = doctor;
+  const { datos, valor, registrarPintado } = doctor;
+  const activo = !!datos?.activo;
+  // Pintado = lo que enseña viaja en el cuerpo del cobro (m3/m4).
+  useEffect(() => (activo ? registrarPintado() : undefined), [activo, registrarPintado]);
   if (!datos?.activo) return null;
   const origen = !doctor.tocado && valor && datos.sugerido?.doctorId === valor ? datos.sugerido.origen : null;
   const enLista = !valor || datos.doctores.some((d) => d.id === valor);
@@ -179,7 +193,6 @@ export function LineaCobro({ doctor, invoiceId, paymentId, alCambiar }: {
   alCambiar?: () => void;
 }) {
   const tx = textosDinero(useLocale()).doctorQueCobro;
-  const id = useId();
   const [editando, setEditando] = useState(false);
   const [elegido, setElegido] = useState("");
   const [guardando, setGuardando] = useState(false);
@@ -189,6 +202,10 @@ export function LineaCobro({ doctor, invoiceId, paymentId, alCambiar }: {
   if (!datos?.activo || !info) return null;
   const nombre = info.nombre || tx.sinAsignar;
   const puede = !!datos.puedeCambiar && !datos.cancelada;
+  // m8: el doctor ACTUAL, aunque ya no reciba citas (no está en la lista): sale seleccionado y deshabilitado,
+  // y «Guardar» no se enciende hasta elegir algo distinto. Un «Guardar» sin mirar nunca borra la atribución.
+  const actual = info.doctorId ?? "";
+  const { actualFueraDeLista, puedeGuardar } = editorDeCambio({ actualId: info.doctorId, doctores: datos.doctores, elegido });
 
   async function guardar() {
     setGuardando(true);
@@ -214,31 +231,20 @@ export function LineaCobro({ doctor, invoiceId, paymentId, alCambiar }: {
 
   if (editando) {
     return (
-      <div className="flex flex-col gap-1 mt-1" style={FILA_ENTERA} data-doctor-que-cobro-editar={paymentId}>
-        <div className="flex flex-wrap items-center gap-2">
-          <label htmlFor={`${id}-cambiar`} className="text-[11px] whitespace-nowrap" style={{ color: "var(--text-2)" }}>{tx.tituloCambiar}</label>
-          <select
-            id={`${id}-cambiar`}
-            className="rounded-md border bg-background text-foreground px-2 py-1 text-xs min-w-[160px] flex-1 max-w-[240px]"
-            style={BORDE}
-            value={elegido}
-            disabled={guardando}
-            onChange={(e) => setElegido(e.target.value)}
-            data-doctor-que-cobro-cambiar-select
-          >
-            <option value="">{tx.sinAsignar}</option>
-            {datos.doctores.map((d) => <option key={d.id} value={d.id}>{d.nombre}</option>)}
-          </select>
-          <button type="button" className="text-[11px] font-semibold underline" style={{ color: "var(--text-1)" }} onClick={guardar} disabled={guardando} data-doctor-que-cobro-guardar>
-            {guardando ? tx.guardando : tx.guardar}
-          </button>
-          <button type="button" className="text-[11px] underline" style={{ color: "var(--text-2)" }} onClick={() => { setEditando(false); setError(null); }} disabled={guardando}>
-            {tx.cancelar}
-          </button>
-        </div>
-        <span className="text-[10px]" style={{ color: "var(--text-3)" }}>{tx.ayudaCambiar}</span>
-        {error && <span className="text-[11px]" style={{ color: "var(--danger)" }} role="alert">{error}</span>}
-      </div>
+      <EditorDeCambio
+        paymentId={paymentId}
+        doctores={datos.doctores}
+        actual={actual}
+        nombreActual={info.nombre}
+        actualFueraDeLista={actualFueraDeLista}
+        elegido={elegido}
+        puedeGuardar={puedeGuardar}
+        guardando={guardando}
+        error={error}
+        alElegir={setElegido}
+        alGuardar={guardar}
+        alCancelar={() => { setEditando(false); setError(null); }}
+      />
     );
   }
 
@@ -250,12 +256,63 @@ export function LineaCobro({ doctor, invoiceId, paymentId, alCambiar }: {
           type="button"
           className="underline font-medium"
           style={{ color: "var(--text-1)" }}
-          onClick={() => { setElegido(info.doctorId && datos.doctores.some((d) => d.id === info.doctorId) ? info.doctorId : ""); setEditando(true); }}
+          onClick={() => { setElegido(actual); setError(null); setEditando(true); }}
           data-doctor-que-cobro-cambiar
         >
           {tx.cambiar}
         </button>
       )}
+    </div>
+  );
+}
+
+/**
+ * El editor de «Cambiar» (presentación pura: se prueba con renderToStaticMarkup). m8: el doctor actual sale
+ * seleccionado aunque ya no reciba citas (opción deshabilitada que lo dice) y «Guardar» solo se enciende con
+ * algo distinto.
+ */
+export function EditorDeCambio({ paymentId, doctores, actual, nombreActual, actualFueraDeLista, elegido, puedeGuardar, guardando, error, alElegir, alGuardar, alCancelar }: {
+  paymentId: string;
+  doctores: Array<{ id: string; nombre: string }>;
+  actual: string;
+  nombreActual: string | null;
+  actualFueraDeLista: boolean;
+  elegido: string;
+  puedeGuardar: boolean;
+  guardando: boolean;
+  error: string | null;
+  alElegir: (id: string) => void;
+  alGuardar: () => void;
+  alCancelar: () => void;
+}) {
+  const tx = textosDinero(useLocale()).doctorQueCobro;
+  const id = useId();
+  return (
+    <div className="flex flex-col gap-1 mt-1" style={FILA_ENTERA} data-doctor-que-cobro-editar={paymentId}>
+      <div className="flex flex-wrap items-center gap-2">
+        <label htmlFor={`${id}-cambiar`} className="text-[11px] whitespace-nowrap" style={{ color: "var(--text-2)" }}>{tx.tituloCambiar}</label>
+        <select
+          id={`${id}-cambiar`}
+          className="rounded-md border bg-background text-foreground px-2 py-1 text-xs min-w-[160px] flex-1 max-w-[240px]"
+          style={BORDE}
+          value={elegido}
+          disabled={guardando}
+          onChange={(e) => alElegir(e.target.value)}
+          data-doctor-que-cobro-cambiar-select
+        >
+          {actualFueraDeLista && <option value={actual} disabled>{tx.yaNoRecibeCitas(nombreActual || "—")}</option>}
+          <option value="">{tx.sinAsignar}</option>
+          {doctores.map((d) => <option key={d.id} value={d.id}>{d.nombre}</option>)}
+        </select>
+        <button type="button" className="text-[11px] font-semibold underline disabled:no-underline disabled:opacity-50" style={{ color: "var(--text-1)" }} onClick={alGuardar} disabled={guardando || !puedeGuardar} data-doctor-que-cobro-guardar>
+          {guardando ? tx.guardando : tx.guardar}
+        </button>
+        <button type="button" className="text-[11px] underline" style={{ color: "var(--text-2)" }} onClick={alCancelar} disabled={guardando}>
+          {tx.cancelar}
+        </button>
+      </div>
+      <span className="text-[10px]" style={{ color: "var(--text-3)" }}>{tx.ayudaCambiar}</span>
+      {error && <span className="text-[11px]" style={{ color: "var(--danger)" }} role="alert">{error}</span>}
     </div>
   );
 }

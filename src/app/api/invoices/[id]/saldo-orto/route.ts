@@ -151,8 +151,8 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
     const pagadorR = await pagadorParaCobro({ clinicId, patientId: caso.patientId, guardianId: quien.guardianId });
     if ("error" in pagadorR) return NextResponse.json({ error: pagadorR.error }, { status: pagadorR.status });
     const pagador = pagadorR.pagador;
-    // ws1-t11 «Doctor que cobró» (el mismo para el pago y su adelanto). Sin mandarlo: el de esta factura → el
-    // de la cita de hoy → nadie. Ajeno o basura → 400.
+    // ws1-t11 «Doctor que cobró» (el mismo para el pago y su adelanto). Sin mandarlo: la regla de Caja para
+    // ESTA factura (cita → factura → cita de hoy → nadie). Ajeno o basura → 400.
     const doctorR = await resolverDoctorDelCobro({ clinicId, pedido: body?.doctorCobroId, invoiceId: params.id, timezone: zonaDeLaClinica });
     if ("error" in doctorR) return NextResponse.json({ error: doctorR.error }, { status: doctorR.status });
     const doctorCobro = doctorR.doctor;

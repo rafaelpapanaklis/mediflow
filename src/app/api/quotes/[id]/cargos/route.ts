@@ -162,8 +162,8 @@ export async function POST(req: NextRequest, props: Params) {
       if (!abierta) avisoDeCaja = "Efectivo cobrado sin caja abierta — no entra en ningún corte";
     }
     // ws1-t11 «Doctor que cobró» del abono. Elegido: se valida YA (ajeno o basura → 400, sin crear nada).
-    // Sin mandarlo: el de la factura que recibe el abono → el de la cita de hoy → nadie, dentro de la
-    // transacción (la factura puede nacer ahí mismo).
+    // Sin mandarlo: la regla de Caja para la factura que recibe el abono (su cita → ella → la cita de hoy →
+    // nadie), dentro de la transacción (la factura puede nacer ahí mismo).
     const pedido = leerDoctorCobroDelCuerpo(body.doctorCobroId);
     if (pedido.error) return NextResponse.json({ error: pedido.error }, { status: 400 });
     const zona = (ctx.clinic?.timezone as string | null | undefined) ?? null;
@@ -174,7 +174,7 @@ export async function POST(req: NextRequest, props: Params) {
     }
     const pacienteDelPresupuesto = r.quote.patientId;
     const alRegistrarPago = async (tx: Prisma.TransactionClient, paymentId: string, factura: { id: string; doctorId: string | null }) => {
-      const d = elegido ?? await resolverDoctorDelCobro({ clinicId: ctx.clinicId, pedido: undefined, facturaDoctorId: factura.doctorId, patientId: pacienteDelPresupuesto, timezone: zona }, tx);
+      const d = elegido ?? await resolverDoctorDelCobro({ clinicId: ctx.clinicId, pedido: undefined, invoiceId: factura.id, patientId: pacienteDelPresupuesto, timezone: zona }, tx);
       if (!d.ok) return;
       await guardarDoctorDePagos(tx, { clinicId: ctx.clinicId, paymentIds: [paymentId], doctor: d.doctor });
       return textoDoctorEnMovimiento(d.doctor?.nombre);

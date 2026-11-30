@@ -35,6 +35,7 @@ import type { ModoCobroHoy, PlanConCuenta } from "@/lib/treatments/sin-doble-cob
 import h from "./cobrar-hoy.module.css";
 // ws1-t11 «Doctor que cobró» (solo interno; sin el SQL no se pinta).
 import { SelectorDoctorQueCobro, useDoctorQueCobro } from "@/components/dashboard/billing/doctor-que-cobro";
+import { notaDelSelectorDeAbono } from "@/lib/dinero/doctor-que-cobro";
 
 export interface AbonoAlPlanProps {
   titulo: string;
@@ -77,9 +78,6 @@ export function AbonoAlPlan({ titulo, plan: planInicial, modo: modoInicial, pued
   const dudoso = useRef(false);
   const [hecho, setHecho] = useState<{ folios: string[]; primera: string; cobrado: number; queda: number; comprobante: string | null } | null>(null);
   const freno = useFrenoCajaCerrada(true, metodo === "cash");
-  // ws1-t11: el doctor que cobra el abono (por defecto el de la nota del plan → la cita de hoy → nadie).
-  const notaDelPlan = planInicial.notas[0]?.invoiceId ?? null;
-  const doctorCobro = useDoctorQueCobro({ invoiceId: notaDelPlan, patientId: notaDelPlan ? null : patientId ?? null });
 
   const notas = useMemo(
     () => plan.notas.map((n) => ({ invoiceId: n.invoiceId, invoiceNumber: n.invoiceNumber, status: n.status, total: n.total, paid: n.paid, createdAt: n.createdAt })),
@@ -88,6 +86,13 @@ export function AbonoAlPlan({ titulo, plan: planInicial, modo: modoInicial, pued
   // Al crear la nota del plan, lo que va a deber es lo que falta por facturar.
   const debeAntes = modo === "nota_del_plan" ? plan.porFacturar : plan.saldo;
   const vista = modo === "abono" ? abonoAlPlan(notas, pago) : null;
+  // ws1-t11 (arreglos 1, m3): el «Doctor que cobró» se propone con la nota que DE VERDAD recibe el dinero (la
+  // primera del reparto; sin monto aún, la primera abierta). Si el abono se reparte entre varias notas no se
+  // pinta selector: cada pago se apunta con la regla de su nota (servidor) y la pantalla lo dice.
+  const { invoiceId: notaQueRecibe, variasNotas } = modo === "abono"
+    ? notaDelSelectorDeAbono(vista?.reparto ?? [], abonoAlPlan(notas, 0.01).reparto[0]?.invoiceId ?? null)
+    : { invoiceId: null, variasNotas: false };
+  const doctorCobro = useDoctorQueCobro({ invoiceId: notaQueRecibe, patientId: notaQueRecibe ? null : patientId ?? null });
   const pagoNum = Number(String(pago).replace(",", "."));
   const pagoValido = pago === "" ? 0 : Number.isFinite(pagoNum) && pagoNum >= 0 ? Math.round(pagoNum * 100) / 100 : NaN;
   const falta =
@@ -358,7 +363,8 @@ export function AbonoAlPlan({ titulo, plan: planInicial, modo: modoInicial, pued
             </label>
           )}
           {/* ws1-t11: «Doctor que cobró» (por defecto el de la factura; solo interno). */}
-          {pagoHoy > 0 && <SelectorDoctorQueCobro doctor={doctorCobro} bloqueado={guardando} clases={{ campo: c.campo, rotulo: c.campoRotulo, input: c.input, ayuda: c.ayuda }} />}
+          {pagoHoy > 0 && !variasNotas && <SelectorDoctorQueCobro doctor={doctorCobro} bloqueado={guardando} clases={{ campo: c.campo, rotulo: c.campoRotulo, input: c.input, ayuda: c.ayuda }} />}
+          {pagoHoy > 0 && variasNotas && doctorCobro.datos?.activo && <p className={c.ayuda} data-doctor-que-cobro-cada-nota>{textosDinero(locale).doctorQueCobro.cadaNota}</p>}
           {puedeEnviarComprobante && pagoHoy > 0 && freno.whatsappConectado === false && (
             <p className={c.ayuda}>{textosDinero(locale).cobro.sinWhatsapp}</p>
           )}

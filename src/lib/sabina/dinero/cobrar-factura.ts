@@ -49,6 +49,7 @@ import {
   ETIQUETA_METODO,
   ID_SEGURO,
   METODOS_COBRO,
+  dbDineroDe,
   dinero,
   esMetodoCobro,
   estadoDe,
@@ -62,6 +63,7 @@ import {
 } from "./comun";
 import { facturaDeOrtodoncia, fraseNoCobraOrtodoncia } from "./orto-candado";
 import { falloIncierto, rechazoDeDinero } from "./respuestas";
+import { sugeridoDeFactura } from "@/lib/dinero/doctor-que-cobro-db";
 
 const COBRABLES = ["DRAFT", "PENDING", "PARTIAL", "OVERDUE"];
 
@@ -86,6 +88,11 @@ export interface DatosCobro {
   /** Era borrador: se confirma (POST /confirm) antes de cobrar. */
   confirmarPrimero: boolean;
   antes: { total: number; paid: number };
+  /**
+   * ws1-t11 (arreglos 1, m5): el «Doctor que cobró» que enseñó la tarjeta (la regla de Caja: cita de la factura
+   * → factura → cita de hoy → nadie). Se manda tal cual: lo que se vio = lo que se guarda. Sin el SQL, ausente.
+   */
+  doctorCobro?: { id: string | null; nombre: string | null } | null;
 }
 
 const esquemaDatos = z.object({
@@ -97,6 +104,7 @@ const esquemaDatos = z.object({
   metodo: z.enum(METODOS_COBRO),
   confirmarPrimero: z.boolean(),
   antes: z.object({ total: z.number(), paid: z.number() }),
+  doctorCobro: z.object({ id: z.string().regex(ID_SEGURO).nullable(), nombre: z.string().max(200).nullable() }).nullable().optional(),
 }) as z.ZodType<DatosCobro>;
 
 /* ── fase 1 ────────────────────────────────────────────────────────────── */
@@ -170,7 +178,19 @@ export async function prepararCobro(ctx: SabinaCtx, p: ParamsCobrar): Promise<Sa
         };
   }
 
-  return { tipo: "propuesta", datos: datosDe(f, modo, monto, p.metodo), tarjeta: tarjetaDe(ctx, f, modo, monto, p.metodo) };
+  // ws1-t11 (m5): a quién se le apunta el cobro. Sin selector en Sabina: la tarjeta lo DICE. Nunca lanza.
+  const doctor = await doctorDeLaPropuesta(ctx, f.id);
+  return {
+    tipo: "propuesta",
+    datos: { ...datosDe(f, modo, monto, p.metodo), ...(doctor ? { doctorCobro: doctor } : {}) },
+    tarjeta: tarjetaDe(ctx, f, modo, monto, p.metodo, doctor),
+  };
+}
+
+/** El «Doctor que cobró» que se le propone a este cobro, o `null` sin el SQL (o si no se pudo leer). */
+async function doctorDeLaPropuesta(ctx: SabinaCtx, facturaId: string): Promise<{ id: string | null; nombre: string | null } | null> {
+  const s = await sugeridoDeFactura({ clinicId: ctx.clinicId, invoiceId: facturaId, timezone: ctx.timezone }, dbDineroDe(ctx) as any);
+  return s.activo ? { id: s.doctorId, nombre: s.nombre } : null;
 }
 
 function datosDe(f: FacturaLeida, modo: DatosCobro["modo"], monto: number, metodo: MetodoCobro): DatosCobro {
@@ -191,7 +211,10 @@ export function saldoTras(f: { total: number; paid: number }, monto: number): nu
   return Math.max(0, round2(f.total - round2(f.paid + monto)));
 }
 
-function tarjetaDe(ctx: SabinaCtx, f: FacturaLeida, modo: DatosCobro["modo"], monto: number, metodo: MetodoCobro) {
+function tarjetaDe(
+  ctx: SabinaCtx, f: FacturaLeida, modo: DatosCobro["modo"], monto: number, metodo: MetodoCobro,
+  doctor: { id: string | null; nombre: string | null } | null = null,
+) {
   const metodoTxt = ETIQUETA_METODO[metodo].toLowerCase();
   const frase =
     modo === "saldar"
@@ -212,6 +235,8 @@ function tarjetaDe(ctx: SabinaCtx, f: FacturaLeida, modo: DatosCobro["modo"], mo
       { etiqueta: "Factura", valor: `${f.folio} · ${estadoDe(f.status)} · total ${dinero(f.total)}` },
       { etiqueta: modo === "saldar" ? "Cobro (todo el saldo)" : "Cobro", valor: dinero(monto) },
       { etiqueta: "Método", valor: ETIQUETA_METODO[metodo] },
+      // ws1-t11 (m5): registro interno; el paciente no lo ve.
+      ...(doctor ? [{ etiqueta: "Cobró", valor: doctor.nombre ?? "Sin asignar" }] : []),
       { etiqueta: "Fecha", valor: `hoy, ${fechaLarga(new Date(), ctx.timezone)}` },
       { etiqueta: "Saldo", antes: dinero(f.saldo), valor: dinero(saldoTras(f, monto)) },
     ],
@@ -220,6 +245,14 @@ function tarjetaDe(ctx: SabinaCtx, f: FacturaLeida, modo: DatosCobro["modo"], mo
 }
 
 /* ── fase 2 ────────────────────────────────────────────────────────────── */
+
+/**
+ * ws1-t11 (m5): el doctor que enseñó la tarjeta viaja en el cuerpo (lo que se vio = lo que se guarda). «Sin
+ * asignar» o sin el SQL: no se manda nada y el servidor aplica la misma regla (que tampoco encuentra a nadie).
+ */
+function doctorDelCuerpo(d: DatosCobro): { doctorCobroId?: string } {
+  return d.doctorCobro?.id ? { doctorCobroId: d.doctorCobro.id } : {};
+}
 
 async function manejador(ruta: "cobro" | "saldar" | "confirmar"): Promise<ManejadorRuta> {
   if (ruta === "cobro") return (await import("@/app/api/invoices/[id]/route")).POST as ManejadorRuta;
@@ -318,9 +351,9 @@ export async function ejecutarCobro(
   try {
     r =
       d.modo === "saldar"
-        ? await llave.llamar(await manejador("saldar"), { metodo: "POST", ruta: `${base}/mark-paid`, cuerpo: { method: d.metodo }, params })
+        ? await llave.llamar(await manejador("saldar"), { metodo: "POST", ruta: `${base}/mark-paid`, cuerpo: { method: d.metodo, ...doctorDelCuerpo(d) }, params })
         : // Sin `paidAt`: el servidor pone su «ahora», que es la fecha de hoy que prometió la tarjeta.
-          await llave.llamar(await manejador("cobro"), { metodo: "POST", ruta: base, cuerpo: { amount: d.monto, method: d.metodo }, params });
+          await llave.llamar(await manejador("cobro"), { metodo: "POST", ruta: base, cuerpo: { amount: d.monto, method: d.metodo, ...doctorDelCuerpo(d) }, params });
   } catch {
     r = { status: 0, cuerpo: null };
   }
@@ -331,9 +364,11 @@ export async function ejecutarCobro(
     const confirmada = d.confirmarPrimero ? `Confirmé la factura ${d.folio} y ` : "";
     const cobro = `${confirmada}${confirmada ? "registré" : "Listo: registré"} ${dinero(d.monto)} (${ETIQUETA_METODO[d.metodo].toLowerCase()}) a la factura ${d.folio} de ${d.paciente}.`;
     const saldo = queda > 0 ? ` Le quedan ${dinero(queda)}.` : " Quedó pagada.";
+    // ws1-t11 (m5): a quién se apuntó (lo mismo que dijo la tarjeta).
+    const cobro2 = d.doctorCobro ? ` Cobró: ${d.doctorCobro.nombre ?? "Sin asignar"}.` : "";
     return {
       ok: true,
-      frase: `${cobro}${saldo}${typeof aviso === "string" && aviso ? ` Ojo: ${aviso}.` : ""}`,
+      frase: `${cobro}${saldo}${cobro2}${typeof aviso === "string" && aviso ? ` Ojo: ${aviso}.` : ""}`,
       entidad: { tipo: "invoice", id: d.facturaId },
       enlace: { texto: `Comprobante ${d.folio}`, url: rutaComprobante(d.facturaId) },
     };

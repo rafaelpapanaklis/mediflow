@@ -111,7 +111,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
   // Visibilidad por paciente: no registrar pagos sobre la factura de un paciente
   // que este usuario no puede ver. Pre-check antes de la transacción para no
   // mutar-y-luego-denegar.
-  const pre = await prisma.invoice.findFirst({ where: { id: params.id, clinicId }, select: { patientId: true, doctorId: true } });
+  const pre = await prisma.invoice.findFirst({ where: { id: params.id, clinicId }, select: { patientId: true } });
   if (pre?.patientId) {
     const denied = await assertPatientVisible(pre.patientId, { userId: ctx.userId, role: ctx.role, clinicId });
     if (denied) return denied;
@@ -126,9 +126,10 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
   const pagadorR = await pagadorParaCobro({ clinicId, patientId: pre?.patientId ?? null, guardianId: quien.guardianId });
   if ("error" in pagadorR) return NextResponse.json({ error: pagadorR.error }, { status: pagadorR.status });
   const pagador = pagadorR.pagador;
-  // ws1-t11 «Doctor que cobró»: sin mandarlo, el de la factura → el de la cita de hoy → nadie. Uno que no
-  // es de la lista (otra clínica, inactivo, no recibe citas, basura) → 400. Sin el SQL pegado, nada.
-  const doctorR = await resolverDoctorDelCobro({ clinicId, pedido: doctorCobroId, facturaDoctorId: pre.doctorId ?? null, patientId: pre.patientId ?? null, timezone: ctx.timezone });
+  // ws1-t11 «Doctor que cobró»: lo que enseñó el selector; sin él, la regla de Caja (cita de la factura →
+  // factura → cita de hoy → nadie). Uno que no es de la lista (otra clínica, inactivo, no recibe citas,
+  // basura) → 400. Sin el SQL pegado, nada.
+  const doctorR = await resolverDoctorDelCobro({ clinicId, pedido: doctorCobroId, invoiceId: params.id, timezone: ctx.timezone });
   if ("error" in doctorR) return NextResponse.json({ error: doctorR.error }, { status: doctorR.status });
   const doctorCobro = doctorR.doctor;
   // Un pago de Mercado Pago lo registra SOLO el webhook, con la referencia del

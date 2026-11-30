@@ -102,10 +102,10 @@ const params = <T extends Record<string, string>>(p: T) => ({ params: Promise.re
 const json = async (r: Response) => ({ status: r.status, body: await r.json() });
 
 let folio = 0;
-async function nuevaFactura(patientId: string, total: number, doctorId: string | null = null) {
+async function nuevaFactura(patientId: string, total: number, doctorId: string | null = null, appointmentId: string | null = null) {
   const f = await prisma.invoice.create({
     data: {
-      clinicId: A.clinic, patientId, invoiceNumber: `F-${sufijo}-${++folio}`, doctorId,
+      clinicId: A.clinic, patientId, invoiceNumber: `F-${sufijo}-${++folio}`, doctorId, appointmentId,
       items: [{ description: "Limpieza", quantity: 1, unitPrice: total, total }], subtotal: total, total, balance: total, status: "PENDING" as any,
     },
     select: { id: true },
@@ -205,12 +205,12 @@ if (!CON_SQL) {
 }
 
 if (CON_SQL) {
-  test("registro SIN mandar doctor: factura → cita de hoy → «Sin asignar» (NULL)", { skip: SALTAR }, async () => {
+  test("registro SIN mandar doctor (Sabina, rutas sin selector): la regla de Caja; solo se ESCRIBE si Caja no lo sabría", { skip: SALTAR }, async () => {
     sesion = sesionDe(A.admin, "ADMIN");
-    // 1) La factura tiene doctora: manda la factura.
+    // 1) La factura tiene doctora: es lo que Caja ya calcula con un NULL → no se congela (NULL), pero se cuenta.
     const f1 = await nuevaFactura(A.paciente, 1000, A.draAna);
     assert.equal((await cobrar(f1, { amount: 200 })).status, 200);
-    assert.equal((await guardadoDelUltimoPago(f1))!.doctorId, A.draAna);
+    assert.equal((await guardadoDelUltimoPago(f1))!.doctorId, null, "m1: sin elegir, sigue a la regla de siempre");
     assert.match(movimientos.at(-1)!.texto ?? "", new RegExp(`^Registró un pago de \\$200\\.00 en la factura F-.* · cobró ${NOMBRE_ANA}$`));
     // 2) Sin doctor en la factura: el de la cita de hoy del paciente.
     const f2 = await nuevaFactura(A.paciente, 1000, null);
@@ -221,10 +221,98 @@ if (CON_SQL) {
     assert.equal((await cobrar(f3, { amount: 100 })).status, 200);
     assert.equal((await guardadoDelUltimoPago(f3))!.doctorId, null);
     assert.ok(!/cobró/.test(movimientos.at(-1)!.texto ?? ""));
-    // 4) La factura tiene un doctor que ya no recibe citas: no se propone; cae a la cita de hoy.
+    // 4) La factura tiene un doctor que ya no recibe citas: no se propone; cae a la cita de hoy (y se escribe:
+    //    Caja, con un NULL, diría el doctor de baja).
     const f4 = await nuevaFactura(A.paciente, 1000, A.sinAgenda);
     assert.equal((await cobrar(f4, { amount: 100 })).status, 200);
     assert.equal((await guardadoDelUltimoPago(f4))!.doctorId, A.drBruno);
+  });
+
+  test("m1: factura de la Dra. Ana con su CITA del Dr. Bruno → pantalla, servidor y Caja dicen Bruno", { skip: SALTAR }, async () => {
+    sesion = sesionDe(A.admin, "ADMIN");
+    const ayer = new Date(Date.now() - 864e5);
+    const cita = await prisma.appointment.create({ data: { clinicId: A.clinic, patientId: A.paciente2, doctorId: A.drBruno, type: "control", startsAt: ayer, endsAt: new Date(ayer.getTime() + 1800_000), status: "COMPLETED" as any } as any, select: { id: true } });
+    const f = await nuevaFactura(A.paciente2, 900, A.draAna, cita.id);
+    const g = await json(await R.leer(pedir(`/api/invoices/${f}/doctor-que-cobro`, "GET"), params({ id: f })));
+    assert.deepEqual(g.body.sugerido, { doctorId: A.drBruno, origen: "cita" }, "la pantalla propone lo que Caja diría");
+    const desde = new Date(Date.now() - 1000);
+    assert.equal((await cobrar(f, { amount: 300 })).status, 200);
+    const pago = (await guardadoDelUltimoPago(f))!;
+    assert.equal(pago.doctorId, null, "sin elegir: NULL, sigue a la cita");
+    assert.match(movimientos.at(-1)!.texto ?? "", new RegExp(`cobró ${NOMBRE_BRUNO}$`));
+    const v = await caja.deriveWindow(A.clinic, desde, new Date(Date.now() + 60_000));
+    assert.equal(v.list.find((x) => x.paymentId === pago.id)?.doctorName, NOMBRE_BRUNO);
+    // Lo que manda una pantalla con el selector pintado (lo que enseña) se guarda tal cual.
+    assert.equal((await cobrar(f, { amount: 100, doctorCobroId: A.drBruno })).status, 200);
+    assert.equal((await guardadoDelUltimoPago(f))!.doctorId, A.drBruno);
+  });
+
+  test("m2: el saldo a favor APLICADO («anticipo») no lleva «Cobró», no se le escribe ni se le cambia", { skip: SALTAR }, async () => {
+    sesion = sesionDe(A.admin, "ADMIN");
+    const f = await nuevaFactura(A.paciente, 500, A.draAna);
+    const ant = await prisma.payment.create({ data: { invoiceId: f, amount: 200, method: "anticipo" }, select: { id: true } });
+    await db.guardarDoctorDePagos(prisma, { clinicId: A.clinic, paymentIds: [ant.id], doctor: { doctorId: A.drBruno, nombre: NOMBRE_BRUNO, guardar: true } });
+    assert.equal((await guardadoDelUltimoPago(f))!.doctorId, null, "la escritura lo salta");
+    const g = await json(await R.leer(pedir(`/api/invoices/${f}/doctor-que-cobro`, "GET"), params({ id: f })));
+    assert.equal(g.body.porPago[ant.id], undefined, "sin «Cobró» en el historial");
+    const c = await json(await R.cambiar(pedir(`/api/invoices/${f}/doctor-que-cobro`, "PATCH", { paymentId: ant.id, doctorId: A.drBruno }), params({ id: f })));
+    assert.equal(c.status, 400);
+    assert.match(c.body.error, /saldo a favor/);
+  });
+
+  test("m7: dos cambios del mismo pago A LA VEZ se ordenan: Movimientos cuenta una cadena (A → X, X → Y)", { skip: SALTAR }, async () => {
+    sesion = sesionDe(A.admin, "ADMIN");
+    const f = await nuevaFactura(A.paciente2, 400, A.draAna);
+    await cobrar(f, { amount: 400, doctorCobroId: A.draAna });
+    const pago = (await guardadoDelUltimoPago(f))!;
+    const antes = movimientos.length;
+    const [r1, r2] = await Promise.all([
+      R.cambiar(pedir(`/api/invoices/${f}/doctor-que-cobro`, "PATCH", { paymentId: pago.id, doctorId: A.drBruno }), params({ id: f })),
+      R.cambiar(pedir(`/api/invoices/${f}/doctor-que-cobro`, "PATCH", { paymentId: pago.id, doctorId: null }), params({ id: f })),
+    ]);
+    assert.equal(r1.status, 200);
+    assert.equal(r2.status, 200);
+    const dos = movimientos.slice(antes).filter((m) => /^Cambió el doctor del pago/.test(m.texto ?? ""));
+    assert.equal(dos.length, 2, dos.map((m) => m.texto).join(" | "));
+    // El «antes» del segundo es el «después» del primero (nunca dos «Ana → …»).
+    assert.equal(dos[1].before?.doctorCobro, dos[0].after?.doctorCobro, dos.map((m) => m.texto).join(" | "));
+    assert.equal(dos[0].before?.doctorCobro, NOMBRE_ANA);
+    const final = (await guardadoDelUltimoPago(f))!.doctorId;
+    assert.equal(final, dos[1].after?.doctorCobroId ?? "", "lo guardado es el último de la cadena");
+  });
+
+  test("m5: la tarjeta de Sabina dice «Cobró: X» (la misma regla) y el cobro lo guarda; la frase final también", { skip: SALTAR }, async () => {
+    const { accionCobrarFactura } = await import("@/lib/sabina/dinero/cobrar-factura");
+    // Folio con la forma que Sabina entiende («MF-0042»).
+    const folioMf = `MF-${String(Date.now() % 100000).padStart(5, "0")}`;
+    const f = (await prisma.invoice.create({
+      data: { clinicId: A.clinic, patientId: A.paciente, invoiceNumber: folioMf, doctorId: A.draAna, items: [{ description: "Limpieza", quantity: 1, unitPrice: 700, total: 700 }], subtotal: 700, total: 700, balance: 700, status: "PENDING" as any },
+      select: { id: true },
+    })).id;
+    const ctx = { clinicId: A.clinic, userId: A.admin, role: "ADMIN", permissionsOverride: [], timezone: ZONA, clinicCategory: "DENTAL", db: prisma } as any;
+    const folioF = (await prisma.invoice.findUnique({ where: { id: f }, select: { invoiceNumber: true } }))!.invoiceNumber;
+    const prop = await accionCobrarFactura.preparar(ctx, { factura: folioF, metodo: "cash", monto: 100 });
+    assert.equal(prop.tipo, "propuesta", JSON.stringify(prop));
+    const tarjeta = (prop as any).tarjeta;
+    assert.deepEqual(tarjeta.detalles.find((d: any) => d.etiqueta === "Cobró"), { etiqueta: "Cobró", valor: NOMBRE_ANA });
+    assert.deepEqual((prop as any).datos.doctorCobro, { id: A.draAna, nombre: NOMBRE_ANA });
+
+    // Ejecutar: la llave llama a la ruta REAL de la pantalla con la sesión de quien confirmó.
+    sesion = sesionDe(A.admin, "ADMIN");
+    const pedidas: any[] = [];
+    const llave = {
+      propuestaId: "p-doctor",
+      async llamar(h: (req: any, p: any) => Promise<Response>, pet: any) {
+        pedidas.push(pet);
+        const r = await h(pedir(pet.ruta, pet.metodo, pet.cuerpo ?? {}), { params: Promise.resolve(pet.params) });
+        return { status: r.status, cuerpo: await r.json().catch(() => null) };
+      },
+    };
+    const ej = await accionCobrarFactura.ejecutar(llave as any, ctx, (prop as any).datos);
+    assert.equal(ej.ok, true, JSON.stringify(ej));
+    assert.equal(pedidas[0].cuerpo.doctorCobroId, A.draAna, "manda el doctor que dijo la tarjeta");
+    assert.match((ej as any).frase, new RegExp(`Cobró: ${NOMBRE_ANA}\\.`));
+    assert.equal((await guardadoDelUltimoPago(f))!.doctorId, A.draAna, "lo que se vio en la tarjeta = lo que se guardó");
   });
 
   test("registro CON doctor elegido (otra doctora, por una admin) y con «Sin asignar» elegido ('')", { skip: SALTAR }, async () => {

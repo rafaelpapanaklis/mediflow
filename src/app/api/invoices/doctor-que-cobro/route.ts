@@ -1,8 +1,8 @@
-// GET /api/invoices/doctor-que-cobro?patientId=x[&quoteId=y][&facturaDoctorId=z] — el selector «Doctor que
-// cobró» de las ventanas que cobran ANTES de que exista la factura («Cobrar hoy», el abono al aceptar un
-// presupuesto). Devuelve { activo, doctores, sugerido } con la MISMA regla que aplica el servidor al cobrar
-// sin elegir: el doctor de la factura (el del presupuesto, o el que la pantalla ya eligió para la factura
-// nueva) → el de la cita de hoy del paciente → nadie (ws1-t11).
+// GET /api/invoices/doctor-que-cobro?patientId=x[&quoteId=y][&facturaDoctorId=z][&appointmentId=c] — el
+// selector «Doctor que cobró» de las ventanas que cobran ANTES de que exista la factura («Cobrar hoy», el abono
+// al aceptar un presupuesto). Devuelve { activo, doctores, sugerido } con la MISMA regla de Caja que aplica el
+// servidor (arreglos 1, m1): la cita con la que nace la factura → el doctor de la factura (el del presupuesto,
+// o el que la pantalla ya eligió para la factura nueva) → la cita de hoy del paciente → nadie (ws1-t11).
 //
 // Solo lectura y solo panel: clinicId de la sesión; el paciente se valida por clínica y visibilidad antes de
 // leer nada. El `facturaDoctorId` del cliente es solo una pista para proponer: si no está en la lista, no se
@@ -54,10 +54,18 @@ export async function GET(req: NextRequest) {
     facturaDoctorId = pista;
   }
 
+  // La cita con la que nace la factura («Cobrar hoy» desde una cita): de esta clínica y de ESTE paciente.
+  let citaDoctorId: string | null = null;
+  const appointmentId = (q.get("appointmentId") ?? "").trim();
+  if (esIdDeLaBase(appointmentId)) {
+    const cita = await prisma.appointment.findFirst({ where: { id: appointmentId, clinicId: ctx.clinicId, patientId }, select: { doctorId: true } });
+    citaDoctorId = cita?.doctorId ?? null;
+  }
+
   const timezone = (ctx.clinic?.timezone as string | null | undefined) || DEFAULT_INVOICE_TZ;
   const [doctores, sugerido] = await Promise.all([
     doctoresQueCobran(ctx.clinicId),
-    doctorSugeridoDelCobro({ clinicId: ctx.clinicId, facturaDoctorId, patientId, timezone }),
+    doctorSugeridoDelCobro({ clinicId: ctx.clinicId, citaDoctorId, facturaDoctorId, patientId, timezone }),
   ]);
   return NextResponse.json({ activo: true, doctores, sugerido, puedeCambiar: puedeCambiarDoctorDePago(ctx) }, { headers: SIN_CACHE });
 }

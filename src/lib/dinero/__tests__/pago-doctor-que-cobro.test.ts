@@ -18,10 +18,20 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { EditorDeCambio } from "@/components/dashboard/billing/doctor-que-cobro";
+import { I18nProvider } from "@/i18n/i18n-provider";
+import es from "@/i18n/dictionaries/es.json";
 import {
+  cuerpoDelCobro,
   doctorEfectivoDelPago,
+  editorDeCambio,
+  notaDelSelectorDeAbono,
   elegirDoctorPorDefecto,
+  hayQueGuardarElDefecto,
   leerDoctorCobroDelCuerpo,
+  llevaDoctor,
   motivoParaNoCambiar,
   PERMISO_CAMBIAR_DOCTOR_DE_PAGO,
   puedeCambiarDoctorDePago,
@@ -46,6 +56,23 @@ test("defecto: la factura manda; si no, la cita de hoy; si no, «Sin asignar»",
   assert.deepEqual(elegirDoctorPorDefecto({ facturaDoctorId: null, doctoresDeHoy: [], validos }), { doctorId: null, origen: null });
   // Dos citas hoy con el MISMO doctor cuentan como una.
   assert.deepEqual(elegirDoctorPorDefecto({ doctoresDeHoy: ["dr-bruno", "dr-bruno", null], validos }), { doctorId: "dr-bruno", origen: "cita_de_hoy" });
+});
+
+test("arreglos 1 (m1): la regla es la de Caja — la CITA de la factura manda, luego la factura, luego la cita de hoy", () => {
+  assert.deepEqual(elegirDoctorPorDefecto({ citaDoctorId: "dr-bruno", facturaDoctorId: "dra-ana", doctoresDeHoy: ["prueba-doctor-03"], validos }), { doctorId: "dr-bruno", origen: "cita" });
+  // La cita de la factura es de alguien que ya no recibe citas: la factura.
+  assert.deepEqual(elegirDoctorPorDefecto({ citaDoctorId: "dr-baja", facturaDoctorId: "dra-ana", validos }), { doctorId: "dra-ana", origen: "factura" });
+  assert.deepEqual(elegirDoctorPorDefecto({ citaDoctorId: null, facturaDoctorId: null, doctoresDeHoy: ["dr-bruno"], validos }), { doctorId: "dr-bruno", origen: "cita_de_hoy" });
+});
+
+test("arreglos 1 (m1): sin doctor en el cuerpo, el defecto se ESCRIBE solo si Caja no lo calcularía sola", () => {
+  // Coincide con cita → factura (lo que Caja hace con un NULL): no se escribe, no se congela.
+  assert.equal(hayQueGuardarElDefecto({ sugeridoId: "dr-bruno", citaDoctorId: "dr-bruno", facturaDoctorId: "dra-ana" }), false);
+  assert.equal(hayQueGuardarElDefecto({ sugeridoId: "dra-ana", citaDoctorId: null, facturaDoctorId: "dra-ana" }), false);
+  // Salió de la cita de hoy, o la cita/factura tienen a alguien fuera de la lista: se escribe.
+  assert.equal(hayQueGuardarElDefecto({ sugeridoId: "dr-bruno", citaDoctorId: null, facturaDoctorId: null }), true);
+  assert.equal(hayQueGuardarElDefecto({ sugeridoId: "dra-ana", citaDoctorId: "dr-baja", facturaDoctorId: "dra-ana" }), true);
+  assert.equal(hayQueGuardarElDefecto({ sugeridoId: null, citaDoctorId: "dr-baja" }), false);
 });
 
 test("defecto: hoy lo vieron DOS doctores → no se adivina; quien no está en la lista nunca se propone", () => {
@@ -82,6 +109,11 @@ test("efectivo: el guardado manda; NULL cae a la cita y luego a la factura; '' =
 test("cambiar: no en factura cancelada ni en un reembolso; pagada o caja cerrada, sí", () => {
   assert.ok(motivoParaNoCambiar({ estadoFactura: "CANCELLED", metodo: "cash" }));
   assert.ok(motivoParaNoCambiar({ estadoFactura: "PAID", metodo: "refund" }));
+  // Arreglos 1 (m2): el saldo a favor APLICADO («anticipo») no es un cobro: ni doctor, ni «Cobró», ni «Cambiar».
+  assert.match(motivoParaNoCambiar({ estadoFactura: "PAID", metodo: "anticipo" }) ?? "", /saldo a favor/);
+  assert.equal(llevaDoctor("anticipo"), false);
+  assert.equal(llevaDoctor("refund"), false);
+  for (const m of ["cash", "debit", "credit", "transfer", "check", "other"]) assert.equal(llevaDoctor(m), true, m);
   for (const estado of ["PAID", "PARTIAL", "PENDING", "OVERDUE"]) assert.equal(motivoParaNoCambiar({ estadoFactura: estado, metodo: "cash" }), null, estado);
 });
 
@@ -155,6 +187,8 @@ const ARCHIVOS_QUE_LEEN_EL_DOCTOR_DEL_PAGO: readonly string[] = [
   "src/components/dashboard/cobrar-hoy/cobrar-hoy.tsx",
   "src/components/dashboard/cobrar-hoy/abono-al-plan.tsx",
   "src/components/dashboard/presupuesto-nuevo/aceptacion-y-cobro.tsx",
+  // Arreglos 1 (m5): la tarjeta de Sabina dice a quién se apunta el cobro (solo panel, sesión del equipo).
+  "src/lib/sabina/dinero/cobrar-factura.ts",
 ];
 
 
@@ -203,6 +237,26 @@ test("REGLA 5: ningún archivo de la lista blanca es del portal, PDF, recibo, Wh
   }
 });
 
+/**
+ * Arreglos 1 (m6): la fuga más probable no nombra la columna: un `SELECT p.*`/`SELECT *` o un `to_jsonb(p)`/
+ * `row_to_json(p)` sobre payments la devolvería en cuanto se pegue el SQL. En archivos de cara al paciente,
+ * eso tampoco.
+ */
+const HUELLAS_SIN_NOMBRE = [
+  /SELECT\s+(DISTINCT\s+)?(\w+\.)?\*[\s\S]{0,300}\b(FROM|JOIN)\s+"?payments"?\b/i,
+  /\b(to_jsonb|row_to_json|to_json)\s*\(\s*"?\w+"?\s*\)[\s\S]{0,300}\b(FROM|JOIN)\s+"?payments"?\b/i,
+  /\b(FROM|JOIN)\s+"?payments"?\b[\s\S]{0,300}\b(to_jsonb|row_to_json|to_json)\s*\(/i,
+];
+
+test("REGLA 5 (m6): las huellas sin nombre muerden (control) y no aparecen en nada de cara al paciente", () => {
+  // Control: cada huella reconoce su fuga.
+  assert.ok(HUELLAS_SIN_NOMBRE[0].test("prisma.$queryRaw`SELECT p.* FROM payments p WHERE p.\"invoiceId\" = ${id}`"));
+  assert.ok(HUELLAS_SIN_NOMBRE[0].test("SELECT * FROM \"payments\" WHERE id = 1"));
+  assert.ok(HUELLAS_SIN_NOMBRE[1].test("SELECT to_jsonb(p) FROM payments p"));
+  assert.ok(HUELLAS_SIN_NOMBRE[2].test("SELECT x FROM payments AS p JOIN y ON row_to_json(p)"));
+  assert.ok(!HUELLAS_SIN_NOMBRE.some((h) => h.test("SELECT p.id, p.amount FROM payments p")), "columnas explícitas: no es fuga");
+});
+
 test("REGLA 5: las rutas y plantillas del paciente no leen ni devuelven el campo (portal, recibos, PDF, WhatsApp, correo, CFDI)", () => {
   const deCaraAlPaciente = fuentes.filter((f) =>
     /^src\/app\/(portal|api\/paciente|api\/portal|paciente)\//.test(f.rel) ||
@@ -214,6 +268,8 @@ test("REGLA 5: las rutas y plantillas del paciente no leen ni devuelven el campo
   assert.ok(deCaraAlPaciente.length > 20, `revisé ${deCaraAlPaciente.length} archivos de cara al paciente`);
   for (const f of deCaraAlPaciente) {
     for (const h of HUELLAS) assert.ok(!h.test(f.texto), `${f.rel} nombra el doctor que cobró (${h})`);
+    // m6: ni un SELECT * / to_jsonb sobre payments que la arrastre sin nombrarla.
+    for (const h of HUELLAS_SIN_NOMBRE) assert.ok(!h.test(f.texto), `${f.rel} lee payments entero (${h}): devolvería el doctor que cobró`);
   }
 });
 
@@ -230,4 +286,51 @@ test("el reembolso no lleva doctor: la escritura excluye 'refund' y la línea «
   ]) {
     assert.ok(!HUELLAS.some((h) => h.test(leer(f))), f);
   }
+});
+
+// ── Arreglos 1: lo que se ve = lo que se guarda (m3/m4) y «Cambiar» (m8) ───
+
+test("m3/m4: con el selector PINTADO viaja SIEMPRE lo que enseña, se toque o no; sin pintar, nada", () => {
+  assert.deepEqual(cuerpoDelCobro({ activo: true, pintado: true, valor: "dr-bruno" }), { doctorCobroId: "dr-bruno" }, "sin tocar: el sugerido que se ve");
+  assert.deepEqual(cuerpoDelCobro({ activo: true, pintado: true, valor: "" }), { doctorCobroId: null }, "«Sin asignar» que se ve");
+  assert.deepEqual(cuerpoDelCobro({ activo: true, pintado: false, valor: "dr-bruno" }), {}, "sin selector: el servidor pone la regla");
+  assert.deepEqual(cuerpoDelCobro({ activo: false, pintado: true, valor: "dr-bruno" }), {}, "sin el SQL: nada");
+  // El selector se registra al pintarse (y el hook ya no mira si se tocó).
+  const comp = leer("src/components/dashboard/billing/doctor-que-cobro.tsx");
+  assert.match(comp, /useEffect\(\(\) => \(activo \? registrarPintado\(\) : undefined\), \[activo, registrarPintado\]\)/);
+  assert.doesNotMatch(comp, /!tocadoRef\.current\) return \{\}/);
+});
+
+test("m3: el abono al plan propone con la nota que RECIBE el dinero; con varias notas, sin selector", () => {
+  assert.deepEqual(notaDelSelectorDeAbono([], "nota-vieja"), { invoiceId: "nota-vieja", variasNotas: false }, "sin monto: la primera abierta");
+  assert.deepEqual(notaDelSelectorDeAbono([{ invoiceId: "nota-2" }], "nota-1"), { invoiceId: "nota-2", variasNotas: false }, "la del reparto, no notas[0]");
+  assert.deepEqual(notaDelSelectorDeAbono([{ invoiceId: "a" }, { invoiceId: "b" }], "a").variasNotas, true);
+  const abono = leer("src/components/dashboard/cobrar-hoy/abono-al-plan.tsx");
+  assert.match(abono, /pagoHoy > 0 && !variasNotas && <SelectorDoctorQueCobro/);
+  assert.match(abono, /variasNotas && doctorCobro\.datos\?\.activo && <p [^>]*>\{textosDinero\(locale\)\.doctorQueCobro\.cadaNota\}/);
+  assert.doesNotMatch(abono, /planInicial\.notas\[0\]/, "ya no propone con notas[0]");
+});
+
+test("m8: «Cambiar» abre con el doctor actual aunque ya no reciba citas, y «Guardar» apagado hasta elegir otro", () => {
+  const doctores = [{ id: "dra-ana", nombre: "Ana Ríos" }, { id: "dr-bruno", nombre: "Bruno Díaz" }];
+  assert.deepEqual(editorDeCambio({ actualId: "dr-baja", doctores, elegido: "dr-baja" }), { actualFueraDeLista: true, puedeGuardar: false });
+  assert.deepEqual(editorDeCambio({ actualId: "dr-baja", doctores, elegido: "" }), { actualFueraDeLista: true, puedeGuardar: true }, "«Sin asignar» a propósito sí");
+  assert.deepEqual(editorDeCambio({ actualId: "dra-ana", doctores, elegido: "dra-ana" }), { actualFueraDeLista: false, puedeGuardar: false });
+  assert.deepEqual(editorDeCambio({ actualId: null, doctores, elegido: "" }), { actualFueraDeLista: false, puedeGuardar: false });
+
+  const pintar = (elegido: string) => renderToStaticMarkup(createElement(
+    I18nProvider,
+    { locale: "es", dict: es as any } as any,
+    createElement(EditorDeCambio, {
+      paymentId: "pago-1", doctores, actual: "dr-baja", nombreActual: "Iván Baja", actualFueraDeLista: true,
+      elegido, puedeGuardar: elegido !== "dr-baja", guardando: false, error: null,
+      alElegir: () => {}, alGuardar: () => {}, alCancelar: () => {},
+    }),
+  ));
+  const html = pintar("dr-baja");
+  assert.match(html, /<option value="dr-baja" disabled="" selected="">Iván Baja \(ya no recibe citas\)<\/option>/, "abre con el actual, deshabilitado y elegido");
+  assert.match(html, /<button[^>]*disabled=""[^>]*data-doctor-que-cobro-guardar/, "Guardar apagado");
+  const otro = pintar("dra-ana");
+  assert.match(otro, /<option value="dra-ana" selected="">Ana Ríos<\/option>/);
+  assert.doesNotMatch(otro, /<button[^>]*disabled=""[^>]*data-doctor-que-cobro-guardar/, "Guardar encendido con otro doctor");
 });
