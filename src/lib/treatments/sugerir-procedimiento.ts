@@ -170,8 +170,10 @@ const sinTratar = (sinTratamiento: MotivoSinTratamiento, cobroAlMarcar?: string)
   ({ fase: null, sugiere: null, sinTratamiento, ...(cobroAlMarcar ? { cobroAlMarcar } : {}) });
 
 /**
- * Las 47 condiciones de `odontogram-v2/data.ts`. Las fases son las de siempre del plan
- * (`HALLAZGO_FASE`) y los cobros los del snapshot (`CONDITION_TREATMENT_CODE`).
+ * Las 47 condiciones de `odontogram-v2/data.ts`. La fase de un hallazgo es la de lo que pide
+ * (`FASE_DE_PROCEDIMIENTO`), salvo lo que duele o se rompe hoy (pulpitis, fractura: urgencia) y
+ * la furca (correctiva aunque se sugiera raspado: suele acabar en cirugía periodontal). Los cobros,
+ * los del snapshot (`CONDITION_TREATMENT_CODE`).
  *
  * «Ausente» (`missing`) es un hueco por reponer para el plan (fase restauradora, se sugiere
  * implante para revisar) y, desde el 21-oct (decisión 6 de Rafael), YA NO se cobra al aparecer
@@ -180,16 +182,16 @@ const sinTratar = (sinTratamiento: MotivoSinTratamiento, cobroAlMarcar?: string)
  */
 export const CONDICIONES_CLINICAS: Record<string, CondicionClinica> = {
   // ---- Diagnóstico ----
-  caries:         porTratar("higienica", "resina"),
+  caries:         porTratar("restauradora", "resina"),
   caries_inc:     porTratar("higienica", "fluor"),
   pigmentation:   sinTratar("dato_clinico"),
   pulpitis:       porTratar("urgencia", "endodoncia", { encadena: ["corona"] }),
-  necrosis:       porTratar("higienica", "endodoncia", { encadena: ["corona"] }),
+  necrosis:       porTratar("correctiva", "endodoncia", { encadena: ["corona"] }),
   fracture:       porTratar("urgencia", "resina", { revisar: true }),
   missing:        porTratar("restauradora", "implante", { revisar: true }),
-  periapical1:    porTratar("higienica", "endodoncia", { encadena: ["corona"] }),
-  periapical2:    porTratar("higienica", "endodoncia", { encadena: ["corona"] }),
-  periapical3:    porTratar("higienica", "endodoncia", { encadena: ["corona"] }),
+  periapical1:    porTratar("correctiva", "endodoncia", { encadena: ["corona"] }),
+  periapical2:    porTratar("correctiva", "endodoncia", { encadena: ["corona"] }),
+  periapical3:    porTratar("correctiva", "endodoncia", { encadena: ["corona"] }),
   rotated:        sinTratar("dato_clinico"),
   displaced:      sinTratar("dato_clinico"),
   unerupted:      sinTratar("dato_clinico"),
@@ -197,7 +199,7 @@ export const CONDICIONES_CLINICAS: Record<string, CondicionClinica> = {
 
   // ---- Restauradora: trabajo hecho ----
   restoration:    sinTratar("trabajo_hecho", "ODO_RESINA"),
-  temp_rest:      porTratar("higienica", "resina"),
+  temp_rest:      porTratar("restauradora", "resina"),
   inlay:          sinTratar("trabajo_hecho"),
   crown:          sinTratar("trabajo_hecho", "ODO_CORONA"),
   veneer:         sinTratar("trabajo_hecho"),
@@ -211,11 +213,11 @@ export const CONDICIONES_CLINICAS: Record<string, CondicionClinica> = {
   retreatment:    sinTratar("trabajo_hecho"),
 
   // ---- Cirugía ----
-  ext_indicated:  porTratar("higienica", "extraccion"),
+  ext_indicated:  porTratar("correctiva", "extraccion"),
   ext_done:       sinTratar("trabajo_hecho", "ODO_EXTRACCION"),
   implant:        sinTratar("trabajo_hecho", "ODO_IMPLANTE"),
   impacted:       porTratar("correctiva", "extraccion_quirurgica"),
-  root_remnant:   porTratar("higienica", "extraccion"),
+  root_remnant:   porTratar("correctiva", "extraccion"),
   apicoectomy:    sinTratar("trabajo_hecho"),
 
   // ---- Ortodoncia ----
@@ -258,18 +260,33 @@ export function cobrosAlMarcar(): Record<string, string> {
 }
 
 /**
- * La fase de un procedimiento que el doctor marcó EN ROJO en el odontograma (ws1-t6): la misma en
- * la que el plan lo pone cuando lo sugiere un hallazgo (caries → resina, higiénica; la corona tras
- * la endodoncia, restauradora; ausente → implante, restauradora). DECISIÓN PARA RAFAEL (reporte
- * ws1-t6): el doctor la cambia en el renglón si no es esa.
+ * La fase de cada procedimiento del plan (ws1-t6; mapeo clínico corregido en ws1-t10, decisión 2 de
+ * Rafael del 24-nov). Antes resina, endodoncia y extracción caían en «Fase I · Higiénica».
+ * Es la secuencia clásica del plan dental (urgencia → sistémica → I higiénica → II correctiva →
+ * III restauradora → IV mantenimiento):
+ *  · I higiénica (control de placa y periodoncia no quirúrgica): limpieza/profilaxis, raspado y
+ *    alisado, flúor, selladores;
+ *  · II correctiva (eliminar la enfermedad: endodoncia, cirugía, periodoncia quirúrgica):
+ *    endodoncia, retratamiento, pulpotomía, pulpectomía, apicectomía, extracciones, injerto
+ *    gingival, ferulización y mantenedor de espacio (va tras la extracción, antes de rehabilitar);
+ *  · III restauradora (reponer forma y función): resina, incrustación, coronas, carilla, perno,
+ *    implante.
+ * El implante va en III aunque su colocación sea quirúrgica: el catálogo no tiene una fase de
+ * «rehabilitación/prótesis» aparte, y en III queda después de la extracción (II) del mismo diente,
+ * con su cicatrización de por medio (`avisosDeOrden` avisa si quedan en la misma fase).
+ * La pulpotomía estaba en urgencia: como procedimiento ya decidido es terapia pulpar (II); el
+ * dolor de hoy lo dice el hallazgo (pulpitis → urgencia). El doctor la cambia en el renglón.
  */
 export const FASE_DE_PROCEDIMIENTO: Record<ClaveProcedimiento, Fase> = {
-  resina: "higienica", incrustacion: "restauradora", endodoncia: "higienica", retratamiento: "higienica",
-  pulpotomia: "urgencia", pulpectomia: "higienica", corona: "restauradora", corona_acero: "restauradora",
-  carilla: "restauradora", perno: "restauradora", extraccion: "higienica", extraccion_quirurgica: "correctiva",
-  implante: "restauradora", apicectomia: "correctiva", limpieza: "higienica", raspado: "higienica",
-  sellante: "higienica", fluor: "higienica", ferulizacion: "correctiva", injerto_gingival: "correctiva",
-  mantenedor: "correctiva",
+  // I · higiénica
+  limpieza: "higienica", raspado: "higienica", fluor: "higienica", sellante: "higienica",
+  // II · correctiva
+  endodoncia: "correctiva", retratamiento: "correctiva", pulpotomia: "correctiva", pulpectomia: "correctiva",
+  apicectomia: "correctiva", extraccion: "correctiva", extraccion_quirurgica: "correctiva",
+  injerto_gingival: "correctiva", ferulizacion: "correctiva", mantenedor: "correctiva",
+  // III · restauradora
+  resina: "restauradora", incrustacion: "restauradora", corona: "restauradora", corona_acero: "restauradora",
+  carilla: "restauradora", perno: "restauradora", implante: "restauradora",
 };
 
 /* ─────── Orden de fases (el de `FASES` del plan; la prueba lo vigila) ─────── */
@@ -473,7 +490,7 @@ function pasosDeHallazgo(h: HallazgoParaSugerir, condicionesDelDiente: string[])
   const caras = PROCEDIMIENTOS[clave].variantes === "caras" ? carasDeBase(h.caras) : [];
   const pasos: Paso[] = [{ clave, fase: c.fase, diente: h.diente, caras, origen, encadenadaDe: null, revisar: !!c.revisar }];
   for (const sig of encadena) {
-    pasos.push({ clave: sig, fase: "restauradora", diente: h.diente, caras: [], origen, encadenadaDe: clave, revisar: false });
+    pasos.push({ clave: sig, fase: FASE_DE_PROCEDIMIENTO[sig], diente: h.diente, caras: [], origen, encadenadaDe: clave, revisar: false });
   }
   return pasos;
 }

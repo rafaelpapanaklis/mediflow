@@ -17,12 +17,36 @@ const TEXT_SOAP_FIELDS = ["subjective", "objective", "assessment", "plan"] as co
 // Claves de "bookkeeping" de specialtyData que NO cuentan como contenido clínico.
 // `type` es solo el discriminador de especialidad (p.ej. "dental"); por sí solo
 // no acredita que la nota tenga contenido.
-const SPECIALTY_BOOKKEEPING_KEYS = new Set([
+/**
+ * Claves de RASTRO que escribe SOLO el servidor en `specialtyData` (28-nov-2026, «la nota sale a nombre del doctor
+ * que atendió»): quién la capturó, si quedó absorbida en otra nota y —rev2, MAYOR 2— desde cuándo y quién cerró la
+ * cita dejándola pendiente de la firma de su doctor. No son contenido clínico y NUNCA se aceptan del cliente
+ * (con ellas se borraba el rastro de una pendiente o se daba permiso de edición a otro): ver `sinClavesDeRastro`.
+ */
+export const CLAVES_DE_RASTRO = [
+  "capturadoPorId",
+  "capturadoPorNombre",
+  "absorbidaEnNota",
+  "pendienteDesde",
+  "cerroId",
+] as const;
+
+/** El `specialtyData` que manda el cliente, sin las claves de rastro (las pone el servidor). */
+export function sinClavesDeRastro<T extends Record<string, unknown>>(spec: T): T {
+  const copia: Record<string, unknown> = { ...spec };
+  for (const k of CLAVES_DE_RASTRO) delete copia[k];
+  return copia as T;
+}
+
+const SPECIALTY_BOOKKEEPING_KEYS = new Set<string>([
   "status",
   "signedAt",
   "appointmentId",
   "attachments",
   "type",
+  // rev1: las de rastro NO son contenido clínico. Sin esto, un borrador vacío que capturó otra persona pasaba
+  // por «escrito»: se cerraba la cita con la nota vacía (M2).
+  ...CLAVES_DE_RASTRO,
 ]);
 
 export interface ClinicalNoteContent {

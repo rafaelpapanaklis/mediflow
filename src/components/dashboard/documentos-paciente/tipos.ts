@@ -16,6 +16,10 @@ export interface EncabezadoDocumento {
   pacienteNumero: string | null;
   pacienteCurp: string | null;
   pacienteSinCurp: boolean;
+  /** Nota de evolución (28-nov-2026): quien la escribió, si no fue su doctor. Ausente en el consentimiento. */
+  capturoNombre?: string | null;
+  /** Nota aclaratoria: el id de la nota que aclara. */
+  aclaraA?: string | null;
 }
 
 /** A dónde pega cada acción. `null` = ese documento no tiene esa salida. */

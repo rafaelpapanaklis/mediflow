@@ -46,6 +46,7 @@ import {
   specForKind,
 } from "@/lib/whatsapp/template-config";
 import { WhatsAppApiError, WhatsAppBlockedError, isBillingError, isTokenRevoked } from "@/lib/whatsapp/errors";
+import { marcarSinMetodoDePago } from "@/lib/whatsapp/billing-ok";
 
 export type { WhatsAppSendKind } from "@/lib/whatsapp/system-message";
 
@@ -229,15 +230,16 @@ export async function sendWhatsAppLogged(args: SendWhatsAppLoggedArgs): Promise<
     // 131042: la WABA de la clínica se quedó sin método de pago. Se anota para
     // que la pantalla de Plantillas lo diga en vez de repetir el mismo fallo.
     if (isBillingError(e) && clinic?.id) {
-      await setBillingOk(clinic.id, false);
+      await marcarSinMetodoDePago(clinic.id);
     }
     throw e;
   }
 
-  if (decision.mode === "template" && clinic?.id) {
-    // Una plantilla aceptada demuestra que la cuenta puede pagarlas.
-    await setBillingOk(clinic.id, true);
-  }
+  // ws1-t2 — aquí ANTES se ponía waBillingOk=true: «una plantilla aceptada
+  // demuestra que la cuenta puede pagarlas». No lo demuestra: Meta acepta la
+  // petición y el 131042 llega después por el webhook (White Smile, 8-9 nov).
+  // El verde lo pone ahora el webhook, solo cuando Meta reporta el mensaje como
+  // cobrado (ver billing-ok.ts).
 
   // 2b) Documento adjunto — solo con la ventana abierta. Best-effort DESPUÉS del
   //     texto: si el documento falla, el texto YA salió y el envío no se da por
@@ -301,19 +303,6 @@ export async function sendWhatsAppLogged(args: SendWhatsAppLoggedArgs): Promise<
   }
 
   return meta;
-}
-
-/** Marca si la cuenta de WhatsApp de la clínica puede pagar plantillas. Best-effort. */
-async function setBillingOk(clinicId: string, ok: boolean): Promise<void> {
-  try {
-    // updateMany con el valor contrario: no escribe si ya estaba así.
-    await prisma.clinic.updateMany({
-      where: { id: clinicId, waBillingOk: !ok },
-      data: { waBillingOk: ok },
-    });
-  } catch (e) {
-    console.error("[whatsapp/send-and-log] no se pudo actualizar waBillingOk:", e);
-  }
 }
 
 async function resolveClinic(args: SendWhatsAppLoggedArgs): Promise<WhatsAppLogClinic | null> {

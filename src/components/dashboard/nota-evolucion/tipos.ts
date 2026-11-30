@@ -20,6 +20,13 @@ export interface NotaResumen {
   doctorId: string;
   doctorNombre: string;
   fecha: string;
+  /** 28-nov-2026: quien la escribió, si no fue su doctor. */
+  capturoId: string | null;
+  capturoNombre: string | null;
+  /** Borrador escrito por otra persona: espera la firma de su doctor. */
+  pendiente: boolean;
+  /** Nota aclaratoria de otra (su id). */
+  aclaraA: string | null;
 }
 
 export interface NotaCompleta extends NotaResumen {
@@ -38,6 +45,24 @@ export interface PreviewNota {
   body: string;
   encabezado: EncabezadoNota;
   faltantes: Faltante[];
+  /** El doctor que propone la hoja y de dónde salió (solo en la vista previa). */
+  doctor?: DoctorSugerido;
+}
+
+export type FuenteDelDoctor = "elegido" | "cita" | "cita-de-hoy" | "quien-escribe" | "ninguno";
+
+export interface DoctorSugerido {
+  doctorId: string | null;
+  fuente: FuenteDelDoctor;
+  appointmentId: string | null;
+}
+
+/** GET /api/patient-documents/doctores */
+export interface DoctoresDeLaNota {
+  doctores: { id: string; nombre: string; tieneCedula: boolean }[];
+  sugerido: DoctorSugerido;
+  sesionUserId: string;
+  sesionRol: string;
 }
 
 export interface PlantillaNota {

@@ -317,6 +317,8 @@ export interface ExpedienteNota {
   doctorCedula: string | null;
   estado: "DRAFT" | "SIGNED";
   firmadaEl: string | null; // ISO
+  /** Quien la escribió si NO fue su doctor (rev1 m1). Opcional: sin él, la nota sale como antes. */
+  capturo?: string | null;
   subjetivo: string | null;
   objetivo: string | null;
   analisis: string | null;
@@ -1349,10 +1351,11 @@ function NotaBloque({
           </Text>
           <Text style={styles.notaDoctor}>
             {noCapturado(nota.doctor)} · Cédula profesional {noCapturado(nota.doctorCedula)}
+            {nota.capturo ? ` · Capturó: ${nota.capturo}` : ""}
           </Text>
         </View>
         <Text style={nota.estado === "SIGNED" ? styles.selloFirmada : styles.selloBorrador}>
-          {nota.estado === "SIGNED" ? "FIRMADA" : "BORRADOR"}
+          {nota.estado === "SIGNED" ? "FIRMADA" : nota.capturo ? "PENDIENTE DE FIRMA" : "BORRADOR"}
         </Text>
       </View>
 

@@ -14,6 +14,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { loQueAunNoSeDebeDeFacturas } from "@/lib/dinero/lo-que-se-debe.server";
+import { ESTADOS_QUE_SE_DEBEN_EN_EL_PORTAL, exigibleDeFactura } from "@/lib/dinero/debe-en-el-portal";
 import { getPatientPortalContext, pacienteUnauthorized } from "@/lib/patient-portal/guard";
 import { hayQueNombrarAlPaciente } from "@/lib/patient-portal/ortodoncia-portal";
 import type {
@@ -99,7 +100,8 @@ export async function GET() {
       prisma.invoice.findMany({
         where: {
           patientId: { in: patientIds },
-          status: { in: ["PENDING", "PARTIAL", "OVERDUE"] },
+          // La misma regla que el portal por enlace (arreglos1 m2): `debe-en-el-portal.ts`.
+          status: { in: [...ESTADOS_QUE_SE_DEBEN_EN_EL_PORTAL] },
         },
         select: { id: true, clinicId: true, balance: true },
       }),
@@ -107,7 +109,7 @@ export async function GET() {
     // Lo que debe DE VERDAD (26-oct, Rafael): de un plan de tratamiento, lo hecho menos lo pagado; de
     // ortodoncia «Precio total a plazos», lo vencido. Lo aceptado y sin hacer no es un saldo.
     const noSeDebe = await loQueAunNoSeDebeDeFacturas(invoices);
-    const exigible = (inv: { id: string; balance: number }) => Math.max(0, inv.balance - (noSeDebe.get(inv.id) ?? 0));
+    const exigible = (inv: { id: string; balance: number }) => exigibleDeFactura(inv, noSeDebe);
 
     const clinics: PacienteClinica[] = links.map((l) => ({
       clinicId: l.clinicId,

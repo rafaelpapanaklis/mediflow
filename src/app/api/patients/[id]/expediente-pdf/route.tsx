@@ -1,3 +1,4 @@
+import { capturoDeLaConsulta } from "@/lib/clinical/doctor-de-la-nota";
 import { NextResponse, type NextRequest } from "next/server";
 import { renderToBuffer } from "@react-pdf/renderer";
 import { getCurrentUser } from "@/lib/auth";
@@ -240,6 +241,7 @@ export async function GET(req: NextRequest, props0: Params) {
         plan: true,
         vitals: true,
         specialtyData: true,
+        doctorId: true,
         doctor: { select: { firstName: true, lastName: true, cedulaProfesional: true } },
         diagnoses_v2: {
           select: { cie10: { select: { code: true, description: true } } },
@@ -462,6 +464,7 @@ export async function GET(req: NextRequest, props0: Params) {
     doctorCedula: n.doctor?.cedulaProfesional ?? null,
     estado: estadoDeLaNota(n.specialtyData),
     firmadaEl: firmadaEl(n.specialtyData),
+    capturo: capturoDeLaConsulta(n.specialtyData, n.doctorId),
     subjetivo: n.subjective,
     objetivo: n.objective,
     analisis: n.assessment,

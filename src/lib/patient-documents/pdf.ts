@@ -34,6 +34,8 @@ export interface DocumentoParaPdf {
   firmado: boolean;
   /** Fecha-hora de la firma ya formateada en la zona de la clínica. */
   firmadoEl: string | null;
+  /** Quien lo escribió, si no fue su doctor («Capturó: …»). Ausente en el consentimiento. */
+  capturoNombre?: string | null;
 }
 
 export type LogoDescargado = { dataUrl: string; aspect: number } | null;
@@ -61,6 +63,7 @@ export function propsDelPdf(doc: DocumentoParaPdf, logo: LogoDescargado): Patien
     bodyHtml: doc.cuerpoHtml,
     signed: doc.firmado,
     signedAtLabel: doc.firmadoEl,
+    capturedBy: doc.capturoNombre ?? null,
   };
 }
 

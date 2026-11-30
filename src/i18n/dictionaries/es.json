@@ -412,6 +412,7 @@
       "settings": "Configuración",
       "auditoria": "Bitácora de actividad",
       "facturacion": "Facturación",
+      "ayuda": "Centro de Ayuda",
       "soporte": "Soporte Técnico",
       "resenas": "Reseñas"
     },
@@ -506,6 +507,7 @@
       "messages": "WhatsApp y recordatorios",
       "settings": "Configuración",
       "auditoria": "Bitácora de actividad",
+      "ayuda": "Centro de Ayuda",
       "soporte": "Soporte Técnico",
       "pediatrics": "Odontopediatría",
       "endodontics": "Endodoncia",
@@ -609,6 +611,7 @@
     }
   },
   "shell": {
+    "ayudaPantalla": "Ayuda de esta pantalla",
     "topbar": {
       "routeHoy": "Hoy",
       "routeAgenda": "Agenda",
@@ -1603,6 +1606,7 @@
       "whatsappDesc": "En Administración → WhatsApp y recordatorios, conecta tu número"
     },
     "onboardingSteps": {
+      "verComo": "Ver cómo",
       "doctorLabel": "Agrega un doctor",
       "doctorDesc": "Ve a Equipo → Nuevo usuario",
       "scheduleLabel": "Configura tu horario",
@@ -1823,6 +1827,27 @@
       "yesterday": "Ayer",
       "prevDay": "Día anterior",
       "nextDay": "Día siguiente"
+    },
+    "recibo": {
+      "titulo": "Recibo de la visita",
+      "subtitulo": "{paciente} · {dia}",
+      "cargando": "Buscando lo que se cobró en esta visita…",
+      "error": "No se pudo leer el recibo de la visita.",
+      "nadaTitulo": "En esta visita no se cobró nada.",
+      "nadaAyuda": "No hay notas ni pagos de {paciente} ese día.",
+      "cobrar": "Cobrar",
+      "cerrar": "Cerrar",
+      "pagada": "Pagada",
+      "debe": "Debe {monto}",
+      "borrador": "Borrador",
+      "sinPagosHoy": "Sin pagos en esta visita",
+      "devolucion": "Devolución",
+      "comprobante": "Comprobante (PDF)",
+      "abrirNota": "Abrir nota",
+      "cobrarNota": "Cobrar esta nota",
+      "totalCobrado": "Total cobrado",
+      "faltaCobrar": "Falta por cobrar",
+      "verRecibo": "Ver recibo"
     },
     "enEstaCita": {
       "titulo": "En esta cita",
@@ -2563,7 +2588,7 @@
       "emptyHint": "Sube un escaneo intraoral (STL, PLY u OBJ), una tomografía DICOM (.dcm) o un set CBCT en .zip para verlo aquí.",
       "view": "Ver en 3D",
       "viewerTitle": "Modelo 3D: {name}",
-      "viewerHint": "Arrastra para rotar · scroll para zoom",
+      "viewerHint": "Arrastra para girar · rueda o pellizco para zoom · doble clic para volver al inicio",
       "diagnosticDisclaimer": "Solo apoyo visual — no para diagnóstico primario; no sustituye una estación diagnóstica certificada",
       "deleteConfirm": "¿Eliminar el modelo \"{name}\"?",
       "deleteSuccess": "Modelo eliminado",
@@ -2616,7 +2641,23 @@
       "formatNotAllowed": "Formato no permitido. Solo STL, PLY, OBJ o DICOM (.dcm).",
       "dicomTitle": "Tomografía DICOM",
       "dicomSoon": "La vista volumétrica 3D llega pronto. Por ahora puedes descargar el archivo y abrirlo en tu visor DICOM.",
-      "download": "Descargar archivo"
+      "download": "Descargar archivo",
+      "mando": {
+        "titulo": "Mando del visor",
+        "mostrar": "Mostrar mando",
+        "ocultar": "Ocultar mando",
+        "arriba": "Girar hacia arriba",
+        "abajo": "Girar hacia abajo",
+        "izquierda": "Girar a la izquierda",
+        "derecha": "Girar a la derecha",
+        "ladearIzq": "Ladear a la izquierda",
+        "ladearDer": "Ladear a la derecha",
+        "acercar": "Acercar",
+        "alejar": "Alejar",
+        "enderezar": "Enderezar",
+        "enderezarAyuda": "Pone el modelo derecho sin cambiar desde dónde se mira",
+        "inicio": "Volver a la vista inicial"
+      }
     },
     "severity": {
       "alta": "Prioridad alta",
@@ -2722,6 +2763,8 @@
     "consult": {
       "draftCreateFailed": "No se pudo crear borrador",
       "completedSigned": "Consulta completada y firmada",
+      "completedPending": "Consulta completada · la nota queda pendiente de la firma de {doctor}",
+      "completedNoNote": "Consulta completada (sin nota)",
       "completeFailed": "No se pudo completar",
       "completeSlow": "La consulta está tardando en completarse. Revisa tu conexión: si en un momento no se cierra, vuelve a pulsar «Completar consulta»."
     },
@@ -2834,6 +2877,7 @@
       "reset": "Reset"
     },
     "consultHistory": {
+      "noteNotFound": "No se encontró esa consulta en el expediente de este paciente.",
       "title": "Historial de consultas — {count} total",
       "newConsult": "+ Nueva consulta",
       "empty": "Sin consultas registradas",
@@ -3368,6 +3412,9 @@
       "emptyNoMatch": "Ningún evento coincide con los filtros seleccionados."
     },
     "noteDetailModal": {
+      "capturedBy": "Capturó: {name}",
+      "pendingYourSignature": "La capturó otra persona a tu nombre: revísala y fírmala.",
+      "pendingSignatureOf": "Pendiente de la firma de {name}: solo él o ella puede firmarla.",
       "title": "Consulta",
       "statusSigned": "Firmada",
       "statusDraft": "Borrador",
@@ -3438,6 +3485,8 @@
       "activePlans": "Plan de tratamiento activo",
       "paid": "Pagado",
       "pendingBalance": "Saldo pendiente",
+      "noSeCalculoDebe": "No se pudo calcular lo que se debe",
+      "reintentar": "Reintentar",
       "creditBalance": "Saldo a favor",
       "pctCovered": "{pct}% de lo facturado está pagado",
       "chargeNow": "Cobrar ahora",
@@ -3538,8 +3587,8 @@
       "title": "Tratamientos detectados",
       "noChanges": "No se detectaron cambios en el odontograma.",
       "changesDetected": {
-        "one": "{count} cambio respecto al snapshot anterior. Edita o elimina antes de facturar.",
-        "other": "{count} cambios respecto al snapshot anterior. Edita o elimina antes de facturar."
+        "one": "{count} procedimiento marcado en esta consulta. Edita o elimina antes de facturar.",
+        "other": "{count} procedimientos marcados en esta consulta. Edita o elimina antes de facturar."
       },
       "colTreatment": "Tratamiento",
       "colTooth": "Pieza",
@@ -6467,8 +6516,8 @@
       "tplBillingBody": "Meta le cobra cada plantilla a la cuenta de WhatsApp de tu clínica, no a DaleControl. Son unos centavos por mensaje, y sin un método de pago dado de alta Meta las rechaza.",
       "tplBillingOk": "Con método de pago",
       "tplBillingUnknown": "Sin confirmar",
-      "tplBillingOkHint": "La última plantilla que enviaste salió sin problema.",
-      "tplBillingUnknownHint": "Todavía no se ha enviado ninguna plantilla desde esta cuenta, así que no podemos confirmarlo.",
+      "tplBillingOkHint": "Meta ya cobró una plantilla de esta cuenta y no ha rechazado por falta de pago ninguna enviada después.",
+      "tplBillingUnknownHint": "Meta todavía no ha confirmado el cobro de ninguna plantilla de esta cuenta, o rechazó la última por falta de pago. Revisa el método de pago en Meta.",
       "tplBillingCta": "Añadir método de pago en Meta",
       "tplHowTitle": "Cómo funciona",
       "tplHow1": "Pulsa «Crear mis plantillas»: las damos de alta dentro de tu cuenta de WhatsApp.",
@@ -11537,6 +11586,9 @@
   },
   "documentosPaciente": {
     "hoja": {
+      "capturedBy": "Capturó:",
+      "madeByCapturedBy": "Elaboró: {doctor} · Capturó: {capturo}",
+      "pendingSignature": "Pendiente de firma de {doctor}",
       "date": "Fecha",
       "patient": "Paciente",
       "record": "Expediente",
@@ -11589,6 +11641,7 @@
     "new": "Nueva nota de evolución",
     "back": "Volver a las notas",
     "status": {
+      "pending": "Pendiente de firma",
       "signed": "Firmada",
       "draft": "Borrador"
     },
@@ -11610,6 +11663,22 @@
       "license": "Cédula profesional"
     },
     "editor": {
+      "doctorLabel": "Doctor que atendió",
+      "doctorLoading": "Cargando el doctor que atendió…",
+      "doctorLoadError": "No se pudo cargar la lista de doctores.",
+      "doctorRetry": "Reintentar",
+      "doctorPick": "Elige al doctor…",
+      "doctorRequired": "Elige el doctor que atendió al paciente",
+      "doctorFromAppointment": "De la cita",
+      "doctorFromToday": "De la cita de hoy",
+      "doctorIsYou": "Tú",
+      "noLicense": "sin cédula",
+      "savePending": "Guardar · pendiente de firma",
+      "pendingHint": "La escribes tú, así que queda pendiente de la firma de {doctor}: le aparece en «Pendientes de mi firma».",
+      "pendingBanner": "Pendiente de la firma de {doctor} · capturó {capturo}",
+      "pendingYours": "Esta nota la capturó {capturo} a tu nombre. Revísala, corrígela si hace falta y fírmala.",
+      "reviewAndSign": "Firmar",
+      "onlyOwnerChanges": "Solo el dueño de la clínica cambia el doctor de una nota guardada",
       "toolbar": "Formato del texto",
       "format": {
         "bold": "Negrita",
@@ -11643,10 +11712,20 @@
       "canContinue": "Puedes firmarla así: esos datos simplemente no aparecerán. Una nota ya firmada no cambia si los agregas después."
     },
     "read": {
+      "addClarification": "Agregar nota aclaratoria",
+      "clarificationTitle": "Nota aclaratoria",
+      "clarificationHint": "La nota original no se modifica: la aclaración queda aparte, con la fecha de hoy. Si la escribe quien atiende, se firma a su nombre; si no, queda pendiente de la firma del doctor de la nota.",
+      "clarificationPlaceholder": "Escribe la aclaración…",
+      "clarificationSave": "Firmar aclaración",
+      "clarificationsOf": "Aclaraciones",
+      "capturedBy": "Capturó: {name}",
       "signedBy": "Firmada por {doctor} el {date}.",
       "draftOf": "Borrador de {doctor}. Todavía no está firmada."
     },
     "toast": {
+      "savedPending": "Guardada · pendiente de la firma de {doctor}",
+      "clarificationSaved": "Nota aclaratoria agregada",
+      "doctorChanged": "Doctor de la nota cambiado",
       "signed": "Nota firmada",
       "draftSaved": "Borrador guardado"
     }
@@ -11987,5 +12066,77 @@
       "cambiadaToast": "Clave de la sede cambiada",
       "desactivadaToast": "Clave de la sede desactivada"
     }
+  },
+  "pagaOtraPersona": {
+    "titulo": "Paga otra persona",
+    "ayuda": "Si quien paga no es el paciente (mamá, papá, pareja, empresa), agrégala aquí y elígela al cobrar.",
+    "agregar": "Agregar",
+    "vacio": "Nadie más paga por este paciente.",
+    "faltaActivar": "Falta activar «Paga otra persona» en esta clínica (SQL pendiente). Mientras, los cobros salen a nombre del paciente, como siempre.",
+    "cargando": "Cargando…",
+    "editar": "Editar",
+    "quitar": "Quitar",
+    "quitarConfirmar": "¿Quitar a {nombre} de «Paga otra persona»? Sus recibos anteriores no cambian.",
+    "quitado": "Persona quitada",
+    "guardado": "Persona guardada",
+    "errorGuardar": "No se pudo guardar a la persona.",
+    "responsableOrto": "Responsable de pago (ortodoncia)",
+    "conFactura": "Factura: {rfc}",
+    "tituloNueva": "Agregar persona que paga",
+    "tituloEditar": "Editar persona que paga",
+    "nombre": "Nombre completo",
+    "parentesco": "Parentesco o relación",
+    "relacion": "¿Cuál? (pareja, empresa…)",
+    "telefono": "Teléfono",
+    "correo": "Correo",
+    "opcional": "Opcional",
+    "quiereFactura": "Quiere factura (datos fiscales)",
+    "rfc": "RFC",
+    "razonSocial": "Razón social (como en su constancia)",
+    "regimen": "Régimen fiscal",
+    "elige": "Elige",
+    "cp": "Código postal fiscal",
+    "guardar": "Guardar",
+    "cancelar": "Cancelar",
+    "guardando": "Guardando…",
+    "quienPaga": "¿Quién paga?",
+    "elPaciente": "El paciente",
+    "cargandoQuienPaga": "Cargando…",
+    "cargandoBoton": "Cargando…",
+    "noSeCargoQuienPaga": "No se pudo cargar quién paga; se registrará a nombre del paciente.",
+    "reintentar": "Reintentar",
+    "agregarPersona": "+ Agregar persona…",
+    "pago": "Pagó: {quien}",
+    "cfdiDePagador": "Datos fiscales de quien pagó: {quien}. El comprobante sale a su nombre; lo que captures aquí se guarda en esa persona, no en el paciente.",
+    "cfdiVarios": "Esta factura la pagaron varias personas ({nombres}). Revisa a nombre de quién va el CFDI.",
+    "par_madre": "Madre",
+    "par_padre": "Padre",
+    "par_tutor_legal": "Tutor legal",
+    "par_abuelo": "Abuelo",
+    "par_abuela": "Abuela",
+    "par_tio": "Tío",
+    "par_tia": "Tía",
+    "par_hermano": "Hermano",
+    "par_hermana": "Hermana",
+    "par_otro": "Otra relación (pareja, empresa…)",
+    "eligeOpcion": "Elige…",
+    "eligeParentesco": "Elige el parentesco (o «Otra relación»).",
+    "tutorSoloLectura": "A este contacto le llegan los avisos de saldo; su teléfono y correo no se cambian aquí.",
+    "tutorSoloLecturaOrto": "A este contacto le llegan los avisos de saldo; su teléfono y correo se cambian en el caso de ortodoncia.",
+    "tutorPrincipal": "Tutor principal"
+  },
+  "pendientesFirma": {
+    "title": "Pendientes de mi firma",
+    "subtitle": "Notas que otra persona capturó a tu nombre. Ábrelas, revísalas y fírmalas.",
+    "empty": "No tienes notas pendientes de firma.",
+    "kindNote": "Nota de evolución",
+    "kindConsult": "Consulta",
+    "capturedBy": "Capturó {name}",
+    "open": "Abrir",
+    "error": "No se pudieron cargar las notas pendientes.",
+    "retry": "Reintentar",
+    "banner": "Tienes {count} notas pendientes de tu firma",
+    "bannerOne": "Tienes 1 nota pendiente de tu firma",
+    "bannerCta": "Revisar y firmar"
   }
 }

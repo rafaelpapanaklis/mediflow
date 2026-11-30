@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import { CalendarRange, GraduationCap, Layers } from "lucide-react";
 import { EduModal } from "@/components/edu/edu-modal";
 import { EduPersonaLink, useEduPersonaLinks } from "@/components/edu/persona/persona-link";
+import { useEduIrAlAncla } from "@/components/edu/ancla/use-ir-al-ancla";
+import { eduAnclaCaso } from "@/lib/edu/ancla-core";
 import { eduRequest } from "@/components/edu/edu-http";
 import {
   EDU_ATRASO_DESCRIPTIONS,
@@ -87,6 +89,7 @@ export function EduBitacoraScreen({
   traspasables,
   esPropia,
 }: EduBitacoraScreenProps) {
+  useEduIrAlAncla(eduAnclaCaso(""));
   const router = useRouter();
   const [, startNav] = useTransition();
   const [calificando, setCalificando] = useState<{
@@ -386,7 +389,9 @@ export function EduBitacoraScreen({
               {page.cases.map((c) => (
                 <div
                   key={c.id}
-                  className={`edu-row ${c.status === "TRANSFERRED" ? "edu-row--off" : ""}`}
+                  // «Por calificar» enlaza a este renglón.
+                  id={eduAnclaCaso(c.id)}
+                  className={`edu-row edu-pend-ancla ${c.status === "TRANSFERRED" ? "edu-row--off" : ""}`}
                 >
                   <div className="edu-cell edu-cell--l-pri">
                     <span className="edu-cell__label">Paciente</span>

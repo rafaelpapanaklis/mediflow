@@ -396,6 +396,21 @@ test("O2: la incisal de un anterior se rotula «Incisal» — también en «Comp
   assert.match(leer("src/lib/ai/consult-context.ts"), /rotuloCara\(e\.toothNumber, e\.surface\)/);
 });
 
+test("ws1-t9: la cara «L» es «Palatino» arriba y «Lingual» abajo — en permanente y en temporal", () => {
+  // inferiores: cuadrantes 3 y 4 (permanente), 7 y 8 (temporal)
+  for (const d of [31, 36, 38, 41, 46, 48, 71, 75, 81, 85]) assert.equal(rotuloCara(d, "L"), "Lingual", `el ${d} es inferior`);
+  // superiores: 1 y 2, 5 y 6
+  for (const d of [11, 16, 18, 21, 26, 28, 51, 55, 61, 65]) assert.equal(rotuloCara(d, "L"), "Palatino", `el ${d} es superior`);
+  // sin diente (o uno que no es FDI) no se sabe la arcada: el nombre doble de siempre
+  assert.equal(rotuloCara(undefined, "L"), "Palatino / Lingual");
+  assert.equal(rotuloCara(99, "L"), "Palatino / Lingual");
+  assert.equal(rotuloCara(0, "L"), "Palatino / Lingual");
+  // el resto de las caras no cambia
+  assert.equal(rotuloCara(46, "V"), "Vestibular");
+  assert.equal(rotuloCara(41, "O"), "Incisal");
+  assert.equal(rotuloCara(46, "X"), "X", "una letra que no es cara se queda como venga");
+});
+
 /* ======================= cuarta vuelta (t8) ======================= */
 
 /** `fetch` del navegador para «¿quién soy?»: sin red, o con la sesión que toque. */

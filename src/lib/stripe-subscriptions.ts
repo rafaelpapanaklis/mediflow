@@ -3,6 +3,7 @@ import { getResolvedPlan } from "@/lib/plans";
 import { applyClinicOverrides, type ClinicOverrideFields } from "@/lib/billing/plan-overrides";
 import { ivaParaPagoDeClinica, type ClinicaParaIva } from "@/lib/billing/iva-cobro";
 import { exencionIvaDeClinica } from "@/lib/billing/iva-clinica";
+import { metadataMedicionEnlaceAdmin } from "@/lib/analytics/meta-capi.server";
 
 export async function createCustomer(email: string, clinicName: string): Promise<string> {
   const stripe = getStripe();
@@ -29,7 +30,7 @@ export async function createCheckoutForSubscription(params: {
    * `subscriptionId`; ver iva-cobro.ts): la MISMA regla que el checkout de la clínica y el SPEI directo.
    * Sin `createdAt` la clínica cuenta como nueva (con IVA): nunca se regala el IVA por un dato ausente.
    */
-  clinic?: ClinicOverrideFields & ClinicaParaIva & { id?: string | null };
+  clinic?: ClinicOverrideFields & ClinicaParaIva & { id?: string | null; nextBillingDate?: Date | null };
 }): Promise<string> {
   const stripe = getStripe();
   const amount = applyClinicOverrides(await getResolvedPlan(params.plan), params.clinic).priceMxn;
@@ -56,7 +57,9 @@ export async function createCheckoutForSubscription(params: {
       quantity: 1,
       ...iva.linea,
     }],
-    metadata: { clinicId: params.clinicId, plan: params.plan },
+    // MEDICIÓN, no cobro: kind + firstContract como el checkout propio, para que el webhook avise a Meta de la
+    // primera contratación (metadataMedicionEnlaceAdmin; sin `nextBillingDate` en `clinic` no se afirma nada).
+    metadata: { clinicId: params.clinicId, plan: params.plan, ...metadataMedicionEnlaceAdmin(params.clinic) },
     success_url: params.successUrl,
     cancel_url: params.cancelUrl,
   });

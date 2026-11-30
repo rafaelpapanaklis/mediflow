@@ -247,7 +247,11 @@ const leer = (rel: string) => readFileSync(join(SRC, rel), "utf8");
 
 test("signup-form: sign_up justo antes de la conversión de registro, que se llama igual que siempre", () => {
   const form = leer("components/public/auth/signup/signup-form.tsx");
-  assert.match(form, /trackGa4SignUp\(isOAuthFlow \? "google" : "email"\);\s*trackSignupConversionAndRedirect\("\/dashboard\/suspended"\);/);
+  // ws1-t5: entre las dos va el `set user_data` hasheado de las conversiones mejoradas (un `await` con tope de 400 ms).
+  assert.match(
+    form,
+    /trackGa4SignUp\(isOAuthFlow \? "google" : "email"\);(?:\s*\/\/[^\n]*)*\s*await prepararUserDataGoogle\(\{ email: form\.email, phone: form\.phone \}\);\s*trackSignupConversionAndRedirect\("\/dashboard\/suspended"\);/,
+  );
   assert.equal((form.match(/trackGa4SignUp\(/g) ?? []).length, 1, "una sola vez");
   assert.equal((form.match(/trackSignupConversionAndRedirect\(/g) ?? []).length, 1);
   // gtag.ts (la conversión de registro) no se toca en WS1-T6: sin import de GA4.

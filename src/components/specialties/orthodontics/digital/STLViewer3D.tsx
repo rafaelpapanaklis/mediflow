@@ -1,10 +1,12 @@
 "use client";
 // Orthodontics — STL viewer 3D dynamic con Three.js + STLLoader. SPEC §6.10.
 
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
-import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+// Giro en ejes de pantalla sin topes y mando manual, igual que el visor de Modelos 3D.
+import { crearGiroLibre, poseDeVista } from "@/components/patient-3d/giro-libre";
+import { MandoVisor3D, type AccionesMando } from "@/components/patient-3d/mando-visor-3d";
 
 export interface STLViewer3DProps {
   url: string;
@@ -13,6 +15,9 @@ export interface STLViewer3DProps {
 
 export default function STLViewer3D({ url, onClose }: STLViewer3DProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const mandoRef = useRef<AccionesMando | null>(null);
+  const [listo, setListo] = useState(false);
+  const obtenerMando = useCallback(() => mandoRef.current, []);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -38,9 +43,21 @@ export default function STLViewer3D({ url, onClose }: STLViewer3DProps) {
     scene.add(ambient);
     scene.add(directional);
 
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.08;
+    // Render on-demand: un frame solo cuando la cámara cambia (arrastre,
+    // inercia, zoom), en un resize o al cargar el STL (./giro-libre).
+    const giro = crearGiroLibre(camera, renderer.domElement, {
+      dibujar: () => renderer.render(scene, camera),
+      alDobleClic: () => controls.irAInicio(),
+    });
+    const controls = giro.controles;
+    mandoRef.current = {
+      paso: (tipo, signo) => controls.paso(tipo, signo),
+      iniciarContinuo: giro.iniciarContinuo,
+      detenerContinuo: giro.detenerContinuo,
+      enderezar: () => controls.enderezar(),
+      inicio: () => controls.irAInicio(),
+    };
+    const requestRender = giro.pedirFrame;
 
     let mesh: THREE.Mesh | null = null;
     const loader = new STLLoader();
@@ -58,9 +75,12 @@ export default function STLViewer3D({ url, onClose }: STLViewer3DProps) {
 
         // Auto-fit camera al bounding box.
         const box = new THREE.Box3().setFromObject(mesh);
-        const size = box.getSize(new THREE.Vector3()).length();
-        camera.position.set(0, 0, size * 1.4);
-        controls.update();
+        const size = box.getSize(new THREE.Vector3()).length() || 1;
+        controls.minDistance = size * 0.05;
+        controls.maxDistance = size * 20;
+        controls.ponerPose(poseDeVista("front", size * 1.4));
+        controls.guardarInicio();
+        setListo(true);
         requestRender();
       },
       undefined,
@@ -69,22 +89,6 @@ export default function STLViewer3D({ url, onClose }: STLViewer3DProps) {
       },
     );
 
-    // Render on-demand: un frame solo ante "change" de OrbitControls, resize
-    // o carga del STL. Con damping, controls.update() re-dispara "change"
-    // hasta que la inercia se asienta y el rAF se detiene solo.
-    let raf = 0;
-    let renderQueued = false;
-    const renderFrame = () => {
-      renderQueued = false;
-      controls.update();
-      renderer.render(scene, camera);
-    };
-    const requestRender = () => {
-      if (renderQueued) return;
-      renderQueued = true;
-      raf = requestAnimationFrame(renderFrame);
-    };
-    controls.addEventListener("change", requestRender);
     requestRender();
 
     const onResize = () => {
@@ -92,15 +96,15 @@ export default function STLViewer3D({ url, onClose }: STLViewer3DProps) {
       camera.aspect = w / height;
       camera.updateProjectionMatrix();
       renderer.setSize(w, height);
+      giro.medir();
       requestRender();
     };
     window.addEventListener("resize", onResize);
 
     return () => {
-      cancelAnimationFrame(raf);
       window.removeEventListener("resize", onResize);
-      controls.removeEventListener("change", requestRender);
-      controls.dispose();
+      giro.dispose();
+      mandoRef.current = null;
       if (mesh) {
         mesh.geometry.dispose();
         if (Array.isArray(mesh.material)) {
@@ -120,7 +124,7 @@ export default function STLViewer3D({ url, onClose }: STLViewer3DProps) {
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <span style={{ fontSize: 12, color: "var(--text-2)" }}>
-          Modelo 3D STL · arrastra para rotar, scroll para zoom
+          Modelo 3D STL · arrastra para girar, rueda para zoom, doble clic para volver al inicio
         </span>
         {onClose ? (
           <button
@@ -143,13 +147,16 @@ export default function STLViewer3D({ url, onClose }: STLViewer3DProps) {
       <div
         ref={containerRef}
         style={{
+          position: "relative",
           width: "100%",
           height: 600,
           background: "#0b0d11",
           borderRadius: 8,
           border: "1px solid var(--border)",
         }}
-      />
+      >
+        {listo && <MandoVisor3D acciones={obtenerMando} />}
+      </div>
     </div>
   );
 }

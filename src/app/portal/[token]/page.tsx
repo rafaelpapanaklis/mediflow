@@ -6,6 +6,8 @@ import { dateISOInTz, timeHHMMInTz, durationMinutes } from "@/lib/agenda/legacy-
 import { signMaybeUrls } from "@/lib/storage";
 import { soloDeSuClinica } from "@/lib/storage-paths";
 import type { Metadata } from "next";
+import { loQueAunNoSeDebeDeFacturas } from "@/lib/dinero/lo-que-se-debe.server";
+import { debeEnElPortal, pendienteDeFacturaEnElPortal, seDebeEnElPortal } from "@/lib/dinero/debe-en-el-portal";
 
 interface Props { params: Promise<{ token: string }> }
 
@@ -188,5 +190,15 @@ export default async function PatientPortalPage(props: Props) {
     })),
   };
 
-  return <PatientPortalClient patient={serialized as any} />;
+  // arreglos1 (m2 de t12): «Saldo pendiente» / «Pendiente» = lo que se debe, con la MISMA regla que el portal
+  // con cuenta (api/paciente/summary): facturas por cobrar (sin borradores) menos lo que aún no se debe.
+  // Antes el cliente sumaba el saldo de todo lo no cancelado: a Diego le decía $25,000 y no $5,000.
+  const porCobrar = patient.invoices.filter(seDebeEnElPortal);
+  const noSeDebe = await loQueAunNoSeDebeDeFacturas(porCobrar.map((i) => ({ id: i.id, clinicId: patient.clinic.id })));
+  const saldoQueSeDebe = debeEnElPortal(porCobrar, noSeDebe);
+
+  // rev2 m1: cada factura de «Pagos» dice su «Pendiente» con la MISMA regla (y aparte lo por hacer).
+  const invoices = serialized.invoices.map((i) => ({ ...i, ...pendienteDeFacturaEnElPortal(i, noSeDebe) }));
+
+  return <PatientPortalClient patient={{ ...serialized, invoices, saldoQueSeDebe } as any} />;
 }

@@ -307,3 +307,37 @@ test("F1 en tableta (pantalla táctil): tocar el icono de «Caries» y luego la 
     assert.deepEqual(errores, []);
   } finally { await ctx.close(); }
 });
+
+/* ws1-t9 — «L Palatino» salía en el panel del 46 (captura 07 de t12). Clics de verdad: el panel de un
+   diente inferior dice «Lingual» (3D y 2D) y el de uno superior «Palatino»; y el círculo lo dice al
+   pasar el ratón por la zona (<title>). Lo guardado sigue siendo «L». */
+test("ws1-t9: el panel del 46 dice «L Lingual» (3D y 2D) y el del 16 «L Palatino»; la marca se guarda como L", async (t) => {
+  if (saltar) return t.skip(saltar);
+  const { ctx, page, errores } = await abrir();
+  try {
+    const botonL = () => page.locator(".odo-detail .odo-surf-btn", { hasText: /^L/ });
+    await page.locator('.odo-cell[data-fdi="46"] .odo-num').click();
+    await page.waitForSelector(".odo-detail");
+    assert.match(await page.locator(".odo-detail .odo-dt-type").nth(1).innerText(), /inferior/i);
+    assert.equal((await botonL().innerText()).replace(/\s+/g, " ").trim(), "L Lingual", "vista 3D");
+    await page.locator(".odo-detail .odo-viewtab", { hasText: /2D/ }).click();
+    assert.equal((await botonL().innerText()).replace(/\s+/g, " ").trim(), "L Lingual", "vista 2D");
+    assert.equal(await page.locator('.odo-detail .odo-2d-stage [data-cara="L"] title').textContent(), "Lingual");
+    // marcar la L del 46: en la base queda «L»; en la lista, la letra con su nombre al pasar el ratón
+    await tocarIcono(page, chipPanel(page, "Caries"));
+    await page.locator(".odo-detail .odo-surf-btn", { hasText: /^L/ }).click();
+    await esperar(() => estado().includes("46:L:caries"), "la caries del 46 L se guarda como L");
+    assert.equal(await page.locator('.odo-detail .odo-find[data-marca="L:caries"] .odo-find-loc').getAttribute("title"), "Lingual");
+    assert.doesNotMatch(await page.locator(".odo-detail").innerText(), /Palatino/);
+    await page.locator(".odo-dt-close").click();
+
+    await page.locator('.odo-cell[data-fdi="16"] .odo-num').click();
+    await page.waitForSelector(".odo-detail");
+    assert.equal((await botonL().innerText()).replace(/\s+/g, " ").trim(), "L Palatino");
+    await page.locator(".odo-dt-close").click();
+    // el círculo del odontograma general también lo dice
+    assert.equal(await page.locator('.odo-cell[data-fdi="36"] .odo-circle-wrap [data-cara="L"] title').textContent(), "Lingual");
+    assert.equal(await page.locator('.odo-cell[data-fdi="26"] .odo-circle-wrap [data-cara="L"] title').textContent(), "Palatino");
+    assert.deepEqual(errores, []);
+  } finally { await ctx.close(); }
+});

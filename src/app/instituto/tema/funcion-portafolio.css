@@ -1,0 +1,1066 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   DISEÑO A · FUNCIÓN «PORTAFOLIO DEL ESTUDIANTE»
+   La pantalla /instituto/portafolio/[id] y su plantilla de documento.
+
+   Esta hoja es de UNA función y la carga SU página (no el armazón). Todas
+   sus clases llevan el prefijo `edu-pf-` (más `.edu-pf`, la rejilla): no
+   redefine ninguna pieza común ni toca la base, que sigue congelada.
+
+   Dos mitades:
+     1 · LA PANTALLA — el panel donde se elige y el lienzo del documento.
+     2 · LA HOJA — una `.edu-pf-hoja` es UNA hoja carta. Todo lo de dentro
+         se mide en `--u`, que vale 1 px cuando la hoja mide 816 px de ancho
+         (8.5 in a 96 ppp) y se encoge con ella: en pantalla la hoja es una
+         miniatura exacta del papel. En un teléfono la hoja deja de ser
+         papel y se lee corrida (--u vuelve a 1 px y el alto es el que pida
+         el contenido). Al imprimir mide 8.5 × 11 in justos.
+
+   ⚠️ Los altos de aquí van de la mano con los PESOS de
+   `EDU_PORTAFOLIO_HOJA` (src/lib/edu/portafolio-core.ts), que es quien
+   decide qué cabe en cada hoja. Si cambias el alto de un renglón, cámbialo
+   allá.
+
+   Reglas del diseño A: solo var(--edu-…), ni un hex. La hoja usa la escala
+   de grises fija (--edu-gris-*) y no las de superficie: el papel es blanco
+   aunque un día el panel se ponga oscuro.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* ═══════════════════════════════════════════════════════════════════════
+   1 · LA PANTALLA
+   ═══════════════════════════════════════════════════════════════════════ */
+.edu-pf-pagina {
+  container-type: inline-size;
+  container-name: edu-pf-pagina;
+}
+
+.edu-pf {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
+/* 330 (panel) + 28 (hueco) + 680 (una hoja todavía legible) = 1038. */
+@container edu-pf-pagina (min-width: 1040px) {
+  .edu-pf {
+    grid-template-columns: 330px minmax(0, 1fr);
+    gap: 28px;
+  }
+
+  .edu-pf-panel {
+    position: sticky;
+    top: 16px;
+    max-height: calc(100vh - 32px);
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+
+  .edu-pf-item__orden {
+    flex-direction: column;
+  }
+}
+
+.edu-pf-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+.edu-pf-panel__estado {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.edu-pf-panel__cargando {
+  font-size: 13px;
+  color: var(--edu-text-2);
+}
+
+.edu-pf-panel__acciones {
+  display: flex;
+  margin: -8px 0 -4px -8px;
+}
+
+.edu-pf-grupo {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.edu-pf-lista {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--edu-line);
+  border-radius: var(--edu-radius);
+  background: var(--edu-surface);
+}
+
+.edu-pf-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 10px 8px 10px 12px;
+}
+
+.edu-pf-item + .edu-pf-item {
+  border-top: 1px solid var(--edu-line);
+}
+
+.edu-pf-item__marca {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.edu-pf-item__marca input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  flex-shrink: 0;
+  accent-color: var(--edu-600);
+  cursor: pointer;
+}
+
+.edu-pf-item__texto {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.edu-pf-item__titulo {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--edu-text-1);
+  overflow-wrap: anywhere;
+}
+
+.edu-pf-item__n {
+  display: inline-grid;
+  place-items: center;
+  min-width: 21px;
+  height: 21px;
+  margin-right: 7px;
+  padding: 0 4px;
+  border-radius: var(--edu-radius-tag);
+  background: var(--edu-gris-100);
+  font-size: 12.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.edu-pf-item__sub {
+  font-size: 13px;
+  color: var(--edu-text-2);
+  overflow-wrap: anywhere;
+}
+
+.edu-pf-item__orden {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 2px;
+}
+
+.edu-pf-notas {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* ── El lienzo ────────────────────────────────────────────────────────── */
+.edu-pf-doc {
+  container-type: inline-size;
+  container-name: edu-pf-doc;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+  min-width: 0;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   2 · LA HOJA
+   ═══════════════════════════════════════════════════════════════════════ */
+.edu-pf-hoja {
+  position: relative;
+  width: 100%;
+  max-width: 816px;
+  aspect-ratio: 8.5 / 11;
+  background: var(--edu-gris-0);
+  color: var(--edu-gris-900);
+  /* Contorno y no borde: un borde le quitaría 2 px a la hoja y ya no
+     mediría lo mismo que el papel. */
+  outline: 1px solid var(--edu-line);
+  overflow: hidden;
+}
+
+.edu-pf-hoja__in {
+  --u: calc(min(100cqw, 816px) / 816);
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding: calc(var(--u) * 48) calc(var(--u) * 60) calc(var(--u) * 36);
+  font-size: calc(var(--u) * 13.5);
+  line-height: 1.45;
+}
+
+/* `:where()` para que este reinicio no le gane por especificidad a los
+   márgenes que cada pieza declara más abajo. */
+.edu-pf-hoja__in :where(p, h2, dl, dd, figure) {
+  margin: 0;
+}
+
+/* ── Encabezado y pie de cada hoja ────────────────────────────────────── */
+.edu-pf-cabeza,
+.edu-pf-pie {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: calc(var(--u) * 16);
+  flex: 0 0 auto;
+  font-size: calc(var(--u) * 12.5);
+  color: var(--edu-gris-700);
+}
+
+.edu-pf-cabeza {
+  padding-bottom: calc(var(--u) * 10);
+  margin-bottom: calc(var(--u) * 22);
+  border-bottom: 1px solid var(--edu-gris-900);
+}
+
+.edu-pf-cabeza__escuela {
+  font-weight: 600;
+  color: var(--edu-gris-900);
+}
+
+.edu-pf-cabeza__escuela,
+.edu-pf-cabeza__quien {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.edu-pf-cabeza__quien {
+  flex: 0 1 auto;
+  text-align: right;
+}
+
+.edu-pf-pie {
+  padding-top: calc(var(--u) * 9);
+  margin-top: calc(var(--u) * 14);
+  border-top: 1px solid var(--edu-gris-300);
+}
+
+.edu-pf-pie__hoja {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.edu-pf-cuerpo {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: calc(var(--u) * 26);
+}
+
+/* ── Portada ──────────────────────────────────────────────────────────── */
+.edu-pf-hoja--portada .edu-pf-hoja__in {
+  padding: calc(var(--u) * 72) calc(var(--u) * 72) calc(var(--u) * 56);
+}
+
+.edu-pf-portada__escuela {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 16);
+  padding-bottom: calc(var(--u) * 18);
+  border-bottom: 1px solid var(--edu-gris-900);
+}
+
+.edu-pf-portada__logo {
+  display: block;
+  max-width: calc(var(--u) * 170);
+  max-height: calc(var(--u) * 58);
+  object-fit: contain;
+}
+
+.edu-pf-portada__nombre-escuela {
+  font-size: calc(var(--u) * 18);
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.edu-pf-portada__lugar {
+  font-size: calc(var(--u) * 13.5);
+  color: var(--edu-gris-700);
+}
+
+.edu-pf-portada__centro {
+  margin-top: calc(var(--u) * 150);
+}
+
+.edu-pf-portada__tipo {
+  font-size: calc(var(--u) * 16);
+  font-weight: 600;
+  color: var(--edu-600);
+}
+
+.edu-pf-portada__estudiante {
+  margin-top: calc(var(--u) * 10);
+  font-size: calc(var(--u) * 46);
+  font-weight: 650;
+  line-height: 1.06;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+
+.edu-pf-portada__especialidad {
+  margin-top: calc(var(--u) * 12);
+  font-size: calc(var(--u) * 20);
+  font-weight: 500;
+  color: var(--edu-gris-700);
+}
+
+.edu-pf-portada__datos {
+  margin-top: calc(var(--u) * 56);
+  max-width: calc(var(--u) * 470);
+}
+
+.edu-pf-portada__datos > div {
+  display: grid;
+  grid-template-columns: calc(var(--u) * 170) minmax(0, 1fr);
+  gap: calc(var(--u) * 12);
+  padding: calc(var(--u) * 9) 0;
+  border-top: 1px solid var(--edu-gris-200);
+}
+
+.edu-pf-portada__datos > div:last-child {
+  border-bottom: 1px solid var(--edu-gris-200);
+}
+
+.edu-pf-portada__datos dt {
+  font-size: calc(var(--u) * 13);
+  color: var(--edu-gris-700);
+}
+
+.edu-pf-portada__datos dd {
+  font-size: calc(var(--u) * 14);
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+
+.edu-pf-portada__leyenda {
+  margin-top: auto;
+  padding-top: calc(var(--u) * 14);
+  border-top: 1px solid var(--edu-gris-300);
+  font-size: calc(var(--u) * 12.5);
+  color: var(--edu-gris-700);
+}
+
+/* ── Resumen: título de bloque, cifras, tablas, requisitos ───────────── */
+.edu-pf-bloque {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.edu-pf-titulo {
+  padding-bottom: calc(var(--u) * 7);
+  margin-bottom: calc(var(--u) * 12);
+  border-bottom: 1px solid var(--edu-gris-900);
+  font-size: calc(var(--u) * 16);
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.edu-pf-cifras {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: calc(var(--u) * 14);
+}
+
+.edu-pf-cifra {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding-left: calc(var(--u) * 12);
+  border-left: 2px solid var(--edu-gris-900);
+}
+
+.edu-pf-cifra__n {
+  font-size: calc(var(--u) * 28);
+  font-weight: 650;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.edu-pf-cifra__rotulo {
+  margin-top: calc(var(--u) * 3);
+  font-size: calc(var(--u) * 13);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.edu-pf-cifra__nota {
+  font-size: calc(var(--u) * 12.5);
+  line-height: 1.3;
+  color: var(--edu-gris-700);
+}
+
+.edu-pf-tabla {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: calc(var(--u) * 13);
+  line-height: 1.35;
+}
+
+.edu-pf-tabla th,
+.edu-pf-tabla td {
+  padding: calc(var(--u) * 5) calc(var(--u) * 8);
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.edu-pf-tabla th:first-child,
+.edu-pf-tabla td:first-child {
+  padding-left: 0;
+}
+
+.edu-pf-tabla th:last-child,
+.edu-pf-tabla td:last-child {
+  padding-right: 0;
+}
+
+.edu-pf-tabla th {
+  padding-top: calc(var(--u) * 6);
+  padding-bottom: calc(var(--u) * 6);
+  border-bottom: 1px solid var(--edu-gris-900);
+  font-size: calc(var(--u) * 12.5);
+  font-weight: 600;
+  color: var(--edu-gris-700);
+}
+
+.edu-pf-tabla td {
+  border-bottom: 1px solid var(--edu-gris-200);
+}
+
+.edu-pf-tabla .edu-pf-num {
+  width: calc(var(--u) * 92);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.edu-pf-tabla--indice th:nth-child(1) {
+  width: calc(var(--u) * 34);
+}
+
+.edu-pf-tabla--indice th:nth-child(3) {
+  width: calc(var(--u) * 84);
+}
+
+.edu-pf-tabla--indice th:nth-child(4) {
+  width: calc(var(--u) * 184);
+}
+
+.edu-pf-tabla--indice th:nth-child(5) {
+  width: calc(var(--u) * 86);
+}
+
+.edu-pf-tabla--indice th:nth-child(6) {
+  width: calc(var(--u) * 42);
+}
+
+.edu-pf-reqs {
+  display: flex;
+  flex-direction: column;
+}
+
+.edu-pf-req {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) calc(var(--u) * 130) calc(var(--u) * 64) calc(var(--u) * 84);
+  align-items: center;
+  gap: calc(var(--u) * 14);
+  padding: calc(var(--u) * 9) 0;
+  border-bottom: 1px solid var(--edu-gris-200);
+  font-size: calc(var(--u) * 13);
+  line-height: 1.35;
+}
+
+/* Hasta dos líneas: los requisitos de un plan real traen nombres largos
+   («… por cuadrante (mínimo de la especialidad)»). El reparto ya cuenta la
+   segunda línea (`eduPortafolioPesoRequisito`). */
+.edu-pf-req__nombre {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.edu-pf-req__barra {
+  display: block;
+  height: calc(var(--u) * 8);
+  border: 1px solid var(--edu-gris-500);
+  background: var(--edu-gris-0);
+}
+
+.edu-pf-req__barra > span {
+  display: block;
+  height: 100%;
+  background: var(--edu-gris-900);
+}
+
+.edu-pf-req__cuenta {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.edu-pf-req__estado {
+  min-width: calc(var(--u) * 66);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* ── Firmas y leyenda: abajo de la hoja en la que caigan ─────────────── */
+.edu-pf-firmas {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: calc(var(--u) * 56);
+  margin-top: auto;
+  padding-top: calc(var(--u) * 58);
+}
+
+.edu-pf-firma {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.edu-pf-firma__linea {
+  display: block;
+  margin-bottom: calc(var(--u) * 6);
+  border-top: 1px solid var(--edu-gris-900);
+}
+
+.edu-pf-firma__nombre {
+  font-size: calc(var(--u) * 13);
+  font-weight: 600;
+}
+
+.edu-pf-firma__rol {
+  font-size: calc(var(--u) * 12.5);
+  color: var(--edu-gris-700);
+}
+
+.edu-pf-leyenda {
+  margin-top: auto;
+  font-size: calc(var(--u) * 12.5);
+  color: var(--edu-gris-700);
+}
+
+.edu-pf-firmas + .edu-pf-leyenda {
+  margin-top: 0;
+}
+
+/* ── Un caso ──────────────────────────────────────────────────────────── */
+.edu-pf-caso {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.edu-pf-caso__cabeza {
+  flex: 0 0 auto;
+  margin-bottom: calc(var(--u) * 18);
+}
+
+.edu-pf-caso__n {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: calc(var(--u) * 12);
+  font-size: calc(var(--u) * 12.5);
+  font-weight: 600;
+  color: var(--edu-gris-700);
+}
+
+.edu-pf-caso__estado {
+  padding: calc(var(--u) * 1) calc(var(--u) * 8);
+  border: 1px solid var(--edu-gris-500);
+  border-radius: calc(var(--u) * 6);
+  color: var(--edu-gris-900);
+  white-space: nowrap;
+}
+
+.edu-pf-caso__titulo {
+  display: -webkit-box;
+  margin-top: calc(var(--u) * 4);
+  overflow: hidden;
+  font-size: calc(var(--u) * 24);
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.edu-pf-caso__sub {
+  margin-top: calc(var(--u) * 3);
+  color: var(--edu-gris-700);
+}
+
+.edu-pf-caso__datos {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 1.25fr);
+  gap: calc(var(--u) * 18);
+  margin-top: calc(var(--u) * 14);
+  padding: calc(var(--u) * 10) 0;
+  border-top: 1px solid var(--edu-gris-900);
+  border-bottom: 1px solid var(--edu-gris-200);
+}
+
+.edu-pf-caso__datos > div {
+  min-width: 0;
+}
+
+.edu-pf-caso__datos dt {
+  font-size: calc(var(--u) * 12.5);
+  color: var(--edu-gris-700);
+}
+
+.edu-pf-caso__datos dd {
+  overflow: hidden;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Las fotos son lo ÚNICO de la hoja que cede alto: si la evaluación es
+   larga, los pares se encogen hasta su mínimo; nunca se parten. */
+.edu-pf-fotos {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
+  margin-bottom: calc(var(--u) * 8);
+}
+
+.edu-pf-fotos__rotulos,
+.edu-pf-par {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: calc(var(--u) * 14);
+}
+
+.edu-pf-fotos__rotulos {
+  flex: 0 0 auto;
+  margin-bottom: calc(var(--u) * 6);
+  font-size: calc(var(--u) * 13);
+  font-weight: 600;
+}
+
+/* 278 = lo más que aprovecha una foto 4:3 en media hoja (256 de alto más
+   su rótulo). De ahí para abajo cede hasta 134, su suelo. */
+.edu-pf-par {
+  flex: 0 1 calc(var(--u) * 278);
+  min-height: calc(var(--u) * 134);
+  margin-bottom: calc(var(--u) * 8);
+}
+
+.edu-pf-foto {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+
+/* La foto se ve ENTERA (nunca recortada) y pegada arriba a la izquierda de
+   su media hoja, alineada con su rótulo: sin marco gris alrededor, que en
+   una foto apaisada dentro de un hueco bajo eran dos bandas a los lados. */
+.edu-pf-foto__marco {
+  display: grid;
+  place-items: center;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.edu-pf-foto__marco > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+  object-position: left top;
+}
+
+.edu-pf-foto__marco > span {
+  padding: calc(var(--u) * 8);
+  font-size: calc(var(--u) * 12.5);
+  color: var(--edu-gris-700);
+  text-align: center;
+}
+
+.edu-pf-foto--hueco .edu-pf-foto__marco {
+  border: 1px dashed var(--edu-gris-300);
+}
+
+.edu-pf-foto figcaption {
+  flex: 0 0 auto;
+  padding-top: calc(var(--u) * 4);
+  overflow: hidden;
+  font-size: calc(var(--u) * 12.5);
+  line-height: 1.35;
+  color: var(--edu-gris-700);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.edu-pf-proceso {
+  flex: 0 0 auto;
+  margin-bottom: calc(var(--u) * 12);
+}
+
+.edu-pf-proceso__rotulo {
+  margin-bottom: calc(var(--u) * 6);
+  font-size: calc(var(--u) * 12.5);
+  font-weight: 600;
+  color: var(--edu-gris-700);
+}
+
+.edu-pf-proceso__tira {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: calc(var(--u) * 10);
+}
+
+.edu-pf-proceso__tira .edu-pf-foto {
+  height: calc(var(--u) * 146);
+}
+
+.edu-pf-sinfotos,
+.edu-pf-sineval {
+  flex: 0 0 auto;
+  font-size: calc(var(--u) * 13);
+  color: var(--edu-gris-700);
+}
+
+.edu-pf-sinfotos {
+  margin-bottom: calc(var(--u) * 14);
+  padding: calc(var(--u) * 12) calc(var(--u) * 14);
+  border: 1px dashed var(--edu-gris-300);
+}
+
+.edu-pf-sineval {
+  padding-top: calc(var(--u) * 10);
+  border-top: 1px solid var(--edu-gris-200);
+}
+
+/* ── La evaluación ────────────────────────────────────────────────────── */
+.edu-pf-eval {
+  flex: 0 0 auto;
+  padding-top: calc(var(--u) * 12);
+  border-top: 1px solid var(--edu-gris-900);
+}
+
+.edu-pf-eval__cabeza {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 18);
+}
+
+.edu-pf-eval__nota {
+  display: flex;
+  align-items: baseline;
+  gap: calc(var(--u) * 5);
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.edu-pf-eval__puntaje {
+  font-size: calc(var(--u) * 30);
+  font-weight: 650;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+
+.edu-pf-eval__escala {
+  font-size: calc(var(--u) * 14);
+  color: var(--edu-gris-700);
+}
+
+.edu-pf-eval__quien {
+  min-width: 0;
+}
+
+.edu-pf-eval__rubrica {
+  font-weight: 600;
+}
+
+.edu-pf-eval__docente {
+  font-size: calc(var(--u) * 12.5);
+  color: var(--edu-gris-700);
+}
+
+.edu-pf-eval__comentario {
+  margin-top: calc(var(--u) * 10);
+  padding-left: calc(var(--u) * 12);
+  border-left: 2px solid var(--edu-gris-300);
+  font-size: calc(var(--u) * 13.5);
+  line-height: calc(var(--u) * 19);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.edu-pf-tabla--criterios {
+  margin-top: calc(var(--u) * 10);
+}
+
+.edu-pf-tabla--criterios td:first-child {
+  white-space: normal;
+}
+
+.edu-pf-criterio__nota {
+  display: block;
+  font-size: calc(var(--u) * 12.5);
+  line-height: calc(var(--u) * 17);
+  color: var(--edu-gris-700);
+  overflow-wrap: anywhere;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   3 · EN UN TELÉFONO LA HOJA SE LEE CORRIDA
+   Por debajo de 600 px una miniatura del papel no se lee. La hoja suelta
+   su proporción, `--u` vuelve a 1 px (la letra recupera su tamaño) y cada
+   pieza se apila. El documento que se IMPRIME no cambia: el papel mide 816.
+   ═══════════════════════════════════════════════════════════════════════ */
+@container edu-pf-doc (max-width: 599px) {
+  .edu-pf-hoja {
+    aspect-ratio: auto;
+    overflow: visible;
+  }
+
+  .edu-pf-hoja__in,
+  .edu-pf-hoja--portada .edu-pf-hoja__in {
+    --u: 1px;
+    position: static;
+    padding: 22px 18px 16px;
+  }
+
+  .edu-pf-cabeza {
+    flex-direction: column;
+    gap: 2px;
+    margin-bottom: 18px;
+  }
+
+  .edu-pf-cabeza__escuela,
+  .edu-pf-cabeza__quien {
+    max-width: 100%;
+    text-align: left;
+    white-space: normal;
+  }
+
+  .edu-pf-portada__centro {
+    margin-top: 44px;
+  }
+
+  .edu-pf-portada__estudiante {
+    font-size: 32px;
+  }
+
+  .edu-pf-portada__datos {
+    margin: 32px 0 28px;
+  }
+
+  .edu-pf-portada__datos > div {
+    grid-template-columns: 124px minmax(0, 1fr);
+  }
+
+  .edu-pf-cifras {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px 14px;
+  }
+
+  .edu-pf-tabla td {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .edu-pf-tabla .edu-pf-num {
+    width: 88px;
+  }
+
+  .edu-pf-tabla--indice th:nth-child(1) {
+    width: 34px;
+  }
+
+  /* En el índice se quedan el número, el procedimiento y la calificación:
+     paciente y periodo están en la hoja de cada caso. */
+  .edu-pf-tabla--indice th:nth-child(3),
+  .edu-pf-tabla--indice td:nth-child(3),
+  .edu-pf-tabla--indice th:nth-child(4),
+  .edu-pf-tabla--indice td:nth-child(4),
+  .edu-pf-tabla--indice th:nth-child(6),
+  .edu-pf-tabla--indice td:nth-child(6) {
+    display: none;
+  }
+
+  .edu-pf-req {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 12px;
+  }
+
+  .edu-pf-req__nombre {
+    display: block;
+    grid-column: 1 / -1;
+  }
+
+  .edu-pf-req__cuenta {
+    display: none;
+  }
+
+  .edu-pf-firmas {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    margin-top: 0;
+  }
+
+  .edu-pf-leyenda,
+  .edu-pf-portada__leyenda {
+    margin-top: 0;
+  }
+
+  .edu-pf-caso__datos {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .edu-pf-caso__datos dd {
+    white-space: normal;
+  }
+
+  .edu-pf-par {
+    flex: 0 0 auto;
+    min-height: 0;
+    gap: 10px;
+  }
+
+  .edu-pf-fotos__rotulos {
+    gap: 10px;
+  }
+
+  .edu-pf-foto {
+    height: auto;
+  }
+
+  .edu-pf-foto__marco {
+    flex: 0 0 auto;
+    aspect-ratio: 4 / 3;
+  }
+
+  .edu-pf-foto figcaption {
+    white-space: normal;
+  }
+
+  .edu-pf-proceso__tira {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .edu-pf-proceso__tira .edu-pf-foto {
+    height: auto;
+  }
+
+  .edu-pf-eval__cabeza {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .edu-pf-eval {
+    margin-top: 6px;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   4 · EL PAPEL
+   Carta, sin márgenes de navegador (los pone la hoja; el `@page` vive en la
+   pantalla, ver portafolio-screen.tsx). El armazón del panel ya lo apaga la
+   base; aquí se apaga lo de esta pantalla que no es documento y cada hoja
+   pasa a medir 8.5 × 11 in con su salto de página.
+   ═══════════════════════════════════════════════════════════════════════ */
+@media print {
+  .edu-pf-noprint {
+    display: none !important;
+  }
+
+  .edu-pf-pagina {
+    display: block;
+    width: 8.5in;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    gap: 0;
+    container-type: normal;
+  }
+
+  .edu-pf {
+    display: block;
+  }
+
+  .edu-pf-doc {
+    display: block;
+    width: 8.5in;
+  }
+
+  .edu-pf-hoja {
+    width: 8.5in;
+    max-width: none;
+    height: 11in;
+    aspect-ratio: auto;
+    margin: 0;
+    outline: none;
+    overflow: hidden;
+    break-after: page;
+    page-break-after: always;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .edu-pf-hoja:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+
+  .edu-pf-hoja__in,
+  .edu-pf-hoja--portada .edu-pf-hoja__in {
+    --u: 1px;
+  }
+
+  /* Las barras de avance y los marcos se imprimen tal cual: en blanco y
+     negro siguen diciendo lo mismo, y además cada dato lleva su texto. */
+  .edu-pf-hoja,
+  .edu-pf-hoja * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}

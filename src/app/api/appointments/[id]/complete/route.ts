@@ -13,6 +13,8 @@ import {
   findPreviousSnapshot,
   readCurrentEntries,
 } from "@/lib/odontogram/snapshot";
+import { inicioDeLaConsulta, sinLoYaFacturado, soloCambiosDeEstaConsulta } from "@/lib/odontogram/lo-de-esta-consulta";
+import { lineasYaFacturadasEnLaVisita, marcasTocadasDesde } from "@/lib/odontogram/lo-de-esta-consulta.server";
 import { sendReviewInvitation } from "@/lib/reviews/invite";
 import { logMutation } from "@/lib/audit";
 import { EMPTY_NOTE_ERROR, isClinicalNoteEmpty } from "@/lib/clinical/note-validation";
@@ -68,7 +70,7 @@ export async function PATCH(req: NextRequest, props: Params) {
 
   const existing = await prisma.appointment.findFirst({
     where: { id: params.id, clinicId: session.clinic.id },
-    select: { id: true, status: true, doctorId: true, patientId: true, startsAt: true, endsAt: true, startedAt: true, overrideReason: true },
+    select: { id: true, status: true, doctorId: true, patientId: true, startsAt: true, endsAt: true, startedAt: true, checkedInAt: true, overrideReason: true },
   });
   if (!existing) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
@@ -167,8 +169,21 @@ export async function PATCH(req: NextRequest, props: Params) {
   // Una nota YA firmada (p. ej. la consulta guardada con «Guardar consulta», que adoptó el borrador de esta
   // cita) no se vuelve a firmar: su signedAt es el de verdad. La cita se cierra igual.
   const yaFirmada = (note?.specialtyData as Record<string, unknown> | null)?.status === "SIGNED";
-  const willSign = !!note && parsed.data.signNote !== false && !yaFirmada;
-  if (willSign && note && isClinicalNoteEmpty(note)) {
+  // rev2 (menor 7): un borrador ABSORBIDO por la nota firmada de la hoja de ortodoncia ya tiene su nota: la cita
+  // se cierra con aquélla (no se firma un borrador vacío ni se exige escribirlo: 422 falso).
+  const absorbidaEn = (() => {
+    const v = (note?.specialtyData as Record<string, unknown> | null)?.absorbidaEnNota;
+    return typeof v === "string" && v ? v : null;
+  })();
+  // 28-nov-2026: cerrar la cita NO firma la nota de otro doctor. La nota la firma SOLO su doctor; si cierra
+  // otra persona (la asistente, el administrador), la cita se cierra y la nota queda PENDIENTE de su firma.
+  const pidioFirmar = !!note && parsed.data.signNote !== false && !yaFirmada && !absorbidaEn;
+  // Firma SOLO el doctor de la nota (28-nov-2026). Una nota sin doctor la firma quien completa, como antes.
+  const willSign = pidioFirmar && (!note!.doctorId || note!.doctorId === session.user.id);
+  const notaPendienteDeFirma = pidioFirmar && !willSign;
+  // rev1 (M2): el candado vale TAMBIÉN cuando quien cierra no la firma (queda pendiente del doctor). Si no,
+  // la cita se cerraba con un borrador vacío que ni sale en la bandeja del doctor: una visita sin nota.
+  if (pidioFirmar && note && isClinicalNoteEmpty(note)) {
     return NextResponse.json({ error: EMPTY_NOTE_ERROR }, { status: 422 });
   }
 
@@ -242,6 +257,15 @@ export async function PATCH(req: NextRequest, props: Params) {
           },
         },
       });
+    } else if (notaPendienteDeFirma && note) {
+      // rev2 (MAYOR 2): la cerró OTRA persona y la nota (con texto: la vacía ya dio 422) queda pendiente de la
+      // firma de su doctor. Se MARCA en el servidor para que le salga en «Pendientes de mi firma» y en Hoy,
+      // aunque sea su propio borrador (sin «capturó»). No se escribe «capturó» con quien cerró: sería falso.
+      const currentSpec = (note.specialtyData ?? {}) as Record<string, unknown>;
+      await tx.medicalRecord.update({
+        where: { id: note.id },
+        data: { specialtyData: { ...currentSpec, pendienteDesde: signedAtIso, cerroId: session.user.id } },
+      });
     }
     return appt;
   });
@@ -306,6 +330,9 @@ export async function PATCH(req: NextRequest, props: Params) {
   // falla aquí (errores se loguean pero no rompen la respuesta principal).
   let snapshotId: string | null = null;
   let suggestedTreatments: Awaited<ReturnType<typeof changesToTreatments>> = [];
+  // ws1-t11 (arreglo 7): desde cuándo es «esta consulta». La ventana lo usa para no enseñar como de hoy lo del
+  // plan hecho otro día.
+  const consultaDesde = inicioDeLaConsulta(existing, completedAt, await zonaDeClinica(session.clinic.id));
   try {
     await ensureDentalCatalog(session.clinic.id);
     const currentEntries = await readCurrentEntries(existing.patientId);
@@ -321,21 +348,30 @@ export async function PATCH(req: NextRequest, props: Params) {
       new Date(),
       params.id,
     );
-    if (prevEntries) {
-      const changes = diffSnapshots(prevEntries, currentEntries);
-      suggestedTreatments = await changesToTreatments(changes, session.clinic.id);
-    } else {
-      // Primera consulta: tratamos el snapshot completo como "todas las
-      // condiciones activas son tratamientos hechos hoy".
-      const changes = currentEntries.map((e) => ({
-        toothNumber: e.toothNumber,
-        surface: e.surface,
-        conditionId: e.conditionId,
-        type: "added" as const,
-        estado: e.estado ?? null, // rojo (por hacer) o previo: no se cobra (ws1-t6)
-      }));
-      suggestedTreatments = await changesToTreatments(changes, session.clinic.id);
-    }
+    // Sin foto anterior (primera consulta), todo lo que hay cuenta como cambio; lo rojo y lo previo no se
+    // cobran nunca (ws1-t6).
+    const changes = prevEntries
+      ? diffSnapshots(prevEntries, currentEntries)
+      : currentEntries.map((e) => ({
+          toothNumber: e.toothNumber,
+          surface: e.surface,
+          conditionId: e.conditionId,
+          type: "added" as const,
+          estado: e.estado ?? null,
+        }));
+    // ws1-t11 (arreglo 7, Rafael 24-nov): solo lo marcado o cambiado en ESTA consulta. Sin esto, sin foto
+    // anterior, una resina marcada «Realizado» en otra visita se proponía facturar otra vez (QA de t12).
+    const deEstaConsulta = changes.some((c) => c.type === "added")
+      ? soloCambiosDeEstaConsulta(changes, await marcasTocadasDesde(existing.patientId, consultaDesde))
+      : [];
+    const propuestos = await changesToTreatments(deEstaConsulta, session.clinic.id);
+    // …y nada que ya esté en una nota de esta visita (el borrador de la consulta, «Cobrar hoy»).
+    suggestedTreatments = propuestos.length
+      ? sinLoYaFacturado(
+          propuestos,
+          await lineasYaFacturadasEnLaVisita({ clinicId: session.clinic.id, patientId: existing.patientId, appointmentId: params.id, desde: consultaDesde }),
+        )
+      : [];
   } catch (err) {
     console.error("[/api/appointments/:id/complete] snapshot/diff error", err);
   }
@@ -349,11 +385,24 @@ export async function PATCH(req: NextRequest, props: Params) {
 
   revalidateAfter("appointments");
   revalidatePatientProfile(existing.patientId);
+  // rev1 (M1): para decir de quién queda pendiente la nota («Consulta completada · pendiente de la firma de…»).
+  const doctorPendiente = notaPendienteDeFirma && note?.doctorId
+    ? await prisma.user.findFirst({
+        where: { id: note.doctorId, clinicId: session.clinic.id },
+        select: { firstName: true, lastName: true },
+      })
+    : null;
   return NextResponse.json({
     appointment: appointmentToDTO(updated, session.clinic.category),
-    clinicalNoteId: note?.id ?? null,
+    // Con un borrador absorbido, la nota de la visita es la firmada de la hoja (rev2, menor 7).
+    clinicalNoteId: absorbidaEn ?? note?.id ?? null,
     signed: willSign,
+    // La nota quedó esperando la firma de su doctor (la cita sí se cerró).
+    notaPendienteDeFirma,
+    notaDoctorNombre: doctorPendiente ? `${doctorPendiente.firstName ?? ""} ${doctorPendiente.lastName ?? ""}`.trim() : null,
     odontogramSnapshotId: snapshotId,
     suggestedTreatments,
+    // ws1-t11 (arreglo 7): desde cuándo cuenta «hoy» en «Tratamientos detectados».
+    consultaDesde: consultaDesde.toISOString(),
   });
 }

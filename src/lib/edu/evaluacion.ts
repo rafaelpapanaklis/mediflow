@@ -77,10 +77,12 @@ import {
   eduSemesterRangeCheck,
   type EduBitacoraCaseRow,
   type EduBitacoraPage,
+  type EduClinicalHours,
   type EduCountableCase,
   type EduEvaluacionFilters,
   type EduEvaluacionPage,
   type EduEvaluacionRow,
+  type EduRequirementProgress,
   type EduRequirementRow,
   type EduRequirementSpec,
   type EduTransferRow,
@@ -556,6 +558,44 @@ const APPOINTMENT_FOR_HOURS_SELECT = {
   completedAt: true,
 } satisfies Prisma.EduAppointmentSelect;
 
+/** Lo que cambia entre quien pide esta lista. Sin opciones, todo como siempre. */
+export interface EduEvaluacionOpciones {
+  /**
+   * Solo el semáforo y los requisitos: NO se leen las citas (las horas) ni las
+   * calificaciones (el promedio), que es lo que más filas pesa. La portada se
+   * abre en cada entrada al panel y no pinta ninguna de las dos cosas; esas
+   * columnas viajan vacías (`hoursLabel: ""`, `gradesCount: 0`).
+   */
+  soloSemaforo?: boolean;
+  /** Además, cada fila trae `requisitos` y `sinProcedimiento`. */
+  conRequisitos?: boolean;
+  /**
+   * Quita el tope de estudiantes. SOLO se respeta con una generación
+   * concreta (`cohortId`), que es lo que acota la consulta: los totales de un
+   * reporte de acreditación son de la generación entera o son falsos.
+   */
+  sinTope?: boolean;
+  /** Recibe lo medido de cada renglón (el reporte por generación). Con
+   *  `soloSemaforo` las horas y las calificaciones llegan vacías. */
+  alMedir?: (medicion: EduMedicionEstudiante) => void;
+}
+
+/**
+ * Lo que ya se calculó para UN renglón y el renglón no enseña. Lo pide el
+ * reporte por generación (reporte-generacion.ts) para que sus columnas
+ * salgan de ESTA cuenta y no de una segunda.
+ */
+export interface EduMedicionEstudiante {
+  studentId: string;
+  /** Un avance por requisito activo de su especialidad, en el orden del plan. */
+  progresos: EduRequirementProgress[];
+  horas: EduClinicalHours;
+  /** Todos sus casos, de cualquier estado. */
+  casos: { status: EduCaseStatus; procedureId: string | null; procedureName: string | null }[];
+  /** Sus calificaciones; `current` = no la corrigió otra. */
+  calificaciones: { finalScoreX100: number; scaleMax: number; current: boolean }[];
+}
+
 /**
  * Los alumnos que le tocan a quien pregunta, con su avance y su semáforo.
  *
@@ -568,6 +608,7 @@ export async function listEduEvaluacion(
   ctx: EduClinicaContext,
   filters: EduEvaluacionFilters = {},
   now: Date = new Date(),
+  opciones: EduEvaluacionOpciones = {},
 ): Promise<EduEvaluacionPage> {
   const institutionId = requireInstitution(ctx);
   const scope = eduVisibility(ctx, "cases");
@@ -613,10 +654,11 @@ export async function listEduEvaluacion(
     // "todas", que es la verdad de lo que se está leyendo.
   }
 
+  const conTope = !(opciones.sinTope && filters.cohortId);
   const alumnos = await prisma.eduStudent.findMany({
     where,
     orderBy: [{ status: "asc" }, { semester: "desc" }, { matricula: "asc" }],
-    take: EDU_EVALUACION_MAX_ROWS + 1,
+    ...(conTope ? { take: EDU_EVALUACION_MAX_ROWS + 1 } : {}),
     select: {
       id: true,
       matricula: true,
@@ -633,8 +675,8 @@ export async function listEduEvaluacion(
     },
   });
 
-  const truncated = alumnos.length > EDU_EVALUACION_MAX_ROWS;
-  const visibles = alumnos.slice(0, EDU_EVALUACION_MAX_ROWS);
+  const truncated = conTope && alumnos.length > EDU_EVALUACION_MAX_ROWS;
+  const visibles = conTope ? alumnos.slice(0, EDU_EVALUACION_MAX_ROWS) : alumnos;
   if (generacion.modo === "elegida") {
     generacion = { modo: "elegida", name: visibles[0]?.cohort.name ?? null };
   }
@@ -691,21 +733,25 @@ export async function listEduEvaluacion(
       where: { institutionId, studentId: { in: studentIds } },
       select: { ...CASE_FOR_COUNT_SELECT, studentId: true },
     }),
-    prisma.eduAppointment.findMany({
-      where: citasWhere,
-      select: { ...APPOINTMENT_FOR_HOURS_SELECT, studentId: true },
-    }),
-    prisma.eduCaseGrade.findMany({
-      where: { institutionId, studentId: { in: studentIds } },
-      orderBy: [{ gradedAt: "desc" }],
-      select: {
-        id: true,
-        studentId: true,
-        correctsId: true,
-        finalScoreX100: true,
-        scaleMax: true,
-      },
-    }),
+    opciones.soloSemaforo
+      ? Promise.resolve([])
+      : prisma.eduAppointment.findMany({
+          where: citasWhere,
+          select: { ...APPOINTMENT_FOR_HOURS_SELECT, studentId: true },
+        }),
+    opciones.soloSemaforo
+      ? Promise.resolve([])
+      : prisma.eduCaseGrade.findMany({
+          where: { institutionId, studentId: { in: studentIds } },
+          orderBy: [{ gradedAt: "desc" }],
+          select: {
+            id: true,
+            studentId: true,
+            correctsId: true,
+            finalScoreX100: true,
+            scaleMax: true,
+          },
+        }),
   ]);
 
   // ── 🔴 H-89 · LAS VERSIONES DE LOS REQUISITOS QUE SE ESTÁN MIDIENDO ──
@@ -760,6 +806,18 @@ export async function listEduEvaluacion(
     }));
     const promedio = eduAverageScore(vigentes);
 
+    opciones.alMedir?.({
+      studentId: a.id,
+      progresos,
+      horas,
+      casos: (casosPorAlumno.get(a.id) ?? []).map((c) => ({
+        status: c.status as EduCaseStatus,
+        procedureId: c.procedureId,
+        procedureName: c.procedure?.name ?? null,
+      })),
+      calificaciones: vigentes,
+    });
+
     return {
       studentId: a.id,
       studentName: personName(a.user),
@@ -776,11 +834,18 @@ export async function listEduEvaluacion(
       esperados: verdict.esperados,
       totales: verdict.totales,
       fraccion: verdict.fraccion,
-      hoursLabel: eduHoursLabel(horas.totalMinutes),
+      hoursLabel: opciones.soloSemaforo ? "" : eduHoursLabel(horas.totalMinutes),
       gradesCount: vigentes.filter((g) => g.current).length,
       averageX100: promedio.averageX100,
       averageLabel: promedio.averageX100 === null ? null : eduScoreLabel(promedio.averageX100),
       averageScaleMax: promedio.scaleMax,
+      ...(opciones.conRequisitos
+        ? {
+            requisitos: progresos,
+            sinProcedimiento: (casosPorAlumno.get(a.id) ?? []).filter((c) => !c.procedureId)
+              .length,
+          }
+        : {}),
     };
   });
 

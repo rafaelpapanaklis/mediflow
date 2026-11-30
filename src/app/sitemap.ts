@@ -13,6 +13,8 @@ import { barberStaticSitemapPaths } from "@/lib/barber/seo";
 import { getBarberWebSitemapEntries } from "@/lib/barber/seo-query";
 // Vertical INSTITUCIONAL. Ver el bloque ADITIVO al final de la función.
 import { eduStaticSitemapPaths } from "@/lib/edu/seo";
+// Centro de Ayuda DaleControl (ws1-t1). Ver el bloque ADITIVO antes del return.
+import { listarAyudaParaSitemap } from "@/lib/ayuda/consultas";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const now = new Date();
@@ -178,6 +180,37 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: r.priority,
   }));
 
+  // ════════════════════════════════════════════════════════════════════
+  // CENTRO DE AYUDA DALECONTROL (/ayuda) — bloque ADITIVO (ws1-t1).
+  // El índice siempre; los artículos PUBLICADOS desde la base (misma caché
+  // de 5 min que la página) y sus CATEGORÍAS con artículos. Sin tabla todavía
+  // o con la base caída → solo el
+  // índice: nunca tumba el sitemap.
+  // ════════════════════════════════════════════════════════════════════
+  let ayudaEntries: MetadataRoute.Sitemap = [
+    { url: `${SITE_URL}/ayuda`, lastModified: now, changeFrequency: "weekly", priority: 0.7 },
+  ];
+  try {
+    const { articulos, categorias } = await listarAyudaParaSitemap();
+    // Solo las categorías con artículos (las «Próximamente» son 404).
+    ayudaEntries = ayudaEntries.concat(
+      categorias.map((c) => ({
+        url: `${SITE_URL}/ayuda/c/${c.slug}`,
+        lastModified: c.lastModified,
+        changeFrequency: "weekly" as const,
+        priority: 0.65,
+      })),
+      articulos.map((a) => ({
+        url: `${SITE_URL}/ayuda/${a.slug}`,
+        lastModified: a.lastModified,
+        changeFrequency: "monthly" as const,
+        priority: 0.6,
+      })),
+    );
+  } catch {
+    // Solo el índice.
+  }
+
   return [
     ...staticEntries,
     ...productoEntries,
@@ -192,5 +225,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ...barberStaticEntries,
     ...barberWebEntries,
     ...eduStaticEntries,
+    ...ayudaEntries,
   ];
 }

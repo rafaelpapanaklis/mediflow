@@ -294,8 +294,9 @@
 
 .renglon {
   display: grid;
+  /* La fase pide 190 px: «Fase III · Restauradora» y «Fase IV · Mantenimiento» se cortaban a 164 (ws1-t10). */
   grid-template-columns:
-    minmax(164px, 1.1fr) minmax(160px, 2fr) minmax(112px, 1fr) 146px 58px 96px 92px 32px;
+    minmax(190px, 1.1fr) minmax(160px, 2fr) minmax(112px, 1fr) 146px 58px 96px 92px 32px;
   gap: 6px;
   align-items: center;
 }

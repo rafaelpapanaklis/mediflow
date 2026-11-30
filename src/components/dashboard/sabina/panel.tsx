@@ -41,6 +41,7 @@ import { useContextoSabina, useSabinaEstado } from "@/components/sabina/use-sabi
 import { useActiveConsult } from "@/hooks/use-active-consult";
 import { HIDE_SUPPLY_MODULES } from "@/lib/hidden-modules";
 import styles from "./panel.module.css";
+import { CONSULTA_MOVIL, posturaDelFab, type Postura } from "./esquina-fab";
 import { CLASES_CAJON } from "@/components/dashboard/layout-rediseno/sabina";
 import { CLASES_REDISENO } from "@/app/dashboard/sabina/sabina-client";
 
@@ -199,6 +200,51 @@ export function SabinaPanel({
     // abierto, el cartel tiene que cambiar con la pantalla.
   }, [abierto, contextoDe, pathname, consult?.patientId, consult?.patientName]);
 
+  /**
+   * ws1-t9 — el botón no tapa nada: si en su esquina hay algo que leer o pulsar
+   * («Cerrar» del panel del diente, el 38 en el iPad, el estado de una cita en
+   * la Agenda), se aparta a una pestaña en el borde; si hasta el borde está
+   * ocupado, se esconde (`esquina-fab.ts`). Se
+   * vuelve a mirar al desplazar (cualquier caja, por eso en captura), al
+   * cambiar el tamaño de la ventana, al navegar y cuando la página cambia
+   * (un panel que se abre). Las mutaciones se juntan: una medida cada 120 ms
+   * como mucho, y cada medida son 25 `elementsFromPoint`.
+   */
+  const [postura, setPostura] = useState<Postura>("redondo");
+  useEffect(() => {
+    if (apagado || typeof document === "undefined" || typeof document.elementsFromPoint !== "function") return;
+    let cuadro = 0;
+    let espera: ReturnType<typeof setTimeout> | undefined;
+    const esPropio = (el: Element) => !!fabRef.current && fabRef.current.contains(el);
+    const medir = () => {
+      cuadro = 0;
+      const movil = window.matchMedia(CONSULTA_MOVIL).matches;
+      setPostura(posturaDelFab(document, { ancho: window.innerWidth, alto: window.innerHeight, desdeAbajo: ALTURA_FAB, movil }, esPropio));
+    };
+    const pronto = () => {
+      if (!cuadro) cuadro = window.requestAnimationFrame(medir);
+    };
+    const luego = () => {
+      if (espera) clearTimeout(espera);
+      espera = setTimeout(pronto, 120);
+    };
+    pronto();
+    window.addEventListener("scroll", pronto, { capture: true, passive: true });
+    window.addEventListener("resize", pronto);
+    const vigia = new MutationObserver(luego);
+    vigia.observe(document.body, {
+      childList: true, subtree: true, characterData: true,
+      attributes: true, attributeFilter: ["class", "style", "hidden", "open"],
+    });
+    return () => {
+      if (cuadro) window.cancelAnimationFrame(cuadro);
+      if (espera) clearTimeout(espera);
+      window.removeEventListener("scroll", pronto, { capture: true });
+      window.removeEventListener("resize", pronto);
+      vigia.disconnect();
+    };
+  }, [apagado, pathname]);
+
   if (apagado) return null;
 
   return (
@@ -206,7 +252,10 @@ export function SabinaPanel({
       <button
         type="button"
         ref={fabRef}
-        className={`${c.fab} ${abierto ? c.fabOculto : ""}`}
+        className={`${c.fab} ${abierto || postura === "escondido" ? c.fabOculto : postura === "pestana" ? c.fabApartado : ""}`}
+        data-postura={abierto ? undefined : postura}
+        // escondido no se tabula a un botón invisible (Alt + S sigue abriendo)
+        tabIndex={!abierto && postura === "escondido" ? -1 : undefined}
         style={{ bottom: ALTURA_FAB }}
         onClick={abrir}
         aria-label="Pregúntale a Sabina (Alt + S)"

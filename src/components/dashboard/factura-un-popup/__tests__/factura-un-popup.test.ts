@@ -88,7 +88,8 @@ test("misma validación y mismos valores iniciales que la ventana de cobro", () 
     // ws1-t4: en un caso de ortodoncia lo de más es un adelanto; fuera, sigue bloqueado.
     "const adelanto = isOverpay && orto.esOrto;",
     "const isInvalid = !amountNum || amountNum <= 0 || (isOverpay && !adelanto);",
-    "const r = await registrarCobroConAdelanto({ invoiceId: invoice.id, amount: amountNum, method, paidAt, reference, notes });",
+    // ws1-t10 («Paga otra persona»): el adelanto también lleva quién paga.
+    "const r = await registrarCobroConAdelanto({ invoiceId: invoice.id, amount: amountNum, method, paidAt, reference, notes, pagadorId });",
     'setMethod("cash");',
     // C-33 (ws1-t5): el «hoy» de la clínica.
     "setPaidAt(hoy);",
@@ -192,7 +193,8 @@ test("con el interruptor, el cobro sale desplegado dentro del detalle y el pie r
   assert.match(d, /valor=\{discountAmt\}/);
   assert.equal((d.match(/callApi\("\/edit-price", "POST", \{ discount \}/g) ?? []).length, 1, "el descuento sigue teniendo UNA llamada");
   assert.match(d, /const descuentoPendiente = admiteDescuento && Number\(discountAmt \|\| 0\) !== \(invoice\.discount \?\? 0\);/);
-  assert.match(d, /disabled=\{busy \|\| cobro\.saving \|\| cobro\.isInvalid \|\| descuentoPendiente\}/, "no se cobra con un descuento escrito y sin aplicar");
+  // ws1-t10 (selector): además espera a que cargue «¿Quién paga?» (máx. ~5 s).
+  assert.match(d, /disabled=\{busy \|\| cobro\.saving \|\| cobro\.isInvalid \|\| descuentoPendiente \|\| pagadores\.esperando\}/, "no se cobra con un descuento escrito y sin aplicar");
 });
 
 test("sin el interruptor, todo lo de siempre sigue cableado", () => {

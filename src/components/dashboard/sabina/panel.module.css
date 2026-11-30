@@ -25,13 +25,27 @@
   border: none;
   cursor: pointer;
   box-shadow: var(--shadow-3, 0 12px 30px -8px rgba(15, 10, 30, 0.35));
-  transition: transform var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease);
+  transition: transform var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease),
+    width var(--dur-1) var(--ease), height var(--dur-1) var(--ease), right var(--dur-1) var(--ease);
 }
 .fab:hover { transform: translateY(-2px); }
 .fab:active { transform: scale(0.96); }
 .fab:focus-visible { outline: none; box-shadow: var(--ring); }
 /* Con el cajón abierto el botón sobra y además queda debajo: se esconde. */
 .fabOculto { opacity: 0; pointer-events: none; transform: scale(0.9); }
+/* ws1-t9: si en su esquina hay algo que leer o pulsar (un botón, una cita, un
+   diente), el botón se aparta: se encoge a una pestaña pegada al borde derecho,
+   en el margen que dejan todas las pantallas. Lo decide `esquina-fab.ts`.
+   `.fab.fabApartado` para ganarle a la regla del teléfono de más abajo. */
+.fab.fabApartado {
+  right: 0;
+  width: 20px;
+  height: 44px;
+  border-radius: 10px 0 0 10px;
+  box-shadow: -4px 6px 16px -8px rgba(15, 10, 30, 0.35);
+}
+.fab.fabApartado svg { width: 12px; height: 12px; }
+.fab.fabApartado:hover { transform: none; width: 26px; }
 
 .velo {
   position: fixed;

@@ -119,17 +119,18 @@ test("conteos por tipo de usuario — clínica dental, plan Profesional o en pru
     // +1 en los cuatro primeros: «Antes/Después» para dental (decisión de
     // Rafael, ws1-t4 ronda 6), con xrays.view; solo lectura no la tiene.
     // +1 en los cinco: «Planes de tratamiento» (ws1-t5, P10), con treatments.view.
-    [27, 27, 12, 12, 16],
+    // +1 en los cinco: «Centro de Ayuda» (ws1-t1, 25-nov), para todos los roles.
+    [28, 28, 13, 13, 17],
     "Profesional: dueño, administrador, doctor, recepción, solo lectura",
   );
   assert.deepEqual(
     ROLES.slice(0, 5).map((r) => cuenta(r, MODULOS_BASICO)),
-    [24, 24, 11, 11, 15],
+    [25, 25, 12, 12, 16],
     "Básico",
   );
 });
 
-test("dueño, plan Profesional: dónde acaba cada una de las 27 opciones", () => {
+test("dueño, plan Profesional: dónde acaba cada una de las 28 opciones", () => {
   const menu = armarMenu(opcionesVisibles(persona("SUPER_ADMIN"), "DENTAL", MODULOS_PRO));
   assert.deepEqual(menu.nivel1.map((it) => it.id), ["home", "appointments", "patients", "inbox", "billing", "sabina"]);
   assert.deepEqual(
@@ -140,11 +141,12 @@ test("dueño, plan Profesional: dónde acaba cada una de las 27 opciones", () =>
       // «Planes de tratamiento» junto a Procedimientos (ws1-t5, P10).
       ["clinica", ["team", "resources", "inventory", "procedures", "treatments", "plantillas", "clinic-layout", "before-after"]],
       ["pacientes", ["landing", "resenas", "tv-modes", "messages"]],
-      ["sistema", ["settings", "auditoria", "soporte"]],
+      // «Centro de Ayuda» encima de Soporte (ws1-t1).
+      ["sistema", ["settings", "auditoria", "ayuda", "soporte"]],
       ["mas", ["ai", "marketplace"]],
     ],
   );
-  assert.equal(idsDe(menu).length, 27);
+  assert.equal(idsDe(menu).length, 28);
 });
 
 // ── Saldo IA (ws1-t5) ────────────────────────────────────────────────
@@ -182,7 +184,7 @@ test("doctor, plan Profesional: primer nivel sin «WhatsApp y recordatorios» y 
     // …y «Antes/Después» (ws1-t4 ronda 6): el doctor toma y ve esas fotos.
     // …y «Planes de tratamiento» (ws1-t5, P10): el doctor ve los suyos.
     ["clinica", ["treatments", "plantillas", "before-after"]],
-    ["sistema", ["soporte"]],
+    ["sistema", ["ayuda", "soporte"]],
     ["mas", ["ai", "marketplace"]],
   ]);
 });

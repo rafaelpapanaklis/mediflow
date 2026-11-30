@@ -1,5 +1,6 @@
 // POST /api/patient-documents/:id/sign { body? } — firma un borrador. A partir
-// de aquí `body` y `encabezado` quedan congelados.
+// de aquí `body` y `encabezado` quedan congelados. Firma SOLO el doctor de la
+// nota (28-nov-2026): ni quien la capturó ni el administrador.
 
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
@@ -25,7 +26,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
     const oculto = await pacienteOculto(ctx, fila.patientId);
     if (oculto) return oculto;
 
-    const r = await signNota(prisma, ctx.clinicId, params.id, ctx.userId, body.body, new Date());
+    const r = await signNota(prisma, ctx.clinicId, params.id, { userId: ctx.userId, rol: ctx.role }, body.body, new Date());
     if (r.ok === false) return respuestaDeFallo(r);
 
     await logMutation({
@@ -35,8 +36,9 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
       entityType: "record",
       entityId: r.value.id,
       action: "update",
+      patientId: fila.patientId,
       before: { status: "DRAFT" },
-      after: { status: "SIGNED" },
+      after: { status: "SIGNED", doctorId: r.value.doctorId, capturoId: r.value.capturoId ?? r.value.doctorId },
     });
     return NextResponse.json(r.value);
   } catch (err) {

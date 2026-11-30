@@ -9,7 +9,7 @@
  * mientras gtag.js aún no existe).
  */
 
-import { trackPaymentCompletedConversion } from "@/lib/gtag";
+import { trackPaymentCompletedConversion, type GoogleUserDataHashes } from "@/lib/gtag";
 import { registrarPaso } from "@/lib/analytics/embudo";
 import { trackGa4Purchase } from "@/lib/analytics/ga4";
 import { claveMarcaLocal, type ConversionPagoCompletado } from "./conversion-pago";
@@ -21,7 +21,11 @@ import { claveMarcaLocal, type ConversionPagoCompletado } from "./conversion-pag
  */
 export type ResultadoMedicionPago = "enviada" | "ya-enviada" | "sin-gtag";
 
-export function medirPagoCompletado(conversion: ConversionPagoCompletado): ResultadoMedicionPago {
+export function medirPagoCompletado(
+  conversion: ConversionPagoCompletado,
+  /** Hashes SHA-256 del correo/teléfono (conversiones mejoradas de Google); nunca en claro. */
+  userData?: GoogleUserDataHashes | null,
+): ResultadoMedicionPago {
   const { transactionId, valueMxn, currency, plan } = conversion;
   const clave = claveMarcaLocal(transactionId);
   try {
@@ -30,7 +34,7 @@ export function medirPagoCompletado(conversion: ConversionPagoCompletado): Resul
     // sin storage: seguimos; Google deduplica por transaction_id
   }
 
-  const ads = trackPaymentCompletedConversion({ transactionId, valueMxn, currency });
+  const ads = trackPaymentCompletedConversion({ transactionId, valueMxn, currency, userData });
   const ga4 = trackGa4Purchase({
     transactionId,
     valueMxn,

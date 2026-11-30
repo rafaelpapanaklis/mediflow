@@ -15,7 +15,7 @@ import type { Billing, PlanId } from "./plan-card";
 import { isPlanId } from "@/lib/billing/plans";
 import { COOKIE_CONTRATAR, COOKIE_CONTRATAR_MAX_AGE, PERIODO_INICIAL_DEL_ENLACE, planDeCookieContratar } from "@/lib/billing/contratar";
 import { RefClickTracker } from "@/components/afiliados/ref-click-tracker";
-import { trackSignupConversionAndRedirect } from "@/lib/gtag";
+import { prepararUserDataGoogle, trackSignupConversionAndRedirect } from "@/lib/gtag";
 import { trackGa4SignUp } from "@/lib/analytics/ga4";
 import { registrarPaso, registrarPasoCuandoHayGtag } from "@/lib/analytics/embudo";
 import { trackMetaCompleteRegistration } from "@/lib/analytics/meta-pixel-eventos";
@@ -312,6 +312,10 @@ export function SignupForm({ planDeEnlace }: {
       // GA4 `sign_up` (WS1-T6): mismo momento, ANTES de la conversión de Ads y sin
       // callback propio → la redirección espera lo mismo que antes. Evento aparte.
       trackGa4SignUp(isOAuthFlow ? "google" : "email");
+      // Conversiones mejoradas de Google (ws1-t5): gtag("set","user_data") con el correo y el
+      // teléfono normalizados y en SHA-256 (hash aquí, en el navegador; nada en claro), ANTES de
+      // la conversión. Con tope de 400 ms y sin lanzar: el alta y la redirección siguen igual.
+      await prepararUserDataGoogle({ email: form.email, phone: form.phone });
       trackSignupConversionAndRedirect("/dashboard/suspended");
       return;
     } catch (err) {

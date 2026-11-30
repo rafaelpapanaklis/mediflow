@@ -1,3 +1,4 @@
+import { capturoDeLaConsulta } from "@/lib/clinical/doctor-de-la-nota";
 import { NextResponse, type NextRequest } from "next/server";
 import { renderToBuffer } from "@react-pdf/renderer";
 import { createElement } from "react";
@@ -48,6 +49,7 @@ export async function GET(req: NextRequest, props: Params) {
       assessment: true,
       plan: true,
       specialtyData: true,
+      doctorId: true,
       doctor: { select: { firstName: true, lastName: true } },
       patient: {
         select: {
@@ -134,6 +136,8 @@ export async function GET(req: NextRequest, props: Params) {
     generatedAt: new Date().toISOString(),
     status,
     signedAt: sd.signedAt ?? null,
+    // rev1 (m1): «Elaboró / Capturó» y «Pendiente de firma de…» si la escribió otra persona.
+    capturedBy: capturoDeLaConsulta(record.specialtyData, record.doctorId),
     subjective: record.subjective,
     objective: record.objective,
     assessment: record.assessment,

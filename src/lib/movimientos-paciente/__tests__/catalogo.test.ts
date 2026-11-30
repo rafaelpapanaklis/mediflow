@@ -7,6 +7,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  textoDeNota,
   aplicarPermisos,
   camposDeCambio,
   clasificarFila,
@@ -85,6 +86,70 @@ describe("redactarMovimiento", () => {
     assert.equal(redactarMovimiento({ entityType: "patient", action: "create", changes: { healthQuestionnaireId: "q1" } }), "Llenó el cuestionario de salud");
     assert.equal(redactarMovimiento({ entityType: "patient", action: "update", changes: { referralCreated: {} } }), "Creó una referencia");
     assert.equal(redactarMovimiento({ entityType: "patient", action: "update", changes: { portalInvite: {} } }), "Invitó al paciente a su portal");
+  });
+
+  // ws1-t9 (24-nov-2026): cada acción del odontograma dice en qué diente y cara.
+  const marca = (action: string, after: Record<string, unknown>) =>
+    redactarMovimiento({ entityType: "patient", action, changes: { _odontogram: { after } } });
+
+  it("ws1-t9: un hallazgo dice qué, en qué diente y en qué cara", () => {
+    assert.equal(marca("odontogram_write", { toothNumber: 46, surface: "M", conditionId: "caries", notes: null }), "Registró caries en el 46 (mesial)");
+    assert.equal(marca("odontogram_write", { toothNumber: 21, surface: null, conditionId: "fracture" }), "Registró fractura en el 21");
+    assert.equal(marca("odontogram_write", { toothNumber: 15, surface: "D", conditionId: "caries_inc" }), "Registró caries incipiente en el 15 (distal)");
+    // la cara es la del diente: L abajo es lingual y arriba palatino; O de un anterior, incisal
+    assert.equal(marca("odontogram_write", { toothNumber: 36, surface: "L", conditionId: "caries" }), "Registró caries en el 36 (lingual)");
+    assert.equal(marca("odontogram_write", { toothNumber: 75, surface: "L", conditionId: "caries" }), "Registró caries en el 75 (lingual)");
+    assert.equal(marca("odontogram_write", { toothNumber: 26, surface: "L", conditionId: "caries" }), "Registró caries en el 26 (palatino)");
+    assert.equal(marca("odontogram_write", { toothNumber: 11, surface: "O", conditionId: "caries" }), "Registró caries en el 11 (incisal)");
+    // los que son un estado del diente se dicen al revés, para que se lean
+    assert.equal(marca("odontogram_write", { toothNumber: 18, surface: null, conditionId: "missing" }), "Registró el 18 como ausente");
+    assert.equal(marca("odontogram_write", { toothNumber: 12, surface: null, conditionId: "rotated" }), "Registró el 12 como rotado");
+    assert.equal(marca("odontogram_write", { toothNumber: 38, surface: null, conditionId: "unerupted" }), "Registró el 38 como no erupcionado");
+    // un hallazgo que no está en el catálogo: se dice el diente, no se inventa el nombre
+    assert.equal(marca("odontogram_write", { toothNumber: 46, surface: "O", conditionId: "algo_raro" }), "Registró un hallazgo en el 46 (oclusal)");
+  });
+
+  it("ws1-t9: el rojo/azul también lleva diente y cara («Marcó realizado …»)", () => {
+    assert.equal(
+      marca("odontogram_write", { toothNumber: 16, surface: "O", conditionId: "restoration", estado: "hecho", existia: true }),
+      "Marcó realizado: restauración (resina/amalgama) en el 16 (oclusal)",
+    );
+    assert.equal(
+      marca("odontogram_write", { toothNumber: 36, surface: null, conditionId: "crown", estado: "por_hacer", existia: false }),
+      "Registró por hacer: corona en el 36",
+    );
+    assert.equal(
+      marca("odontogram_write", { toothNumber: 27, surface: null, conditionId: "crown", estado: "previo", existia: false }),
+      "Registró previo (de otra clínica): corona en el 27",
+    );
+  });
+
+  it("ws1-t9: quitar dice qué y de dónde", () => {
+    assert.equal(marca("odontogram_delete", { toothNumber: 46, surface: "M", conditionId: "caries", borradas: 1 }), "Quitó caries del 46 (mesial)");
+    assert.equal(marca("odontogram_delete", { toothNumber: 46, surface: "L", conditionId: null, borradas: 2 }), "Quitó los hallazgos del 46 (lingual)");
+    assert.equal(marca("odontogram_delete", { toothNumber: 18, surface: null, conditionId: "missing", borradas: 1 }), "Quitó la marca de ausente del 18");
+  });
+
+  it("ws1-t9: las filas viejas sin diente se leen como hoy (no se inventa)", () => {
+    assert.equal(marca("odontogram_write", { conditionId: "caries" }), "Registró un hallazgo en el odontograma");
+    assert.equal(marca("odontogram_write", { toothNumber: "46", surface: "M", conditionId: "caries" }), "Registró un hallazgo en el odontograma", "un diente que no es número no vale");
+    assert.equal(marca("odontogram_delete", {}), "Quitó un hallazgo del odontograma");
+    assert.equal(marca("odontogram_write", { estado: "hecho", existia: true }), "Marcó realizado un procedimiento en el odontograma");
+    assert.equal(redactarMovimiento({ entityType: "patient", action: "odontogram_write", changes: null }), "Registró un hallazgo en el odontograma");
+  });
+
+  it("ws1-t9: guardar desde la consulta dice qué dientes; la nota por diente, cuál", () => {
+    const sync = (o: Record<string, unknown>) => redactarMovimiento({ entityType: "patient", action: "odontogram_sync", changes: { _odontogram: o } });
+    assert.equal(sync({ before: { dientes: [26, 16, 46], rows: [] }, after: { borradas: 0, creadas: 3 }, modo: "cambios" }), "Guardó el odontograma completo (cambios en 16, 26 y 46)");
+    assert.equal(sync({ before: { dientes: [16], rows: [] }, after: {}, modo: "cambios" }), "Guardó el odontograma completo (cambios en el 16)");
+    assert.equal(
+      sync({ before: { dientes: [11, 12, 13, 14, 15, 16, 17, 18, 21, 22], rows: [] }, after: {}, modo: "cambios" }),
+      "Guardó el odontograma completo (cambios en 11, 12, 13, 14, 15, 16, 17, 18 y 2 más)",
+    );
+    assert.equal(sync({ modo: "records-compat", after: { creadas: 2, agregadas: ["16:O:caries", "16:M:caries", "26:-:crown"] } }), "Guardó el odontograma completo (marcas nuevas en 16 y 26)");
+    assert.equal(sync({ before: { dientes: [], rows: [] }, after: {} }), "Guardó el odontograma completo");
+    assert.equal(textoDeNota(46, false), "Escribió una nota en el 46");
+    assert.equal(textoDeNota(46, true), "Quitó la nota del 46");
   });
 
   it("las acciones de los módulos clínicos tienen su frase; las que no, una genérica con el módulo", () => {

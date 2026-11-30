@@ -63,6 +63,8 @@ export async function registrarCobroConAdelanto(args: {
   paidAt: string;
   reference: string;
   notes: string;
+  /** ws1-t10 («Paga otra persona»): quién paga; vacío = el paciente. */
+  pagadorId?: string;
 }): Promise<{ aFavor: number; warning?: string }> {
   const res = await fetch(`/api/invoices/${encodeURIComponent(args.invoiceId)}/saldo-orto`, {
     method: "POST",
@@ -74,6 +76,7 @@ export async function registrarCobroConAdelanto(args: {
       paidAt: paidAtInstant(args.paidAt)?.toISOString(),
       reference: args.reference.trim() || undefined,
       notes: args.notes.trim() || undefined,
+      pagadorId: args.pagadorId || undefined,
     }),
   });
   const body = await res.json().catch(() => ({}));

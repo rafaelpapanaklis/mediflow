@@ -147,6 +147,14 @@ export default async function InstitutoEstudianteLayout(
             Bitácora académica
           </Link>
         )}
+        {veBitacora && (
+          <Link
+            href={`/instituto/portafolio/${alumno.id}`}
+            className="edu-btn edu-btn--ghost edu-btn--sm"
+          >
+            Portafolio
+          </Link>
+        )}
       </p>
 
       {/* ── LA CABECERA DE LA FICHA ────────────────────────────────────

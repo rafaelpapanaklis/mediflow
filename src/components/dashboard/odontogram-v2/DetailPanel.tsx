@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from "react";
 import {
   classify, numberLabel, GROUP_COLOR, COND_BY_ID, I18N,
-  SURFACES, SURFACE_NAMES, GROUPS, CONDITIONS,
+  SURFACES, nombreCara, GROUPS, CONDITIONS,
 } from "./data";
 import type { DetailPanelProps, Lang } from "./types";
 import { colorDe } from "./colores";
@@ -147,7 +147,7 @@ export function DetailPanel({
             </div>
           ) : (
             <div className="odo-2d-stage">
-              <Surface2D meta={meta} record={record} size={170} onSurface={applyFace} />
+              <Surface2D meta={meta} record={record} size={170} onSurface={applyFace} nombres={lang} />
             </div>
           )}
 
@@ -167,7 +167,8 @@ export function DetailPanel({
                 >
                   {letter}
                   <small style={col ? { color: "rgba(255,255,255,.85)" } : {}}>
-                    {SURFACE_NAMES[letter][lang].split(" /")[0]}
+                    {/* «L» es Palatino arriba y Lingual abajo (ws1-t9) */}
+                    {nombreCara(letter, fdi, lang)}
                   </small>
                 </button>
               );
@@ -197,7 +198,7 @@ export function DetailPanel({
                   <span className="odo-find-dot" style={{ background: cond ? colorDe(record, cara, cond) : "#ccc" }} />
                   <span className="odo-find-lb">{cond ? cond[lang] : f.id}</span>
                   {estado && tono && <span className={`odo-estado-tag ${tono}`}>{rotuloEstado(estado)}</span>}
-                  <span className="odo-find-loc">{f.scope === "surface" ? f.letter : (lang === "es" ? "diente" : "tooth")}</span>
+                  <span className="odo-find-loc" title={f.scope === "surface" && f.letter ? nombreCara(f.letter, fdi, lang) : undefined}>{f.scope === "surface" ? f.letter : (lang === "es" ? "diente" : "tooth")}</span>
                   {otro && (
                     <button type="button" className="odo-find-estado" onClick={() => onEstado!(fdi, f.scope, f.letter, f.id, otro)}>
                       {otro === "hecho" ? t.pasarAHecho : t.pasarAPorHacer}

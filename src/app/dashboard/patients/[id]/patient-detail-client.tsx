@@ -73,6 +73,8 @@ import { AgendaEditAppointmentModal } from "@/components/dashboard/agenda/agenda
 import { citaParaReagendar, doctorParaNuevoPlan, dtoParaMoverCita, prellenadoDeNuevaCita } from "@/lib/patients/reagendar-proxima";
 import { Facturacion as FacturacionRediseno } from "@/components/dashboard/expediente-rediseno/facturacion";
 import { AvisoPresupuestosMovidos, EnlaceAPresupuestos } from "@/components/dashboard/presupuestos-en-facturacion/aviso";
+// ws1-t10 «Paga otra persona»: quién paga por el paciente, arriba del estado de cuenta (solo en Facturación).
+import { SeccionPagaOtraPersona } from "@/components/dashboard/billing/paga-otra-persona";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { CODIGO_PLAN_CON_NOTA } from "@/lib/treatments/borrar-plan";
 import { useCuentasDelPaciente } from "@/components/dashboard/expediente-rediseno/cuenta-del-plan";
@@ -1155,10 +1157,39 @@ export function PatientDetailClient({
     open: boolean;
     appointmentId: string;
     treatments: SuggestedTreatment[];
+    /** ws1-t11 (arreglo 7): desde cuándo es «esta consulta» (lo contesta /complete). */
+    consultaDesde?: string | null;
   }>({ open: false, appointmentId: "", treatments: [] });
   // ws1-t10: la cita que se acaba de terminar aquí (para ofrecer sus indicaciones de cuidado).
   const [citaTerminada, setCitaTerminada] = useState<string | null>(null);
   const [records, setRecords] = useState(initialRecords);
+  // «Abrir» desde «Pendientes de mi firma» (28-nov-2026): ?tab=historial-consultas&nota=<id> abre esa consulta.
+  const notaDeLaDireccion = searchParams.get("tab") === "historial-consultas" ? searchParams.get("nota") : null;
+  const notaAbiertaPorDireccion = useRef<string | null>(null);
+  useEffect(() => {
+    if (!notaDeLaDireccion || notaAbiertaPorDireccion.current === notaDeLaDireccion) return;
+    notaAbiertaPorDireccion.current = notaDeLaDireccion;
+    const record = (records as any[]).find((r) => r.id === notaDeLaDireccion);
+    if (record) {
+      setNoteDetailOpen(record as ClinicalNote);
+      return;
+    }
+    // rev1 (m3): la ficha trae solo las 20 últimas; una pendiente más vieja se pide por su id. Si no aparece
+    // (borrada, de otro paciente o sin permiso), se dice en vez de no hacer nada.
+    let vivo = true;
+    fetch(`/api/clinical?patientId=${encodeURIComponent(patient.id)}&id=${encodeURIComponent(notaDeLaDireccion)}`)
+      .then((r) => (r.ok ? r.json() : []))
+      .then((filas: ClinicalNote[]) => {
+        if (!vivo) return;
+        if (Array.isArray(filas) && filas[0]) setNoteDetailOpen(filas[0]);
+        else toast.error(t("patients.consultHistory.noteNotFound"));
+      })
+      .catch(() => vivo && toast.error(t("patients.consultHistory.noteNotFound")));
+    return () => {
+      vivo = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [notaDeLaDireccion, records, patient.id]);
   // Sincroniza con props frescas tras router.refresh()/navegación (mismo patrón
   // que `invoices` arriba). Sin esto el historial de Consultas queda en un
   // "snapshot" del primer render. Las escrituras optimistas (add/update/delete
@@ -1554,13 +1585,21 @@ export function PatientDetailClient({
   // del plan; lo que aún no se debe va aparte, y lo pagado de más sobre lo hecho es saldo a favor. Se
   // relee cuando cambian las facturas Y cuando cambian las cuentas de los planes («marcar hecho» no
   // cambia ninguna factura, pero sí lo que se debe — t5, N1).
-  const { total: aunNoSeDebe, adelanto: adelantoEnPlanes, adelantoCuotas: adelantoEnPlanesConCuotas, cuotas: cuotasPorVencer, porFactura: aunNoSeDebePorFactura } = useLoQueAunNoSeDebe(
+  const { total: aunNoSeDebe, adelanto: adelantoEnPlanes, adelantoCuotas: adelantoEnPlanesConCuotas, cuotas: cuotasPorVencer, porFactura: aunNoSeDebePorFactura, listo: montosListos, fallo: montosFallo, intentoFallido: montosIntentoFallido, reintentar: reintentarMontos } = useLoQueAunNoSeDebe(
     patient.id,
     canViewBilling && (totalBalance > 0 || totalPaid > 0),
     `${refrescoCuentas}|${planesDelServidor.map((p: any) => p.id + p.updatedAt).join(",")}|` +
       (invoices as any[]).map((inv) => `${inv.id}:${inv.balance}:${inv.paid}:${inv.status}`).join(","),
   );
   const saldoQueSeDebe = debeDeLaFicha(totalBalance, aunNoSeDebe);
+  // ws1-t11 (28-nov, «los montos no cambian según la pantalla»): hasta que «lo que aún no se debe» es el
+  // de las facturas de ahora, NINGÚN lugar de la ficha pinta lo que se debe (cabecera, Estado de cuenta,
+  // Resumen, Facturación, el punto rojo del menú, «Cobrar hoy»): sale «…». Antes pintaban el saldo entero
+  // y segundos después lo que se debe, y quien miraba antes o después veía otro número.
+  const saldoParaPintar: number | null = montosListos ? saldoQueSeDebe : null;
+  // arreglos1 (M1 de t12): si la lectura falla tras sus reintentos, no se espera para siempre: la cabecera
+  // cobra SIN cifra (la factura con saldo, o «Cobrar hoy») y los «Estado de cuenta» dicen «—» + «Reintentar».
+  const montosCargando = !montosListos && !montosFallo;
   // v8 (revisión t5 de la v7, V1): lo pagado por adelantado de un plan NO es saldo a favor (eso es solo el
   // libro `patient_credits`, lo que se descuenta de la siguiente factura): es parte de lo por hacer que ya
   // está pagada. «Además, $X por hacer» = lo por hacer COMPLETO (el «Por hacer» de la Cuenta del plan) y
@@ -2019,7 +2058,15 @@ export function PatientDetailClient({
         throw new Error(body.reason ?? body.error ?? "complete_failed");
       }
       const data = await res.json().catch(() => ({}));
-      toast.success(t("patients.consult.completedSigned"));
+      // rev1 (M1): decir lo que de verdad pasó con la nota. Si la cerró otra persona, la nota queda pendiente
+      // de la firma de su doctor; sin nota, la cita se cerró sin nota.
+      toast.success(
+        data.notaPendienteDeFirma
+          ? t("patients.consult.completedPending", { doctor: data.notaDoctorNombre || "—" })
+          : data.signed || data.clinicalNoteId
+            ? t("patients.consult.completedSigned")
+            : t("patients.consult.completedNoNote"),
+      );
       // ws1-t8 (revisión final de ortodoncia, fallo 5): la cabecera («Próxima cita … · Iniciar consulta») seguía con
       // la cita recién completada hasta recargar. El servidor ya la cerró: se pinta al momento, como al cancelar.
       marcarEstadoDeCita(activeAppointment.id, "COMPLETED");
@@ -2034,6 +2081,7 @@ export function PatientDetailClient({
           open: true,
           appointmentId: activeAppointment.id,
           treatments: suggested,
+          consultaDesde: typeof data.consultaDesde === "string" ? data.consultaDesde : null,
         });
       }
     } catch (err) {
@@ -2172,7 +2220,10 @@ export function PatientDetailClient({
           lastVisitDate={lastAppt?.date ?? null}
           // H19: en ortodoncia, los controles firmados (aunque no tengan cita atendida) también son visitas.
           visitCount={Math.max(completedCount, orthoRedesignVM?.visitas?.total ?? 0)}
-          pendingBalance={saldoQueSeDebe}
+          pendingBalance={saldoParaPintar}
+          // rev2 m2 (t12): desde el PRIMER intento fallido, «Cobrar» sin cifra (se sigue reintentando por detrás).
+          saldoNoCalculado={montosFallo || montosIntentoFallido}
+          haySaldoDeFacturas={totalBalance > 0}
           portalUrl={portalLink}
           portalAccountStatus={portalStatus}
           invitingPortal={invitingPortal}
@@ -2262,7 +2313,7 @@ export function PatientDetailClient({
             facturacion: invoices.length,
             implantes: implants?.length ?? 0,
           }}
-          hasBalance={saldoQueSeDebe > 0}
+          hasBalance={(saldoParaPintar ?? 0) > 0}
           pediatrics={{ state: pediatricsState, reason: PEDIATRICS_DISABLED_REASON }}
           showPeriodontics={showPeriodontics}
           showEndodontics={showEndodontics}
@@ -2293,7 +2344,7 @@ export function PatientDetailClient({
           implantes: implants?.length ?? 0,
           ortodoncia: orthoData?.controls.filter((c) => c.performedAt === null).length ?? 0,
         }}
-        hasBalance={saldoQueSeDebe > 0}
+        hasBalance={(saldoParaPintar ?? 0) > 0}
         pediatrics={{ state: pediatricsState, reason: PEDIATRICS_DISABLED_REASON }}
         showPeriodontics={showPeriodontics}
         showEndodontics={showEndodontics}
@@ -2439,6 +2490,7 @@ export function PatientDetailClient({
                 pagadoDeLoPorHacer: pagadoPorAdelantado,
                 cuotasPorVencer,
                 credito: creditBalance,
+                cargando: montosCargando, fallo: montosFallo, onReintentar: reintentarMontos,
                 plan: totalPlanesActivos,
               }}
               citas={appointments}
@@ -2877,7 +2929,12 @@ export function PatientDetailClient({
             <NotaEvolucionPanel
               patientId={patient.id}
               currentUserId={currentUser.id}
+              currentUserRole={currentUser.role ?? ""}
               canWrite={canEditRecords}
+              // 28-nov-2026: la nota es del doctor de ESTA cita (la de la dirección), no de la sesión.
+              appointmentId={searchParams.get("appointment")}
+              // «Abrir» desde la bandeja «Pendientes de mi firma».
+              notaInicialId={searchParams.get("nota")}
             />
           )}
 
@@ -3922,6 +3979,12 @@ export function PatientDetailClient({
             />
           )}
 
+          {/* ws1-t10 — «Paga otra persona»: SOLO en Facturación, arriba del estado de
+              cuenta. Alta/edición con cobrar o editar facturas (el servidor lo vuelve a mirar). */}
+          {tab === "facturacion" && canViewBilling && (
+            <SeccionPagaOtraPersona patientId={patient.id} puedeEditar={permisosCobro?.cobrar !== false || permisosCobro?.editar === true} />
+          )}
+
           {/* El camino de vuelta a los presupuestos que el paciente YA tenía:
               solo sale si tiene alguno, y solo con la bandera (con ella,
               Presupuestos no está en el menú). */}
@@ -3961,7 +4024,7 @@ export function PatientDetailClient({
             <BillingTab
               patientId={patient.id}
               invoices={invoices}
-              summary={{ total: totalPlan, paid: totalPaid, balance: saldoQueSeDebe, aunNoSeDebe: porHacerCompleto, pagadoDeLoPorHacer: pagadoPorAdelantado, cuotasPorVencer }}
+              summary={{ total: totalPlan, paid: totalPaid, balance: saldoQueSeDebe, aunNoSeDebe: porHacerCompleto, pagadoDeLoPorHacer: pagadoPorAdelantado, cuotasPorVencer, cargando: montosCargando, fallo: montosFallo, onReintentar: reintentarMontos }}
               facturApiEnabled={facturApiEnabled}
               onNewInvoice={() => setShowNewInvoice(true)}
               onOpenInvoice={(inv) => setInvoiceDetailOpen(inv)}
@@ -3989,6 +4052,7 @@ export function PatientDetailClient({
               pagadoDeLoPorHacer: pagadoPorAdelantado,
               cuotasPorVencer,
               credit: creditBalance,
+              cargando: montosCargando, fallo: montosFallo, onReintentar: reintentarMontos,
               pct: pctPaid,
               plan: totalPlanesActivos,
             }}
@@ -4015,6 +4079,7 @@ export function PatientDetailClient({
         open={treatmentsModal.open}
         appointmentId={treatmentsModal.appointmentId}
         initialTreatments={treatmentsModal.treatments}
+        consultaDesde={treatmentsModal.consultaDesde ?? null}
         onClose={() => setTreatmentsModal((m) => ({ ...m, open: false }))}
         onInvoiced={() => {
           setTreatmentsModal((m) => ({ ...m, open: false }));
@@ -4255,7 +4320,7 @@ export function PatientDetailClient({
         puedeCobrar={permisosCobro?.cobrar !== false}
         puedeEnviarComprobante={permisosCobro?.enviar === true}
         // v7: «Además tiene $X por cobrar en notas anteriores» cuenta lo que se debe, no lo por hacer del plan.
-        pendientes={pendientesPrevios(invoices, aunNoSeDebePorFactura)}
+        pendientes={montosListos ? pendientesPrevios(invoices, aunNoSeDebePorFactura) : null}
         onCobrarPendientes={() => { setCobrarHoyAbierto(false); openChargeShortcut(); }}
         // C-14 (auditoría de uso): la nota nueva entra a la lista al instante (sin esperar al refresco).
         onListo={(nota) => {
@@ -4274,6 +4339,7 @@ export function PatientDetailClient({
         open={noteDetailOpen !== null}
         note={noteDetailOpen}
         onClose={() => setNoteDetailOpen(null)}
+        currentUserId={currentUser.id}
         onUpdated={(updated) => {
           setRecords((prev) => prev.map((r) => (r.id === updated.id ? { ...r, ...updated } : r)));
           setNoteDetailOpen(null);

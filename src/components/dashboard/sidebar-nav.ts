@@ -13,7 +13,7 @@ import {
   Activity, Gift, DoorOpen, Package, Building2,
   CreditCard, Wallet, PiggyBank, BarChart3, Monitor, UserCog, Globe, ClipboardList, Settings,
   ShoppingBag, Baby, Zap, Smile, Anchor, Truck, ShoppingCart,
-  LifeBuoy, Star, ScrollText, FileText, type LucideIcon,
+  LifeBuoy, Star, ScrollText, FileText, BookOpen, type LucideIcon,
 } from "lucide-react";
 import { hasPermission, type PermissionKey } from "@/lib/auth/permissions";
 import { TEMPLATES_WRITE_PERMISSION } from "@/lib/document-templates/permissions";
@@ -253,6 +253,10 @@ export const NAV_ITEMS: NavItemDef[] = [
   // clínica puede levantar tickets hacia DaleControl. Va JUSTO ARRIBA de
   // Configuración (y con `iconColor`) porque ahí vive el acceso directo al
   // Manager de cuenta por WhatsApp: tiene que encontrarse de un vistazo.
+  // Centro de Ayuda (ws1-t1): para TODOS los roles, sin `permission` ni
+  // adminOnly, igual que Soporte. Va justo encima de Soporte: primero se lee
+  // la guía y, si no se resolvió, se abre un ticket.
+  { id: "ayuda",          section: "admin", label: "Centro de Ayuda",   href: "/dashboard/ayuda",         icon: BookOpen },
   { id: "soporte",        section: "admin", label: "Soporte Técnico",   href: "/dashboard/soporte",       icon: LifeBuoy, iconColor: "var(--success-strong)" },
   { id: "settings",       section: "admin", label: "Configuración",     href: "/dashboard/settings",      icon: Settings,       permission: "settings.view" },
   // Bitácora/Actividad: auditoría de la clínica. Solo ADMIN/dueño (adminOnly).

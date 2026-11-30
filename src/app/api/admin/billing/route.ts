@@ -14,6 +14,7 @@ import { sinActivacionManual } from "@/lib/billing/pagos-reales";
 import { CFDI_OVERAGE_METHOD } from "@/lib/cfdi-overage";
 import { marcarFacturasDeLaClinica } from "@/lib/billing/factura-fuera-de-stripe.server";
 import { getPlanStatus, isInTrial } from "@/lib/plan-status";
+import { enviarCompraMetaManual, montoSinIvaDePagoManual, prepararCompraMetaManual } from "@/lib/analytics/meta-capi.server";
 
 // GET — Dashboard metrics
 export async function GET(req: NextRequest) {
@@ -145,6 +146,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: true, facturaTarjeta: null });
     }
 
+    // Purchase de Meta (medición, no cobro): ¿es la PRIMERA contratación? Se lee ANTES de escribir el periodo, porque
+    // después la clínica ya tiene nextBillingDate y no se distinguiría de una renovación. Solo un pago real del plan
+    // (método manual y monto > 0; «stripe» ya lo cuenta el webhook y la activación de $0 es cortesía). Nunca lanza.
+    const compraMeta = esPagoManualDelPlan(invoice.method) && invoice.amount > 0 ? await prepararCompraMetaManual(invoice.clinicId) : null;
+
     // Activate the clinic's subscription. trialEndsAt (el "acceso hasta" del
     // gate) se mueve JUNTO con nextBillingDate: antes se quedaba como estaba y
     // /admin pintaba "vencida" a una clínica recién verificada. Nunca acorta
@@ -190,6 +196,10 @@ export async function POST(req: NextRequest) {
       entityType: "admin-billing", entityId: invoice.clinicId, action: "update",
       after: { op: "verify_payment", invoiceId, amount: invoice.amount, subscriptionStatus: "active", facturaTarjeta },
     });
+
+    // Con la activación ya hecha y registrada: el aviso a Meta (event_id manual.<id del pago>). `amount` es el precio
+    // del plan SIN IVA (de él sale monthlyPrice, arriba). Un doble clic ya devolvió 409 antes; este es el único envío.
+    await enviarCompraMetaManual(compraMeta, { id: invoice.id, montoSinIva: montoSinIvaDePagoManual(invoice.amount) });
 
     return NextResponse.json({ success: true, facturaTarjeta });
   }

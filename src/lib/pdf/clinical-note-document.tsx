@@ -65,6 +65,8 @@ export interface ClinicalNoteDocumentProps extends ClinicLetterheadClinic {
   /** Correcciones posteriores a la firma. Opcional a propósito: sin adendas
    *  —o si quien llama no las pasa— el PDF sale exactamente como antes. */
   addenda?: ClinicalNoteAddendumRow[];
+  /** Quien la escribió si NO fue su doctor (28-nov-2026, rev1 m1). Sin él, el PDF sale como antes. */
+  capturedBy?: string | null;
 }
 
 /** Acento del documento: el morado de la familia clínica (igual que la referencia). */
@@ -431,14 +433,20 @@ export function ClinicalNoteDocument(props: ClinicalNoteDocumentProps) {
           <View style={styles.patientCol}>
             <Text style={styles.patientLabel}>Médico tratante</Text>
             <Text style={styles.patientValue}>{doctorName ?? "—"}</Text>
+            {props.capturedBy ? (
+              <Text style={styles.patientSub}>
+                Elaboró: {doctorName ?? "—"} · Capturó: {props.capturedBy}
+              </Text>
+            ) : null}
           </View>
           <View style={[styles.patientCol, { alignItems: "flex-end" }]}>
             <Text style={styles.patientLabel}>Estado</Text>
             <View style={{ marginTop: 4 }}>
               <Text style={status === "SIGNED" ? styles.statusPillSigned : styles.statusPillDraft}>
-                {status === "SIGNED" ? "FIRMADA" : "BORRADOR"}
+                {status === "SIGNED" ? "FIRMADA" : props.capturedBy ? "PENDIENTE DE FIRMA" : "BORRADOR"}
               </Text>
             </View>
+
             {status === "SIGNED" && signedAt && (
               <Text style={[styles.patientSub, { marginTop: 4 }]}>{fmtDateTime(signedAt)}</Text>
             )}

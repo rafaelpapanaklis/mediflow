@@ -27,6 +27,7 @@ import piezas from "./piezas-sabina.module.css";
 export const CLASES_CAJON: Record<string, string> = {
   fab: `${CLASES_MENU} ${cajon.fab}`,
   fabOculto: cajon.fabOculto,
+  fabApartado: cajon.fabApartado,
   velo: `${CLASES_MENU} ${cajon.velo}`,
   panel: `${CLASES_MENU} ${cajon.panel}`,
   panelAbierto: cajon.panelAbierto,

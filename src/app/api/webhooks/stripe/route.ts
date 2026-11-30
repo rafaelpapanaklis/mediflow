@@ -236,11 +236,18 @@ export async function POST(req: NextRequest) {
         const isPaidNow = session.mode === "subscription" || session.payment_status === "paid";
         if (!isPaidNow) break;
 
-        await activatePlatformSubscription(clinicId, subscriptionId, {
-          event: event.type,
-          sessionId: session.id,
-          plan: session.metadata?.plan ?? null,
-        }, session.metadata?.billing === "annual" ? "annual" : "monthly");
+        // Enlace de cobro generado en /admin (create-subscription / «Generar enlace»): lleva kind + firstContract
+        // SOLO para medir. Su activación sigue donde siempre (customer.subscription.* e invoice.paid): aquí no se
+        // activa ni se mueve el periodo, solo se avisa la compra.
+        // (La marca es ENLACE_ADMIN_METADATA de meta-capi.server.ts; aquí va literal para no depender de ese módulo,
+        // que las pruebas del webhook sustituyen; una prueba fija que son la misma.)
+        if (session.metadata?.adminLink !== "1") {
+          await activatePlatformSubscription(clinicId, subscriptionId, {
+            event: event.type,
+            sessionId: session.id,
+            plan: session.metadata?.plan ?? null,
+          }, session.metadata?.billing === "annual" ? "annual" : "monthly");
+        }
         // Purchase de Meta por la API de Conversiones (WS1-T4): solo la PRIMERA
         // contratación pagada, event_id = session.id (el mismo del píxel en la
         // página de éxito). Nunca lanza ni cambia la respuesta del webhook.

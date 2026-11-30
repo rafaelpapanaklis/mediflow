@@ -97,6 +97,19 @@ export async function TarjetaEmbudo() {
           {sinPropios ? " «Tocaron Empezar» y «Enviaron el formulario» aún no tienen datos: se llenan cuando se despliegue la portada con los botones conectados." : ""}
           {" "}La columna derecha es el % contra el paso anterior.
         </p>
+        <div style={{ marginTop: 16, paddingTop: 12, borderTop: "1px solid var(--border)", display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
+          <a
+            href="/api/admin/conversiones-google"
+            download
+            style={{ display: "inline-flex", alignItems: "center", padding: "8px 14px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg-elev)", color: "var(--text-1)", fontSize: 13, fontWeight: 600, textDecoration: "none" }}
+          >
+            Descargar conversiones para Google Ads (CSV)
+          </a>
+          <span style={{ fontSize: 12, color: "var(--text-3)", flex: "1 1 320px" }}>
+            Primeras contrataciones de los últimos 90 días con clic de Google guardado que no pasaron por la página de éxito
+            (esas ya las mide la etiqueta). Valor sin IVA, hora de México. Se sube a mano en Google Ads → Objetivos → Cargas.
+          </span>
+        </div>
       </CardNew>
       {porFuente ? (
         <div style={{ marginTop: 16 }}>

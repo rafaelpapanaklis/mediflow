@@ -6,7 +6,7 @@
    regardless of whether the extended fields are live yet.
    ============================================================ */
 import type { Records, ToothRecord } from "./types";
-import { classify, SURFACE_NAMES } from "./data";
+import { classify, nombreCaraGuardada } from "./data";
 import { OTRA_SESION, type SessionInfo } from "./autosave";
 import { CABECERA_SESION_ODONTOGRAMA, valorCabeceraSesion } from "@/lib/odontogram/sesion-pestana";
 import { admiteEstado, esEstadoMarca, fijarEstadoEn, type EstadoMarca } from "@/lib/odontogram/estado-marca";
@@ -28,11 +28,13 @@ export function fromServerSurface(toothNumber: number, surface: string | null): 
   return surface;
 }
 
-/** Nombre de la cara tal como está en la base, para mostrar: «O» de un anterior es «Incisal». */
+/**
+ * Nombre de la cara tal como está en la base, para mostrar: «O» de un anterior es «Incisal», y
+ * «L» es «Palatino» arriba y «Lingual» abajo (ws1-t9). Lo usan la lista de hallazgos del
+ * expediente, el PDF, lo que lee Sabina y Movimientos: un solo sitio decide el nombre.
+ */
 export function rotuloCara(toothNumber: number | null | undefined, surface: string | null | undefined): string | null {
-  if (!surface) return null;
-  const letter = toothNumber ? fromServerSurface(toothNumber, surface) ?? surface : surface;
-  return SURFACE_NAMES[letter as keyof typeof SURFACE_NAMES]?.es ?? surface;
+  return nombreCaraGuardada(toothNumber, surface);
 }
 
 const BASE = "/api/odontogram";

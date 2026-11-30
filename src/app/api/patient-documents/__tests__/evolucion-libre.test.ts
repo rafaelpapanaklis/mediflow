@@ -367,7 +367,11 @@ test("la pantalla abre la hoja, no un selector, y no manda a Administración →
   // Lo que se firma es el título que la hoja enseña, no otro que decida el servidor.
   assert.ok(panel.includes("title: titulo.trim() || hoja.tituloPorDefecto"));
   // «Nueva nota» pide la hoja en blanco: la URL del preview SIN templateId.
-  assert.ok(/preview\?patientId=\$\{encodeURIComponent\(patientId\)\}`\)/.test(panel));
+  // (28-nov-2026: lleva además la cita de la dirección, para traer a SU doctor.)
+  const nueva = panel.slice(panel.indexOf("async function nueva()"), panel.indexOf("async function guardar("));
+  assert.ok(nueva.includes("new URLSearchParams({ patientId })"), "nueva() pide la hoja del paciente");
+  assert.ok(nueva.includes("/api/patient-documents/preview?"), "nueva() pide el preview");
+  assert.ok(!nueva.includes("templateId"), "y SIN plantilla");
 });
 
 test("es.json y en.json llevan las claves nuevas, las mismas y sin vacías", () => {

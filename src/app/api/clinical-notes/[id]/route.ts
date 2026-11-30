@@ -6,7 +6,8 @@ import { logMutation } from "@/lib/audit";
 import { denyIfMissingPermission } from "@/lib/auth/require-permission";
 import { assertPatientVisible } from "@/lib/patient-visibility";
 import { revalidateAfter, revalidatePatientProfile } from "@/lib/cache/revalidate";
-import { EMPTY_NOTE_ERROR, isClinicalNoteEmpty } from "@/lib/clinical/note-validation";
+import { EMPTY_NOTE_ERROR, isClinicalNoteEmpty, sinClavesDeRastro } from "@/lib/clinical/note-validation";
+import { esDoctorQueAtiende, nombreDe, permisosSobreLaNota } from "@/lib/clinical/doctor-de-la-nota";
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +27,9 @@ const PatchSchema = z
     // occlusal, tmj, hygieneInstructions, xrays, nextVisit, type).
     // Se mergea con el existente para no perder campos no enviados.
     specialtyData: z.record(z.any()).optional(),
+    // 28-nov-2026: el DUEÑO (SUPER_ADMIN) cambia el doctor de una consulta PENDIENTE. z.any(): lo valida
+    // el servidor (activo, de la clínica, que atienda) con la regla común de doctor-de-la-nota.ts.
+    doctorId: z.any().optional(),
   })
   .refine((v) => Object.keys(v).length > 0, "no fields to update");
 
@@ -100,11 +104,43 @@ export async function PATCH(req: NextRequest, props: Params) {
     );
   }
 
-  // Sólo el doctor dueño o admins pueden editar.
-  const isOwner = existing.doctorId === dbUser.id;
-  const isAdmin = dbUser.role === "ADMIN" || dbUser.role === "SUPER_ADMIN";
-  if (!isOwner && !isAdmin) {
+  // 28-nov-2026 (caso White Smile): FIRMA solo el doctor de la nota. Antes un ADMIN firmaba el borrador de
+  // otro doctor y la nota quedaba firmada a nombre de ese doctor sin que él la viera. EDITAN el doctor, quien
+  // la capturó y —como hasta hoy— el administrador. CAMBIAR el doctor de una pendiente: solo el dueño.
+  const specActual = (existing.specialtyData ?? {}) as Record<string, unknown>;
+  const capturoId = typeof specActual.capturadoPorId === "string" ? specActual.capturadoPorId : null;
+  // La consulta conserva que el ADMIN edite el borrador ajeno (como antes); firmar, solo su doctor.
+  const puede = permisosSobreLaNota({ sesionUserId: dbUser.id, sesionRol: dbUser.role, doctorId: existing.doctorId, capturoId, adminEdita: true });
+  if (!puede.editar) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  }
+  if (parsed.data.status === "SIGNED" && !puede.firmar) {
+    return NextResponse.json(
+      { error: "solo_el_doctor", reason: "Solo el doctor de la nota puede firmarla. Queda pendiente de su firma." },
+      { status: 403 },
+    );
+  }
+  let nuevoDoctor: { id: string; capturoPrevio: Record<string, unknown> } | null = null;
+  if (parsed.data.doctorId !== undefined && parsed.data.doctorId !== existing.doctorId) {
+    if (!puede.reasignar) {
+      return NextResponse.json(
+        { error: "solo_el_dueno", reason: "Solo el dueño de la clínica puede cambiar el doctor de una nota" },
+        { status: 403 },
+      );
+    }
+    if (!(await esDoctorQueAtiende(prisma, dbUser.clinicId, parsed.data.doctorId))) {
+      return NextResponse.json({ error: "doctor_invalido", reason: "Ese doctor no es válido en esta clínica" }, { status: 400 });
+    }
+    // Quien la capturó no cambia; si no había (la escribió su doctor anterior), pasa a ser él.
+    let capturoPrevio: Record<string, unknown> = {};
+    if (!capturoId) {
+      const anterior = await prisma.user.findFirst({
+        where: { id: existing.doctorId, clinicId: dbUser.clinicId },
+        select: { firstName: true, lastName: true },
+      });
+      capturoPrevio = { capturadoPorId: existing.doctorId, capturadoPorNombre: nombreDe(anterior) };
+    }
+    nuevoDoctor = { id: parsed.data.doctorId as string, capturoPrevio };
   }
 
   const data: Record<string, unknown> = {};
@@ -124,8 +160,10 @@ export async function PATCH(req: NextRequest, props: Params) {
     // controlado de parsed.data.status pueda mutar esos campos. Sin esto,
     // un atacante con cookie valida puede forjar firmas retroactivas via
     // specialtyData.{status,signedAt}.
-    const { status: _s, signedAt: _sa, ...safeSpec } =
-      parsed.data.specialtyData as Record<string, unknown>;
+    // rev1 (M4): tampoco «quién capturó» ni «absorbida»: solo los escribe el servidor (si no, se borraba el
+    // rastro de una pendiente o se le daba permiso de edición a otro).
+    const { status: _s, signedAt: _sa, ...conRastro } = parsed.data.specialtyData as Record<string, unknown>;
+    const safeSpec = sinClavesDeRastro(conRastro);
     nextSpec = { ...currentSpec, ...safeSpec };
   }
   if (parsed.data.status !== undefined) {
@@ -134,6 +172,10 @@ export async function PATCH(req: NextRequest, props: Params) {
       status: parsed.data.status,
       ...(parsed.data.status === "SIGNED" ? { signedAt: new Date().toISOString() } : {}),
     };
+  }
+  if (nuevoDoctor) {
+    data.doctorId = nuevoDoctor.id;
+    nextSpec = { ...(nextSpec ?? currentSpec), ...nuevoDoctor.capturoPrevio };
   }
   if (nextSpec) {
     data.specialtyData = nextSpec;
@@ -184,8 +226,12 @@ export async function PATCH(req: NextRequest, props: Params) {
     entityType: "record",
     entityId: params.id,
     action: "update",
-    before: beforeState as any,
-    after: { subjective: updated.subjective, objective: updated.objective, assessment: updated.assessment, plan: updated.plan, specialtyData: updated.specialtyData },
+    ...(nuevoDoctor ? { texto: "Cambió el doctor de una consulta pendiente de firma" } : {}),
+    before: { ...(beforeState as any), ...(nuevoDoctor ? { doctorId: existing.doctorId } : {}) },
+    after: {
+      subjective: updated.subjective, objective: updated.objective, assessment: updated.assessment, plan: updated.plan,
+      specialtyData: updated.specialtyData, doctorId: updated.doctorId, editoId: dbUser.id,
+    },
   });
 
   revalidateAfter("clinicalNotes");

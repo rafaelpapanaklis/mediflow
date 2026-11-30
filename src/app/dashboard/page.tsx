@@ -18,6 +18,8 @@ import { HoyDoctor } from "@/components/dashboard/hoy-rediseno/hoy-doctor";
 import { HoyAdmin } from "@/components/dashboard/hoy-rediseno/hoy-admin";
 import { HomeClientSwitch } from "./home-client-switch";
 import { OnboardingChecklist } from "@/components/dashboard/onboarding-checklist";
+import { AvisoPendientesFirma } from "@/components/dashboard/pendientes-firma/aviso-pendientes-firma";
+import { atiende, cuantosPendientesDeFirma } from "@/lib/clinical/pendientes-de-firma.server";
 import { AiQuotaBanner } from "@/components/dashboard/ai-quota-banner";
 import { StorageQuotaBanner } from "@/components/dashboard/storage-quota-banner";
 import { getOnboardingCompleted } from "@/lib/onboarding-steps-server";
@@ -60,6 +62,14 @@ export default async function DashboardHomePage(props: PageProps) {
   // alargaba el esqueleto). El doctor no ve el aviso: no se lee.
   const diasCaja = role === "DOCTOR" ? undefined : leerDiasCajaAbierta(clinic.id, user);
   const avisoCaja = <AvisoCajaAbierta clinicId={clinic.id} locale={localeFromClinic(clinic)} user={user} dias={diasCaja} />;
+  // 28-nov-2026: notas que OTRA persona capturó a nombre de este doctor y esperan SU firma. Solo quien atiende;
+  // la lectura empieza YA, en paralelo con los datos de la vista (nunca lanza: si falla, no hay aviso).
+  const avisoFirmas = atiende(role) ? (
+    <AvisoPendientesFirma
+      cuantos={cuantosPendientesDeFirma({ id: user.id, role, clinicId: clinic.id })}
+      locale={localeFromClinic(clinic)}
+    />
+  ) : null;
 
   // walk-in: la API /api/walk-in exige agenda.create para agregar a la fila.
   const puedeAgregarEspera = hasPermission(
@@ -105,12 +115,14 @@ export default async function DashboardHomePage(props: PageProps) {
     if (rediseno) {
       return (
         <RaizHoy>
+          {avisoFirmas}
           <HoyDoctor key={clinic.id} user={homeUser} clinic={homeClinic} data={data} />
         </RaizHoy>
       );
     }
     return (
       <HomeShell>
+        {avisoFirmas}
         <HomeDoctor key={clinic.id} user={homeUser} clinic={homeClinic} data={data} />
       </HomeShell>
     );
@@ -141,6 +153,7 @@ export default async function DashboardHomePage(props: PageProps) {
         {/* Aviso de almacenamiento — solo desde el 80 % del tope del plan; se
             descarta por sesión y por nivel. */}
         <StorageQuotaBanner rediseno={rediseno} />
+        {avisoFirmas}
         {avisoCaja}
         {/* Checklist de primeros pasos — solo admins; se auto-oculta al 100%
             o si el usuario lo descartó (localStorage por clinicId). */}

@@ -33,6 +33,9 @@ import type { CobroPorRevisar } from "@/lib/cobro-automatico/servicio.server";
 import avisosCaja from "@/components/dashboard/caja-rediseno/avisos-caja.module.css";
 import { ModalCambiarPin, OlvidePin } from "./pin-caja";
 import { cuerpoDePinNuevo, validarPinDoble } from "./pin-doble";
+// ws1-t10 «Paga otra persona»: «Pagó: <persona>» bajo el paciente (los totales no cambian).
+import { LineaPagoDe as PagoDeEnCaja } from "@/components/dashboard/billing/paga-otra-persona";
+import { textoPagoDe, type PagadorDePago } from "@/lib/invoices/pagadores";
 
 interface BillingProps {
   invoices:      any[];
@@ -80,6 +83,8 @@ interface Props {
    * mismas funciones que sus rutas): salen ARRIBA en el primer pintado.
    */
   avisosDeDinero: { anticipos: AnticipoPorRevisar[]; cobrosAutomaticos: CobroPorRevisar[] };
+  /** ws1-t10 «Paga otra persona»: quién pagó cada cobro, solo los que no pagó el paciente. */
+  pagadoresPorPago?: Record<string, PagadorDePago>;
 }
 
 interface CloseSummary {
@@ -117,7 +122,7 @@ const signedAmount = (r: { method: string; amount: number }) => (isRefundRow(r) 
 const netoDelTurno = (x: { netIncome?: number; totalIncome: number; refunds: number }) =>
   x.netIncome ?? Math.round((x.totalIncome - x.refunds) * 100) / 100;
 
-export function CajaClient({ caja: cajaProp, history, timezone, hasPin: hasPinInitial, esSuperAdmin = false, billing, rediseno = false, puedeAjustarCierre = false, avisosDeDinero }: Props) {
+export function CajaClient({ caja: cajaProp, history, timezone, hasPin: hasPinInitial, esSuperAdmin = false, billing, rediseno = false, puedeAjustarCierre = false, avisosDeDinero, pagadoresPorPago = {} }: Props) {
   const t = useT();
   const qc = useQueCuenta();
   const locale = useLocale();
@@ -528,7 +533,7 @@ export function CajaClient({ caja: cajaProp, history, timezone, hasPin: hasPinIn
     // línea lleva la fecha completa, no solo la hora.
     const multiDay = daySpan(s.list, s.openedAt, s.closedAt).size > 1;
     const rows = s.list.map(r =>
-      `<tr><td>${multiDay ? fmtDateTime(r.at) : fmtTime(r.at)}</td><td>${esc(r.patientName)}</td><td>${esc(r.concept)}</td><td style="text-align:right">${signedAmount(r)}</td><td>${esc(methodLabel(r.method, r.refundMethod))}</td><td>${esc(r.doctorName)}</td></tr>`,
+      `<tr><td>${multiDay ? fmtDateTime(r.at) : fmtTime(r.at)}</td><td>${esc(r.patientName)}${pagadoresPorPago[r.paymentId] ? `<br><small>${esc(textoPagoDe(pagadoresPorPago[r.paymentId]) ?? "")}</small>` : ""}</td><td>${esc(r.concept)}</td><td style="text-align:right">${signedAmount(r)}</td><td>${esc(methodLabel(r.method, r.refundMethod))}</td><td>${esc(r.doctorName)}</td></tr>`,
     ).join("");
     const line = (label: string, val: string) =>
       `<tr><td style="padding:2px 12px 2px 0;color:#555">${label}</td><td style="text-align:right;font-weight:600">${val}</td></tr>`;
@@ -937,7 +942,7 @@ export function CajaClient({ caja: cajaProp, history, timezone, hasPin: hasPinIn
                                     )}
                                     {fmtTime(r.at)}
                                   </td>
-                                  <td style={{ color: "var(--text-1)" }}>{r.patientName}</td>
+                                  <td style={{ color: "var(--text-1)" }}>{r.patientName}<PagoDeEnCaja pagador={pagadoresPorPago[r.paymentId]} /></td>
                                   <td style={{ color: "var(--text-2)" }}>{r.concept}</td>
                                   <td><BadgeNew tone={isRefundRow(r) ? "danger" : r.method === "cash" ? "success" : "info"}>{methodLabel(r.method, r.refundMethod)}</BadgeNew></td>
                                   <td style={{ textAlign: "right", fontWeight: 600, color: isRefundRow(r) ? "var(--danger)" : "var(--text-1)", whiteSpace: "nowrap", fontFamily: rediseno ? undefined : "var(--font-mono, monospace)", fontVariantNumeric: "tabular-nums" }}>{signedAmount(r)}</td>
@@ -1343,7 +1348,7 @@ export function CajaClient({ caja: cajaProp, history, timezone, hasPin: hasPinIn
                             )}
                             {fmtTime(r.at)}
                           </td>
-                          <td>{r.patientName}</td>
+                          <td>{r.patientName}<PagoDeEnCaja pagador={pagadoresPorPago[r.paymentId]} /></td>
                           <td style={{ color: "var(--text-2)" }}>{r.concept}</td>
                           <td style={{ textAlign: "right", fontWeight: 600, whiteSpace: "nowrap", color: isRefundRow(r) ? "var(--danger)" : undefined, fontFamily: rediseno ? undefined : "var(--font-mono, monospace)", fontVariantNumeric: "tabular-nums" }}>{signedAmount(r)}</td>
                           <td>{methodLabel(r.method, r.refundMethod)}</td>

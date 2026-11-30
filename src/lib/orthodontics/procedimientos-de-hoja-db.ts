@@ -3,6 +3,7 @@
 // dinero y de expediente están en `procedimientos-de-visita.ts`; aquí solo se
 // habla con la base. `clinicId` SIEMPRE de la sesión.
 
+import { isClinicalNoteEmpty } from "@/lib/clinical/note-validation";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { listarProcedimientosDeOrtodoncia } from "./catalog-procedures";
@@ -46,17 +47,41 @@ export interface NotaDeHoja {
   id: string;
   specialtyData: Record<string, unknown>;
   firmada: boolean;
+  /** rev2 (MAYOR 1): de quién es la nota, para no firmarla a su nombre si la firma otra persona. */
+  doctorId?: string | null;
+  /** ¿Tenía algo escrito? Para dejar «Capturó» solo si quien la guardó escribió algo. */
+  conContenido?: boolean;
 }
 
 export async function buscarNotaDeHoja(clinicId: string, cardId: string): Promise<NotaDeHoja | null> {
   if (!clinicId || !cardId) return null;
   const n = await prisma.medicalRecord.findFirst({
     where: { clinicId, specialtyData: { path: ["treatmentCardId"], equals: cardId } },
-    select: { id: true, specialtyData: true },
+    select: { id: true, doctorId: true, specialtyData: true, subjective: true, objective: true, assessment: true, plan: true },
   });
   if (!n) return null;
   const sd = (n.specialtyData && typeof n.specialtyData === "object" ? n.specialtyData : {}) as Record<string, unknown>;
-  return { id: n.id, specialtyData: sd, firmada: sd.status === "SIGNED" };
+  return {
+    id: n.id,
+    specialtyData: sd,
+    firmada: sd.status === "SIGNED",
+    doctorId: n.doctorId ?? null,
+    // La nota de la hoja siempre lleva sus claves (treatmentCardId, cardNumber…): «escribió algo» = texto SOAP o
+    // procedimientos capturados.
+    conContenido:
+      !isClinicalNoteEmpty({ subjective: n.subjective, objective: n.objective, assessment: n.assessment, plan: n.plan }) ||
+      (Array.isArray(sd.procedimientos) && sd.procedimientos.length > 0),
+  };
+}
+
+/** Nombre de un usuario de ESTA clínica para «Capturó: …» (vacío si no se puede leer: el rastro es el id). */
+async function nombreDeUsuario(clinicId: string, userId: string): Promise<string> {
+  try {
+    const u = await prisma.user.findFirst({ where: { id: userId, clinicId }, select: { firstName: true, lastName: true } });
+    return u ? `${u.firstName ?? ""} ${u.lastName ?? ""}`.trim() : "";
+  } catch {
+    return "";
+  }
 }
 
 /**
@@ -68,11 +93,11 @@ export async function buscarBorradorDeLaConsulta(
   clinicId: string,
   patientId: string,
   appointmentId: string,
-): Promise<{ id: string; specialtyData: Record<string, unknown>; subjective: string | null; objective: string | null; assessment: string | null; plan: string | null } | null> {
+): Promise<{ id: string; doctorId?: string | null; specialtyData: Record<string, unknown>; subjective: string | null; objective: string | null; assessment: string | null; plan: string | null } | null> {
   if (!clinicId || !patientId || !appointmentId) return null;
   const filas = await prisma.medicalRecord.findMany({
     where: { clinicId, patientId, specialtyData: { path: ["appointmentId"], equals: appointmentId } },
-    select: { id: true, specialtyData: true, subjective: true, objective: true, assessment: true, plan: true },
+    select: { id: true, doctorId: true, specialtyData: true, subjective: true, objective: true, assessment: true, plan: true },
     orderBy: { createdAt: "desc" },
     take: 5,
   });
@@ -132,19 +157,45 @@ export async function escribirNotaDeHoja(a: EscribirNota): Promise<{ ok: boolean
   // queda marcado como absorbido. Así completar la cita no encuentra una nota vacía que exigir.
   let soap = a.soap;
   let absorbido: { id: string; specialtyData: Record<string, unknown> } | null = null;
+  // rev1 (M3, 28-nov-2026): solo se adopta (o se absorbe) el borrador de QUIEN FIRMA. El de otro doctor no se
+  // firma a su nombre ni se le quita el texto: la hoja crea su propia nota y ese borrador queda pendiente de él.
+  // Un borrador sin doctor se adopta como siempre. Al adoptarlo, quien firma es quien lo escribió: sin «Capturó».
+  let ajenoPendiente: { id: string; specialtyData: Record<string, unknown> } | null = null;
   if (a.firmar && a.appointmentId) {
     const borrador = await buscarBorradorDeLaConsulta(a.clinicId, a.patientId, a.appointmentId);
-    if (borrador && borrador.id !== nota?.id) {
+    const esDeQuienFirma = !!borrador && (!borrador.doctorId || borrador.doctorId === a.userId);
+    if (borrador && esDeQuienFirma && borrador.id !== nota?.id) {
       soap = fusionarNotaDeConsulta(borrador, a.soap);
       if (nota) absorbido = borrador;
-      else nota = { id: borrador.id, specialtyData: borrador.specialtyData, firmada: false };
+      else {
+        // rev2 (menor 6): el «Capturó» se limpia solo si el borrador estaba VACÍO (el de «Iniciar consulta» que
+        // abrió otra persona). Si otra persona escribió en él, el rastro se queda.
+        const vacio = isClinicalNoteEmpty(borrador);
+        const { capturadoPorId: _c, capturadoPorNombre: _n, ...propio } = borrador.specialtyData;
+        nota = { id: borrador.id, specialtyData: vacio ? propio : borrador.specialtyData, firmada: false, doctorId: borrador.doctorId ?? null };
+      }
+    } else if (borrador && !esDeQuienFirma && !isClinicalNoteEmpty(borrador)) {
+      // rev2 (MAYOR 2): el borrador de OTRO doctor, con texto, queda intacto y pendiente de él — y la hoja va a
+      // cerrar la cita. Se marca para que le salga en «Pendientes de mi firma».
+      ajenoPendiente = borrador;
     }
+  }
+
+  // rev2 (MAYOR 1): la nota PROPIA de la hoja la guardó otra persona (el Dr. X o la asistente) y la firma quien
+  // firma la hoja: queda a SU nombre — nunca firmada a nombre de quien no la firmó — y, si quien la guardó había
+  // escrito algo, con «Capturó: <esa persona>». Misma regla que la consulta.
+  let pasaAQuienFirma: { capturadoPorId?: string; capturadoPorNombre?: string } | null = null;
+  if (a.firmar && nota && nota.doctorId && nota.doctorId !== a.userId) {
+    pasaAQuienFirma = nota.conContenido === false
+      ? {}
+      : { capturadoPorId: nota.doctorId, capturadoPorNombre: await nombreDeUsuario(a.clinicId, nota.doctorId) };
   }
 
   const textoProcedimientos = textoParaLaNota(lineas);
   const planTexto = a.firmar && textoProcedimientos ? `${soap.p}\n\n${textoProcedimientos}` : soap.p;
   const specialtyData = {
     ...(nota?.specialtyData ?? {}),
+    ...(pasaAQuienFirma ?? {}),
     type: "orthodontics",
     status: a.firmar ? "SIGNED" : "DRAFT",
     ...(a.firmar ? { signedAt: new Date().toISOString() } : {}),
@@ -177,6 +228,7 @@ export async function escribirNotaDeHoja(a: EscribirNota): Promise<{ ok: boolean
     await prisma.medicalRecord.update({
       where: { id: nota.id },
       data: {
+        ...(pasaAQuienFirma ? { doctorId: a.userId } : {}),
         visitDate: a.visitDate,
         subjective: soap.s,
         objective: soap.o,
@@ -193,6 +245,18 @@ export async function escribirNotaDeHoja(a: EscribirNota): Promise<{ ok: boolean
       where: { id: absorbido.id },
       data: {
         specialtyData: { ...absorbido.specialtyData, absorbidaEnNota: notaId } as unknown as Prisma.InputJsonValue,
+      },
+    });
+  }
+  if (ajenoPendiente) {
+    await prisma.medicalRecord.update({
+      where: { id: ajenoPendiente.id },
+      data: {
+        specialtyData: {
+          ...ajenoPendiente.specialtyData,
+          pendienteDesde: new Date().toISOString(),
+          cerroId: a.userId,
+        } as unknown as Prisma.InputJsonValue,
       },
     });
   }

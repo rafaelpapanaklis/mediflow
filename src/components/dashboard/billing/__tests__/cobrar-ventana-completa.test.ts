@@ -175,7 +175,11 @@ test("ficha del paciente: «Cobrar», «Cobrar ahora» y la fila abren la comple
 
 test("agenda (vieja y nueva): «Cobrar» abre la completa con el pago abierto", () => {
   assert.match(leer("src/components/dashboard/agenda/agenda-detail-panel.tsx"), /<InvoiceDetailModal[\s\S]*?abrirCobro\s/);
-  assert.match(leer("src/components/dashboard/agenda-nueva/panel-cita.tsx"), /<InvoiceDetailModal[\s\S]*?abrirCobro\s/);
+  // ws1-t11 (arreglo 6): en la nueva, «Cobrar» la abre con el pago abierto; desde «Ver recibo», una nota ya pagada
+  // se abre solo a verla (`facturaConCobro` en falso).
+  const panel = leer("src/components/dashboard/agenda-nueva/panel-cita.tsx");
+  assert.match(panel, /<InvoiceDetailModal[\s\S]*?abrirCobro=\{facturaConCobro\}/);
+  assert.match(panel, /setFacturaConCobro\(true\);\s*setFactura\(cuerpo\.invoice\);/, "«Cobrar» abre la nota de la cita con el pago abierto");
 });
 
 test("sin permiso de cobro (billing.charge) los botones de cobro de ortodoncia no salen", () => {

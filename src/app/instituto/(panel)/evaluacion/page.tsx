@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getEduContext } from "@/lib/edu-auth";
 import { hasEduPermission } from "@/lib/edu/permissions";
@@ -14,8 +15,20 @@ import {
   EDU_GENERACION_TODAS,
   parseEduSemaforo,
 } from "@/lib/edu/evaluacion-core";
+import { EDU_REPGEN_PATH, eduPuedeVerReporteGeneracion } from "@/lib/edu/reporte-generacion-core";
 import { EduDenied } from "@/components/edu/edu-denied";
 import { EduEvaluacionScreen } from "@/components/edu/evaluacion/evaluacion-screen";
+import { EduEvaluacionFiltro } from "@/components/edu/evaluacion/filtro-por-calificar";
+import { EduPorCalificarLista } from "@/components/edu/evaluacion/por-calificar-lista";
+import { prisma } from "@/lib/prisma";
+import { eduAvisosAlcanceDeSesion } from "@/lib/edu/avisos";
+import { listEduPorCalificar } from "@/lib/edu/por-calificar";
+import {
+  EDU_EVALUACION_FILTRO_PARAM,
+  EDU_EVALUACION_FILTRO_POR_CALIFICAR,
+  EDU_EVALUACION_PAGINA_PARAM,
+  eduPorCalificarPagina,
+} from "@/lib/edu/por-calificar-core";
 
 export const metadata: Metadata = {
   title: "Evaluación · DaleControl Institucional",
@@ -34,6 +47,10 @@ export const metadata: Metadata = {
  * 🔴 Que el alumno entre aquí es deliberado y es media ola. Si no pudiera,
  * "te faltan 3 de 8" no se lo diría nadie hasta el día que no se gradúa.
  * Lo que NO puede es calificar: eso es "evaluacion.grade", que no tiene.
+ *
+ * ?filtro=por-calificar (docente y dirección): en vez del avance, SOLO los
+ * casos terminados sin calificar de su alcance. El estudiante no tiene el
+ * filtro y, si lo teclea, ve su pantalla de siempre.
  */
 export default async function InstitutoEvaluacionPage(
   props: {
@@ -72,6 +89,49 @@ export default async function InstitutoEvaluacionPage(
   const sp = searchParams ?? {};
   const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? null;
 
+  const conFiltro = scope.kind !== "own";
+  // El «(N)» sin el filtro puesto es el del menú, que el armazón ya pidió: la
+  // pantalla de siempre no gana ninguna consulta. Dirección no lleva contador.
+  const conCuenta = conFiltro && eduAvisosAlcanceDeSesion(ctx, permUser).sinCalificar;
+
+  if (conFiltro && first(sp[EDU_EVALUACION_FILTRO_PARAM]) === EDU_EVALUACION_FILTRO_POR_CALIFICAR) {
+    const pendientes = await listEduPorCalificar(
+      prisma,
+      ctx,
+      eduPorCalificarPagina(first(sp[EDU_EVALUACION_PAGINA_PARAM])),
+      ctx.institution.timezone,
+    );
+    return (
+      <div className="edu-page">
+        <header className="edu-pagehead">
+          <div>
+            <h1 className="edu-page__title">Evaluación</h1>
+            <p className="edu-page__lead">
+              {scope.kind === "all"
+                ? "Los casos terminados de la escuela que todavía no tienen calificación."
+                : "Los casos terminados de tus estudiantes que todavía no tienen calificación."}
+            </p>
+          </div>
+          {eduPuedeVerReporteGeneracion(ctx) && (
+            <div className="edu-pagehead__actions">
+              <Link className="edu-btn edu-btn--ghost" href={EDU_REPGEN_PATH}>
+                Reporte por generación
+              </Link>
+            </div>
+          )}
+        </header>
+
+        <EduEvaluacionFiltro activo total={pendientes.total} conCuenta={conCuenta} />
+
+        <EduPorCalificarLista
+          datos={pendientes}
+          canGrade={hasEduPermission(permUser, "evaluacion.grade")}
+          todaLaEscuela={scope.kind === "all"}
+        />
+      </div>
+    );
+  }
+
   // 🔴 EL PARÁMETRO `generacion` TIENE TRES FORMAS, Y LA AUSENCIA ES UNA
   // DE ELLAS (P2-6):
   //
@@ -96,6 +156,14 @@ export default async function InstitutoEvaluacionPage(
 
   const esAlumno = ctx.role === "ALUMNO";
   const canManagePlan = hasEduPermission(permUser, "requisitos.manage");
+
+  // El reporte por generación es de la escuela entera: el enlace solo le sale
+  // a quien lo puede abrir. Se lleva la especialidad y la generación puestas.
+  const reporteQuery = new URLSearchParams();
+  if (filters.programId) reporteQuery.set("especialidad", filters.programId);
+  if (filters.cohortId) reporteQuery.set("generacion", filters.cohortId);
+  const qsReporte = reporteQuery.toString();
+  const reporteHref = qsReporte ? `${EDU_REPGEN_PATH}?${qsReporte}` : EDU_REPGEN_PATH;
 
   // El alumno no ve filtros, así que tampoco se le cargan las listas: dos
   // consultas de menos en la pantalla que más se abre desde un teléfono.
@@ -128,7 +196,16 @@ export default async function InstitutoEvaluacionPage(
               : "Cada estudiante contra lo que se espera a esta altura del ciclo, y por qué. El avance se cuenta de sus casos —no hay ningún contador guardado que se pueda desincronizar."}
           </p>
         </div>
+        {eduPuedeVerReporteGeneracion(ctx) && (
+          <div className="edu-pagehead__actions">
+            <Link className="edu-btn edu-btn--ghost" href={reporteHref}>
+              Reporte por generación
+            </Link>
+          </div>
+        )}
       </header>
+
+      {conFiltro && <EduEvaluacionFiltro activo={false} total={null} conCuenta={conCuenta} />}
 
       <EduEvaluacionScreen
         rows={page.rows}
