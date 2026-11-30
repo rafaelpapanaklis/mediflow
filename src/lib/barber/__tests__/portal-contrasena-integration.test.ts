@@ -168,13 +168,21 @@ test("registro: cliente que ya existe sin contraseña → se la pone a ESE (sin 
   assert.equal(fila?.portalEnabled, true);
 });
 
-test("registro y login: bloqueado → neutro, sin contraseña nueva; contraprueba sin bloquear → entra", { skip }, async () => {
+test("registro (r2 · m2): bloqueado recibe EXACTAMENTE lo mismo que «ya tienes cuenta», sin contraseña nueva; login bloqueado → 401", { skip }, async () => {
+  // «Ya tiene cuenta» de referencia.
+  const conCuenta = telefono();
+  await registrar(slugA, conCuenta);
+  const existe = await registrar(slugA, conCuenta);
+  const existeCuerpo = await existe.text();
+
   const phone = telefono();
   const c = await crearCliente(A, phone);
   await prisma.barberClient.update({ where: { id: c.id }, data: { blockedAt: new Date() } });
   const r = await registrar(slugA, phone);
-  assert.equal(r.status, 403);
-  assert.equal(((await r.json()) as any).code, "NEUTRAL");
+  assert.equal(r.status, existe.status);
+  assert.equal(r.status, 409);
+  assert.equal(await r.text(), existeCuerpo, "mismo cuerpo: no delata a quién bloqueó la barbería");
+  assert.ok(!cookieDe(r, BARBER_PORTAL_COOKIE));
   assert.equal((await readPortalPasswordById(A.id, c.id))?.hash, null);
 
   const phone2 = telefono();
@@ -528,4 +536,53 @@ test("si no se puede preguntar por las columnas, la sesión NO vale, y el error 
   }
   // En cuanto la base contesta, vuelve a valer (el error no se recordó 10 min).
   assert.deepEqual(await portalSessionPasswordCheck(parsed), { valid: true, mustChange: false });
+});
+
+test("r2 · m1: un «Restablecer» que cae a media entrada (dentro de markLogin) deja la cookie nueva YA inválida", { skip }, async () => {
+  const phone = telefono();
+  await registrar(slugA, phone, "la-vieja-123");
+  const c = await prisma.barberClient.findUnique({ where: { barbershopId_phone: { barbershopId: A.id, phone } } });
+  await espera(5);
+
+  // Doble: justo cuando el login marca lastPortalLoginAt, la barbería pulsa «Restablecer».
+  const original = prisma.barberClient.updateMany.bind(prisma.barberClient);
+  let restablecida = false;
+  (prisma.barberClient as any).updateMany = async (args: any) => {
+    if (!restablecida && args?.data?.lastPortalLoginAt && args?.where?.id === c!.id) {
+      restablecida = true;
+      await espera(3);
+      const r = await issuePortalTempPassword({ barbershopId: A.id, clientId: c!.id, byUserId: "user-x" });
+      assert.equal(r.ok, true);
+    }
+    return original(args);
+  };
+  let cookie: string | null;
+  try {
+    const login = await entrar(slugA, phone, "la-vieja-123");
+    assert.equal(login.status, 200, "la contraseña vieja todavía era la buena al compararla");
+    cookie = cookieDe(login, BARBER_PORTAL_COOKIE);
+  } finally {
+    (prisma.barberClient as any).updateMany = original;
+  }
+  assert.ok(restablecida, "el doble sí se disparó");
+  frasco.set(BARBER_PORTAL_COOKIE, cookie!);
+  assert.equal(await getPortalSessionState(A.id), null, "la sesión nace inválida: no puede poner contraseña sin la temporal");
+  const cambio = await cambiarPOST(
+    req(`http://x/api/barber/portal/${slugA}/cambiar-contrasena`, { password: "me-la-quedo-1", confirm: "me-la-quedo-1" }),
+    ctxDe(slugA),
+  );
+  assert.equal(cambio.status, 401);
+
+  // Contraprueba 1: con la firma de ANTES (hora de salida) la misma sesión habría valido
+  // y estaría en «pon tu contraseña» sin pedir la actual: eso era el hueco.
+  frasco.set(BARBER_PORTAL_COOKIE, packPortalSession(c!.id, A.id).value);
+  assert.equal((await getPortalSessionState(A.id))?.mustChange, true);
+
+  // Contraprueba 2: sin restablecimiento a media entrada, el login normal sí vale.
+  const phone2 = telefono();
+  await registrar(slugA, phone2, "otra-clave-77");
+  await espera(5);
+  const ok = await entrar(slugA, phone2, "otra-clave-77");
+  frasco.set(BARBER_PORTAL_COOKIE, cookieDe(ok, BARBER_PORTAL_COOKIE)!);
+  assert.equal((await getPortalSessionState(A.id))?.mustChange, false);
 });

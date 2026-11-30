@@ -80,7 +80,9 @@ export async function POST(req: NextRequest, props: { params: Promise<{ slug: st
     const result = await loginWithPortalPassword({ barbershopId: shop.id, phone, password });
     if (!result.ok || !result.clientId) return NextResponse.json(INVALID, { status: 401 });
 
-    const { value, expiresAt } = packPortalSession(result.clientId, shop.id);
+    // Firmada con la hora de ANTES de leer (r2 · m1): un «Restablecer» que cayó
+    // a media entrada la deja ya inválida.
+    const { value, expiresAt } = packPortalSession(result.clientId, shop.id, result.issuedAt);
     const res = NextResponse.json({ ok: true, name: result.name, mustChange: result.mustChange === true });
     res.cookies.set(BARBER_PORTAL_COOKIE, value, portalCookieOptions(expiresAt));
     return res;

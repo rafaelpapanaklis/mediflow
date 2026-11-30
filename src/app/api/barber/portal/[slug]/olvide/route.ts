@@ -57,10 +57,11 @@ export async function POST(req: NextRequest, props: { params: Promise<{ slug: st
     const result = await verifyPortalCode({ barbershopId: shop.id, phone, code });
     if (!result.ok) return NextResponse.json({ error: INVALID, code: "INVALID" }, { status: 401 });
 
-    const saved = await setPortalPasswordAfterCode({ barbershopId: shop.id, clientId: result.clientId, password });
-    if (!saved) return NextResponse.json({ error: INVALID, code: "INVALID" }, { status: 401 });
+    const savedAt = await setPortalPasswordAfterCode({ barbershopId: shop.id, clientId: result.clientId, password });
+    if (!savedAt) return NextResponse.json({ error: INVALID, code: "INVALID" }, { status: 401 });
 
-    const { value, expiresAt } = packPortalSession(result.clientId, shop.id);
+    // Firmada con la hora que se guardó como `setAt` (una sola regla con el login).
+    const { value, expiresAt } = packPortalSession(result.clientId, shop.id, savedAt);
     const res = NextResponse.json({ ok: true, name: result.name });
     res.cookies.set(BARBER_PORTAL_COOKIE, value, portalCookieOptions(expiresAt));
     return res;

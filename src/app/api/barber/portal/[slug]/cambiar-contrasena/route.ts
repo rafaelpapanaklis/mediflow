@@ -82,7 +82,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ slug: st
 
     // DESPUÉS de guardar: su emisión queda ≥ la hora del cambio y sigue
     // valiendo; las de antes, no.
-    const { value, expiresAt } = packPortalSession(state.session.clientId, shop.id);
+    const { value, expiresAt } = packPortalSession(state.session.clientId, shop.id, result.issuedAt);
     const res = NextResponse.json({ ok: true });
     res.cookies.set(BARBER_PORTAL_COOKIE, value, portalCookieOptions(expiresAt));
     return res;

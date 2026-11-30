@@ -257,6 +257,14 @@ export interface PortalPasswordLoginResult {
   clientId?: string;
   name?: string;
   mustChange?: boolean;
+  /**
+   * Con qué hora se FIRMA la sesión (packPortalSession). Es la de ANTES de la
+   * primera lectura (r2 · m1): un «Restablecer» que se guarde en cualquier
+   * momento después —durante el bcrypt, la re-lectura o el markLogin— queda
+   * con `setAt` posterior y la sesión nace ya inválida. Firmar con la hora
+   * de salida dejaba un hueco del tamaño de esos viajes a la base.
+   */
+  issuedAt?: Date;
 }
 
 /**
@@ -269,6 +277,8 @@ export async function loginWithPortalPassword(args: {
   password: string;
 }): Promise<PortalPasswordLoginResult> {
   const password = typeof args.password === "string" ? args.password : "";
+  // ANTES de leer: ver `issuedAt`.
+  const issuedAt = new Date();
   const row = await readPortalPasswordByPhone(args.barbershopId, args.phone);
   const usable =
     row !== null &&
@@ -285,7 +295,7 @@ export async function loginWithPortalPassword(args: {
   const again = await readPortalPasswordById(args.barbershopId, row!.id);
   if (!again || again.hash !== row!.hash || again.blockedAt) return { ok: false };
   await markLogin(args.barbershopId, row!.id);
-  return { ok: true, clientId: row!.id, name: row!.name, mustChange: row!.mustChange };
+  return { ok: true, clientId: row!.id, name: row!.name, mustChange: row!.mustChange, issuedAt };
 }
 
 // ── Crear mi cuenta (autorregistro) ─────────────────────────────────────
@@ -297,6 +307,13 @@ export interface PortalRegisterResult {
   reason?: PortalRegisterFailure;
   clientId?: string;
   name?: string;
+  /**
+   * La hora de firma: la MISMA que se guardó como `setAt` de su contraseña
+   * (emisión == setAt → vale, la comparación es estricta). Así la regla es
+   * una sola para todo: se firma con la hora del último estado que se vio o
+   * se escribió, nunca con una posterior.
+   */
+  issuedAt?: Date;
 }
 
 function isUniqueViolation(e: unknown): boolean {
@@ -345,13 +362,14 @@ export async function registerPortalAccount(args: {
     if (row.hash) return { ok: false, reason: "exists" };
   }
 
+  const at = new Date();
   const changed = await writePassword({
     barbershopId,
     clientId: row.id,
     hash,
     mustChange: false,
     setBy: PORTAL_PASSWORD_SET_BY_CLIENT,
-    at: new Date(),
+    at,
     onlyIfNone: true,
   });
   if (changed === 0) {
@@ -360,7 +378,7 @@ export async function registerPortalAccount(args: {
     return { ok: false, reason: now?.blockedAt ? "blocked" : "exists" };
   }
   await markLogin(barbershopId, row.id);
-  return { ok: true, clientId: row.id, name: row.name };
+  return { ok: true, clientId: row.id, name: row.name, issuedAt: at };
 }
 
 // ── Cambiar la contraseña (con sesión) ──────────────────────────────────
@@ -370,6 +388,8 @@ export type PortalChangeFailure = "session" | "current" | "same";
 export interface PortalChangeResult {
   ok: boolean;
   reason?: PortalChangeFailure;
+  /** Hora de firma de la sesión nueva = `setAt` guardado (ver PortalRegisterResult). */
+  issuedAt?: Date;
 }
 
 /**
@@ -391,36 +411,40 @@ export async function changePortalPassword(args: {
   }
   if (row.hash && (await bcrypt.compare(args.password, row.hash))) return { ok: false, reason: "same" };
   const hash = await bcrypt.hash(args.password, PORTAL_PASSWORD_BCRYPT_ROUNDS);
+  const at = new Date();
   const changed = await writePassword({
     barbershopId: args.barbershopId,
     clientId: args.clientId,
     hash,
     mustChange: false,
     setBy: PORTAL_PASSWORD_SET_BY_CLIENT,
-    at: new Date(),
+    at,
   });
-  return changed === 0 ? { ok: false, reason: "session" } : { ok: true };
+  return changed === 0 ? { ok: false, reason: "session" } : { ok: true, issuedAt: at };
 }
 
 /**
  * «Olvidé mi contraseña»: la ruta YA canjeó el código de WhatsApp
  * (verifyPortalCode) y aquí solo se pone la nueva. Si no tenía, la estrena.
+ * Devuelve la hora de firma de la sesión (= `setAt` guardado), o null si no
+ * se guardó.
  */
 export async function setPortalPasswordAfterCode(args: {
   barbershopId: string;
   clientId: string;
   password: string;
-}): Promise<boolean> {
+}): Promise<Date | null> {
   const hash = await bcrypt.hash(args.password, PORTAL_PASSWORD_BCRYPT_ROUNDS);
+  const at = new Date();
   const changed = await writePassword({
     barbershopId: args.barbershopId,
     clientId: args.clientId,
     hash,
     mustChange: false,
     setBy: PORTAL_PASSWORD_SET_BY_CLIENT,
-    at: new Date(),
+    at,
   });
-  return changed > 0;
+  return changed > 0 ? at : null;
 }
 
 // ── Desde la ficha: crear la cuenta o restablecerla ─────────────────────
