@@ -372,5 +372,43 @@
     "periodPaused": "Paused",
     "periodCancelled": "Cancelled",
     "blockedChip": "Blocked"
+  },
+  "portalAcceso": {
+    "crear": "Create “My account” access",
+    "restablecer": "Reset password",
+    "titleCrear": "Create {name}'s “My account” access",
+    "titleRestablecer": "Reset {name}'s password",
+    "explicaCrear": "We'll send them on WhatsApp their username (their phone), a temporary password and the link to “My account”. They'll be asked to change it when they sign in.",
+    "explicaRestablecer": "Their current password stops working and their open sessions are closed. We'll send them a new temporary password on WhatsApp; they'll be asked to change it when they sign in.",
+    "confirmarCrear": "Create and send",
+    "confirmarRestablecer": "Reset and send",
+    "enviando": "Sending…",
+    "enviado": "Done: we sent their access on WhatsApp to {phone}.",
+    "noEnviado": "It couldn't be sent on WhatsApp: {motivo}",
+    "mandaTu": "Send it yourself. This is the only time you'll see this password: copy it before closing.",
+    "usuario": "Username",
+    "contrasena": "Temporary password",
+    "liga": "Link",
+    "copiar": "Copy message",
+    "copiado": "Copied",
+    "copiarFallo": "It couldn't be copied. Select the text and copy it by hand.",
+    "mensaje": "Hi {name}, here are your details to sign in to your {shop} account and see your appointments.\nUsername: {user}\nTemporary password: {password}\nSign in here: {link}\nYou'll be asked to change it when you sign in.",
+    "cerrar": "Close",
+    "confirmarCerrar": "Close without copying the password? You won't be able to see it again; you'd have to reset it again.",
+    "motivos": {
+      "telefono": "the number can't be used on WhatsApp.",
+      "sin_whatsapp": "the barbershop has no WhatsApp connected.",
+      "sin_cupo": "this month's WhatsApp messages ran out.",
+      "plantilla": "the “My account access” template isn't approved by Meta yet (or was rejected).",
+      "no_entregable": "that number doesn't receive WhatsApp.",
+      "error": "WhatsApp didn't respond."
+    },
+    "errores": {
+      "NOT_READY": "“My account” passwords aren't active yet.",
+      "BLOCKED": "The client is blocked: unblock them before giving access.",
+      "RATE": "It was already sent several times. Wait a while before trying again.",
+      "PORTAL_CLOSED": "“My account” is closed for now.",
+      "generico": "Something went wrong. Please try again."
+    }
   }
 }

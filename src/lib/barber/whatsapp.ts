@@ -4857,3 +4857,104 @@ export async function disconnectBarberWa(barbershopId: string): Promise<void> {
     data: { wabaId: null, phoneNumberId: null, whatsappToken: null, whatsappVerifiedAt: null },
   });
 }
+
+/* ─────────────── acceso a «Mi cuenta» con contraseña (ws6-t2) ─────────────── */
+
+/**
+ * Lo que devuelve sendBarberPortalAccess. Las dos formas declaran los dos
+ * campos (con `strict: false`, TypeScript no estrecha por `ok`).
+ */
+export interface BarberPortalAccessSendResult {
+  ok: boolean;
+  /** null si salió. Si no, por qué (la ficha lo enseña y enseña los datos). */
+  motivo: import("@/lib/barber/portal-password-core").PortalAccessWaMotivo | null;
+}
+
+/**
+ * Usuario + clave TEMPORAL de «Mi cuenta» por WhatsApp (plantilla UTILITY
+ * dc_barber_acceso_cuenta). Gemela de sendBarberPortalCode: mismas
+ * credenciales (resolveSenderCredentials), mismo cupo (getBarberWaQuota /
+ * consumeQuota), sale EN EL MOMENTO (la barbería espera la respuesta en la
+ * ficha) y deja fila en barber_messages con un cuerpo NEUTRO: la clave no se
+ * guarda ahí, ni en errorMessage, ni en un log.
+ *
+ * Nunca lanza: devuelve { ok: false, motivo } para que la ficha diga por qué
+ * no salió y enseñe los datos una sola vez, para mandarlos a mano.
+ */
+export async function sendBarberPortalAccess(args: {
+  barbershopId: string;
+  phone: string;
+  clientName: string;
+  shopName: string;
+  password: string;
+  url: string;
+}): Promise<BarberPortalAccessSendResult> {
+  const core = await import("@/lib/barber/portal-password-core");
+  const phone = barberWaPhone(args.phone);
+  if (!phone) return { ok: false, motivo: "telefono" };
+  let shop: ShopWaRow | null;
+  try {
+    shop = await loadShop(args.barbershopId);
+  } catch {
+    return { ok: false, motivo: "error" };
+  }
+  if (!shop) return { ok: false, motivo: "error" };
+  const creds = resolveSenderCredentials(shop);
+  if (!creds) return { ok: false, motivo: "sin_whatsapp" };
+
+  try {
+    const quota = await getBarberWaQuota(shop.id);
+    if (!barberWaFits(quota.limit, quota.used)) return { ok: false, motivo: "sin_cupo" };
+  } catch {
+    return { ok: false, motivo: "error" };
+  }
+
+  const tpl = barberWaTemplate("portalAccess");
+  const params = core.portalAccessWaParams({
+    clientName: args.clientName,
+    shopName: args.shopName,
+    phone: args.phone,
+    password: args.password,
+    url: args.url,
+  });
+
+  let rowId: string | null = null;
+  try {
+    const row = await prisma.barberMessage.create({
+      data: {
+        barbershopId: shop.id,
+        direction: "OUTBOUND",
+        phone,
+        // La clave NO se guarda: la fila solo deja rastro del envío.
+        body: "Acceso a «Mi cuenta»: usuario y clave temporal (la clave no se guarda por seguridad).",
+        templateName: tpl.name,
+        status: "PENDING",
+        // Nace RECLAMADA: sale aquí mismo y el drenado no la puede tomar.
+        errorMessage: barberWaClaimMark(),
+      },
+      select: { id: true },
+    });
+    rowId = row.id;
+  } catch {
+    return { ok: false, motivo: "error" };
+  }
+
+  try {
+    const { wamid } = await sendTemplate(creds, phone, tpl, params);
+    await prisma.barberMessage
+      .update({ where: { id: rowId }, data: { status: "SENT", waMessageId: wamid, errorMessage: null } })
+      .catch(() => {});
+    await consumeQuota(shop);
+    return { ok: true, motivo: null };
+  } catch (err) {
+    const code = err instanceof WhatsAppApiError ? err.code : null;
+    const raw = err instanceof Error ? err.message : "No se pudo enviar el acceso";
+    await prisma.barberMessage
+      .update({
+        where: { id: rowId },
+        data: { status: "FAILED", errorMessage: core.scrubPortalSecret(raw, args.password).slice(0, 500) },
+      })
+      .catch(() => {});
+    return { ok: false, motivo: core.portalAccessMotivoFromWaCode(code) };
+  }
+}

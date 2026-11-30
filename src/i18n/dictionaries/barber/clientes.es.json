@@ -372,5 +372,43 @@
     "periodPaused": "Pausada",
     "periodCancelled": "Cancelada",
     "blockedChip": "Bloqueado"
+  },
+  "portalAcceso": {
+    "crear": "Crear cuenta en Mi cuenta",
+    "restablecer": "Restablecer contraseña",
+    "titleCrear": "Crear la cuenta de {name} en Mi cuenta",
+    "titleRestablecer": "Restablecer la contraseña de {name}",
+    "explicaCrear": "Le mandamos por WhatsApp su usuario (su teléfono), una contraseña temporal y la liga a Mi cuenta. Al entrar, le pediremos cambiarla.",
+    "explicaRestablecer": "Su contraseña de ahora deja de servir y se cierran sus sesiones abiertas. Le mandamos por WhatsApp una contraseña temporal nueva; al entrar, le pediremos cambiarla.",
+    "confirmarCrear": "Crear y mandar",
+    "confirmarRestablecer": "Restablecer y mandar",
+    "enviando": "Mandando…",
+    "enviado": "Listo: le mandamos su acceso por WhatsApp al {phone}.",
+    "noEnviado": "No se pudo mandar por WhatsApp: {motivo}",
+    "mandaTu": "Mándaselo tú. Es la única vez que verás esta contraseña: cópiala antes de cerrar.",
+    "usuario": "Usuario",
+    "contrasena": "Contraseña temporal",
+    "liga": "Liga",
+    "copiar": "Copiar mensaje",
+    "copiado": "Copiado",
+    "copiarFallo": "No se pudo copiar. Selecciona el texto y cópialo a mano.",
+    "mensaje": "Hola {name}, estos son tus datos para entrar a tu cuenta de {shop} y ver tus citas.\nUsuario: {user}\nContraseña temporal: {password}\nEntra aquí: {link}\nTe pediremos cambiarla al entrar.",
+    "cerrar": "Cerrar",
+    "confirmarCerrar": "¿Cerrar sin copiar la contraseña? No la vas a poder volver a ver; tendrías que restablecerla otra vez.",
+    "motivos": {
+      "telefono": "el número no sirve para WhatsApp.",
+      "sin_whatsapp": "la barbería no tiene WhatsApp conectado.",
+      "sin_cupo": "se acabaron los mensajes de WhatsApp del mes.",
+      "plantilla": "la plantilla «Acceso a Mi cuenta» todavía no está aprobada por Meta (o la rechazó).",
+      "no_entregable": "ese número no recibe WhatsApp.",
+      "error": "WhatsApp no respondió."
+    },
+    "errores": {
+      "NOT_READY": "Las contraseñas de Mi cuenta todavía no están activas.",
+      "BLOCKED": "El cliente está bloqueado: desbloquéalo antes de darle acceso.",
+      "RATE": "Ya se le mandó varias veces. Espera un rato antes de volver a intentarlo.",
+      "PORTAL_CLOSED": "Mi cuenta está cerrada por ahora.",
+      "generico": "Algo salió mal. Inténtalo otra vez."
+    }
   }
 }

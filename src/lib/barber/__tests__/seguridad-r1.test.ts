@@ -152,7 +152,12 @@ test("m1: el navegador pinta su propio texto (es/en) para «closed» y PORTAL_CL
   assert.match(form, /data\?\.code === "closed"[\s\S]{0,60}labels\.errorClosed/);
   assert.match(leer("src/app/b/[slug]/mi-tarjeta/page.tsx"), /errorClosed: t\("barber\.tarjeta\.errors\.closed"\)/);
   const login = leer("src/components/barber/portal/portal-login.tsx");
-  assert.equal(login.match(/data\?\.code === "PORTAL_CLOSED"\s*\? t\("barber\.reserva\.portal\.login\.cerrado"\)/g)?.length, 2, "code y verify");
+  // ws6-t2: TODAS las respuestas del login (código, verify, contraseña, registro,
+  // olvidé) pasan por UN traductor de errores que pinta el texto propio.
+  assert.equal(login.match(/case "PORTAL_CLOSED":\s*return t\("barber\.reserva\.portal\.login\.cerrado"\)/g)?.length, 1, "el traductor único");
+  for (const ruta of ["code", "verify", "login", "registro", "olvide"]) {
+    assert.match(login, new RegExp(`post\\("${ruta}"[\\s\\S]{0,400}serverError\\(data`), `${ruta} pasa por el traductor`);
+  }
   for (const loc of ["es", "en"]) {
     const t = JSON.parse(leer(`src/i18n/dictionaries/barber/tarjeta.${loc}.json`));
     const r = JSON.parse(leer(`src/i18n/dictionaries/barber/reserva.${loc}.json`));

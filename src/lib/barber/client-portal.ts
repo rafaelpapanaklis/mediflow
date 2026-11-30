@@ -43,13 +43,16 @@ import type {
 } from "@/lib/barber/types";
 import { sincronizarCitaGoogleEnSegundoPlano } from "@/lib/barber/google-calendar";
 import { clientFacingLine } from "@/lib/barber/descuento-comision-core";
+import { portalSessionPasswordCheck } from "@/lib/barber/portal-password";
 
 /* ═══════════════════════════════════════════════════════════════════════
    DaleControl BARBER — PORTAL DEL CLIENTE (/b/[slug]/mi-cuenta).
    ═══════════════════════════════════════════════════════════════════════
 
-   En una barbería nadie recuerda una contraseña. El acceso es teléfono +
-   código de un solo uso, y punto.
+   El acceso era teléfono + código de un solo uso. Desde ws6-t2 (29-nov,
+   decisión de Rafael) la entrada principal es teléfono + CONTRASEÑA
+   (./portal-password.ts) y el código queda como segunda opción y para
+   «Olvidé mi contraseña». Sin el SQL de la contraseña, todo sigue como antes.
 
    LO QUE ESTE MÓDULO GARANTIZA
    ────────────────────────────────────────────────────────────────────────
@@ -302,11 +305,34 @@ const DUMMY_HASH = "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy
  * barbería — la comparación es el corazón del aislamiento entre tenants.
  */
 export async function getPortalSession(barbershopId: string): Promise<PortalSession | null> {
+  const state = await getPortalSessionState(barbershopId);
+  // Con la contraseña TEMPORAL pendiente de cambiar no se ve nada (citas,
+  // tienda, tarjeta): todo el que llama aquí recibe «sin sesión». Solo la
+  // página de «Mi cuenta» y el cambio de contraseña usan el estado completo.
+  return state && !state.mustChange ? state.session : null;
+}
+
+export interface PortalSessionState {
+  session: PortalSession;
+  /** Entró con la temporal de la barbería: antes de nada, pone la suya. */
+  mustChange: boolean;
+}
+
+/**
+ * La sesión PARA ESTA BARBERÍA, con su estado de contraseña (ws6-t2). Null
+ * si la cookie no cuadra, es de otra barbería, o se abrió antes del último
+ * cambio o restablecimiento de la contraseña de ese cliente. Sin el SQL de
+ * la contraseña se comporta exactamente como antes.
+ */
+export async function getPortalSessionState(barbershopId: string): Promise<PortalSessionState | null> {
+  if (!barbershopId) return null;
   const raw = (await cookies()).get(BARBER_PORTAL_COOKIE)?.value;
   const session = readPortalSession(raw);
   if (!session) return null;
   if (session.barbershopId !== barbershopId) return null;
-  return session;
+  const check = await portalSessionPasswordCheck(session);
+  if (!check.valid) return null;
+  return { session, mustChange: check.mustChange };
 }
 
 

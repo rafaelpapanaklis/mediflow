@@ -90,7 +90,8 @@
       "giftCard": "Gift card (link from the Register)",
       "waitlistOffer": "Waitlist: a spot opened up",
       "autoReview": "Automatic: ask for your Google review",
-      "autoRebook": "Automatic: \"Time for your cut\" with a Book button"
+      "autoRebook": "Automatic: \"Time for your cut\" with a Book button",
+      "portalAccess": "“My account” access (username and temporary password)"
     },
     "created": "{count} registered. Meta reviews them, usually within minutes.",
     "noneNeeded": "None missing.",
