@@ -286,6 +286,8 @@ function puertosFalsos(reclamos: ResultadoReclamo[] = []) {
   const marcas = new Set<string>();
   const marcaDe = new Map<string, string>();
   const llamadasReclamo: string[] = [];
+  /** Lo que medirPrimerPagoBarber soltó en segundo plano (vuelta 2, m1). */
+  const fondo: Promise<unknown>[] = [];
   const puertos: PuertosMedicionBarber = {
     enviar: async (eventos) => {
       enviados.push(...eventos);
@@ -305,13 +307,17 @@ function puertosFalsos(reclamos: ResultadoReclamo[] = []) {
     },
     leerMarca: async (id, evento) => marcaDe.get(`${id}:${evento}`) ?? null,
     ahora: () => 1_732_900_000_000,
+    segundoPlano: (tarea) => void fondo.push(tarea),
   };
-  return { puertos, enviados, llamadasReclamo };
+  /** Espera a que termine lo que quedó en segundo plano (lo que en Vercel hace waitUntil). */
+  const esperarFondo = () => Promise.all(fondo.splice(0));
+  return { puertos, enviados, llamadasReclamo, fondo, esperarFondo };
 }
 
 test("webhook: el primer pago manda UN Purchase con event_id = cs_…, valor sin IVA y la marca Barber", async () => {
-  const { puertos, enviados } = puertosFalsos();
-  assert.equal(await medirPrimerPagoBarber(sesion(), "shop_1", puertos), "enviado");
+  const { puertos, enviados, esperarFondo } = puertosFalsos();
+  assert.equal(await medirPrimerPagoBarber(sesion(), "shop_1", puertos), "enviando");
+  assert.deepEqual(await esperarFondo(), ["enviado"]);
   assert.equal(enviados.length, 1);
   const ev = enviados[0] as any;
   assert.equal(ev.event_name, "Purchase");
@@ -325,11 +331,12 @@ test("webhook: el primer pago manda UN Purchase con event_id = cs_…, valor sin
 });
 
 test("CONTRAPRUEBA webhook: Stripe reenvía el mismo evento (o llegan completed + async) → el Purchase NO sale dos veces", async () => {
-  const { puertos, enviados } = puertosFalsos();
-  assert.equal(await medirPrimerPagoBarber(sesion(), "shop_1", puertos), "enviado");
+  const { puertos, enviados, esperarFondo } = puertosFalsos();
+  assert.equal(await medirPrimerPagoBarber(sesion(), "shop_1", puertos), "enviando");
   assert.equal(await medirPrimerPagoBarber(sesion(), "shop_1", puertos), "ya-medido");
   // Aun con OTRA sesión marcada como primera (dos pestañas pagadas), una sola vez por barbería.
   assert.equal(await medirPrimerPagoBarber(sesion({ id: "cs_test_Otra0000Sesion" }), "shop_1", puertos), "ya-medido");
+  await esperarFondo();
   assert.equal(enviados.length, 1);
 });
 
@@ -342,19 +349,81 @@ test("webhook: renovación no reclama marca ni manda nada", async () => {
 
 test("webhook: sin la tabla (SQL sin pegar) sale igual; con error de base no se arriesga un segundo envío", async () => {
   const sinTabla = puertosFalsos(["sin-tabla"]);
-  assert.equal(await medirPrimerPagoBarber(sesion(), "shop_1", sinTabla.puertos), "enviado");
+  assert.equal(await medirPrimerPagoBarber(sesion(), "shop_1", sinTabla.puertos), "enviando");
+  await sinTabla.esperarFondo();
   assert.equal(sinTabla.enviados.length, 1);
   const conError = puertosFalsos(["error"]);
   assert.equal(await medirPrimerPagoBarber(sesion(), "shop_1", conError.puertos), "error");
   assert.equal(conError.enviados.length, 0);
 });
 
-test("webhook: Meta que truena no hace tronar a medirPrimerPagoBarber", async () => {
-  const { puertos } = puertosFalsos();
+test("webhook: Meta que truena no hace tronar a medirPrimerPagoBarber ni deja un rechazo suelto", async () => {
+  const { puertos, esperarFondo } = puertosFalsos();
   puertos.enviar = async () => {
     throw new Error("red caída");
   };
-  assert.equal(await medirPrimerPagoBarber(sesion(), "shop_1", puertos), "error");
+  assert.equal(await medirPrimerPagoBarber(sesion(), "shop_1", puertos), "enviando");
+  // La tarea de fondo RESUELVE (con "error"), nunca rechaza: sin unhandledRejection.
+  assert.deepEqual(await esperarFondo(), ["error"]);
+});
+
+// ── Vuelta 2 (revisión ws6-t3, m1): el webhook no espera a Meta ──────────
+
+/** Meta colgada: su promesa no se resuelve hasta que la prueba la suelte. */
+function metaColgada() {
+  let soltar: (r: "enviado") => void = () => {};
+  const enviar = () => new Promise<"enviado">((r) => (soltar = r));
+  return { enviar, soltar: () => soltar("enviado") };
+}
+
+test("CONTRAPRUEBA m1: con Meta colgada medirPrimerPagoBarber vuelve en seguida, ya con la marca puesta", async () => {
+  const { puertos, enviados, fondo, esperarFondo, llamadasReclamo } = puertosFalsos();
+  const meta = metaColgada();
+  puertos.enviar = async (eventos) => {
+    enviados.push(...eventos);
+    return meta.enviar();
+  };
+  const t0 = Date.now();
+  assert.equal(await medirPrimerPagoBarber(sesion(), "shop_1", puertos), "enviando");
+  assert.ok(Date.now() - t0 < 200, "no esperó a Meta");
+  assert.equal(llamadasReclamo.length, 1, "la marca se reclamó DENTRO del webhook");
+  assert.equal(fondo.length, 1, "el envío quedó en segundo plano");
+  // Un reenvío de Stripe mientras Meta sigue colgada: ya está marcado, no hay segundo envío.
+  assert.equal(await medirPrimerPagoBarber(sesion(), "shop_1", puertos), "ya-medido");
+  meta.soltar();
+  assert.deepEqual(await esperarFondo(), ["enviado"]);
+  assert.equal(enviados.length, 1, "un solo Purchase");
+});
+
+test("CONTRAPRUEBA m1: el webhook completo responde aunque Meta tarde o falle, y el Purchase sale una vez", async () => {
+  const s = { ...sesion(), mode: "subscription", subscription: "sub_A" };
+  const ev = { id: "evt_1", type: "checkout.session.completed", data: { object: { id: s.id } } };
+  for (const caso of ["colgada", "falla"] as const) {
+    const { puertos, enviados, esperarFondo } = puertosFalsos();
+    const meta = metaColgada();
+    puertos.enviar = async (eventos) => {
+      enviados.push(...eventos);
+      if (caso === "falla") throw new Error("Meta 500");
+      return meta.enviar();
+    };
+    const medir = (ses: unknown, id: string) => medirPrimerPagoBarber(ses, id, puertos);
+    const t0 = Date.now();
+    const a = await handleBarberStripeEvent(stripeWebhook(s), dbWebhook(), ev, { medirPrimerPago: medir });
+    assert.ok(Date.now() - t0 < 500, `${caso}: el webhook no esperó a Meta`);
+    assert.deepEqual(a, { handled: true, action: "checkout:ok", shopId: "shop_1" }, caso);
+    // Stripe reenvía el mismo evento: misma respuesta y ningún Purchase nuevo.
+    const b = await handleBarberStripeEvent(stripeWebhook(s), dbWebhook(), ev, { medirPrimerPago: medir });
+    assert.deepEqual(b, a, caso);
+    meta.soltar();
+    await esperarFondo();
+    assert.equal(enviados.length, 1, `${caso}: un solo Purchase`);
+  }
+});
+
+test("puertos reales: el envío de fondo va por mantenerVivo (waitUntil de Vercel)", async () => {
+  const { puertosMedicionReales } = await import("@/lib/barber/medicion-servidor");
+  const { mantenerVivo } = await import("@/lib/analytics/meta-capi.server");
+  assert.equal(puertosMedicionReales.segundoPlano, mantenerVivo);
 });
 
 /** Doble de Stripe del webhook (relee sesión y suscripción). */
@@ -489,7 +558,7 @@ test("CONTRAPRUEBA navegador: dos pestañas pagadas → solo la sesión marcada 
   const { puertos } = puertosFalsos();
   // Antes de que llegue el webhook: se puede medir (comparte event_id con el que vendrá).
   assert.equal(await navegadorPuedeMedirCompra("shop_1", "cs_test_a1B2c3D4e5F6", puertos), true);
-  assert.equal(await medirPrimerPagoBarber(sesion(), "shop_1", puertos), "enviado");
+  assert.equal(await medirPrimerPagoBarber(sesion(), "shop_1", puertos), "enviando");
   assert.equal(await navegadorPuedeMedirCompra("shop_1", "cs_test_a1B2c3D4e5F6", puertos), true, "la misma sesión sí");
   assert.equal(await navegadorPuedeMedirCompra("shop_1", "cs_test_Otra0000Sesion", puertos), false, "otra sesión de la misma barbería no");
   assert.equal(await navegadorPuedeMedirCompra("", "cs_test_a1B2c3D4e5F6", puertos), false);
@@ -499,8 +568,9 @@ test("CONTRAPRUEBA navegador: dos pestañas pagadas → solo la sesión marcada 
 });
 
 test("el content_name del Purchase es el mismo en el píxel y en la CAPI", async () => {
-  const { puertos, enviados } = puertosFalsos();
+  const { puertos, enviados, esperarFondo } = puertosFalsos();
   await medirPrimerPagoBarber(sesion(), "shop_1", puertos);
+  await esperarFondo();
   navegador("/barber/suscripcion");
   medirCompraBarberNavegador(compraParaNavegador(decidirCompraBarber(sesion(), "shop_1")!, "Básico", null));
   const pixel = (fbq[0] as [string, string, any])[2];

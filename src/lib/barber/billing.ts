@@ -1130,8 +1130,10 @@ export async function handleBarberStripeEvent(
     /**
      * Medición de anuncios (ws6-t2): Purchase de Meta del PRIMER pago, con la
      * sesión releída y la matriz ya resuelta. La ruta pasa medirPrimerPagoBarber
-     * (medicion-servidor.ts); sin él (pruebas) no se mide nada. Nunca debe lanzar,
-     * y aun así va en try: medir jamás cambia la respuesta a Stripe.
+     * (medicion-servidor.ts); sin él (pruebas) no se mide nada. Solo espera el
+     * reclamo de la marca (un INSERT); el envío a Meta va en segundo plano y no
+     * retrasa la respuesta (vuelta 2, m1). Nunca debe lanzar, y aun así va en try:
+     * medir jamás cambia la respuesta a Stripe.
      */
     medirPrimerPago?: (sesion: unknown, barbershopId: string) => Promise<unknown>;
   },
