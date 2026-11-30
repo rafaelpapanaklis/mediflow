@@ -225,6 +225,8 @@ test("m8: ningún texto de barber dice «{count} <algo en plural>» sin forma de
     "comparar.escenarios.nBarberos", // escenarios fijos de la página de comparar (2+)
     "estrellas.bonos.max",
     "landing.features.groups.llenar.items.web.body", // número de plantillas (10)
+    "landing.features.groups.llenar.items.web.extra", // ws6-t5: BARBER_WEB_TEMPLATE_COUNT (3), nunca 1
+    "landing.pricing.features.miniWebEditor", // ídem
     "membresias.clientes.cutsUnlimited",
     "reserva.fecha.libres", // sin uso
     "reserva.solicitudes.clienteVisitas", // zona de t6 (solicitudes): queda para la unión
