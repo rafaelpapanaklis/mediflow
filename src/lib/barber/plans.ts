@@ -72,21 +72,7 @@ function buildResolved(planId: BarberPlanId, row: BarberPlanConfigShape | null):
   const fb = FALLBACK_BARBER_PLAN_CONFIG[planId];
   const src = row ?? fb;
   const features = row ? { ...fb.features, ...row.features } : fb.features;
-  return { id: planId, ...src, priceYearly: anualDeVistaPrevia(planId, src.priceYearly), features };
-}
-
-// ⛔ SOLO PANEL.108 — NUNCA A MAIN. La base del panel es la de producción y aún
-// no tiene "priceYearly" (sql/barber_plan_anual.sql va DESPUÉS del deploy). Para
-// enseñar el interruptor anual se rellena aquí, sin tocar la base, con los
-// precios redondos de Rafael (24-nov, SIN IVA), los mismos del SQL.
-const ANUAL_DE_VISTA_PREVIA: Record<BarberPlanId, number> = {
-  BASICO: 1908,
-  AVANZADO: 3108,
-  PROFESIONAL: 7188,
-};
-function anualDeVistaPrevia(planId: BarberPlanId, priceYearly: number | null): number | null {
-  if (priceYearly !== null && priceYearly !== undefined) return priceYearly;
-  return ANUAL_DE_VISTA_PREVIA[planId] ?? null;
+  return { id: planId, ...src, features };
 }
 
 async function loadAll(): Promise<Record<BarberPlanId, BarberResolvedPlan>> {
