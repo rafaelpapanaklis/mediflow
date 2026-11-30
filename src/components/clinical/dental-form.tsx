@@ -18,6 +18,7 @@ import { mergeLiveOdontogram, changedTeeth } from "@/components/dashboard/odonto
 import { Cie10Selector } from "@/components/dashboard/clinical/cie10-selector";
 import { useCodedDiagnoses } from "@/components/clinical/use-coded-diagnoses";
 import { DictationMic } from "@/components/clinical/shared/dictation-mic";
+import { SelectorDoctorConsulta } from "@/components/clinical/shared/selector-doctor-consulta";
 import { AiConsultPanel, type AiAssistValue } from "./dental/ai-consult-panel";
 import {
   EXPLORACION_FISICA,
@@ -363,6 +364,14 @@ export function DentalForm({ patientId, onSaved, onAiAssistChange, initialRecord
   // Solo para enseñar el aviso; al guardar se vuelve a leer, por si la cita se
   // creó o se canceló mientras la ficha estaba abierta.
   const [todayAppointmentId, setTodayAppointmentId] = useState<string | null>(null);
+  // 28-nov-2026: el DOCTOR de la consulta es el que atendió (el de la cita), no la sesión. `undefined` = el
+  // selector aún no contestó: entonces no se manda y el servidor decide igual que antes.
+  const [doctorConsulta, setDoctorConsulta] = useState<string | null | undefined>(undefined);
+  const [sesionUserId, setSesionUserId] = useState<string | null>(null);
+  // rev1 (m4): hasta que el selector conteste, la consulta nueva no se guarda (nunca cae a la sesión).
+  const [doctorListo, setDoctorListo] = useState(false);
+  const esperandoDoctor = !isEditing && !doctorListo;
+  const consultaPendiente = !isEditing && Boolean(doctorConsulta) && Boolean(sesionUserId) && doctorConsulta !== sesionUserId;
   useEffect(() => {
     if (isEditing) return;
     if (citaEnCursoId) { setTodayAppointmentId(citaEnCursoId); return; }
@@ -777,12 +786,16 @@ export function DentalForm({ patientId, onSaved, onAiAssistChange, initialRecord
         // esa cita; si no, si el paciente tiene UNA cita hoy, la nota va ligada a ella.
         // v18: con la cita elegida en «Hecho», la nota va ligada a ELLA (enlace explícito; el servidor lo valida).
         const appointmentId = citaElegida?.id ?? citaEnCursoId ?? (await fetchTodayAppointmentId(patientId));
+        if (esperandoDoctor || doctorConsulta === undefined) throw new Error(t("notaEvolucionDoc.editor.doctorLoading"));
+        if (doctorConsulta === null) throw new Error(t("notaEvolucionDoc.editor.doctorRequired"));
         const res = await fetch("/api/clinical", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             patientId,
             ...(appointmentId ? { appointmentId } : {}),
+            // El doctor que atendió (selector). Si quien escribe no es él, la consulta queda pendiente de su firma.
+            ...(doctorConsulta !== undefined ? { doctorId: doctorConsulta } : {}),
             ...(citaElegida ? { citaElegida: true } : {}),
             subjective: form.subjective,
             objective: form.objective,
@@ -793,8 +806,15 @@ export function DentalForm({ patientId, onSaved, onAiAssistChange, initialRecord
             specialtyData,
           }),
         });
-        if (!res.ok) throw new Error((await res.json()).error ?? t("clinical.dentalForm.saveError"));
+        if (!res.ok) {
+          const cuerpo = await res.json().catch(() => ({}));
+          throw new Error(cuerpo.reason ?? cuerpo.error ?? t("clinical.dentalForm.saveError"));
+        }
         record = await res.json();
+        if (record?.specialtyData?.status === "DRAFT" && record?.specialtyData?.capturadoPorId) {
+          const dr = record?.doctor ? `${record.doctor.firstName ?? ""} ${record.doctor.lastName ?? ""}`.trim() : "";
+          toast(t("notaEvolucionDoc.toast.savedPending", { doctor: dr || "—" }), { icon: "✍️", duration: 7000 });
+        }
         // Persistir los dx codificados en el expediente recién creado → fluyen al CDA.
         if (dxs.length > 0) {
           const savedDx = await flushDx(record.id);
@@ -959,6 +979,17 @@ export function DentalForm({ patientId, onSaved, onAiAssistChange, initialRecord
         disabled={isLocked}
         style={{ border: 0, padding: 0, margin: 0, minInlineSize: 0, display: "flex", flexDirection: "column", gap: 20 }}
       >
+      {!isEditing && (
+        <SelectorDoctorConsulta
+          patientId={patientId}
+          appointmentId={citaElegida?.id ?? citaEnCursoId ?? todayAppointmentId}
+          value={doctorConsulta}
+          onChange={setDoctorConsulta}
+          onSesion={setSesionUserId}
+          onEstado={(e) => setDoctorListo(e === "listo")}
+          disabled={saving}
+        />
+      )}
       {draftRestored && (
         <div className="flex flex-wrap items-center gap-2 p-2 rounded-lg bg-blue-50 border border-blue-200 dark:bg-blue-950/20 dark:border-blue-800 text-xs text-blue-800 dark:text-blue-300">
           <span>
@@ -1598,10 +1629,14 @@ export function DentalForm({ patientId, onSaved, onAiAssistChange, initialRecord
           no permite cumplir. En su lugar va el bloque de adendas, aquí abajo. */}
       {!isLocked && (
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-          <ButtonNew variant="primary" type="submit" disabled={saving}>
+          <ButtonNew variant="primary" type="submit" disabled={saving || esperandoDoctor}>
             {saving
               ? (isEditing ? t("clinical.dentalForm.savingChanges") : t("common.saving"))
-              : (isEditing ? t("common.saveChanges") : t("clinical.dentalForm.saveConsultation"))}
+              : (isEditing
+                ? t("common.saveChanges")
+                : consultaPendiente
+                  ? t("notaEvolucionDoc.editor.savePending")
+                  : t("clinical.dentalForm.saveConsultation"))}
           </ButtonNew>
         </div>
       )}

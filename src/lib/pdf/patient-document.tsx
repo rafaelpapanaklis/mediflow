@@ -48,6 +48,11 @@ export interface PatientDocumentProps extends ClinicLetterheadClinic {
   signed: boolean;
   /** Fecha y hora de la firma, ya formateadas en la zona de la clínica. */
   signedAtLabel: string | null;
+  /**
+   * Quien ESCRIBIÓ el documento, si no es el doctor (nota de evolución, 28-nov-2026):
+   * «Elaboró: Dr. X · Capturó: Y». Ausente = lo escribió su doctor y no sale el renglón.
+   */
+  capturedBy?: string | null;
 }
 
 const ACCENT = "#7c3aed";
@@ -295,7 +300,11 @@ export function PatientDocument(props: PatientDocumentProps) {
           </View>
         </View>
 
-        {props.signed ? null : <Text style={styles.draft}>Borrador — sin firmar</Text>}
+        {props.signed ? null : (
+          <Text style={styles.draft}>
+            {props.capturedBy ? `Pendiente de firma de ${valorORaya(props.doctorName)}` : "Borrador — sin firmar"}
+          </Text>
+        )}
         <Text style={styles.title}>{props.title}</Text>
         <View style={styles.rule} />
 
@@ -307,10 +316,17 @@ export function PatientDocument(props: PatientDocumentProps) {
           <View style={styles.signatureLine}>
             <Text style={styles.signatureName}>{valorORaya(props.doctorName)}</Text>
             <Text style={styles.signatureMeta}>Cédula profesional: {valorORaya(props.doctorLicense)}</Text>
+            {props.capturedBy ? (
+              <Text style={styles.signatureMeta}>
+                Elaboró: {valorORaya(props.doctorName)} · Capturó: {props.capturedBy}
+              </Text>
+            ) : null}
             <Text style={styles.signatureMeta}>
               {props.signed
                 ? `Firmada electrónicamente${props.signedAtLabel ? ` el ${props.signedAtLabel}` : ""}`
-                : "Borrador: todavía no está firmada"}
+                : props.capturedBy
+                  ? `Pendiente de firma de ${valorORaya(props.doctorName)}`
+                  : "Borrador: todavía no está firmada"}
             </Text>
           </View>
         </View>

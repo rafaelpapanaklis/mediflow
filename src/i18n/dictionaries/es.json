@@ -2763,6 +2763,8 @@
     "consult": {
       "draftCreateFailed": "No se pudo crear borrador",
       "completedSigned": "Consulta completada y firmada",
+      "completedPending": "Consulta completada · la nota queda pendiente de la firma de {doctor}",
+      "completedNoNote": "Consulta completada (sin nota)",
       "completeFailed": "No se pudo completar",
       "completeSlow": "La consulta está tardando en completarse. Revisa tu conexión: si en un momento no se cierra, vuelve a pulsar «Completar consulta»."
     },
@@ -2875,6 +2877,7 @@
       "reset": "Reset"
     },
     "consultHistory": {
+      "noteNotFound": "No se encontró esa consulta en el expediente de este paciente.",
       "title": "Historial de consultas — {count} total",
       "newConsult": "+ Nueva consulta",
       "empty": "Sin consultas registradas",
@@ -3409,6 +3412,9 @@
       "emptyNoMatch": "Ningún evento coincide con los filtros seleccionados."
     },
     "noteDetailModal": {
+      "capturedBy": "Capturó: {name}",
+      "pendingYourSignature": "La capturó otra persona a tu nombre: revísala y fírmala.",
+      "pendingSignatureOf": "Pendiente de la firma de {name}: solo él o ella puede firmarla.",
       "title": "Consulta",
       "statusSigned": "Firmada",
       "statusDraft": "Borrador",
@@ -11578,6 +11584,9 @@
   },
   "documentosPaciente": {
     "hoja": {
+      "capturedBy": "Capturó:",
+      "madeByCapturedBy": "Elaboró: {doctor} · Capturó: {capturo}",
+      "pendingSignature": "Pendiente de firma de {doctor}",
       "date": "Fecha",
       "patient": "Paciente",
       "record": "Expediente",
@@ -11630,6 +11639,7 @@
     "new": "Nueva nota de evolución",
     "back": "Volver a las notas",
     "status": {
+      "pending": "Pendiente de firma",
       "signed": "Firmada",
       "draft": "Borrador"
     },
@@ -11651,6 +11661,22 @@
       "license": "Cédula profesional"
     },
     "editor": {
+      "doctorLabel": "Doctor que atendió",
+      "doctorLoading": "Cargando el doctor que atendió…",
+      "doctorLoadError": "No se pudo cargar la lista de doctores.",
+      "doctorRetry": "Reintentar",
+      "doctorPick": "Elige al doctor…",
+      "doctorRequired": "Elige el doctor que atendió al paciente",
+      "doctorFromAppointment": "De la cita",
+      "doctorFromToday": "De la cita de hoy",
+      "doctorIsYou": "Tú",
+      "noLicense": "sin cédula",
+      "savePending": "Guardar · pendiente de firma",
+      "pendingHint": "La escribes tú, así que queda pendiente de la firma de {doctor}: le aparece en «Pendientes de mi firma».",
+      "pendingBanner": "Pendiente de la firma de {doctor} · capturó {capturo}",
+      "pendingYours": "Esta nota la capturó {capturo} a tu nombre. Revísala, corrígela si hace falta y fírmala.",
+      "reviewAndSign": "Firmar",
+      "onlyOwnerChanges": "Solo el dueño de la clínica cambia el doctor de una nota guardada",
       "toolbar": "Formato del texto",
       "format": {
         "bold": "Negrita",
@@ -11684,10 +11710,20 @@
       "canContinue": "Puedes firmarla así: esos datos simplemente no aparecerán. Una nota ya firmada no cambia si los agregas después."
     },
     "read": {
+      "addClarification": "Agregar nota aclaratoria",
+      "clarificationTitle": "Nota aclaratoria",
+      "clarificationHint": "La nota original no se modifica: la aclaración queda aparte, con la fecha de hoy. Si la escribe quien atiende, se firma a su nombre; si no, queda pendiente de la firma del doctor de la nota.",
+      "clarificationPlaceholder": "Escribe la aclaración…",
+      "clarificationSave": "Firmar aclaración",
+      "clarificationsOf": "Aclaraciones",
+      "capturedBy": "Capturó: {name}",
       "signedBy": "Firmada por {doctor} el {date}.",
       "draftOf": "Borrador de {doctor}. Todavía no está firmada."
     },
     "toast": {
+      "savedPending": "Guardada · pendiente de la firma de {doctor}",
+      "clarificationSaved": "Nota aclaratoria agregada",
+      "doctorChanged": "Doctor de la nota cambiado",
       "signed": "Nota firmada",
       "draftSaved": "Borrador guardado"
     }
@@ -12086,5 +12122,19 @@
     "tutorSoloLectura": "A este contacto le llegan los avisos de saldo; su teléfono y correo no se cambian aquí.",
     "tutorSoloLecturaOrto": "A este contacto le llegan los avisos de saldo; su teléfono y correo se cambian en el caso de ortodoncia.",
     "tutorPrincipal": "Tutor principal"
+  },
+  "pendientesFirma": {
+    "title": "Pendientes de mi firma",
+    "subtitle": "Notas que otra persona capturó a tu nombre. Ábrelas, revísalas y fírmalas.",
+    "empty": "No tienes notas pendientes de firma.",
+    "kindNote": "Nota de evolución",
+    "kindConsult": "Consulta",
+    "capturedBy": "Capturó {name}",
+    "open": "Abrir",
+    "error": "No se pudieron cargar las notas pendientes.",
+    "retry": "Reintentar",
+    "banner": "Tienes {count} notas pendientes de tu firma",
+    "bannerOne": "Tienes 1 nota pendiente de tu firma",
+    "bannerCta": "Revisar y firmar"
   }
 }

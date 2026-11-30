@@ -48,6 +48,8 @@ export interface ClinicalNote {
   assessment: string | null;
   plan: string | null;
   doctor?: { firstName: string; lastName: string } | null;
+  /** El doctor de la nota (28-nov-2026: el que atendió, no quien la escribió). */
+  doctorId?: string | null;
   /** specialtyData[] guarda { status: 'DRAFT'|'SIGNED', signedAt, attachments[], icd10[] } */
   specialtyData?: {
     /** Tipo de consulta de especialidad (p.ej. "dental"). Si existe, el modal
@@ -58,6 +60,9 @@ export interface ClinicalNote {
     attachments?: NoteAttachment[];
     icd10?: { code: string; label: string }[];
     procedures?: string[];
+    /** Quien la escribió, si no fue su doctor (28-nov-2026). */
+    capturadoPorId?: string;
+    capturadoPorNombre?: string;
   } | null;
 }
 
@@ -67,6 +72,11 @@ export interface NoteDetailModalProps {
   onClose: () => void;
   /** Cuando es DRAFT y el usuario guarda los cambios. */
   onUpdated?: (updated: ClinicalNote) => void;
+  /**
+   * La sesión. Con ella, «Firmar» solo sale si la sesión ES el doctor de la nota
+   * (el servidor lo exige igual). Sin ella, el botón sale como antes.
+   */
+  currentUserId?: string;
 }
 
 function formatDateLong(d: string | Date) {
@@ -80,7 +90,7 @@ function isImageMime(m: string) {
   return m.startsWith("image/");
 }
 
-export function NoteDetailModal({ open, note, onClose, onUpdated }: NoteDetailModalProps) {
+export function NoteDetailModal({ open, note, onClose, onUpdated, currentUserId }: NoteDetailModalProps) {
   const t = useT();
   const [draft, setDraft] = useState<{
     subjective: string;
@@ -236,6 +246,12 @@ export function NoteDetailModal({ open, note, onClose, onUpdated }: NoteDetailMo
   const doctorLabel = note.doctor
     ? t("patients.noteDetailModal.doctorLabel", { name: `${note.doctor.firstName} ${note.doctor.lastName}` })
     : t("patients.noteDetailModal.doctorUnassigned");
+  // 28-nov-2026: la nota la escribió otra persona a nombre del doctor → espera SU firma.
+  const doctorNombre = note.doctor ? `${note.doctor.firstName} ${note.doctor.lastName}`.trim() : "";
+  const capturoNombre = note.specialtyData?.capturadoPorNombre?.trim() || "";
+  const capturoOtro = Boolean(note.specialtyData?.capturadoPorId) && note.specialtyData?.capturadoPorId !== note.doctorId;
+  const pendiente = !isSigned && capturoOtro;
+  const puedeFirmar = !currentUserId || !note.doctorId || note.doctorId === currentUserId;
 
   return (
     <div
@@ -268,7 +284,19 @@ export function NoteDetailModal({ open, note, onClose, onUpdated }: NoteDetailMo
                   · {t("patients.noteDetailModal.signedAt", { date: formatDateLong(signedAt) })}
                 </span>
               )}
+              {capturoOtro && capturoNombre ? (
+                <span className={styles.noteSignedAt} data-capturo="">
+                  · {t("patients.noteDetailModal.capturedBy", { name: capturoNombre })}
+                </span>
+              ) : null}
             </div>
+            {pendiente ? (
+              <p className={styles.noteSignedAt} role="status" data-pendiente="">
+                {puedeFirmar
+                  ? t("patients.noteDetailModal.pendingYourSignature")
+                  : t("patients.noteDetailModal.pendingSignatureOf", { name: doctorNombre || "—" })}
+              </p>
+            ) : null}
           </div>
           <button
             type="button"
@@ -440,15 +468,18 @@ export function NoteDetailModal({ open, note, onClose, onUpdated }: NoteDetailMo
                 <Save size={12} aria-hidden />
                 {saving ? t("common.saving") : t("patients.noteDetailModal.saveDraft")}
               </button>
-              <button
-                type="button"
-                className={styles.noteBtnPrimary}
-                onClick={() => handleSave(true)}
-                disabled={saving || signing}
-              >
-                <CheckCircle2 size={12} aria-hidden />
-                {signing ? t("patients.noteDetailModal.signing") : t("patients.noteDetailModal.signNote")}
-              </button>
+              {/* Firma SOLO el doctor de la nota (28-nov-2026): para los demás, queda pendiente de él. */}
+              {puedeFirmar ? (
+                <button
+                  type="button"
+                  className={styles.noteBtnPrimary}
+                  onClick={() => handleSave(true)}
+                  disabled={saving || signing}
+                >
+                  <CheckCircle2 size={12} aria-hidden />
+                  {signing ? t("patients.noteDetailModal.signing") : t("patients.noteDetailModal.signNote")}
+                </button>
+              ) : null}
             </>
           )}
         </footer>

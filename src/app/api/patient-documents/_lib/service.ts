@@ -26,6 +26,14 @@
 //
 // La visibilidad por paciente (`assertPatientVisible`) NO vive aquí: necesita el
 // Prisma real y la hacen los route handlers ANTES de llamar a este servicio.
+//
+// EL DOCTOR NO ES LA SESIÓN (28-nov-2026, caso White Smile). La nota es del
+// doctor que ATENDIÓ (lo resuelve src/lib/clinical/doctor-de-la-nota.ts); quien
+// la escribe se guarda aparte en la foto como «capturó». Si quien escribe no es
+// el doctor, la nota queda PENDIENTE de su firma (un borrador con doctor ≠
+// capturó): solo el doctor la firma; él, quien la capturó y el administrador la
+// pueden editar mientras siga pendiente. Sin columnas nuevas: «capturó» y «aclara
+// a» viven en `encabezado` (JSON), así que no hace falta SQL.
 
 import type { PrismaClient } from "@prisma/client";
 import { formatConsentDate, consentTimeZone } from "@/lib/consent/dates";
@@ -40,6 +48,7 @@ import { getTemplate, listTemplates } from "@/lib/document-templates/service";
 import { calculateAge } from "@/lib/pediatrics/age";
 // El aviso de lo que falta es el MISMO que el de la carta de consentimiento.
 import { datosFaltantes, type DatoFaltante } from "@/lib/patient-documents/faltantes";
+import { permisosSobreLaNota } from "@/lib/clinical/doctor-de-la-nota";
 
 export const NOTA_KIND = "NOTA_EVOLUCION" as const;
 
@@ -75,6 +84,12 @@ export interface EncabezadoNota {
   pacienteCurp: string | null;
   /** `curpStatus = FOREIGN`: no tiene CURP que capturar, así que no «falta». */
   pacienteSinCurp: boolean;
+  // 28-nov-2026: quien la ESCRIBIÓ, si no es el doctor de la nota. `null` (o
+  // ausente: notas de antes, o las que arma el importador) = la escribió su doctor.
+  capturoId?: string | null;
+  capturoNombre?: string | null;
+  /** Nota aclaratoria (adenda): el id de la nota firmada que aclara. */
+  aclaraA?: string | null;
 }
 
 export interface NotaResumen {
@@ -88,6 +103,13 @@ export interface NotaResumen {
   doctorNombre: string;
   /** La fecha de la foto, ya formateada en la zona de la clínica. */
   fecha: string;
+  /** Quién la escribió, si no fue su doctor. */
+  capturoId: string | null;
+  capturoNombre: string | null;
+  /** Borrador escrito por alguien que no es su doctor: espera la firma del doctor. */
+  pendiente: boolean;
+  /** Nota aclaratoria de otra (su id). */
+  aclaraA: string | null;
 }
 
 export interface NotaCompleta extends NotaResumen {
@@ -106,7 +128,11 @@ export type NotaErrorCode =
   | "NOT_AUTHOR"
   | "ALREADY_SIGNED"
   | "IMAGEN_AJENA"
-  | "DEMASIADAS_IMAGENES";
+  | "DEMASIADAS_IMAGENES"
+  | "DOCTOR_REQUIRED"
+  | "DOCTOR_INVALIDO"
+  | "NOT_SIGNED"
+  | "SOLO_DUENO";
 
 const MENSAJES: Record<NotaErrorCode, { status: number; error: string }> = {
   PATIENT_NOT_FOUND: { status: 404, error: "Paciente no encontrado" },
@@ -115,10 +141,14 @@ const MENSAJES: Record<NotaErrorCode, { status: number; error: string }> = {
   BODY_REQUIRED: { status: 400, error: "La nota está vacía" },
   BODY_TOO_LONG: { status: 400, error: "La nota es demasiado larga" },
   NOT_FOUND: { status: 404, error: "Nota no encontrada" },
-  NOT_AUTHOR: { status: 403, error: "Solo quien redactó la nota puede editarla o firmarla" },
+  NOT_AUTHOR: { status: 403, error: "Solo el doctor de la nota puede firmarla; editarla, él o quien la capturó" },
   ALREADY_SIGNED: { status: 409, error: "La nota ya está firmada y no se puede modificar" },
   IMAGEN_AJENA: { status: 400, error: "La nota trae una imagen de otra clínica. Quítala y vuelve a guardar" },
   DEMASIADAS_IMAGENES: { status: 400, error: `Una nota admite hasta ${IMAGEN_MAX_POR_DOCUMENTO} imágenes` },
+  DOCTOR_REQUIRED: { status: 400, error: "Elige el doctor que atendió al paciente" },
+  DOCTOR_INVALIDO: { status: 400, error: "Ese doctor no es válido en esta clínica" },
+  NOT_SIGNED: { status: 409, error: "Solo se puede aclarar una nota firmada" },
+  SOLO_DUENO: { status: 403, error: "Solo el dueño de la clínica puede cambiar el doctor de una nota" },
 };
 
 export type NotaFallo = { ok: false; code: NotaErrorCode; status: number; error: string };
@@ -165,8 +195,16 @@ export function leerEncabezado(json: unknown): EncabezadoNota {
     pacienteNumero: opcional(o.pacienteNumero),
     pacienteCurp: opcional(o.pacienteCurp),
     pacienteSinCurp: o.pacienteSinCurp === true,
+    // Claves del 28-nov-2026: solo si la nota las trae (la nota de su propio doctor no las lleva).
+    ...(opcional(o.capturoId) ? { capturoId: opcional(o.capturoId), capturoNombre: opcional(o.capturoNombre) } : {}),
+    ...(opcional(o.aclaraA) ? { aclaraA: opcional(o.aclaraA) } : {}),
   };
 }
+
+/** La cabecera de una hoja que aún no tiene doctor: todo vacío (se elige en la nota). */
+const SIN_DOCTOR = {
+  firstName: "", lastName: "", cedulaProfesional: null, especialidad: null, cedulaEspecialidad: null,
+} as const;
 
 interface Contexto {
   encabezado: EncabezadoNota;
@@ -186,16 +224,25 @@ interface Contexto {
  * el servidor corre en UTC y una nota firmada de noche en México no puede
  * fechar el día siguiente.
  */
+/** Quien escribe la nota (la sesión), para «Capturó: …». */
+export interface Capturo {
+  id: string;
+  nombre: string;
+}
+
 async function cargarContexto(
   db: NotaDb,
   clinicId: string,
   patientId: string,
-  doctorId: string,
+  /** `null` SOLO para la vista previa de una nota sin doctor todavía (hay que elegirlo). */
+  doctorId: string | null,
   ahora: Date,
+  capturo: Capturo | null = null,
+  aclaraA: string | null = null,
 ): Promise<NotaResult<Contexto>> {
   exigir("clinicId", clinicId);
   exigir("patientId", patientId);
-  exigir("doctorId", doctorId);
+  if (doctorId !== null) exigir("doctorId", doctorId);
 
   const [patient, clinic, doctor] = await Promise.all([
     // La visibilidad por paciente ya la comprobó el route handler
@@ -208,14 +255,16 @@ async function cargarContexto(
       where: { id: clinicId },
       select: { name: true, logoUrl: true, timezone: true, city: true, address: true, state: true, phone: true },
     }),
-    db.user.findFirst({
-      where: { id: doctorId, clinicId, isActive: true },
-      select: {
-        firstName: true, lastName: true, cedulaProfesional: true,
-        // `especialidad` es la de Equipo; `specialty` es el módulo del panel y no va aquí.
-        especialidad: true, cedulaEspecialidad: true,
-      },
-    }),
+    doctorId === null
+      ? Promise.resolve(SIN_DOCTOR)
+      : db.user.findFirst({
+          where: { id: doctorId, clinicId, isActive: true },
+          select: {
+            firstName: true, lastName: true, cedulaProfesional: true,
+            // `especialidad` es la de Equipo; `specialty` es el módulo del panel y no va aquí.
+            especialidad: true, cedulaEspecialidad: true,
+          },
+        }),
   ]);
   if (!patient || !clinic) return falla("PATIENT_NOT_FOUND");
   if (!doctor) return falla("DOCTOR_NOT_FOUND");
@@ -246,6 +295,12 @@ async function cargarContexto(
       pacienteNumero: limpio(patient.patientNumber),
       pacienteCurp: limpio(patient.curp)?.toUpperCase() ?? null,
       pacienteSinCurp: patient.curpStatus === "FOREIGN",
+      // Solo si NO es el doctor: la nota que escribe su doctor no lleva «Capturó», y su
+      // encabezado queda IDÉNTICO al de antes de este cambio (sin claves nuevas).
+      ...(doctorId && capturo && capturo.id !== doctorId
+        ? { capturoId: capturo.id, capturoNombre: capturo.nombre.trim() || null }
+        : {}),
+      ...(aclaraA ? { aclaraA } : {}),
     },
   });
 }
@@ -348,6 +403,10 @@ function aResumen(f: {
     doctorId: f.doctorId,
     doctorNombre: foto.doctorNombre,
     fecha: foto.fecha,
+    capturoId: foto.capturoId ?? null,
+    capturoNombre: foto.capturoNombre ?? null,
+    pendiente: f.status === "DRAFT" && Boolean(foto.capturoId) && foto.capturoId !== f.doctorId,
+    aclaraA: foto.aclaraA ?? null,
   };
 }
 
@@ -391,16 +450,19 @@ export async function getNota(db: NotaDb, clinicId: string, id: string): Promise
  * Si no es un borrador de quien pregunta, devuelve la nota tal cual se guardó.
  */
 export async function getNotaParaEditar(
-  db: NotaDb, clinicId: string, id: string, doctorId: string, ahora: Date,
+  db: NotaDb, clinicId: string, id: string, sesion: Sesion, ahora: Date,
 ): Promise<NotaCompleta | null> {
   const nota = await getNota(db, clinicId, id);
-  if (!nota || nota.status !== "DRAFT" || nota.doctorId !== doctorId) return nota;
+  if (!nota || nota.status !== "DRAFT") return nota;
+  const quien = laSesion(sesion);
+  if (!permisosSobreLaNota({ ...quien, doctorId: nota.doctorId, capturoId: nota.capturoId }).editar) return nota;
   const fila = await db.patientDocument.findFirst({
     where: { id, clinicId, kind: NOTA_KIND },
     select: { patientId: true },
   });
   if (!fila) return nota;
-  const c = await cargarContexto(db, clinicId, fila.patientId, doctorId, ahora);
+  // La cabecera es la del DOCTOR de la nota (no la de quien la abre) y conserva quién la capturó.
+  const c = await cargarContexto(db, clinicId, fila.patientId, nota.doctorId, ahora, capturoDe(nota.encabezado, nota.doctorId));
   if (c.ok === false) return nota;
   // El título por defecto lleva la fecha: se enseña ya con la de hoy, que es con
   // la que se va a firmar (misma regla que `guardarBorrador`).
@@ -408,6 +470,19 @@ export async function getNotaParaEditar(
     ? tituloPorDefecto(c.value.encabezado.fecha) : nota.title;
   return { ...nota, title, fecha: c.value.encabezado.fecha, doctorNombre: c.value.encabezado.doctorNombre,
     encabezado: c.value.encabezado, faltantes: faltantesDe(c.value.encabezado) };
+}
+
+/** Quien abre o toca una nota: su id y su rol (el rol decide editar/reasignar, nunca firmar). */
+export type Sesion = string | { userId: string; rol: string };
+
+function laSesion(sesion: Sesion): { sesionUserId: string; sesionRol: string } {
+  return typeof sesion === "string" ? { sesionUserId: sesion, sesionRol: "" } : { sesionUserId: sesion.userId, sesionRol: sesion.rol };
+}
+
+/** El «capturó» guardado en la foto, para conservarlo al renovarla. */
+function capturoDe(encabezado: unknown, doctorId: string): Capturo | null {
+  const e = leerEncabezado(encabezado);
+  return e.capturoId && e.capturoId !== doctorId ? { id: e.capturoId, nombre: e.capturoNombre ?? "" } : null;
 }
 
 /* ─── previsualizar, crear, editar, firmar ─────────────────────────────── */
@@ -432,10 +507,10 @@ export interface PreviewNota {
 export async function previewNota(
   db: NotaDb,
   clinicId: string,
-  input: { patientId: string; doctorId: string; templateId?: string | null },
+  input: { patientId: string; doctorId: string | null; templateId?: string | null; capturo?: Capturo | null },
   ahora: Date,
 ): Promise<NotaResult<PreviewNota>> {
-  const c = await cargarContexto(db, clinicId, input.patientId, input.doctorId, ahora);
+  const c = await cargarContexto(db, clinicId, input.patientId, input.doctorId, ahora, input.capturo ?? null);
   if (c.ok === false) return c;
   const porDefecto = tituloPorDefecto(c.value.encabezado.fecha);
   if (!input.templateId) {
@@ -462,15 +537,23 @@ export async function previewNota(
 
 export interface CreateNotaInput {
   patientId: string;
-  doctorId: string;
+  /** El doctor que ATENDIÓ (ya resuelto y validado). `null` = no hay: hay que elegirlo. */
+  doctorId: string | null;
+  /** Quien la escribe (la sesión). Ausente = su doctor (como antes de este cambio). */
+  capturo?: Capturo | null;
   /** Opcional. Sin plantilla es una nota libre y `body` es obligatorio. */
   templateId?: string | null;
   /** El texto del doctor. Sin él se usa el de la plantilla (si hay). */
   body?: unknown;
   /** El título que escribió el doctor. Vacío = el de la plantilla o el de por defecto. */
   title?: unknown;
-  /** `true` = crear y firmar en un solo paso. */
+  /** `true` = crear y firmar en un solo paso (solo si quien escribe ES el doctor). */
   sign?: boolean;
+}
+
+/** ¿Lo que pidió «firmar» se firmó, o quedó pendiente del doctor? */
+export function quedaPendiente(doctorId: string, capturo: Capturo | null | undefined): boolean {
+  return Boolean(capturo) && capturo!.id !== doctorId;
 }
 
 export async function createNota(
@@ -479,7 +562,9 @@ export async function createNota(
   input: CreateNotaInput,
   ahora: Date,
 ): Promise<NotaResult<NotaCompleta>> {
-  const c = await cargarContexto(db, clinicId, input.patientId, input.doctorId, ahora);
+  if (!input.doctorId) return falla("DOCTOR_REQUIRED");
+  const doctorId = input.doctorId;
+  const c = await cargarContexto(db, clinicId, input.patientId, doctorId, ahora, input.capturo ?? null);
   if (c.ok === false) return c;
   // Una plantilla NOMBRADA tiene que existir y ser de nota; lo que no hace falta
   // es nombrarla. `undefined` jamás llega a un `where`: sin id no se consulta.
@@ -497,12 +582,13 @@ export async function createNota(
   const malo = validarCuerpo(body);
   if (malo) return malo;
 
-  const firmar = input.sign === true;
+  // Firma SOLO su doctor: si la escribe otra persona, «firmar» la deja pendiente de él.
+  const firmar = input.sign === true && !quedaPendiente(doctorId, input.capturo);
   const fila = await db.patientDocument.create({
     data: {
       clinicId,
       patientId: input.patientId,
-      doctorId: input.doctorId,
+      doctorId,
       templateId: plantilla?.id ?? null,
       kind: NOTA_KIND,
       // Nunca vacío: la lista se lee por el título. El de la plantilla es una
@@ -521,11 +607,15 @@ export async function createNota(
 
 /**
  * Lo común de editar y firmar: la fila existe, es de esta clínica, es una nota
- * de evolución, sigue en borrador y es de quien la toca.
+ * de evolución, sigue en borrador y quien la toca PUEDE (firmar: solo su doctor;
+ * editar: su doctor o quien la capturó; reasignar: solo el dueño).
  */
-async function borradorPropio(db: NotaDb, clinicId: string, id: string, doctorId: string) {
+async function borradorAccesible(
+  db: NotaDb, clinicId: string, id: string, sesion: Sesion, para: "editar" | "firmar" | "reasignar",
+) {
   exigir("clinicId", clinicId);
-  exigir("doctorId", doctorId);
+  const quien = laSesion(sesion);
+  exigir("sesion", quien.sesionUserId);
   if (typeof id !== "string" || id.length === 0) return falla("NOT_FOUND");
   const f = await db.patientDocument.findFirst({
     where: { id, clinicId, kind: NOTA_KIND },
@@ -533,7 +623,8 @@ async function borradorPropio(db: NotaDb, clinicId: string, id: string, doctorId
   });
   if (!f) return falla("NOT_FOUND");
   if (f.status !== "DRAFT") return falla("ALREADY_SIGNED");
-  if (f.doctorId !== doctorId) return falla("NOT_AUTHOR");
+  const puede = permisosSobreLaNota({ ...quien, doctorId: f.doctorId, capturoId: leerEncabezado(f.encabezado).capturoId });
+  if (!puede[para]) return falla("NOT_AUTHOR");
   return bien(f);
 }
 
@@ -541,19 +632,24 @@ async function guardarBorrador(
   db: NotaDb,
   clinicId: string,
   id: string,
-  doctorId: string,
+  sesion: Sesion,
   bodyNuevo: unknown,
   firmar: boolean,
   ahora: Date,
 ): Promise<NotaResult<NotaCompleta>> {
   const largo = entradaDemasiadoLarga(bodyNuevo);
   if (largo) return largo;
-  const actual = await borradorPropio(db, clinicId, id, doctorId);
+  const actual = await borradorAccesible(db, clinicId, id, sesion, firmar ? "firmar" : "editar");
   if (actual.ok === false) return actual;
+  const doctorId = actual.value.doctorId;
 
   // La foto se RENUEVA mientras sea borrador y se congela al firmar: un
-  // borrador de ayer firmado hoy lleva la fecha y la cédula de hoy.
-  const c = await cargarContexto(db, clinicId, actual.value.patientId, doctorId, ahora);
+  // borrador de ayer firmado hoy lleva la fecha y la cédula de hoy. Es la del
+  // DOCTOR de la nota y conserva quién la capturó.
+  const c = await cargarContexto(
+    db, clinicId, actual.value.patientId, doctorId, ahora, capturoDe(actual.value.encabezado, doctorId),
+    leerEncabezado(actual.value.encabezado).aclaraA ?? null,
+  );
   if (c.ok === false) return c;
 
   const informe = informeVacio();
@@ -588,14 +684,158 @@ async function guardarBorrador(
 }
 
 export function updateNotaDraft(
-  db: NotaDb, clinicId: string, id: string, doctorId: string, body: unknown, ahora: Date,
+  db: NotaDb, clinicId: string, id: string, sesion: Sesion, body: unknown, ahora: Date,
 ): Promise<NotaResult<NotaCompleta>> {
-  return guardarBorrador(db, clinicId, id, doctorId, body, false, ahora);
+  return guardarBorrador(db, clinicId, id, sesion, body, false, ahora);
 }
 
-/** Firma un borrador. `body` es opcional: lo último que había en el editor. */
+/** Firma un borrador (SOLO su doctor). `body` es opcional: lo último que había en el editor. */
 export function signNota(
-  db: NotaDb, clinicId: string, id: string, doctorId: string, body: unknown, ahora: Date,
+  db: NotaDb, clinicId: string, id: string, sesion: Sesion, body: unknown, ahora: Date,
 ): Promise<NotaResult<NotaCompleta>> {
-  return guardarBorrador(db, clinicId, id, doctorId, body, true, ahora);
+  return guardarBorrador(db, clinicId, id, sesion, body, true, ahora);
+}
+
+/**
+ * El dueño (SUPER_ADMIN) cambia el doctor de una nota PENDIENTE. Nunca de una
+ * firmada. `nuevoDoctorId` ya viene validado (activo, de la clínica, atiende).
+ */
+export async function reasignarDoctorNota(
+  db: NotaDb, clinicId: string, id: string, sesion: { userId: string; rol: string }, nuevoDoctorId: string, ahora: Date,
+): Promise<NotaResult<NotaCompleta>> {
+  if (sesion.rol !== "SUPER_ADMIN") return falla("SOLO_DUENO");
+  exigir("nuevoDoctorId", nuevoDoctorId);
+  const actual = await borradorAccesible(db, clinicId, id, sesion, "reasignar");
+  if (actual.ok === false) return actual;
+  const foto = leerEncabezado(actual.value.encabezado);
+  // Quien la capturó sigue siendo quien la capturó (si no hay, la escribió el doctor anterior).
+  const capturo: Capturo = foto.capturoId
+    ? { id: foto.capturoId, nombre: foto.capturoNombre ?? "" }
+    : { id: actual.value.doctorId, nombre: foto.doctorNombre };
+  const c = await cargarContexto(db, clinicId, actual.value.patientId, nuevoDoctorId, ahora, capturo, foto.aclaraA ?? null);
+  if (c.ok === false) return c;
+  const r = await db.patientDocument.updateMany({
+    where: { id, clinicId, kind: NOTA_KIND, doctorId: actual.value.doctorId, status: "DRAFT" },
+    data: { doctorId: nuevoDoctorId, encabezado: { ...c.value.encabezado } },
+  });
+  if (r.count === 0) return falla("ALREADY_SIGNED");
+  const nota = await getNota(db, clinicId, id);
+  return nota ? bien(nota) : falla("NOT_FOUND");
+}
+
+export const MAX_TITULO_ACLARACION = MAX_TITLE_LENGTH;
+
+/**
+ * NOTA ACLARATORIA (adenda) de una nota FIRMADA: una nota NUEVA que apunta a la
+ * original (`encabezado.aclaraA`). La original no se toca. Es el camino para
+ * corregir las notas viejas que quedaron a nombre equivocado (NOM-004 5.11: sin
+ * enmendaduras).
+ *
+ * Quién la firma (rev1, m5): se firma AL INSTANTE, a nombre de quien la escribe,
+ * solo si es el doctor de la nota original o `autor.puedeFirmarAlInstante` (en la agenda, o DOCTOR o SUPER_ADMIN
+ * activo: lo calcula la ruta con `firmaAclaracionAlInstante`).
+ * Si no (la administradora que no atiende), queda PENDIENTE de la firma del
+ * doctor de la nota original, con quien la escribió como «capturó»: sale en su
+ * bandeja y solo él la firma.
+ */
+export async function crearAclaracion(
+  db: NotaDb,
+  clinicId: string,
+  originalId: string,
+  autor: { userId: string; nombre?: string; puedeFirmarAlInstante?: boolean },
+  bodyCrudo: unknown,
+  ahora: Date,
+): Promise<NotaResult<NotaCompleta>> {
+  exigir("clinicId", clinicId);
+  exigir("autor", autor.userId);
+  const largo = entradaDemasiadoLarga(bodyCrudo);
+  if (largo) return largo;
+  if (typeof originalId !== "string" || !originalId) return falla("NOT_FOUND");
+  const original = await db.patientDocument.findFirst({
+    where: { id: originalId, clinicId, kind: NOTA_KIND },
+    select: { id: true, patientId: true, status: true, title: true, doctorId: true },
+  });
+  if (!original) return falla("NOT_FOUND");
+  if (original.status !== "SIGNED") return falla("NOT_SIGNED");
+  const firmaAlInstante = autor.userId === original.doctorId || autor.puedeFirmarAlInstante === true;
+  const doctorId = firmaAlInstante ? autor.userId : original.doctorId;
+  const capturo: Capturo | null = firmaAlInstante ? null : { id: autor.userId, nombre: autor.nombre ?? "" };
+  const c = await cargarContexto(db, clinicId, original.patientId, doctorId, ahora, capturo, original.id);
+  if (c.ok === false) return c;
+  const informe = informeVacio();
+  const body = rellenar(typeof bodyCrudo === "string" ? bodyCrudo : "", c.value, clinicId, informe);
+  const imagenes = problemaDeImagenes(informe);
+  if (imagenes) return falla(imagenes);
+  const malo = validarCuerpo(body);
+  if (malo) return malo;
+  const fila = await db.patientDocument.create({
+    data: {
+      clinicId,
+      patientId: original.patientId,
+      doctorId,
+      templateId: null,
+      kind: NOTA_KIND,
+      title: limpiarTitulo(`Nota aclaratoria · ${original.title}`) || "Nota aclaratoria",
+      body,
+      encabezado: { ...c.value.encabezado },
+      status: firmaAlInstante ? "SIGNED" : "DRAFT",
+      signedAt: firmaAlInstante ? ahora : null,
+      modoFirma: firmaAlInstante ? "DIGITAL" : null,
+    },
+    select: { ...SELECT_RESUMEN, body: true },
+  });
+  return bien(aCompleta(fila));
+}
+
+/* ─── bandeja «Pendientes de mi firma» ─────────────────────────────────── */
+
+export interface PendienteNota {
+  id: string;
+  patientId: string;
+  pacienteNombre: string;
+  title: string;
+  fecha: string;
+  createdAt: Date;
+  capturoNombre: string | null;
+}
+
+/** Tope de la bandeja: las más viejas primero (son las que más urgen). */
+export const MAX_PENDIENTES = 200;
+
+/**
+ * Las notas de evolución que esperan la firma de ESTE doctor: borradores suyos
+ * que escribió otra persona. Sus propios borradores no son «pendientes de su
+ * firma» (los tiene a mano en la ficha). `visibilidad` = el AND de visibilidad
+ * de pacientes del que pregunta (lo arma el route handler).
+ */
+export async function listPendientesNota(
+  db: NotaDb, clinicId: string, doctorId: string, visibilidad: Record<string, unknown>[] = [],
+): Promise<PendienteNota[]> {
+  exigir("clinicId", clinicId);
+  exigir("doctorId", doctorId);
+  // El «capturó otra persona» va EN LA CONSULTA, no después del `take` (rev1, M5): con 200 borradores
+  // propios más viejos, la ventana se llenaba y la bandeja quedaba ciega. `string_contains: ""` sobre la
+  // ruta JSON = «la clave existe y es texto» (las notas que escribe su propio doctor no la llevan).
+  const filas = await db.patientDocument.findMany({
+    where: {
+      clinicId, doctorId, kind: NOTA_KIND, status: "DRAFT",
+      encabezado: { path: ["capturoId"], string_contains: "" },
+      ...(visibilidad.length ? { AND: visibilidad } : {}),
+    },
+    orderBy: { createdAt: "asc" },
+    take: MAX_PENDIENTES,
+    select: { id: true, patientId: true, title: true, createdAt: true, encabezado: true },
+  });
+  return filas
+    .map((f) => ({ f, foto: leerEncabezado(f.encabezado) }))
+    .filter(({ foto }) => Boolean(foto.capturoId) && foto.capturoId !== doctorId)
+    .map(({ f, foto }) => ({
+      id: f.id,
+      patientId: f.patientId,
+      pacienteNombre: foto.pacienteNombre,
+      title: f.title,
+      fecha: foto.fecha,
+      createdAt: f.createdAt,
+      capturoNombre: foto.capturoNombre ?? null,
+    }));
 }

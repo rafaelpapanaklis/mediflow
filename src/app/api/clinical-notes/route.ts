@@ -6,6 +6,8 @@ import { logMutation } from "@/lib/audit";
 import { denyIfMissingPermission } from "@/lib/auth/require-permission";
 import { assertPatientVisible } from "@/lib/patient-visibility";
 import { revalidateAfter, revalidatePatientProfile } from "@/lib/cache/revalidate";
+import { nombreDe, resolverDoctorDeLaNota } from "@/lib/clinical/doctor-de-la-nota";
+import { ensureUserCanSeePatient } from "@/lib/patient-visibility";
 
 export const dynamic = "force-dynamic";
 
@@ -59,14 +61,23 @@ export async function POST(req: NextRequest) {
   });
   if (visDenied) return visDenied;
 
-  const doctorId = parsed.data.doctorId ?? dbUser.id;
-  if (parsed.data.doctorId) {
-    const d = await prisma.user.findFirst({
-      where: { id: parsed.data.doctorId, clinicId: dbUser.clinicId, isActive: true },
-      select: { id: true },
-    });
-    if (!d) return NextResponse.json({ error: "doctor_not_found" }, { status: 404 });
+  // EL DOCTOR DEL BORRADOR ES EL QUE ATIENDE (28-nov-2026): el pedido (el de la cita en curso que manda
+  // «Iniciar consulta»), validado —activo, de esta clínica y que atienda; si no, 400—; si no viene, el de la
+  // cita o el de la cita de hoy; sin cita, quien escribe. Quien lo crea queda como «capturó».
+  const resuelto = await resolverDoctorDeLaNota(prisma, {
+    clinicId: dbUser.clinicId,
+    patientId: parsed.data.patientId,
+    sesionUserId: dbUser.id,
+    timezone: (dbUser as any).clinic?.timezone || "America/Mexico_City",
+    ahora: new Date(),
+    appointmentId: parsed.data.appointmentId,
+    doctorIdPedido: parsed.data.doctorId,
+  });
+  if (resuelto.ok === false) {
+    return NextResponse.json({ error: "doctor_invalido", reason: "Ese doctor no es válido en esta clínica" }, { status: 400 });
   }
+  const doctorId = resuelto.value.doctorId ?? dbUser.id;
+  const capturoOtro = doctorId !== dbUser.id;
 
   let appointmentExists = true;
   if (parsed.data.appointmentId) {
@@ -93,6 +104,7 @@ export async function POST(req: NextRequest) {
         status: "DRAFT",
         appointmentId: parsed.data.appointmentId ?? null,
         attachments: [],
+        ...(capturoOtro ? { capturadoPorId: dbUser.id, capturadoPorNombre: nombreDe(dbUser) } : {}),
       },
     },
     select: {
@@ -121,10 +133,18 @@ export async function POST(req: NextRequest) {
     after: {
       patientId: record.patientId,
       doctorId: record.doctorId,
+      capturoId: dbUser.id,
       status: "DRAFT",
       appointmentId: parsed.data.appointmentId ?? null,
     },
   });
+  if (capturoOtro) {
+    try {
+      await ensureUserCanSeePatient(prisma, record.patientId, doctorId, dbUser.clinicId);
+    } catch (err) {
+      console.error("ensureUserCanSeePatient (borrador de consulta):", err);
+    }
+  }
 
   revalidateAfter("clinicalNotes");
   revalidatePatientProfile(record.patientId);
