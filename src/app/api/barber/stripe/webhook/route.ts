@@ -93,7 +93,8 @@ export async function POST(req: NextRequest) {
   try {
     const plans = await getBarberPlans();
     // medirPrimerPago (ws6-t2): Purchase de Meta del PRIMER pago, una vez por
-    // barbería (barber_medicion_eventos). Nunca lanza ni cambia la respuesta.
+    // barbería (barber_medicion_eventos). Solo espera el reclamo de la marca: el
+    // envío a Meta sigue en segundo plano (waitUntil) y no retrasa el 200 (m1).
     const outcome = await handleBarberStripeEvent(stripe, prismaBillingDb(), event, {
       plans,
       medirPrimerPago: medirPrimerPagoBarber,

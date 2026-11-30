@@ -77,6 +77,12 @@ export interface PuertosMedicionBarber {
   reclamar: (barbershopId: string, evento: "PURCHASE", eventId: string) => Promise<ResultadoReclamo>;
   /** event_id ya marcado para (barbería, evento); null = sin marca; "sin-tabla" = SQL sin pegar. */
   leerMarca: (barbershopId: string, evento: "PURCHASE") => Promise<string | null | "sin-tabla">;
+  /**
+   * Suelta una tarea para que siga DESPUÉS de responder (revisión ws6-t3, m1): el
+   * webhook no espera a Meta. Por defecto mantenerVivo (waitUntil de Vercel; fuera
+   * de Vercel el proceso sigue vivo solo). Las pruebas la capturan para esperarla.
+   */
+  segundoPlano?: (tarea: Promise<unknown>) => void;
   ahora: () => number;
 }
 
@@ -151,6 +157,7 @@ export const puertosMedicionReales: PuertosMedicionBarber = {
     }
   },
   ahora: () => Date.now(),
+  segundoPlano: mantenerVivo,
 };
 
 async function enviarUno(evento: EventoCapi, puertos: PuertosMedicionBarber): Promise<ResultadoCapi> {
@@ -273,13 +280,21 @@ export async function navegadorPuedeMedirCompra(
   }
 }
 
-export type ResultadoPrimerPago = ResultadoCapi | "no-aplica" | "ya-medido";
+/** "enviando" = marca reclamada y el envío a Meta ya va en segundo plano. */
+export type ResultadoPrimerPago = "enviando" | "error" | "no-aplica" | "ya-medido";
 
 /**
  * Purchase de Meta por el PRIMER pago de la barbería, desde el webhook de Stripe
  * (checkout.session.completed / async_payment_succeeded, ya aplicada la
  * suscripción). `barbershopId` es la matriz que resolvió el webhook, nunca la
  * metadata sola. Nunca lanza.
+ *
+ * Vuelta 2 (revisión ws6-t3, m1): lo ÚNICO que se espera es el reclamo de la
+ * marca (un INSERT, lo que da el «una sola vez»). La lectura del contacto y el
+ * envío a Meta (hasta 4 s) se sueltan con `puertos.segundoPlano`: el webhook le
+ * contesta a Stripe y revalida la web de la barbería sin esperar a Meta. Si Meta
+ * tarda o falla, la marca ya está puesta: no hay segundo intento (uno de menos
+ * antes que dos iguales), igual que antes.
  */
 export async function medirPrimerPagoBarber(
   sesion: unknown,
@@ -299,27 +314,35 @@ export async function medirPrimerPagoBarber(
     if (reclamo === "sin-tabla" && !BARBER_MEDIR_SIN_TABLA) return "no-aplica";
 
     const meta = s.metadata ?? {};
-    const contacto = await puertos.contactoBarberia(barbershopId).catch(() => null);
-    return await enviarUno(
-      eventoCapiBarber(
-        {
-          eventName: "Purchase",
-          eventId: compra.transactionId,
-          eventTime: Math.floor(puertos.ahora() / 1000),
-          eventSourceUrl: `${SITE_URL}/barber/suscripcion`,
-          email: contacto?.email || s.customer_details?.email || null,
-          phone: contacto?.phone || s.customer_details?.phone || null,
-          ip: meta[META_METADATA.ip] || null,
-          userAgent: meta[META_METADATA.ua] || null,
-          fbp: meta[META_METADATA.fbp] || null,
-          fbc: meta[META_METADATA.fbc] || null,
-          value: compra.valueMxn,
-          currency: compra.currency,
-        },
-        compra.planId ? `${BARBER_PRODUCTO_MEDICION} ${compra.planId}` : BARBER_PRODUCTO_MEDICION,
-      ),
-      puertos,
-    );
+    const envio = (async (): Promise<ResultadoCapi> => {
+      const contacto = await puertos.contactoBarberia(barbershopId).catch(() => null);
+      return enviarUno(
+        eventoCapiBarber(
+          {
+            eventName: "Purchase",
+            eventId: compra.transactionId,
+            eventTime: Math.floor(puertos.ahora() / 1000),
+            eventSourceUrl: `${SITE_URL}/barber/suscripcion`,
+            email: contacto?.email || s.customer_details?.email || null,
+            phone: contacto?.phone || s.customer_details?.phone || null,
+            ip: meta[META_METADATA.ip] || null,
+            userAgent: meta[META_METADATA.ua] || null,
+            fbp: meta[META_METADATA.fbp] || null,
+            fbc: meta[META_METADATA.fbc] || null,
+            value: compra.valueMxn,
+            currency: compra.currency,
+          },
+          compra.planId ? `${BARBER_PRODUCTO_MEDICION} ${compra.planId}` : BARBER_PRODUCTO_MEDICION,
+        ),
+        puertos,
+      );
+    })().catch(() => "error" as const); // jamás un rechazo suelto
+    try {
+      (puertos.segundoPlano ?? mantenerVivo)(envio);
+    } catch {
+      // sin waitUntil: la promesa sigue corriendo igual
+    }
+    return "enviando";
   } catch {
     return "error";
   }
