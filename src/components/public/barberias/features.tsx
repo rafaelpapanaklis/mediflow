@@ -21,6 +21,9 @@ import { rd } from "./problem";
  */
 export function BarberFeatures({ t, plans }: { t: TFunction; plans: BarberResolvedPlan[] }) {
   const advanced = barberPlanRequiredFor(plans, "advancedRoles");
+  // La página web viene en TODOS los planes (con la plantilla por defecto); lo
+  // que trae el plan del editor es editarla y elegir plantilla (ws6-t5).
+  const conEditor = barberPlanRequiredFor(plans, "miniWebEditor");
   const vars = { count: BARBER_WEB_TEMPLATE_COUNT, goal: BARBER_LANDING_LOYALTY_GOAL };
 
   return (
@@ -52,6 +55,10 @@ export function BarberFeatures({ t, plans }: { t: TFunction; plans: BarberResolv
                   group.key === "barbero" && item.key === "roles" && advanced
                     ? ` ${t(`${base}.extra`, { advancedPlan: advanced.name })}`
                     : "";
+                const webExtra =
+                  group.key === "llenar" && item.key === "web" && conEditor
+                    ? ` ${t(`${base}.extra`, { ...vars, editorPlan: conEditor.name })}`
+                    : "";
                 return (
                   <li key={item.key} className="dcbl-feat" data-reveal="" style={rd((i % 2) * 70)}>
                     <span className="dcbl-feat__icon">
@@ -62,6 +69,7 @@ export function BarberFeatures({ t, plans }: { t: TFunction; plans: BarberResolv
                       <p className="dcbl-feat__text">
                         {t(`${base}.body`, vars)}
                         {rolesExtra}
+                        {webExtra}
                       </p>
                       {requiredPlan ? (
                         <span className="dcbl-badge dcbl-feat__badge">

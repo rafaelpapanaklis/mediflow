@@ -256,6 +256,21 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  // f2) ORIGEN DE ANUNCIO (ws6-t5): UTM / fbclid / gclid de la primera visita
+  // (body.origen, del navegador) o, si no llegó, de las cookies que el dental
+  // siembra en las páginas públicas. Con el id que acaba de crear el servidor.
+  // Nunca lanza ni frena el alta (tope de 2 s); sin sql/barber_origen.sql no hace nada.
+  try {
+    const { conTope, guardarOrigenDeAlta, ORIGEN_TOPE_MS } = await import("@/lib/barber/origen-store");
+    await conTope(
+      guardarOrigenDeAlta(prisma, shopId, b.origen, (n) => req.cookies.get(n)?.value),
+      ORIGEN_TOPE_MS,
+      { resultado: "tope" as const, fuente: null },
+    );
+  } catch (err) {
+    console.error("[barber-register] origen de anuncio (ignorado)", err);
+  }
+
   // g) PROGRAMA DE SOCIOS. Si el visitante llegó por la liga de otra
   // barbería, la cookie dcb_aff sigue en su navegador y aquí se sella la
   // atribución (los candados de auto-referido viven en el módulo, no aquí).
