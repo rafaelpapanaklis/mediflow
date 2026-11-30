@@ -12,9 +12,13 @@
 //   · LISTA: usuarios activos de la clínica que reciben citas (RECIBE_CITAS_WHERE, como la nota del doctor).
 //   · Mientras el selector está pintado, la pantalla manda SIEMPRE lo que enseña (`doctorCobroId`): lo que
 //     se ve = lo que se guarda. `null` o "" = «Sin asignar»; un id = se valida (misma clínica, activo,
-//     recibe citas). Ajeno o basura → 400. AUSENTE (Sabina, rutas sin selector) = el servidor aplica la
-//     misma regla; si coincide con lo que Caja ya calcula sola (cita → factura), NO escribe nada (NULL sigue
-//     a la regla de siempre); si sale de la cita de hoy, lo guarda.
+//     recibe citas). Ajeno o basura → 400.
+//   · SABINA (decisión del gerente, rev2 m-n1): igual que el selector pintado. Su tarjeta de cobro DICE el
+//     doctor (la misma regla) y ejecutar lo manda: lo que dijo la tarjeta = lo que se guarda (se escribe
+//     aunque coincida con lo que Caja calcularía sola).
+//   · AUSENTE (rutas llamadas sin selector ni tarjeta) = el servidor aplica la misma regla; si coincide con lo
+//     que Caja ya calcula sola (cita → factura), NO escribe nada (NULL sigue a la regla de siempre); si sale
+//     de la cita de hoy, lo guarda.
 //   · Cobros automáticos (Stripe del portal, Mercado Pago, cobro automático, anticipo pagado en línea),
 //     saldo a favor aplicado («anticipo», m2) y reembolsos/traspasos NO guardan doctor: al leerse caen a la regla de siempre
 //     (`doctorEfectivoDelPago`: cita de la factura → doctor de la factura). El reembolso no lleva «Cobró».
