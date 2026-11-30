@@ -19,6 +19,7 @@ import { menuDosNivelesEncendido } from "@/lib/menu-dos-niveles/interruptor";
 import { anticiposPorRevisar } from "@/lib/anticipos/avisos-recepcion.server";
 import { porRevisar as cobrosAutomaticosPorRevisar } from "@/lib/cobro-automatico/servicio.server";
 import { CajaClient } from "./caja-client";
+import { pagadoresDePagosObjeto } from "@/lib/invoices/pagadores-db";
 
 // Caja = corte de caja diario. Reemplaza la página general /dashboard/billing.
 // La facturación por-paciente NO cambia; aquí solo LEEMOS invoices/payments.
@@ -127,6 +128,12 @@ export default async function CajaPage() {
     historiaMigradaDeFacturas(user.clinicId),
   ]);
   const [anticiposAlerta, cobrosAutomaticosAlerta] = await avisosDeDinero;
+  // ws1-t10 «Paga otra persona»: quién pagó cada cobro de la lista (solo los que no pagó
+  // el paciente). Solo se enseña; los totales no cambian. Sin el SQL: vacío.
+  const pagadoresPorPago = await pagadoresDePagosObjeto(user.clinicId, [
+    ...(caja.list ?? []).map((r: { paymentId: string }) => r.paymentId).filter((id: string) => !id.startsWith("credito:")),
+    ...invoices.flatMap((inv) => (inv.payments ?? []).map((p) => p.id)),
+  ]);
   const totalPaid    = money(Math.max(0, (paidAgg._sum.paid ?? 0) - historiaMigrada));
   // «Por cobrar» y «Vencido» NO se vuelven a calcular aquí (fila 87 de la
   // revisión de lógica de uso): son los de `computeReceivables`, que ya vienen
@@ -146,6 +153,7 @@ export default async function CajaPage() {
       esSuperAdmin={user.role === "SUPER_ADMIN"}
       rediseno={rediseno}
       avisosDeDinero={{ anticipos: anticiposAlerta, cobrosAutomaticos: cobrosAutomaticosAlerta }}
+      pagadoresPorPago={pagadoresPorPago}
       puedeAjustarCierre={hasPermission({ role: user.role, permissionsOverride: user.permissionsOverride ?? [] }, "settings.edit")}
       billing={{
         invoices: visibleInvoices as any,

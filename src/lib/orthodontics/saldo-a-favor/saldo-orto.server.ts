@@ -246,6 +246,12 @@ export interface ArgsCobroConAdelanto {
   notes?: string | null;
   /** Aviso de «efectivo sin caja abierta» (lo calcula la ruta, como el cobro normal). */
   avisoDeCaja?: string | null;
+  /**
+   * ws1-t10 («Paga otra persona»): corre DENTRO de la transacción con los ids de los
+   * Payment de dinero real de este cobro (no el traspaso a saldo a favor), para guardar
+   * quién pagó. Sin él, nada cambia.
+   */
+  alRegistrarPagos?: (tx: Tx, paymentIds: string[]) => Promise<void>;
 }
 
 export interface FacturaTocada {
@@ -314,6 +320,7 @@ async function ejecutarEnTx(tx: Tx, args: ArgsCobroConAdelanto): Promise<Resulta
   );
 
   const facturas: FacturaTocada[] = [];
+  const pagosDeDinero: string[] = [];
   for (const parte of reparto.partes) {
     const f = porId.get(parte.invoiceId)!;
     // Cada factura, SOLO su parte (un Payment por factura, con el método
@@ -326,7 +333,7 @@ async function ejecutarEnTx(tx: Tx, args: ArgsCobroConAdelanto): Promise<Resulta
           (reparto.aFavor > 0 ? ` · ${reparto.aFavor.toFixed(2)} queda a favor del paciente` : "")
         : "Cobro"
       : `Adelanto: parte del cobro registrado en la factura ${cobrada.invoiceNumber}`;
-    await tx.payment.create({
+    const pago = await tx.payment.create({
       data: {
         invoiceId: f.id,
         amount: parte.monto,
@@ -337,6 +344,7 @@ async function ejecutarEnTx(tx: Tx, args: ArgsCobroConAdelanto): Promise<Resulta
       },
       select: { id: true },
     });
+    if (pago?.id) pagosDeDinero.push(pago.id);
     const paid = round2(f.paid + parte.monto);
     const balance = round2(f.total - paid);
     const status = balance <= 0 ? "PAID" : "PARTIAL";
@@ -378,6 +386,7 @@ async function ejecutarEnTx(tx: Tx, args: ArgsCobroConAdelanto): Promise<Resulta
       },
       select: { id: true },
     });
+    if (excedente?.id) pagosDeDinero.push(excedente.id);
     await tx.payment.create({
       data: {
         invoiceId: cobrada.id,
@@ -404,6 +413,8 @@ async function ejecutarEnTx(tx: Tx, args: ArgsCobroConAdelanto): Promise<Resulta
       },
     });
   }
+
+  if (args.alRegistrarPagos) await args.alRegistrarPagos(tx, pagosDeDinero);
 
   return { ok: true, reparto, facturas, aFavor: reparto.aFavor };
 }
