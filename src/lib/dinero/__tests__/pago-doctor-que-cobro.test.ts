@@ -18,9 +18,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
+import Module from "node:module";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { EditorDeCambio } from "@/components/dashboard/billing/doctor-que-cobro";
 import { I18nProvider } from "@/i18n/i18n-provider";
 import es from "@/i18n/dictionaries/es.json";
 import {
@@ -311,7 +311,12 @@ test("m3: el abono al plan propone con la nota que RECIBE el dinero; con varias 
   assert.doesNotMatch(abono, /planInicial\.notas\[0\]/, "ya no propone con notas[0]");
 });
 
-test("m8: «Cambiar» abre con el doctor actual aunque ya no reciba citas, y «Guardar» apagado hasta elegir otro", () => {
+test("m8: «Cambiar» abre con el doctor actual aunque ya no reciba citas, y «Guardar» apagado hasta elegir otro", async () => {
+  // El componente importa su CSS module (tamaños táctiles): en tsx, cada clase vale su propio nombre.
+  (Module as any)._extensions[".css"] = (m: any) => {
+    m.exports = new Proxy({}, { get: (_t, k) => (k === "__esModule" ? false : String(k)) });
+  };
+  const { EditorDeCambio } = await import("@/components/dashboard/billing/doctor-que-cobro");
   const doctores = [{ id: "dra-ana", nombre: "Ana Ríos" }, { id: "dr-bruno", nombre: "Bruno Díaz" }];
   assert.deepEqual(editorDeCambio({ actualId: "dr-baja", doctores, elegido: "dr-baja" }), { actualFueraDeLista: true, puedeGuardar: false });
   assert.deepEqual(editorDeCambio({ actualId: "dr-baja", doctores, elegido: "" }), { actualFueraDeLista: true, puedeGuardar: true }, "«Sin asignar» a propósito sí");

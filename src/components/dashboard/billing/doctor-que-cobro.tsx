@@ -16,6 +16,8 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useLocale } from "@/i18n/i18n-provider";
 import { textosDinero } from "@/lib/dinero/textos";
 import { cuerpoDelCobro, editorDeCambio, type OrigenDoctorQueCobro } from "@/lib/dinero/doctor-que-cobro";
+// Tamaños para el dedo (≥ 44 px en táctil o ≤ 768 px) y nombres largos con «…» + title.
+import t from "./doctor-que-cobro.module.css";
 
 const BORDE = { borderColor: "var(--border-soft)" } as const;
 /** En la fila del rediseño (grid de 2 columnas) la línea ocupa la fila entera; en la clásica (flex) no cambia nada. */
@@ -155,16 +157,18 @@ export function SelectorDoctorQueCobro({ doctor, bloqueado, clases }: {
   const origen = !doctor.tocado && valor && datos.sugerido?.doctorId === valor ? datos.sugerido.origen : null;
   const enLista = !valor || datos.doctores.some((d) => d.id === valor);
   const ayuda = origen && tx.origen[origen] ? tx.origen[origen] : null;
+  const nombreElegido = valor ? datos.doctores.find((d) => d.id === valor)?.nombre : tx.sinAsignar;
   return (
     <div className={clases?.campo ?? "flex flex-col gap-1"} data-doctor-que-cobro>
-      <div className={clases?.campo ? undefined : "flex items-center gap-2"}>
+      <div className={clases?.campo ? undefined : "flex flex-wrap items-center gap-x-2 gap-y-1"}>
         <label htmlFor={`${id}-doctor`} className={clases?.rotulo ?? "text-xs whitespace-nowrap"} style={clases?.rotulo ? undefined : { color: "var(--text-2)" }}>
           {tx.rotulo}
         </label>
         <select
           id={`${id}-doctor`}
-          className={clases?.input ?? "rounded-md border bg-background text-foreground px-2 py-1 text-xs min-w-0 flex-1 max-w-[260px]"}
+          className={`${clases?.input ?? "rounded-md border bg-background text-foreground px-2 py-1 text-xs min-w-[180px] flex-1 max-w-[260px]"} ${t.campo} ${t.selectNombre}`}
           style={clases?.input ? undefined : BORDE}
+          title={nombreElegido}
           value={enLista ? valor : ""}
           disabled={bloqueado}
           onChange={(e) => doctor.elegir(e.target.value)}
@@ -174,7 +178,7 @@ export function SelectorDoctorQueCobro({ doctor, bloqueado, clases }: {
           {datos.doctores.map((d) => <option key={d.id} value={d.id}>{d.nombre}</option>)}
         </select>
       </div>
-      <span className={clases?.ayuda ?? "text-[11px]"} style={clases?.ayuda ? undefined : { color: "var(--text-3)" }} data-doctor-que-cobro-ayuda>
+      <span className={clases?.ayuda ?? "text-[11px]"} style={clases?.ayuda ? undefined : { color: "var(--text-2)" }} data-doctor-que-cobro-ayuda>
         {ayuda ? `${ayuda} ` : ""}{tx.soloInterno}
       </span>
     </div>
@@ -197,6 +201,15 @@ export function LineaCobro({ doctor, invoiceId, paymentId, alCambiar }: {
   const [elegido, setElegido] = useState("");
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const botonCambiar = useRef<HTMLButtonElement>(null);
+  const volverAlBoton = useRef(false);
+  useEffect(() => {
+    if (!editando && volverAlBoton.current) {
+      volverAlBoton.current = false;
+      botonCambiar.current?.focus();
+    }
+  }, [editando]);
+  const cerrarEditor = () => { volverAlBoton.current = true; setEditando(false); };
   const datos = doctor.datos;
   const info = datos?.porPago?.[paymentId];
   if (!datos?.activo || !info) return null;
@@ -220,7 +233,7 @@ export function LineaCobro({ doctor, invoiceId, paymentId, alCambiar }: {
       if (!res.ok) throw new Error(typeof body?.error === "string" ? body.error : tx.error);
       const nuevo = datos?.doctores.find((d) => d.id === elegido);
       doctor.ponerDePago(paymentId, { doctorId: elegido || null, nombre: nuevo?.nombre ?? null, guardado: true });
-      setEditando(false);
+      cerrarEditor();
       alCambiar?.();
     } catch (e) {
       setError(e instanceof Error && e.message ? e.message : tx.error);
@@ -243,18 +256,19 @@ export function LineaCobro({ doctor, invoiceId, paymentId, alCambiar }: {
         error={error}
         alElegir={setElegido}
         alGuardar={guardar}
-        alCancelar={() => { setEditando(false); setError(null); }}
+        alCancelar={() => { cerrarEditor(); setError(null); }}
       />
     );
   }
 
   return (
-    <div className="text-[10px] flex flex-wrap items-center gap-x-2" style={{ ...FILA_ENTERA, color: "var(--text-2)" }} data-doctor-que-cobro-linea={paymentId}>
-      <span>{tx.cobro(nombre)}</span>
+    <div className="text-[10px] flex items-center gap-x-2 min-w-0" style={{ ...FILA_ENTERA, color: "var(--text-2)" }} data-doctor-que-cobro-linea={paymentId}>
+      <span className={t.nombre} title={tx.cobro(nombre)}>{tx.cobro(nombre)}</span>
       {puede && (
         <button
+          ref={botonCambiar}
           type="button"
-          className="underline font-medium"
+          className={`underline font-medium shrink-0 ${t.toque}`}
           style={{ color: "var(--text-1)" }}
           onClick={() => { setElegido(actual); setError(null); setEditando(true); }}
           data-doctor-que-cobro-cambiar
@@ -293,8 +307,10 @@ export function EditorDeCambio({ paymentId, doctores, actual, nombreActual, actu
         <label htmlFor={`${id}-cambiar`} className="text-[11px] whitespace-nowrap" style={{ color: "var(--text-2)" }}>{tx.tituloCambiar}</label>
         <select
           id={`${id}-cambiar`}
-          className="rounded-md border bg-background text-foreground px-2 py-1 text-xs min-w-[160px] flex-1 max-w-[240px]"
+          autoFocus
+          className={`rounded-md border bg-background text-foreground px-2 py-1 text-xs min-w-[160px] flex-1 max-w-[240px] ${t.campo} ${t.selectNombre}`}
           style={BORDE}
+          title={elegido === actual && actualFueraDeLista ? (nombreActual ?? undefined) : (elegido ? doctores.find((d) => d.id === elegido)?.nombre : tx.sinAsignar)}
           value={elegido}
           disabled={guardando}
           onChange={(e) => alElegir(e.target.value)}
@@ -304,10 +320,10 @@ export function EditorDeCambio({ paymentId, doctores, actual, nombreActual, actu
           <option value="">{tx.sinAsignar}</option>
           {doctores.map((d) => <option key={d.id} value={d.id}>{d.nombre}</option>)}
         </select>
-        <button type="button" className="text-[11px] font-semibold underline disabled:no-underline disabled:opacity-50" style={{ color: "var(--text-1)" }} onClick={alGuardar} disabled={guardando || !puedeGuardar} data-doctor-que-cobro-guardar>
+        <button type="button" className={`text-[11px] font-semibold underline disabled:no-underline disabled:opacity-50 shrink-0 ${t.toque}`} style={{ color: "var(--text-1)" }} onClick={alGuardar} disabled={guardando || !puedeGuardar} data-doctor-que-cobro-guardar>
           {guardando ? tx.guardando : tx.guardar}
         </button>
-        <button type="button" className="text-[11px] underline" style={{ color: "var(--text-2)" }} onClick={alCancelar} disabled={guardando}>
+        <button type="button" className={`text-[11px] underline shrink-0 ${t.toque}`} style={{ color: "var(--text-2)" }} onClick={alCancelar} disabled={guardando}>
           {tx.cancelar}
         </button>
       </div>

@@ -35,6 +35,9 @@ import { ModalCambiarPin, OlvidePin } from "./pin-caja";
 import { cuerpoDePinNuevo, validarPinDoble } from "./pin-doble";
 // ws1-t10 «Paga otra persona»: «Pagó: <persona>» bajo el paciente (los totales no cambian).
 import { LineaPagoDe as PagoDeEnCaja } from "@/components/dashboard/billing/paga-otra-persona";
+
+// Columna «Doctor»: una línea; un nombre largo se corta con «…» y va entero en title (la tabla ya se desplaza).
+const NOMBRE_EN_UNA_LINEA = { display: "block", maxWidth: "9rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } as const;
 import { textoPagoDe, type PagadorDePago } from "@/lib/invoices/pagadores";
 
 interface BillingProps {
@@ -947,7 +950,7 @@ export function CajaClient({ caja: cajaProp, history, timezone, hasPin: hasPinIn
                                   <td><BadgeNew tone={isRefundRow(r) ? "danger" : r.method === "cash" ? "success" : "info"}>{methodLabel(r.method, r.refundMethod)}</BadgeNew></td>
                                   <td style={{ textAlign: "right", fontWeight: 600, color: isRefundRow(r) ? "var(--danger)" : "var(--text-1)", whiteSpace: "nowrap", fontFamily: rediseno ? undefined : "var(--font-mono, monospace)", fontVariantNumeric: "tabular-nums" }}>{signedAmount(r)}</td>
                                   <td style={{ textAlign: "right", color: (descuentoPorFila.get(r.paymentId) ?? 0) > 0 ? "var(--danger)" : "var(--text-3)", whiteSpace: "nowrap", fontFamily: rediseno ? undefined : "var(--font-mono, monospace)", fontVariantNumeric: "tabular-nums", fontWeight: (descuentoPorFila.get(r.paymentId) ?? 0) > 0 ? 600 : 400 }}>{(descuentoPorFila.get(r.paymentId) ?? 0) > 0 ? `−${fmtMXNdec(descuentoPorFila.get(r.paymentId) ?? 0)}` : "—"}</td>
-                                  <td style={{ color: "var(--text-2)" }}>{r.doctorName}</td>
+                                  <td style={{ color: "var(--text-2)" }}><span style={NOMBRE_EN_UNA_LINEA} title={r.doctorName && r.doctorName !== "—" ? r.doctorName : undefined}>{r.doctorName}</span></td>
                                 </tr>
                               </React.Fragment>
                             );
@@ -1352,7 +1355,7 @@ export function CajaClient({ caja: cajaProp, history, timezone, hasPin: hasPinIn
                           <td style={{ color: "var(--text-2)" }}>{r.concept}</td>
                           <td style={{ textAlign: "right", fontWeight: 600, whiteSpace: "nowrap", color: isRefundRow(r) ? "var(--danger)" : undefined, fontFamily: rediseno ? undefined : "var(--font-mono, monospace)", fontVariantNumeric: "tabular-nums" }}>{signedAmount(r)}</td>
                           <td>{methodLabel(r.method, r.refundMethod)}</td>
-                          <td style={{ color: "var(--text-2)" }}>{r.doctorName}</td>
+                          <td style={{ color: "var(--text-2)" }}><span style={NOMBRE_EN_UNA_LINEA} title={r.doctorName && r.doctorName !== "—" ? r.doctorName : undefined}>{r.doctorName}</span></td>
                         </tr>
                       ))}
                     </tbody>

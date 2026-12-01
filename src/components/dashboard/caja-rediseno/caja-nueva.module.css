@@ -459,6 +459,15 @@
   color: var(--pr-texto-2);
 }
 
+/* Columna «Doctor»: una línea; un nombre largo se corta con «…» y va entero en title. */
+.tablaNombre {
+  display: block;
+  max-width: 9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .tablaDia td {
   padding: 7px 14px;
   background: var(--pr-tarjeta-2);
