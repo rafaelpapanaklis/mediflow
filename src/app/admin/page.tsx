@@ -28,7 +28,7 @@ import { sinActivacionManual } from "@/lib/billing/pagos-reales";
 import { requireAdminPage } from "@/lib/admin-page-guard";
 import { cargarResumenIngresosBarber } from "@/lib/barber/admin";
 import {
-  recargasIaBarberParaPortada, suscripcionesBarberParaPortada, type RecargaIaBarberCruda,
+  altasBarberParaPortada, recargasIaBarberParaPortada, suscripcionesBarberParaPortada, type RecargaIaBarberCruda,
 } from "@/lib/barber/admin-ingresos";
 import { Prisma } from "@prisma/client";
 
@@ -261,9 +261,10 @@ async function renderAdminDashboard() {
         FROM "barber_ia_topups"
        WHERE "status" = 'PAID' AND COALESCE("paidAt", "createdAt") >= ${desde12m}`)
       .catch((e) => { console.error("[admin] recargas de Saldo IA (barberías):", e); return null; }),
-    // Barberías nuevas = MATRICES (una sucursal no es una barbería más; mismo criterio que el menú y /admin/barberias).
+    // Barberías nuevas = MATRICES (una sucursal no es una barbería más; mismo criterio que el menú y /admin/barberias),
+    // sin las de prueba (BARBERIAS_DE_PRUEBA, se filtra abajo).
     prisma.barbershop
-      .findMany({ where: { parentId: null, createdAt: { gte: desde12m } }, select: { createdAt: true } })
+      .findMany({ where: { parentId: null, createdAt: { gte: desde12m } }, select: { id: true, name: true, slug: true, createdAt: true } })
       .catch((e) => { console.error("[admin] barberías nuevas:", e); return null; }),
   ]);
   if (!pagosBarberRows) avisos.push("cobros de barberías (gráfica)");
@@ -319,7 +320,7 @@ async function renderAdminDashboard() {
   ];
   const altasLineas: AltaLinea[] = [
     ...altas.map((cuando) => ({ linea: "dental" as const, cuando })),
-    ...(altasBarberRows ?? []).map((b) => ({ linea: "barber" as const, cuando: b.createdAt })),
+    ...altasBarberParaPortada(altasBarberRows ?? []).map((cuando) => ({ linea: "barber" as const, cuando })),
   ];
   const ingresosLineas = seriesTodasLineas(cobrosLineas, altasLineas, {
     fuentes: {

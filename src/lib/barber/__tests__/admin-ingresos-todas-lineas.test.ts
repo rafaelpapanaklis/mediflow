@@ -17,7 +17,10 @@ import {
   centavosDePesos, serieTodasLineas, seriesTodasLineas,
   type AltaLinea, type CobroLinea, type Medidas,
 } from "@/lib/admin/ingresos-todas-lineas";
-import { recargasIaBarberParaPortada, suscripcionesBarberParaPortada } from "@/lib/barber/admin-ingresos";
+import {
+  BARBERIAS_DE_PRUEBA, altasBarberParaPortada, esBarberiaDePrueba,
+  recargasIaBarberParaPortada, suscripcionesBarberParaPortada, type BarberiaParaAlta,
+} from "@/lib/barber/admin-ingresos";
 import { GraficaNegocio, LeyendaIngresos } from "@/components/admin/portada/grafica-negocio";
 
 const TODO_MEDIDO: Medidas = {
@@ -205,4 +208,64 @@ test("sin ninguna línea leída el total grande es «—», y el del tooltip nun
   const html = renderToStaticMarkup(createElement(LeyendaIngresos, { serie: s, rango: "mes" }));
   assert.match(html, /data-total-general[^>]*>—<\/div>/);
   assert.doesNotMatch(html, /data-total-general[^>]*>\$0<\/div>/);
+});
+
+// ── Barberías de prueba fuera de «Altas» (decisión de Rafael, 1-dic-2026) ──
+// Las 12 matrices de barber_shops en producción (SELECT de solo lectura, 1-dic),
+// fechadas a mediodía de su día en Mérida; Fénix con su hora real.
+const mx = (dia: string) => t(`${dia}T18:00:00Z`);
+const MATRICES: BarberiaParaAlta[] = [
+  { id: "cmt7kukzv000wtkqqgaovy007", name: "Rafa Barber", slug: "rafa-barber", createdAt: mx("2026-08-24") },
+  { id: "cc077cb4-b516-4697-a860-a76c8928e4ef", name: "Barbería Caleb", slug: "barberia-caleb", createdAt: mx("2026-08-25") },
+  { id: "cmwe9m0cd000v30pkrkna8t8t", name: "Barba Negra Barber", slug: "barba-negra-barber-anterior", createdAt: mx("2026-11-12") },
+  { id: "cmwgw90i8001bprech290of2b", name: "Barba Negra Barber", slug: "barba-negra-barber", createdAt: mx("2026-11-14") },
+  { id: "cmwh36zs40001kxfqjeih575v", name: "Barbería Prueba DaleControl", slug: "barberia-prueba-dalecontrol", createdAt: mx("2026-11-14") },
+  { id: "cmwi7y4ur00595s2zbuk1zfk3", name: "QA-F Barbería Nueva", slug: "qa-f-barberia-nueva", createdAt: mx("2026-11-15") },
+  { id: "cmwtvl1ol00016vjde1lx3whh", name: "Mi Barbería", slug: "mi-barberia", createdAt: mx("2026-11-23") },
+  { id: "cmx2uq7v00001ftf3756k3d3r", name: "Skinny", slug: "skinny", createdAt: mx("2026-11-29") },
+  { id: "cmx2v9jfu000i14a8m45v7bn7", name: "PRUEBA QA Medicion Uno", slug: "prueba-qa-medicion-uno", createdAt: mx("2026-11-30") },
+  { id: "cmx2vg1ei001k14a8blz3alsl", name: "PRUEBA QA Medicion Dos", slug: "prueba-qa-medicion-dos", createdAt: mx("2026-11-30") },
+  { id: "cmx3wwpq1000ljimq8ewi1ytj", name: "Barbería B", slug: "botmx3wwnv8-b", createdAt: mx("2026-11-30") },
+  { id: "cmx40pbo9004voidzep4zemgf", name: "FENIX BARBERIA", slug: "fenix-barberia", createdAt: t("2026-12-01T01:27:53Z") },
+];
+const porSlug = (slug: string) => MATRICES.find((m) => m.slug === slug)!;
+
+test("barberías de prueba: por palabra en nombre o slug, y por la lista de ids", () => {
+  const deprueba = MATRICES.filter(esBarberiaDePrueba).map((m) => m.slug);
+  assert.deepEqual(deprueba, [
+    "barba-negra-barber-anterior", // lista de ids: el duplicado
+    "barberia-prueba-dalecontrol",
+    "qa-f-barberia-nueva",
+    "prueba-qa-medicion-uno",
+    "prueba-qa-medicion-dos",
+    "botmx3wwnv8-b", // lista de ids: resto de bot-integration.test
+  ]);
+  // Una sola constante con las dos cosas.
+  assert.equal(BARBERIAS_DE_PRUEBA.ids.length, 2);
+  // Basta con el nombre O con el slug, y sin importar acentos ni mayúsculas.
+  assert.equal(esBarberiaDePrueba({ id: "x", name: "Barbería Demo", slug: "barberia-centro" }), true);
+  assert.equal(esBarberiaDePrueba({ id: "x", name: "Barbería Centro", slug: "centro-test" }), true);
+  assert.equal(esBarberiaDePrueba({ id: "x", name: "PRUÉBA", slug: null }), true);
+});
+
+test("contraprueba: las barberías reales NO se excluyen (Barba Negra, Fénix…), ni por subcadena", () => {
+  for (const slug of ["barba-negra-barber", "fenix-barberia", "mi-barberia", "skinny", "rafa-barber", "barberia-caleb"]) {
+    assert.equal(esBarberiaDePrueba(porSlug(slug)), false, slug);
+  }
+  // Palabra entera, no subcadena: estas no son de prueba.
+  for (const name of ["Aquarius Barber", "Contestó Barbería", "Demoledor Cuts", "Barbería Atestada"]) {
+    assert.equal(esBarberiaDePrueba({ id: "x", name, slug: null }), false, name);
+  }
+});
+
+test("altas de noviembre: 10 matrices, 4 reales (Barba Negra, Mi Barbería, Skinny, Fénix)", () => {
+  const nov = MATRICES.filter((m) => m.createdAt >= t("2026-11-01T06:00:00Z") && m.createdAt < t("2026-12-01T06:00:00Z"));
+  assert.equal(nov.length, 10);
+  const altas: AltaLinea[] = altasBarberParaPortada(MATRICES).map((cuando) => ({ linea: "barber", cuando }));
+  const s = serieTodasLineas([], altas, TODO_MEDIDO, AHORA_NOV, "mes");
+  assert.equal(s.altas.barber, 4);
+  // Fénix (30-nov 19:27 Mérida) sigue contando; las tres de prueba del 30-nov no.
+  assert.equal(s.puntos.find((p) => p.clave === "2026-11-30")!.altasBarber, 1);
+  assert.equal(s.puntos.find((p) => p.clave === "2026-11-14")!.altasBarber, 1); // Barba Negra sí; Prueba DaleControl no
+  assert.equal(s.puntos.find((p) => p.clave === "2026-11-12")!.altasBarber, 0); // el duplicado -anterior
 });

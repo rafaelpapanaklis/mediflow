@@ -226,3 +226,43 @@ export function recargasIaBarberParaPortada(recargas: RecargaIaBarberCruda[]): C
   }
   return out;
 }
+
+// ── Barberías de prueba: fuera de las «Altas» de la portada (Rafael, 1-dic-2026) ──
+// UNA sola constante. Una matriz es de prueba si su nombre o su slug trae una de
+// estas PALABRAS (palabra entera, sin acentos ni mayúsculas: «QA-F Barbería»,
+// «PRUEBA QA Medicion Uno», «barberia-prueba-dalecontrol»), o si su id está en la
+// lista a mano. Palabra entera y no subcadena: «Aquarius» o «Contestó» no son
+// de prueba. Las reales (Barba Negra, Fénix…) no traen ninguna.
+export const BARBERIAS_DE_PRUEBA = {
+  palabras: ["prueba", "pruebas", "qa", "test", "tests", "testing", "demo", "demos"],
+  ids: [
+    // «Barba Negra Barber», slug barba-negra-barber-anterior: el duplicado de la
+    // cuenta real (cmwgw90i8001bprech290of2b), que sí cuenta.
+    "cmwe9m0cd000v30pkrkna8t8t",
+    // «Barbería B», slug botmx3wwnv8-b: la deja bot-integration.test.ts
+    // (slug `bot<base36>-a|b`) cuando corre contra la base de producción.
+    "cmx3wwpq1000ljimq8ewi1ytj",
+  ],
+} as const;
+
+export interface BarberiaParaAlta {
+  id: string;
+  name: string | null;
+  slug: string | null;
+  createdAt: Date;
+}
+
+function palabrasDe(texto: string | null): string[] {
+  return (texto ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+}
+
+export function esBarberiaDePrueba(b: Pick<BarberiaParaAlta, "id" | "name" | "slug">): boolean {
+  if ((BARBERIAS_DE_PRUEBA.ids as readonly string[]).includes(b.id)) return true;
+  const palabras = BARBERIAS_DE_PRUEBA.palabras as readonly string[];
+  return [...palabrasDe(b.name), ...palabrasDe(b.slug)].some((p) => palabras.includes(p));
+}
+
+/** Fechas de alta de las barberías que cuentan (sin las de prueba). */
+export function altasBarberParaPortada(barberias: BarberiaParaAlta[]): Date[] {
+  return barberias.filter((b) => !esBarberiaDePrueba(b)).map((b) => b.createdAt);
+}
