@@ -17,7 +17,8 @@ import { contarTiles, unirPendientes } from "@/components/admin/portada/pendient
 import { medirUsoClinicas } from "@/lib/admin/uso-clinica";
 import { contarConEspera, obtenerRedis } from "@/lib/presencia/presencia-store";
 import { metodoDePago, senalesDeCupo, USO_VACIO, type SenalCupo } from "@/lib/admin/uso-core";
-import { conteoMensual, serieNegocio, sumaPorPeriodo, ultimosMesesAdmin, type CobroCrudo } from "@/lib/admin/serie-negocio";
+import { conteoMensual, sumaPorPeriodo, ultimosMesesAdmin, type CobroCrudo } from "@/lib/admin/serie-negocio";
+import { centavosDePesos, seriesTodasLineas, type AltaLinea, type CobroLinea } from "@/lib/admin/ingresos-todas-lineas";
 import { CFDI_OVERAGE_METHOD } from "@/lib/cfdi-overage";
 import { listarPendientesAdmin } from "@/lib/billing/spei-directo";
 import {
@@ -26,6 +27,10 @@ import {
 import { sinActivacionManual } from "@/lib/billing/pagos-reales";
 import { requireAdminPage } from "@/lib/admin-page-guard";
 import { cargarResumenIngresosBarber } from "@/lib/barber/admin";
+import {
+  altasBarberParaPortada, recargasIaBarberParaPortada, suscripcionesBarberParaPortada, type RecargaIaBarberCruda,
+} from "@/lib/barber/admin-ingresos";
+import { Prisma } from "@prisma/client";
 
 export const metadata: Metadata = { title: "Super Admin — DaleControl" };
 
@@ -102,14 +107,18 @@ function acumula(
  *    (el mismo cálculo que Clínicas y Clientes);
  *  · MRR: `computeMrr` (@/lib/admin/mrr), precios de plan_configs;
  *  · ingresos: subscription_invoices `paid` por `paidAt ?? createdAt`, con
- *    los cortes del calendario de Mérida (@/lib/admin/zona-horaria);
+ *    los cortes del calendario de Mérida (@/lib/admin/zona-horaria). La
+ *    GRÁFICA suma además las otras líneas que le pagan a DaleControl (barber
+ *    y Saldo IA, ver @/lib/admin/ingresos-todas-lineas); las cifras de
+ *    «Facturación», los sparklines y el MRR siguen siendo sólo del dental;
  *  · cupos (almacenamiento, tokens, CFDI, usuarios, sedes, saldo IA):
  *    `medirUsoClinicas` (@/lib/admin/uso-clinica), con el mismo criterio que
  *    los gates que bloquean subidas y altas.
  *
  * Consultas: 2 de precios/sedes (con sus propias tandas), luego tandas de 2,
- * 5 y 3, las dos tandas de uso (4 + 3) y las 2 de módulos, en fila. Nunca más
- * de 7 en vuelo.
+ * 6 y 3, las dos tandas de uso (4 + 3), las 2 de módulos, las 4 de barber en
+ * fila y la tanda de 4 de la gráfica de todas las líneas. Nunca más de 7 en
+ * vuelo.
  */
 async function renderAdminDashboard() {
   const now = new Date();
@@ -233,6 +242,36 @@ async function renderAdminDashboard() {
   const ingresosBarber = await cargarResumenIngresosBarber();
   if (!ingresosBarber) avisos.push("ingresos de barberías");
 
+  // Tanda 5 — 4 consultas: lo que le pagan a DaleControl las OTRAS líneas, para
+  // la gráfica «Ingresos y altas» (ws6-t2). Mismo año largo que los cobros del
+  // dental. Cada una con su .catch → null: su línea se pinta «—», nunca $0.
+  const [pagosBarberRows, iaDentalRows, iaBarberRows, altasBarberRows] = await Promise.all([
+    prisma.barberSubscriptionPayment
+      .findMany({ where: { status: "paid", paidAt: { gte: desde12m } }, select: { status: true, amountCents: true, paidAt: true } })
+      .catch((e) => { console.error("[admin] cobros de barberías:", e); return null; }),
+    prisma.aiTopup
+      .findMany({
+        where: { status: "PAID", OR: [{ paidAt: { gte: desde12m } }, { AND: [{ paidAt: null }, { createdAt: { gte: desde12m } }] }] },
+        select: { amountCents: true, paidAt: true, createdAt: true },
+      })
+      .catch((e) => { console.error("[admin] recargas de Saldo IA (dental):", e); return null; }),
+    // barber_ia_topups no está en schema.prisma: SQL crudo parametrizado, como en saldo-ia-panel.ts.
+    prisma.$queryRaw<RecargaIaBarberCruda[]>(Prisma.sql`
+      SELECT "status", "amountCents", "metadata", "paidAt", "createdAt"
+        FROM "barber_ia_topups"
+       WHERE "status" = 'PAID' AND COALESCE("paidAt", "createdAt") >= ${desde12m}`)
+      .catch((e) => { console.error("[admin] recargas de Saldo IA (barberías):", e); return null; }),
+    // Barberías nuevas = MATRICES (una sucursal no es una barbería más; mismo criterio que el menú y /admin/barberias),
+    // sin las de prueba (BARBERIAS_DE_PRUEBA, se filtra abajo).
+    prisma.barbershop
+      .findMany({ where: { parentId: null, createdAt: { gte: desde12m } }, select: { id: true, name: true, slug: true, createdAt: true } })
+      .catch((e) => { console.error("[admin] barberías nuevas:", e); return null; }),
+  ]);
+  if (!pagosBarberRows) avisos.push("cobros de barberías (gráfica)");
+  if (!iaDentalRows) avisos.push("recargas de Saldo IA del dental (gráfica)");
+  if (!iaBarberRows) avisos.push("recargas de Saldo IA de barberías (gráfica)");
+  if (!altasBarberRows) avisos.push("barberías nuevas (gráfica)");
+
   if (!sedesIncluidas) avisos.push("sedes incluidas (el MRR las cuenta a precio de lista)");
   if (!modulos.medido) avisos.push("módulos contratados (el MRR sale solo con los planes)");
   if (!ultimaCitaRows) avisos.push("última cita de cada clínica");
@@ -272,11 +311,26 @@ async function renderAdminDashboard() {
   };
   const altas = allClinics.map((c) => c.createdAt);
   const bajas = allClinics.flatMap((c) => (c.archivedAt ? [c.archivedAt] : []));
-  const series = {
-    semana: serieNegocio(cobros, altas, now, "semana"),
-    mes: serieNegocio(cobros, altas, now, "mes"),
-    anio: serieNegocio(cobros, altas, now, "anio"),
-  };
+  // La gráfica: TODAS las líneas, en centavos de lo cobrado (IVA incluido si se cobró).
+  const cobrosLineas: CobroLinea[] = [
+    ...cobros.map((c) => ({ fuente: "dental" as const, centavos: centavosDePesos(c.monto), cuando: c.cuando })),
+    ...suscripcionesBarberParaPortada(pagosBarberRows ?? []).map((c) => ({ fuente: "barber" as const, ...c })),
+    ...(iaDentalRows ?? []).map((t) => ({ fuente: "iaDental" as const, centavos: t.amountCents, cuando: t.paidAt ?? t.createdAt })),
+    ...recargasIaBarberParaPortada(iaBarberRows ?? []).map((c) => ({ fuente: "iaBarber" as const, ...c })),
+  ];
+  const altasLineas: AltaLinea[] = [
+    ...altas.map((cuando) => ({ linea: "dental" as const, cuando })),
+    ...altasBarberParaPortada(altasBarberRows ?? []).map((cuando) => ({ linea: "barber" as const, cuando })),
+  ];
+  const ingresosLineas = seriesTodasLineas(cobrosLineas, altasLineas, {
+    fuentes: {
+      dental: cobros12mRows !== null,
+      barber: pagosBarberRows !== null,
+      iaDental: iaDentalRows !== null,
+      iaBarber: iaBarberRows !== null,
+    },
+    altas: { dental: true, barber: altasBarberRows !== null },
+  }, now);
   const sparks = {
     meses: MESES_SPARK,
     altas: conteoMensual(altas, now, MESES_SPARK),
@@ -400,7 +454,7 @@ async function renderAdminDashboard() {
   const datos: DatosPortada = {
     fechaStr: fechaConDiaSemanaAdmin(now) ?? "",
     tiles,
-    series,
+    ingresosLineas,
     sparks,
     facturacion,
     negocio: {
