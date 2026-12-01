@@ -5,6 +5,7 @@ import {
   isBarberPlanId,
   type BarberPlanId,
 } from "@/lib/barber/plan-shared";
+import { totalACobrarDeRecarga } from "@/lib/barber/saldo-ia-iva-core";
 
 /**
  * ═══════════════════════════════════════════════════════════════════════
@@ -170,4 +171,58 @@ export function resumirIngresosBarber(
     fuente: cobros ? "cobros" : "lista",
     cobradoMes: cobros ? cobros.cobradoMes.toFixed(2) : null,
   };
+}
+
+// ── Portada de /admin: cobros de barber para la gráfica «Ingresos y altas» ──
+//
+// ws6-t2 (1-dic-2026). La gráfica suma TODAS las líneas en una sola base: LO
+// COBRADO, con el IVA que se haya cobrado (la que ya usaba la serie del dental).
+// Aquí se convierten las dos tablas de barber a esa base, en centavos:
+//  · barber_subscription_payments.amount_cents YA es el total cobrado por Stripe
+//    (86884 = $749 + 16 %); se toma tal cual, sólo `paid` y con `paid_at`.
+//  · barber_ia_topups.amountCents es el saldo abonado, SIN IVA: lo cobrado es
+//    metadata.totalCents (`totalACobrarDeRecarga`); las de antes de la regla del
+//    IVA no traen totalCents y se cobraron sin IVA → su monto pelado.
+
+export interface PagoSuscripcionBarberCrudo {
+  status: string;
+  amountCents: number;
+  paidAt: Date | null;
+}
+
+export interface RecargaIaBarberCruda {
+  status: string;
+  amountCents: number;
+  metadata: unknown;
+  paidAt: Date | null;
+  createdAt: Date;
+}
+
+export interface CobroBarberPortada {
+  centavos: number;
+  cuando: Date;
+}
+
+/** Suscripciones de barber cobradas (`paid` con `paid_at`), en centavos de lo cobrado. */
+export function suscripcionesBarberParaPortada(pagos: PagoSuscripcionBarberCrudo[]): CobroBarberPortada[] {
+  const out: CobroBarberPortada[] = [];
+  for (const p of pagos) {
+    if (p.status !== "paid" || !p.paidAt) continue;
+    const centavos = Math.round(Number(p.amountCents));
+    if (!Number.isFinite(centavos)) continue;
+    out.push({ centavos, cuando: p.paidAt });
+  }
+  return out;
+}
+
+/** Recargas de Saldo IA de barber pagadas (`PAID`), en centavos de lo cobrado (con su IVA). */
+export function recargasIaBarberParaPortada(recargas: RecargaIaBarberCruda[]): CobroBarberPortada[] {
+  const out: CobroBarberPortada[] = [];
+  for (const r of recargas) {
+    if (r.status !== "PAID") continue;
+    const base = Math.round(Number(r.amountCents));
+    if (!Number.isFinite(base)) continue;
+    out.push({ centavos: totalACobrarDeRecarga(base, r.metadata), cuando: r.paidAt ?? r.createdAt });
+  }
+  return out;
 }
