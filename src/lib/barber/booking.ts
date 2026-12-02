@@ -46,8 +46,10 @@ import {
 import { barberiaTieneWhatsApp } from "@/lib/barber/wa-conectado";
 import { cargarAjustes, listarAjustes } from "@/lib/barber/precio-barbero";
 import {
+  duracionesDelGrupo,
   duracionesSeguidas,
   filtrarJuntos,
+  horariosEnFila,
   horariosSeguidas,
   leerGrupo,
   repartirJuntos,
@@ -976,14 +978,69 @@ export async function createPublicBooking(
   if (services.length !== serviceIds.length) return { ok: false, code: "noServices" };
   const durationMin = services.reduce((acc, s) => acc + s.durationMin, 0);
   if (durationMin <= 0 || durationMin > 600) return { ok: false, code: "noServices" };
+
+  // Cada quien su servicio (el bot, ws6-t2): solo cuando algún acompañante trae
+  // los suyos. Sin eso (la página de reservas, siempre) todo sigue como antes.
+  const propios = grupo && grupo.servicios?.some((x) => !!x && x.length > 0) ? grupo.servicios : null;
+  const idsExtra = propios
+    ? Array.from(new Set(propios.flatMap((x) => x ?? []))).filter((id) => serviceIds.indexOf(id) < 0)
+    : [];
+  const extra = idsExtra.length > 0
+    ? await prisma.barberService.findMany({
+        where: { id: { in: idsExtra }, barbershopId: shop.id, isActive: true },
+        select: { id: true, name: true, durationMin: true, price: true },
+      })
+    : [];
+  if (extra.length !== idsExtra.length) return { ok: false, code: "noServices" };
+  const porId = new Map([...services, ...extra].map((s) => [s.id, s] as const));
+  /** Servicios de la persona `i` del grupo (0 = quien reserva). */
+  const serviciosDe = (i: number) => {
+    const ids = i > 0 ? propios?.[i - 1] : null;
+    return ids && ids.length > 0 ? ids.map((id) => porId.get(id) as (typeof services)[number]) : services;
+  };
+  if (propios) {
+    for (let i = 1; i <= propios.length; i++) {
+      const m = serviciosDe(i).reduce((acc, s) => acc + s.durationMin, 0);
+      if (m <= 0 || m > 600) return { ok: false, code: "noServices" };
+    }
+  }
+
   // Precio y duración por barbero (idea 9): el precio que se congela y los
   // minutos que se apartan son los del barbero que ATIENDE, que con
   // «cualquiera» se decide dentro del candado. Sin ajustes, los del catálogo.
-  const ajustes = await cargarAjustes(prisma, shop.id, { serviceIds });
+  const ajustes = await cargarAjustes(prisma, shop.id, { serviceIds: idsExtra.length > 0 ? [...serviceIds, ...idsExtra] : serviceIds });
   const durationByBarber = duracionPorBarbero(services, ajustes);
   const pricedFor = (barberId: string | null) =>
     services.map((s) => ({ name: s.name, price: Number(precioConBarbero(s, barberId, ajustes)) }));
   const minutesFor = (barberId: string | null) => duracionTotalConBarbero(services, barberId, ajustes);
+  /** Lo mismo, para la persona `i` del grupo (con servicios propios o los de quien reserva). */
+  const pricedForPersona = (i: number, barberId: string | null) =>
+    serviciosDe(i).map((s) => ({ name: s.name, price: Number(precioConBarbero(s, barberId, ajustes)) }));
+  const minutesForPersona = (i: number, barberId: string | null) => duracionTotalConBarbero(serviciosDe(i), barberId, ajustes);
+  // Qué se busca libre. Sin servicios propios, el grupo de siempre; con ellos,
+  // duracionesDelGrupo («juntos» el más largo; «seguidas» la suma, ya sin grupo
+  // porque la suma ES la cita larga del mismo barbero).
+  const busquedaPara = (pinnedBarberId: string | null) => {
+    if (!grupo || !propios) {
+      return {
+        durationMin,
+        durationByBarber,
+        group: grupo ? { personas, modo: grupo.modo, pinnedBarberId } : null,
+      };
+    }
+    const d = duracionesDelGrupo(
+      Array.from({ length: personas }, (_, i) => ({
+        durationMin: serviciosDe(i).reduce((acc, s) => acc + s.durationMin, 0),
+        durationByBarber: duracionPorBarbero(serviciosDe(i), ajustes),
+      })),
+      grupo.modo,
+    );
+    return {
+      durationMin: d.durationMin,
+      durationByBarber: d.durationByBarber as ReadonlyMap<string, number>,
+      group: grupo.modo === "juntos" ? { personas, modo: grupo.modo, pinnedBarberId } : null,
+    };
+  };
   const total = sumMoneyBy(services, (s) => s.price);
 
   // ── Barbero pedido: tiene que ser de ESTA barbería y estar activo ────
@@ -1098,13 +1155,14 @@ export async function createPublicBooking(
 
       // Se recalcula DENTRO del candado: lo que se pintó en la pantalla no
       // decide nada.
+      const busqueda = busquedaPara(requestedBarberId);
       const free = await getFreeBarbersByTime({
         shop: { id: shop.id, timezone: shop.timezone },
         dateISO,
-        durationMin,
+        durationMin: busqueda.durationMin,
         barberId: requestedBarberId,
-        durationByBarber,
-        group: grupo ? { personas, modo: grupo.modo, pinnedBarberId: requestedBarberId } : null,
+        durationByBarber: busqueda.durationByBarber,
+        group: busqueda.group,
         now,
         db: tx,
       });
@@ -1126,13 +1184,19 @@ export async function createPublicBooking(
         const reparto = repartirJuntos(candidates, personas, requestedBarberId, load);
         if (!reparto) return { taken: true as const };
         assignedBarberId = reparto[0];
-        companionPlan = reparto.slice(1).map((b) => ({ barberId: b, startAt, endAt: endFor(b) }));
+        companionPlan = reparto.slice(1).map((b, i) => ({
+          barberId: b,
+          startAt,
+          endAt: propios ? new Date(startAt.getTime() + minutesForPersona(i + 1, b) * 60_000) : endFor(b),
+        }));
       } else {
         assignedBarberId = requestedBarberId ?? (await pickLeastBusyBarber(
           tx, shop.id, candidates, dateISO, shop.timezone,
         ));
         if (grupo) {
-          const turnos = horariosSeguidas(startAt, minutesFor(assignedBarberId), personas);
+          const turnos = propios
+            ? horariosEnFila(startAt, Array.from({ length: personas }, (_, i) => minutesForPersona(i, assignedBarberId)))
+            : horariosSeguidas(startAt, minutesFor(assignedBarberId), personas);
           companionPlan = turnos.slice(1).map((h) => ({ barberId: assignedBarberId, ...h }));
         }
       }
@@ -1235,7 +1299,7 @@ export async function createPublicBooking(
               source,
               notes: null,
               services: {
-                create: services.map((s) => ({
+                create: serviciosDe(i + 1).map((s) => ({
                   serviceId: s.id,
                   priceAtBooking: precioConBarbero(s, c.barberId, ajustes) as Prisma.Decimal | number,
                 })),
@@ -1315,8 +1379,8 @@ export async function createPublicBooking(
     }
 
     const priced = pricedFor(created.barberId);
-    const people = created.people.map((p) => {
-      const lines = pricedFor(p.barberId);
+    const people = created.people.map((p, i) => {
+      const lines = pricedForPersona(i + 1, p.barberId);
       return {
         name: p.name,
         barberName: p.barberName,

@@ -25,6 +25,7 @@ import {
   type BarberBotSettings,
 } from "@/lib/barber/bot-core";
 import { addIsoDays, isValidIsoDate } from "@/lib/barber/booking-core";
+import { GRUPO_MAX_PERSONAS } from "@/lib/barber/grupo-core";
 
 /* ── Opciones con id propio ──────────────────────────────────────────── */
 
@@ -50,7 +51,7 @@ export function emptyMotorEffects(): MotorEffects {
   return { booked: [], cancelled: [], rescheduled: [], summary: [], handoff: false, handoffReason: null };
 }
 
-/* ── Ids de botón: bot:bk:<paso>:<s>:<b>:<d>:<t>:<c>:<o> ──────────────── */
+/* ── Ids de botón: bot:bk:<paso>:<s>:<b>:<d>:<t>:<c>:<o>[:g<p>] ───────── */
 
 export const MOTOR_ID_PREFIX = `${BARBER_BOT_OPTION_ID_PREFIX}bk:` as const;
 
@@ -60,16 +61,20 @@ export const MOTOR_ID_PREFIX = `${BARBER_BOT_OPTION_ID_PREFIX}bk:` as const;
  *   sv servicio elegido · br barbero elegido · dy día elegido · hr hora elegida · ok confirmar · ch otro horario
  *   wl lista de espera · rp/rd/rh mover (cita / día / hora) · cp/cy/cx cancelar (cita / sí / no)
  *   hp hablar con una persona
+ *   VARIAS PERSONAS (ws6-t2): gp seguir con el grupo (cuántos, día, periodo, página) ·
+ *   gs servicio de una persona del grupo · gk agendar las citas del grupo
  */
 export type MotorStep =
   | "nb" | "mi" | "rs" | "cn"
   | "sv" | "br" | "dy" | "hr" | "ok" | "ch" | "wl"
   | "rp" | "rd" | "rh"
   | "cp" | "cy" | "cx"
-  | "hp";
+  | "hp"
+  | "gp" | "gs" | "gk";
 
 const STEPS: readonly MotorStep[] = [
   "nb", "mi", "rs", "cn", "sv", "br", "dy", "hr", "ok", "ch", "wl", "rp", "rd", "rh", "cp", "cy", "cx", "hp",
+  "gp", "gs", "gk",
 ];
 
 export interface MotorCtx {
@@ -85,6 +90,13 @@ export interface MotorCtx {
   c: string | null;
   /** Periodo (millares: 1 mañana, 2 tarde, 3 noche) + desplazamiento de la lista («ver más»). */
   o: number;
+  /**
+   * Cuántas personas (ws6-t2): 0 = una sola, la cita de siempre (el id no
+   * cambia ni un carácter); 1-4 = las que eligió en «¿Cuántas personas son?».
+   * Los NOMBRES y servicios de cada una no caben en el id: viajan en el texto
+   * del último mensaje del bot (bloque 👥, ver grupoBlock / parseGrupoContext).
+   */
+  p?: number;
 }
 
 export const EMPTY_CTX: MotorCtx = { s: [], b: null, d: null, t: null, c: null, o: 0 };
@@ -97,7 +109,8 @@ const SAFE_ID = /^[A-Za-z0-9_-]{1,40}$/;
 export function encodeId(step: MotorStep, ctx: Partial<MotorCtx> = {}): string {
   const s = (ctx.s ?? []).slice(0, MOTOR_MAX_SERVICES).join(".") || "-";
   const t = ctx.t ? ctx.t.replace(":", "") : "-";
-  const id = `${MOTOR_ID_PREFIX}${step}:${s}:${ctx.b ?? "-"}:${ctx.d ?? "-"}:${t}:${ctx.c ?? "-"}:${ctx.o ?? 0}`;
+  const p = ctx.p && ctx.p >= 1 && ctx.p <= GRUPO_MAX_PERSONAS ? `:g${ctx.p}` : "";
+  const id = `${MOTOR_ID_PREFIX}${step}:${s}:${ctx.b ?? "-"}:${ctx.d ?? "-"}:${t}:${ctx.c ?? "-"}:${ctx.o ?? 0}${p}`;
   return id.length > ID_MAX ? id.slice(0, ID_MAX) : id;
 }
 
@@ -109,8 +122,14 @@ export function isMotorId(id: unknown): id is string {
 export function decodeId(id: unknown): { step: MotorStep; ctx: MotorCtx } | null {
   if (!isMotorId(id)) return null;
   const parts = id.slice(MOTOR_ID_PREFIX.length).split(":");
-  if (parts.length !== 7) return null;
-  const [step, s, b, d, t, c, o] = parts;
+  if (parts.length !== 7 && parts.length !== 8) return null;
+  const [step, s, b, d, t, c, o, g] = parts;
+  let p = 0;
+  if (g !== undefined) {
+    const m = /^g(\d)$/.exec(g);
+    if (!m || Number(m[1]) < 1 || Number(m[1]) > GRUPO_MAX_PERSONAS) return null;
+    p = Number(m[1]);
+  }
   if (!STEPS.includes(step as MotorStep)) return null;
   const services = s === "-" ? [] : s.split(".");
   if (services.length > MOTOR_MAX_SERVICES || services.some((x) => !SAFE_ID.test(x))) return null;
@@ -128,10 +147,9 @@ export function decodeId(id: unknown): { step: MotorStep; ctx: MotorCtx } | null
     if (hh > 23 || mm > 59) return null;
     time = `${t.slice(0, 2)}:${t.slice(2)}`;
   }
-  return {
-    step: step as MotorStep,
-    ctx: { s: services, b: b === "-" ? null : b, d: d === "-" ? null : d, t: time, c: c === "-" ? null : c, o: offset },
-  };
+  const ctx: MotorCtx = { s: services, b: b === "-" ? null : b, d: d === "-" ? null : d, t: time, c: c === "-" ? null : c, o: offset };
+  if (p > 0) ctx.p = p;
+  return { step: step as MotorStep, ctx };
 }
 
 /* ── Texto ───────────────────────────────────────────────────────────── */
@@ -285,6 +303,9 @@ export function lugarQueNoEsCita(text: string): boolean {
   return RE_LUGAR.test(n) && mencionaNoCita(text) && !RE_SENAL_DE_CITA.test(n);
 }
 
+/** Un verbo o sustantivo de cita junto a «varias personas»: es pedir lugar (ws6-t2). */
+const RE_PIDE_GRUPO = /\b(apart\w*|agend\w*|reserv\w*|lugar\w*|espacio\w*|cupos?|citas?|turnos?|atender|atiendan|atienden)\b/;
+
 const RE_HOURS = /(a que hora (abren|cierran|abre|cierra|atienden)|horario(s)?( de atencion)?\b|hasta que hora|abren (hoy|los|el|manana)|estan abiertos|cuando abren)/;
 const RE_ADDRESS = /(donde (estan|queda|se ubican|los encuentro)|direccion|ubicacion|como llego|me mandas la ubicacion|su ubicacion)/;
 const RE_SERVICES = /(que servicios|cuanto (cuesta|cuestan|cobran|sale)|precios?|lista de precios|tarifas?|cuanto es (el|un) corte|que ofrecen|catalogo)/;
@@ -301,6 +322,8 @@ export function detectIntent(text: string): MotorIntent | null {
   if (RE_CANCEL.test(n)) return "cancel";
   if (RE_MINE.test(n) && !RE_BOOK.test(n)) return "mine";
   if (RE_BOOK.test(n) && !lugarQueNoEsCita(text)) return "book";
+  // Varias personas (ws6-t2): «me apartas dos lugares a las 5», «somos 3, ¿tienen lugar?».
+  if (RE_PIDE_GRUPO.test(n) && detectarPersonas(text) !== null) return "book";
   if (isPureGreeting(text)) return "greeting";
   // Información: solo preguntas cortas (una frase larga es conversación para la IA).
   if (n.split(" ").length <= 9) {
@@ -408,7 +431,9 @@ export type FlowContext =
   | { kind: "book"; ctx: MotorCtx }
   /** Mover una cita: `when` = «jueves 19 de noviembre a las 5 pm» (la cita), `d` = día ya elegido. */
   | { kind: "move"; when: string | null; d: string | null; step: "day" | "hour" }
-  | { kind: "pick"; action: "rs" | "cn" };
+  | { kind: "pick"; action: "rs" | "cn" }
+  /** Varias personas (ws6-t2): `ctx.p` = cuántas, `g` = nombres y servicios ya dichos (null = aún no). */
+  | { kind: "group"; ctx: MotorCtx; g: GrupoBot | null; paso: GrupoPaso };
 
 /**
  * ¿Lo último que mandó el bot era un selector de la cita? Devuelve en qué
@@ -423,6 +448,9 @@ export function parseFlowContext(
 ): FlowContext | null {
   const text = body ?? "";
   if (!text) return null;
+  // Varias personas (ws6-t2): su bloque 👥 o la pregunta de cuántos son.
+  const grupo = parseGrupoContext(text, services, barbers, todayISO);
+  if (grupo) return grupo;
   // Mover va antes: sus preguntas contienen «¿A qué hora…» como las de agendar.
   if (text.includes(FLOW_MARKS.rsPick)) return { kind: "pick", action: "rs" };
   if (text.includes(FLOW_MARKS.cnPick)) return { kind: "pick", action: "cn" };
@@ -945,3 +973,402 @@ export const MOTOR_TEXT = {
 
 /** Respuesta al cliente cuyo número está bloqueado, sin decirlo así. */
 export const BLOCKED_REPLY = "Para agendar contigo mejor te atiende alguien de la barbería. Te escriben en un momento. 🙏";
+
+/* ═══════════════════════════════════════════════════════════════════════
+   VARIAS PERSONAS (ws6-t2, 1-dic-2026)
+
+   «Me puedes apartar dos lugares a las 5», «somos 3», «para mí y mi hijo»: el
+   bot pregunta cuántos son (si no lo dijo claro), el nombre y el servicio de
+   cada quien, y agenda TODAS las citas juntas con createPublicBooking y su
+   grupo (barber_appointment_groups), como la página de reservas.
+
+   Sin estado en la base, igual que el resto del motor: el id del botón lleva
+   cuántas personas son (`:g<p>`); los nombres y servicios no caben ahí y
+   viajan en el texto del mensaje del bot, en el bloque 👥:
+     👥 2 personas:
+     • Carlos — Corte de caballero
+     • Juan
+   que se lee de vuelta en el turno siguiente (parseGrupoContext).
+   ═══════════════════════════════════════════════════════════════════════ */
+
+const NUM_PALABRA: Record<string, number> = {
+  un: 1, una: 1, uno: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10,
+};
+const NUM = "(\\d{1,2}|un|una|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)";
+function numDe(w: string | undefined): number {
+  if (!w) return 0;
+  return /^\d+$/.test(w) ? Number(w) : (NUM_PALABRA[w] ?? 0);
+}
+
+/** Lo que no es una hora ni una fecha detrás del número («para 2 pm», «somos 2:30», «para 2 de diciembre»). */
+const NO_ES_HORA = "(?! ?(\\d|de |de$|am\\b|pm\\b|hrs?\\b|horas?\\b|y media|y cuarto))";
+
+/** «dos lugares», «3 personas», «2 espacios» → cuenta personas. */
+const RE_N_PERSONAS = new RegExp(
+  `\\b${NUM} (personas?|lugares|lugar|espacios?|cupos?|gentes?|adultos?|chavos?|chavas?|ninos?|ninas?|morros?|morras?|hombres?|caballeros?|clientes?|chamacos?|cuates?)\\b`,
+);
+/** «somos 3», «vamos 2», «seríamos cuatro». */
+const RE_SOMOS = new RegExp(`\\b(somos|seremos|seriamos|vamos a ser|venimos|vendremos|iremos|vamos|llegamos|llegaremos) ${NUM}\\b${NO_ES_HORA}`);
+/** «¿tienes lugar para dos?», «una cita para 3 a las 5». */
+const RE_PARA_N = new RegExp(`\\b(lugar|lugares|espacio|espacios|cupo|cupos|cita|citas|turno|turnos) para ${NUM}\\b${NO_ES_HORA}`);
+/** «para los dos», «ambos». */
+const RE_LOS_N = /\b(los (dos|tres|cuatro)|ambos)\b(?! (de la|am|pm))/;
+
+const PARIENTE =
+  "(hijos?|hijas?|hermanos?|hermanas?|amigos?|amigas?|papas?|papa|padres?|mamas?|mama|esposos?|esposas?|novios?|novias?|" +
+  "primos?|primas?|sobrinos?|sobrinas?|tios?|tias?|abuelos?|abuelas?|nietos?|nietas?|compas?|compadres?|cunados?|cunadas?|" +
+  "suegros?|suegras?|chamacos?|chamacas?|nenes?|nenas?|bebes?|parejas?|socios?|vecinos?|vecinas?|carnales?|morros?|chavos?|" +
+  "jefes?|jefas?|hijastros?|hijastras?|peques?|pequenos?)";
+const RE_PARIENTE_PALABRA = new RegExp(`^${PARIENTE}$`);
+/** «mi hijo», «mis dos hijos», «un amigo», «otro primo». */
+const RE_ACOMPANANTE = new RegExp(
+  `\\b(mi|mis|un|una|otro|otra|su|sus)(?: ${NUM})? ${PARIENTE}\\b`,
+  "g",
+);
+/** «2 cortes», «tres servicios»: ¿una persona o varias? Se pregunta. */
+const RE_N_SERVICIOS = /\b(2|3|4|dos|tres|cuatro) (cortes|cortecitos|servicios|barbas|rasurados|afeitados|fades|degradados|citas|turnos)\b/;
+/** «para nosotros», «mi familia»: varias, sin número. Se pregunta. */
+const RE_VARIOS_SIN_NUMERO = /\b(para nosotros|para nosotras|nosotros|nosotras|para todos|mi familia|la familia|para ellos|los ninos|las ninas)\b/;
+
+/** «hijos», «papas» (papás): plural, sin decir cuántos. */
+function esPlural(palabra: string): boolean {
+  return palabra.endsWith("s");
+}
+
+/** ¿Habla de sí mismo («para mí», «a mí», «yo», «conmigo»)? «para mi hijo» NO (es posesivo). */
+function hablaDeSiMismo(n: string): boolean {
+  if (/\b(yo|conmigo|mi persona|un servidor)\b/.test(n)) return true;
+  const re = /\b(para|a) mi\b(?: (\S+))?(?: (\S+))?/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(n))) {
+    const w1 = m[2];
+    const w2 = m[3];
+    if (!w1) return true;
+    if (RE_PARIENTE_PALABRA.test(w1)) continue;
+    if (numDe(w1) > 0 && w2 && RE_PARIENTE_PALABRA.test(w2)) continue;
+    return true;
+  }
+  return false;
+}
+
+/** Valor de una cuenta de personas: un número o «hay que preguntar». */
+export type CuantasPersonas = number | "preguntar";
+
+/**
+ * ¿Pide lugar para VARIAS personas? Por reglas, sin IA:
+ *   · número claro → ese número (puede pasar de 4: quien llama dice el tope);
+ *   · varias sin número claro («2 cortes», «para mí y mis hijos», «para
+ *     nosotros», «voy con mi hijo») → "preguntar";
+ *   · una sola persona o nada que ver → null (la cita de siempre).
+ * Contraprueba: «dos cortes de pelo para mí» es UNA persona (null).
+ */
+export function detectarPersonas(text: string): CuantasPersonas | null {
+  const n = plain(text);
+  if (!n) return null;
+  // «dos lugares de estacionamiento», «espacio para dos autos»: no es cita.
+  if (mencionaNoCita(text.replace(/lugares/gi, "lugar").replace(/espacios/gi, "espacio"))) return null;
+
+  // 1. Número explícito de personas.
+  const explicitos: number[] = [];
+  for (const re of [RE_N_PERSONAS, RE_SOMOS, RE_PARA_N]) {
+    const m = re.exec(n);
+    if (!m) continue;
+    const v = numDe(re === RE_N_PERSONAS ? m[1] : m[2]);
+    if (v > 0) explicitos.push(v);
+  }
+  const losN = RE_LOS_N.exec(n);
+  if (losN) explicitos.push(losN[1] === "ambos" ? 2 : numDe(losN[2]));
+
+  // 2. Acompañantes nombrados («mi hijo», «mis dos hermanos»), con o sin quien escribe.
+  const yo = hablaDeSiMismo(n);
+  let acompanantes = 0;
+  let sinCuenta = false;
+  let conAlguien = false;
+  for (const m of Array.from(n.matchAll(RE_ACOMPANANTE))) {
+    const v = numDe(m[2]);
+    if (v > 0) acompanantes += v;
+    else if (esPlural(m[3]) && m[1] !== "un" && m[1] !== "una" && m[1] !== "otro" && m[1] !== "otra") sinCuenta = true;
+    else acompanantes += 1;
+    if (m.index !== undefined && /\bcon $/.test(n.slice(Math.max(0, m.index - 4), m.index))) conAlguien = true;
+  }
+  let porAcompanantes: CuantasPersonas | null = null;
+  if (sinCuenta) porAcompanantes = "preguntar";
+  else if (acompanantes > 0 && yo) porAcompanantes = acompanantes + 1;
+  else if (acompanantes >= 2) porAcompanantes = acompanantes;
+  else if (acompanantes === 1 && conAlguien) porAcompanantes = "preguntar";
+
+  // 3. Decidir.
+  const distintos = Array.from(new Set(explicitos));
+  if (distintos.length > 1) return "preguntar";
+  const e = distintos[0];
+  if (e !== undefined && e >= 2) {
+    if (typeof porAcompanantes === "number" && porAcompanantes !== e) return "preguntar";
+    return e;
+  }
+  if (e === 1) return typeof porAcompanantes === "number" || porAcompanantes === "preguntar" ? "preguntar" : null;
+  if (porAcompanantes !== null) return porAcompanantes;
+
+  // 4. Varias, pero sin decir cuántas: se pregunta (salvo «… para mí», que es una).
+  if (RE_N_SERVICIOS.test(n) || RE_VARIOS_SIN_NUMERO.test(n)) return yo ? null : "preguntar";
+  return null;
+}
+
+/**
+ * La respuesta a «¿Cuántas personas son?» escrita: «2», «tres», «somos 3»,
+ * «solo yo» → 1. null = no dijo un número.
+ */
+export function leerCuantas(text: string): number | null {
+  const n = plain(text);
+  if (!n) return null;
+  if (/\b(solo|nada mas|nomas|namas) (yo|para mi)\b|\byo solo\b|\bsolo mi\b|\buna persona\b|\bsoy yo\b|\bsolamente yo\b/.test(n)) return 1;
+  const d = detectarPersonas(text);
+  if (typeof d === "number") return d;
+  if (n.split(" ").length > 6) return null;
+  const m = new RegExp(`\\b${NUM}\\b`).exec(n);
+  const v = numDe(m?.[1]);
+  return v > 0 ? v : null;
+}
+
+/** Lo que nunca es un nombre de persona («sí», «no sé», «cita»…). */
+const NO_ES_NOMBRE = new Set([
+  "si", "no", "ok", "okay", "va", "sale", "hola", "gracias", "no se", "nose", "nada", "cita", "citas", "corte", "cortes",
+  "barba", "lugar", "lugares", "mi", "mis", "el", "la", "los", "las", "para", "yo", "ninguno", "nadie", "todos", "otro",
+  "mejor no", "ya no", "no gracias", "olvidalo", "dejalo", "cancela", "cancelar", "menu", "ayuda",
+]);
+
+/** Un nombre tal como se guarda: letras, espacios, apóstrofo, guion y punto; mayúscula inicial. null = no es nombre. */
+export function limpiarNombre(raw: string): string | null {
+  // Ni teléfonos, ni ligas, ni correos: viaja en la agenda y en los mensajes de la barbería.
+  if (/[\d@:]|www\.|\.[a-z]{2,4}\b/i.test(raw ?? "")) return null;
+  const t = (raw ?? "")
+    .normalize("NFC")
+    .replace(/[^\p{L}\s'.-]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^[.'-]+|[.'-]+$/g, "")
+    .trim();
+  if (t.length < 2 || t.length > 40) return null;
+  if (t.split(" ").length > 4) return null;
+  if (NO_ES_NOMBRE.has(plain(t))) return null;
+  return t
+    .split(" ")
+    .map((w) => (w ? w.charAt(0).toLocaleUpperCase("es") + w.slice(1) : w))
+    .join(" ");
+}
+
+/**
+ * Los nombres que escribió («Carlos, Juan», «yo y mi hijo Pedro», «Carlos y
+ * Juan»). «yo» = `yo` (el nombre de quien escribe). null = algún pedazo no se
+ * entiende como nombre (se le vuelve a pedir).
+ */
+export function leerNombres(text: string, yo: string | null): string[] | null {
+  let t = (text ?? "").replace(/^\s*(🎤 Nota de voz:|🎵 Audio:)\s*/u, "").trim();
+  t = t.replace(/^(se llaman|sus nombres son|los nombres son|nombres?:?|ellos son|somos|son|seríamos|seriamos)\s+/i, "");
+  const piezas = t
+    .split(/\s*(?:,|;|\n|\/|&|\s+y\s+|\s+e\s+)\s*/i)
+    .map((x) => x.trim())
+    .filter(Boolean);
+  if (piezas.length === 0) return null;
+  const out: string[] = [];
+  for (const pieza of piezas) {
+    let palabras = pieza.split(/\s+/);
+    const low = () => palabras.map((w) => plain(w));
+    // «yo», «yo soy Carlos», «a mí», «para mí»
+    if (/^(yo|a mi|para mi|mi persona|yo mismo)$/.test(low().join(" "))) {
+      const mio = yo ? limpiarNombre(yo) : null;
+      if (!mio) return null;
+      out.push(mio);
+      continue;
+    }
+    if (low()[0] === "yo") palabras = palabras.slice(low()[1] === "soy" ? 2 : 1);
+    // «para mi hijo Pedro», «mi hermano Juan», «el Juan»
+    if (["para", "a", "con"].includes(low()[0] ?? "")) palabras = palabras.slice(1);
+    if (["mi", "mis", "el", "la", "su"].includes(low()[0] ?? "") && RE_PARIENTE_PALABRA.test(low()[1] ?? "")) palabras = palabras.slice(2);
+    else if (["mi", "el", "la"].includes(low()[0] ?? "") && palabras.length >= 2) palabras = palabras.slice(1);
+    else if (RE_PARIENTE_PALABRA.test(low()[0] ?? "") && palabras.length >= 2) palabras = palabras.slice(1);
+    const name = limpiarNombre(palabras.join(" "));
+    if (!name) return null;
+    out.push(name);
+  }
+  return out;
+}
+
+/* ── El bloque 👥 ─────────────────────────────────────────────────────── */
+
+export interface PersonaBot {
+  name: string;
+  /** Sus servicios ([] = aún no se le pregunta). */
+  s: string[];
+}
+
+export interface GrupoBot {
+  personas: PersonaBot[];
+}
+
+export type GrupoPaso = "count" | "names" | "service" | "confirm" | "other";
+/** Cómo caben: «j» a la misma hora con barberos distintos, «s» una tras otra con el mismo. */
+export type ModoBot = "j" | "s";
+
+export const GRUPO_CONFIRM_HEADER = "Van sus citas así:";
+
+export const GRUPO_MARKS = {
+  count: "¿Cuántas personas son?",
+  names: "¿Cómo se llaman?",
+  service: "¿Qué servicio para ",
+} as const;
+
+export const GRUPO_LINEA_MODO: Record<ModoBot, string> = {
+  j: "💈 A la misma hora, cada quien con un barbero distinto",
+  s: "💈 Una tras otra, con el mismo barbero",
+};
+
+/** «🟰 Lo mismo para todos»: el id de servicio que significa «el de la primera persona, para todos los que faltan». */
+export const GRUPO_LO_MISMO = "todos";
+
+/** Ejemplo de nombres para la pregunta («Carlos, Juan»). */
+export function ejemploNombres(p: number): string {
+  return ["Carlos", "Juan", "Pedro", "Luis"].slice(0, Math.max(2, Math.min(p, 4))).join(", ");
+}
+
+/**
+ * Lo ya elegido de un grupo, para anteponer a cada pregunta (y leerlo de
+ * vuelta): 👥 personas con su servicio, 👤 barbero elegido, 🗓️ día y hora (o
+ * 🕒 la hora que dijo sin día) y, al confirmar, 💈 cómo caben.
+ */
+export function grupoBlock(
+  ctx: MotorCtx,
+  g: GrupoBot | null,
+  services: readonly { id: string; name: string }[],
+  barbers: readonly { id: string; name: string }[],
+  opts: { modo?: ModoBot | null; omitDate?: boolean } = {},
+): string {
+  const lines: string[] = [];
+  const p = ctx.p ?? 0;
+  if (p >= 2) {
+    lines.push(g ? `👥 ${p} personas:` : `👥 ${p} personas`);
+    for (const x of g?.personas ?? []) {
+      const names = x.s.map((id) => services.find((s) => s.id === id)?.name).filter((v): v is string => !!v);
+      lines.push(`• ${x.name}${names.length > 0 ? ` — ${names.join(" + ")}` : ""}`);
+    }
+  }
+  if (!g) {
+    // Sin nombres todavía: el servicio que ya dijo (será el de la primera persona).
+    const names = ctx.s.map((id) => services.find((s) => s.id === id)?.name).filter((v): v is string => !!v);
+    if (names.length > 0) lines.push(`✂️ ${names.join(" + ")}`);
+  }
+  if (ctx.b && ctx.b !== "any") {
+    const who = barbers.find((b) => b.id === ctx.b)?.name;
+    if (who) lines.push(`👤 con ${who}`);
+  }
+  if (ctx.d && !opts.omitDate) lines.push(`🗓️ ${humanDate(ctx.d)}${ctx.t ? `, ${humanTime(ctx.t)}` : ""}`);
+  else if (ctx.t) lines.push(`🕒 ${humanTime(ctx.t)}`);
+  if (opts.modo) lines.push(GRUPO_LINEA_MODO[opts.modo]);
+  return lines.join("\n");
+}
+
+function leerHora12(h: string, mm: string | undefined, ampm: string): string {
+  let hh = Number(h) % 12;
+  if (ampm === "pm") hh += 12;
+  return `${pad2(hh)}:${mm ?? "00"}`;
+}
+
+/**
+ * ¿Lo último del bot era un paso del grupo? (su bloque 👥 o «¿Cuántas personas
+ * son?»). Devuelve lo elegido; todo se vuelve a validar contra la agenda.
+ */
+export function parseGrupoContext(
+  text: string,
+  services: readonly { id: string; name: string }[],
+  barbers: readonly { id: string; name: string }[],
+  todayISO: string,
+): FlowContext | null {
+  const head = /👥 (\d) personas(:?)/u.exec(text);
+  const isCount = text.includes(GRUPO_MARKS.count);
+  if (!head && !isCount) return null;
+  const ctx: MotorCtx = { ...EMPTY_CTX };
+  let g: GrupoBot | null = null;
+  if (head) {
+    const p = Number(head[1]);
+    if (p < 2 || p > GRUPO_MAX_PERSONAS) return null;
+    ctx.p = p;
+    if (head[2] === ":") {
+      const personas: PersonaBot[] = [];
+      for (const line of text.split("\n")) {
+        if (!line.startsWith("• ")) continue;
+        const [rawName, rawSvc] = line.slice(2).split(" — ");
+        const name = limpiarNombre(rawName ?? "");
+        if (!name) return null;
+        const ids = rawSvc ? rawSvc.split(" + ").map((x) => services.find((s) => s.name === x.trim())?.id) : [];
+        if (ids.some((x) => !x)) return null;
+        personas.push({ name, s: (ids as string[]).slice(0, MOTOR_MAX_SERVICES) });
+      }
+      if (personas.length === p) g = { personas };
+    }
+    if (g && g.personas[0].s.length > 0) ctx.s = g.personas[0].s.slice();
+  }
+  if (!g) {
+    const svcLine = /✂️\s*(.+)/u.exec(text)?.[1]?.trim();
+    if (svcLine) {
+      ctx.s = svcLine
+        .split(" + ")
+        .map((x) => services.find((s) => s.name === x.trim())?.id)
+        .filter((id): id is string => !!id)
+        .slice(0, MOTOR_MAX_SERVICES);
+    }
+  }
+  const who = /👤 con (.+)/u.exec(text)?.[1]?.trim();
+  if (who) {
+    const barber = barbers.find((b) => b.name === who);
+    if (barber) ctx.b = barber.id;
+  }
+  const when = /🗓️\s*([^,\n]+)(?:,\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm))?/u.exec(text);
+  if (when) {
+    const d = parseDateText(when[1], todayISO);
+    if (d) {
+      ctx.d = d;
+      if (when[2] && when[4]) ctx.t = leerHora12(when[2], when[3], when[4]);
+    }
+  }
+  const sola = /🕒\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)/u.exec(text);
+  if (sola && !ctx.t) ctx.t = leerHora12(sola[1], sola[2], sola[3]);
+  if (text.includes(GRUPO_LINEA_MODO.j)) ctx.c = "j";
+  else if (text.includes(GRUPO_LINEA_MODO.s)) ctx.c = "s";
+  const paso: GrupoPaso = text.includes(GRUPO_CONFIRM_HEADER)
+    ? "confirm"
+    : text.includes(GRUPO_MARKS.names)
+      ? "names"
+      : isCount
+        ? "count"
+        : text.includes(GRUPO_MARKS.service)
+          ? "service"
+          : "other";
+  return { kind: "group", ctx, g, paso };
+}
+
+/** La primera persona del grupo que todavía no tiene servicio (-1 = todas tienen). */
+export function sinServicio(g: GrupoBot): number {
+  return g.personas.findIndex((x) => x.s.length === 0);
+}
+
+/**
+ * Pone el servicio de la persona `i`. `GRUPO_LO_MISMO` = los de la primera
+ * persona para ella y TODAS las que faltan («🟰 Lo mismo para todos»).
+ */
+export function ponerServicio(g: GrupoBot, i: number, ids: string[] | typeof GRUPO_LO_MISMO): GrupoBot {
+  const personas = g.personas.map((x) => ({ ...x, s: x.s.slice() }));
+  if (ids === GRUPO_LO_MISMO) {
+    const base = personas[0]?.s ?? [];
+    if (base.length === 0) return { personas };
+    for (let k = Math.max(1, i); k < personas.length; k++) if (personas[k].s.length === 0) personas[k].s = base.slice();
+    return { personas };
+  }
+  if (personas[i]) personas[i].s = ids.slice(0, MOTOR_MAX_SERVICES);
+  return { personas };
+}
+
+/** «lo mismo», «igual», «lo mismo para todos», «todos igual». */
+export function diceLoMismo(text: string): boolean {
+  return /^(lo mismo|el mismo|igual|lo mismo para todos|el mismo para todos|todos lo mismo|todos igual|igual para todos|lo mismo que (el|ella|el otro|la otra)|tambien|tambien lo mismo|igual que el|igual que ella)$/.test(
+    plain(text).replace(/\s+(porfa|por favor|gracias)$/, ""),
+  );
+}
