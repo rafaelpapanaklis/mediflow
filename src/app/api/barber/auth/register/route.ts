@@ -17,6 +17,7 @@ import {
   correoDeConfirmacionDisponible,
   enviarLigaDeConfirmacion,
 } from "@/lib/barber/correo-confirmacion";
+import { enviarRegistroBarberMetaEnSegundoPlano } from "@/lib/barber/medicion-servidor";
 
 // Alta pública de barbería (DaleControl Barber) — espejo de
 // /api/laboratorios/auth/register. Crea el usuario en Supabase Auth y, en UNA
@@ -256,6 +257,21 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  // f2) ORIGEN DE ANUNCIO (ws6-t5): UTM / fbclid / gclid de la primera visita
+  // (body.origen, del navegador) o, si no llegó, de las cookies que el dental
+  // siembra en las páginas públicas. Con el id que acaba de crear el servidor.
+  // Nunca lanza ni frena el alta (tope de 2 s); sin sql/barber_origen.sql no hace nada.
+  try {
+    const { conTope, guardarOrigenDeAlta, ORIGEN_TOPE_MS } = await import("@/lib/barber/origen-store");
+    await conTope(
+      guardarOrigenDeAlta(prisma, shopId, b.origen, (n) => req.cookies.get(n)?.value),
+      ORIGEN_TOPE_MS,
+      { resultado: "tope" as const, fuente: null },
+    );
+  } catch (err) {
+    console.error("[barber-register] origen de anuncio (ignorado)", err);
+  }
+
   // g) PROGRAMA DE SOCIOS. Si el visitante llegó por la liga de otra
   // barbería, la cookie dcb_aff sigue en su navegador y aquí se sella la
   // atribución (los candados de auto-referido viven en el módulo, no aquí).
@@ -269,6 +285,18 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     console.error("[barber-register] atribución de socio (ignorada)", err);
   }
+
+  // g2) MEDICIÓN DE ANUNCIOS (ws6-t2): CompleteRegistration de Meta por la API
+  // de Conversiones, SOLO aquí (la barbería sí se creó) y en segundo plano. El
+  // event_id lo generó el formulario (metaEventId) y su píxel manda el mismo:
+  // Meta junta los dos. La respuesta no cambia (m3). Nunca lanza.
+  enviarRegistroBarberMetaEnSegundoPlano({
+    barbershopId: shopId,
+    eventIdDelNavegador: b.metaEventId,
+    email,
+    phone,
+    req,
+  });
 
   // h) La liga para confirmar el correo (m3). Si no sale (sin proveedor de
   // correo, tope), el alta NO se cae: al intentar pagar se le vuelve a mandar.

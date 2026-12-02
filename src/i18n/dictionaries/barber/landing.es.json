@@ -103,8 +103,9 @@
             "body": "Contesta el WhatsApp a las once de la noche con huecos reales de tu agenda y deja la cita hecha. Si duda, te pasa la conversación a ti."
           },
           "web": {
-            "title": "Tu página web en minutos",
-            "body": "{count} plantillas, editor con vista previa, tus servicios, tu equipo y tu horario. Con el botón de reservar ya puesto."
+            "title": "Tu página web, con botón de reservar",
+            "body": "Tus servicios, tu equipo y tu horario en tu propia página, con el botón de reservar ya puesto.",
+            "extra": "Desde {editorPlan}: editor con vista previa y {count} plantillas para elegir."
           },
           "campanas": {
             "title": "Campañas para que vuelvan",
@@ -294,7 +295,7 @@
     "features": {
       "agenda": "Agenda por barbero, día y semana",
       "clients": "Clientes con historial, fotos y preferencias",
-      "publicBooking": "Reservas desde tu liga, sin app",
+      "publicBooking": "Página web con botón de reservar",
       "whatsappReminders": "Recordatorios por WhatsApp desde tu número",
       "cash": "Caja por turno con arqueo",
       "tips": "Ticket con propinas",
@@ -302,9 +303,9 @@
       "commissions": "Comisiones y nómina por barbero",
       "walkinQueue": "Fila virtual con QR",
       "memberships": "Membresías de clientes",
-      "deposits": "Anticipos anti no-show",
+      "deposits": "Anticipos anti no-show, registrados en caja",
       "whatsappInbox": "Bandeja de WhatsApp y campañas",
-      "miniWebEditor": "Tu página web con editor",
+      "miniWebEditor": "Editor de tu página y {count} plantillas",
       "products": "Productos e inventario",
       "multiBranch": "Varias sucursales en una cuenta",
       "whatsappBot": "Bot de WhatsApp que agenda",

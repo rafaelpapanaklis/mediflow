@@ -1,10 +1,14 @@
 import type { Metadata } from "next";
 import {
   PORTAL_CODE_TTL_MIN,
-  getPortalSession,
+  getPortalSessionState,
   loadPortalData,
+  portalAbierto,
   resolvePortalShop,
 } from "@/lib/barber/client-portal";
+import { portalPasswordReady, readPortalPasswordById } from "@/lib/barber/portal-password";
+import { PORTAL_PASSWORD_MIN } from "@/lib/barber/portal-password-core";
+import { PortalCambiarContrasena } from "@/components/barber/portal/portal-cambiar-contrasena";
 import { getBarberT } from "@/i18n/dictionaries/barber";
 import { PortalClient } from "@/components/barber/portal/portal-client";
 import { PortalLogin } from "@/components/barber/portal/portal-login";
@@ -23,7 +27,9 @@ import "@/components/barber/booking/barber-public.css";
 
    La página decide en el servidor: con sesión válida pinta el portal ya
    cargado (nada de un parpadeo de "cargando"); sin ella, la entrada por
-   teléfono + código.
+   teléfono + contraseña (ws6-t2) o, sin el SQL de la contraseña, por
+   teléfono + código como antes. Quien entró con la contraseña TEMPORAL de
+   la barbería no ve nada hasta poner la suya.
 
    noindex SIEMPRE: aquí vive información personal del cliente.
    ═══════════════════════════════════════════════════════════════════════ */
@@ -66,20 +72,46 @@ export default async function BarberPortalPage(props: PageProps) {
   }
 
   // La sesión se valida contra ESTA barbería: una cookie de otra no entra.
-  const session = await getPortalSession(shop.id);
-  const data = session
-    ? await loadPortalData({ barbershopId: shop.id, clientId: session.clientId })
+  // Y deja de valer si se abrió antes del último cambio de contraseña.
+  const state = await getPortalSessionState(shop.id);
+  // ¿Hay contraseñas? Hace falta la llave del portal (sin ella, cerrado como
+  // hoy) y el SQL de las columnas (sin él, solo el código, como hoy).
+  const passwordOn = portalAbierto() && (await portalPasswordReady());
+
+  if (state?.mustChange) {
+    return (
+      <Shell>
+        <Head shop={shop} />
+        <PortalCambiarContrasena slug={shop.slug} shop={shop} mode="temporal" passwordMin={PORTAL_PASSWORD_MIN} />
+      </Shell>
+    );
+  }
+
+  const data = state
+    ? await loadPortalData({ barbershopId: shop.id, clientId: state.session.clientId })
     : null;
+  // ¿Ya tiene contraseña? (para pedirle la actual al cambiarla).
+  const hasPassword =
+    data && state && passwordOn
+      ? Boolean((await readPortalPasswordById(shop.id, state.session.clientId).catch(() => null))?.hash)
+      : false;
   // m6 (ws6-t1): el código de entrada SOLO sale por WhatsApp. Si no puede
-  // salir, en vez de «te lo mandamos» se dice que no hay portal todavía y se
-  // manda a reservar. Quien ya tiene sesión, entra. La regla es la del envío
-  // del código (barberiaPuedeMandarCodigoPortal, r1 de ws6-t4).
-  const puedeEntrar = data ? true : await barberiaPuedeMandarCodigoPortal(shop.id);
+  // salir y tampoco hay contraseñas, en vez de «te lo mandamos» se dice que
+  // no hay portal todavía y se manda a reservar. Quien ya tiene sesión,
+  // entra. La regla es la del envío del código (barberiaPuedeMandarCodigoPortal,
+  // r1 de ws6-t4). Con contraseñas se entra aunque no haya WhatsApp.
+  const puedeMandarCodigo = data ? true : await barberiaPuedeMandarCodigoPortal(shop.id);
+  const puedeEntrar = data ? true : passwordOn || puedeMandarCodigo;
 
   return (
     <Shell>
       {data ? (
-        <PortalClient slug={shop.slug} shop={shop} initial={data} />
+        <PortalClient
+          slug={shop.slug}
+          shop={shop}
+          initial={data}
+          password={passwordOn ? { has: hasPassword, min: PORTAL_PASSWORD_MIN } : null}
+        />
       ) : !puedeEntrar ? (
         <>
           <Head shop={shop} />
@@ -93,6 +125,9 @@ export default async function BarberPortalPage(props: PageProps) {
             shop={shop}
             codeTtlMin={PORTAL_CODE_TTL_MIN}
             captchaSiteKey={barberCaptchaSiteKey()}
+            passwordEnabled={passwordOn}
+            codeEnabled={puedeMandarCodigo}
+            passwordMin={PORTAL_PASSWORD_MIN}
           />
         </>
       )}

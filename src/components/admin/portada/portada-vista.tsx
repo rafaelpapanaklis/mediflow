@@ -15,6 +15,7 @@ import { fechaAdmin } from "@/lib/admin/zona-horaria";
 import type { AdminMrr } from "@/lib/admin/mrr-core";
 import type { MrrModulos } from "@/lib/admin/modulos-core";
 import type { PuntoNegocio, Rango } from "@/lib/admin/serie-negocio";
+import type { SerieLineas } from "@/lib/admin/ingresos-todas-lineas";
 import { AvatarNew } from "@/components/ui/design-system/avatar-new";
 import { PlanStatusBadge, type PlanClinicLike } from "@/components/admin/plan-status-badge";
 import { Chip, Cifra, Sparkline, Tarjeta, Tile, Vacio } from "@/components/admin/rediseno/piezas";
@@ -45,7 +46,17 @@ export interface PagoReciente {
 export interface DatosPortada {
   fechaStr: string;
   tiles: ConteosTiles;
-  series: Record<Rango, PuntoNegocio[]>;
+  /**
+   * La gráfica «Ingresos y altas»: TODO lo que le pagan a DaleControl, por línea
+   * (dental, barber, Saldo IA), y las altas de clínicas y barberías. Ausente =
+   * no se calculó: la tarjeta lo dice en vez de pintar $0.
+   */
+  ingresosLineas?: Record<Rango, SerieLineas>;
+  /**
+   * Serie de antes, SÓLO del dental. Ya no se pinta (la gráfica usa
+   * `ingresosLineas`); se acepta para no romper a quien todavía la pase.
+   */
+  series?: Record<Rango, PuntoNegocio[]>;
   /** Últimos 6 meses (el de hoy al final). */
   sparks: {
     meses: number;
@@ -186,8 +197,10 @@ export function PortadaVista({ datos: d, now }: { datos: DatosPortada; now: Date
 
       {/* ── 2 + 3. Gráfica y sparklines ── */}
       <div className="dcp-grid-2">
-        <Tarjeta title="Ingresos y altas" sub="Pagos de suscripción cobrados y clínicas nuevas · semana, mes o año en curso, calendario de Mérida">
-          <GraficaNegocio series={d.series} />
+        <Tarjeta title="Ingresos y altas" sub="Lo cobrado por cada línea (dental, barber y Saldo IA), con IVA · clínicas y barberías nuevas · calendario de Mérida">
+          {d.ingresosLineas
+            ? <GraficaNegocio lineas={d.ingresosLineas} />
+            : <p className="dcp-suave" style={{ margin: 0 }}>— No se pudieron calcular los ingresos.</p>}
         </Tarjeta>
         <div className="dcp-columna">
           <Tarjeta title={`Últimos ${d.sparks.meses} meses`} sub="El número es el mes en curso">

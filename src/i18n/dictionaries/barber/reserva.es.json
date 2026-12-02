@@ -239,5 +239,71 @@
     "titulo": "Por hoy ya no hay reservas en línea",
     "cuerpo": "Escríbenos por WhatsApp o llámanos y te buscamos lugar.",
     "cuerpoConTelefono": "Escríbenos por WhatsApp o llámanos al {phone} y te buscamos lugar."
+  },
+  "portalCuenta": {
+    "login": {
+      "title": "Entra a tu cuenta",
+      "sub": "Tu usuario es tu WhatsApp.",
+      "password": "Contraseña",
+      "entrar": "Entrar",
+      "entrando": "Entrando…",
+      "mostrar": "Mostrar",
+      "ocultar": "Ocultar",
+      "olvide": "¿Olvidaste tu contraseña?",
+      "olvideSinCodigo": "Si la olvidaste, pídele a la barbería que te la restablezca.",
+      "crear": "Crear mi cuenta",
+      "conCodigo": "Entrar con un código por WhatsApp",
+      "conContrasena": "Entrar con mi contraseña",
+      "invalido": "Teléfono o contraseña incorrectos. Si aún no tienes contraseña, toca «Crear mi cuenta».",
+      "muchos": "Demasiados intentos. Espera unos minutos o entra con un código por WhatsApp.",
+      "codigoSub": "Te mandamos un código de 6 dígitos por WhatsApp."
+    },
+    "registro": {
+      "title": "Crea tu cuenta",
+      "sub": "Con tu WhatsApp y una contraseña ves tus citas, tus visitas y tus estrellas.",
+      "nombre": "Tu nombre",
+      "nombrePlaceholder": "Nombre y apellido",
+      "password": "Contraseña (mínimo {min} caracteres)",
+      "confirm": "Repite tu contraseña",
+      "crear": "Crear mi cuenta",
+      "creando": "Creando…",
+      "yaTengo": "Ya tengo cuenta: entrar",
+      "existe": "Ya tienes cuenta. Entra con tu contraseña o pide a la barbería que te la restablezca.",
+      "neutral": "No pudimos crear tu cuenta. Escríbele a la barbería.",
+      "nombreInvalido": "Escribe tu nombre."
+    },
+    "errores": {
+      "corta": "La contraseña debe tener al menos {min} caracteres.",
+      "larga": "La contraseña es demasiado larga.",
+      "distintas": "Las contraseñas no coinciden.",
+      "igual": "Elige una contraseña distinta a la que tenías.",
+      "actual": "Tu contraseña actual no coincide.",
+      "sesion": "Tu sesión terminó. Vuelve a entrar."
+    },
+    "olvide": {
+      "title": "Recupera tu contraseña",
+      "sub": "Te mandamos un código por WhatsApp para que pongas una contraseña nueva.",
+      "pedir": "Mandarme el código",
+      "codigoTitle": "Pon tu contraseña nueva",
+      "codigoSub": "Escribe el código que te llegó por WhatsApp (vence en {min} minutos) y tu contraseña nueva.",
+      "noLlega": "¿No te llega? Pídele a la barbería que te la restablezca.",
+      "guardar": "Guardar y entrar",
+      "guardando": "Guardando…",
+      "volver": "Volver a entrar con mi contraseña"
+    },
+    "cambiar": {
+      "titleTemporal": "Pon tu propia contraseña",
+      "subTemporal": "Entraste con la contraseña temporal que te mandó {shop}. Antes de seguir, elige la tuya.",
+      "title": "Cambiar mi contraseña",
+      "abrir": "Cambiar mi contraseña",
+      "actual": "Contraseña actual",
+      "nueva": "Contraseña nueva (mínimo {min} caracteres)",
+      "confirm": "Repite la contraseña nueva",
+      "guardar": "Guardar",
+      "guardando": "Guardando…",
+      "listo": "Listo: tu contraseña quedó guardada.",
+      "cancelar": "Cancelar",
+      "salir": "Salir"
+    }
   }
 }

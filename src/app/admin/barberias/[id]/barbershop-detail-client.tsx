@@ -39,6 +39,8 @@ import { isBarberUnlimited } from "@/lib/barber/plan-shared";
 import type { AdminBarbershopDetail } from "@/lib/barber/admin";
 import type { PagosBarberiaDTO } from "@/lib/barber/admin-pagos-core";
 import type { OrigenBarberiaDTO } from "@/lib/barber/admin-origen";
+import type { OrigenAnuncioBarberDTO } from "@/lib/barber/origen-core";
+import { OrigenAnuncioBarberia } from "@/components/admin/barberias/origen-anuncio";
 import {
   COBRO_FACE,
   MANUAL_ACTION_LABELS,
@@ -78,12 +80,15 @@ export function AdminBarbershopDetailClient({
   detail,
   pagos = null,
   origen = null,
+  origenAnuncio = null,
 }: {
   detail: AdminBarbershopDetail;
   /** Cobros de la suscripción a DaleControl (admin-pagos.ts); null = no se pudieron leer. */
   pagos?: PagosBarberiaDTO | null;
   /** De dónde llegó (admin-origen.ts); null = no se pudo leer. */
   origen?: OrigenBarberiaDTO | null;
+  /** De qué anuncio llegó (origen-store.ts, ws6-t5); null = no se pudo leer. */
+  origenAnuncio?: OrigenAnuncioBarberDTO | null;
 }) {
   const router = useRouter();
   const [action, setAction] = useState<ManualActionKind | null>(null);
@@ -233,8 +238,12 @@ export function AdminBarbershopDetailClient({
                 </span>
               </Field>
               <Field label="Tamaño declarado">{shop.teamSize || "—"}</Field>
-              {/* Como «Origen» de la ficha de clínica: aquí solo existe el socio que la refirió (ws6-t1). */}
+              {/* Como «Origen» de la ficha de clínica (ws6-t5): Meta · campaña · anuncio, Google Ads… */}
               <Field label="Origen">
+                <OrigenAnuncioBarberia origen={origenAnuncio} />
+              </Field>
+              {/* El socio que la refirió (ws6-t1). */}
+              <Field label="Socio">
                 {origen === null || !origen.disponible ? (
                   <span title="Sin la tabla de socios (sql/barber_afiliados.sql) no se sabe">Sin dato</span>
                 ) : origen.referida ? (
@@ -249,7 +258,7 @@ export function AdminBarbershopDetailClient({
                 ) : (
                   <>
                     Directo
-                    <div className="dcba-note">sin socio que la refiriera (el alta no guarda anuncio ni UTM)</div>
+                    <div className="dcba-note">sin socio que la refiriera</div>
                   </>
                 )}
               </Field>

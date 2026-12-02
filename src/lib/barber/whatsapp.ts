@@ -97,6 +97,8 @@ import {
   type BarberTemplateFailure,
   type MetaTemplateRow,
 } from "@/lib/barber/wa-plantillas-core";
+import { BARBER_WA_PLATFORM_SCOPE } from "@/lib/barber/wa-plantillas-auto-core";
+import { markPlantillasMissing, recordPlantillasStatuses } from "@/lib/barber/wa-plantillas-estado";
 import {
   BARBER_WA_ARCHIVE_MARK,
   BARBER_WA_CLAIM_LOST_MESSAGE,
@@ -1025,6 +1027,57 @@ export async function listBarberTemplates(barbershopId: string): Promise<{
     };
   }
 
+  const listed = await listBarberTemplatesWith(creds);
+  // ws6-t5 (29-nov): lo que dijo Meta se recuerda, para que Inicio avise de
+  // una rechazada / en pausa / desactivada sin preguntarle a Meta. Nunca lanza.
+  if (listed.ok) await recordPlantillasStatuses(barberWaTemplateScope(shop), listed.templates);
+  return listed;
+}
+
+/**
+ * ¿De quién son las plantillas con las que manda esta barbería? De SU WABA
+ * (número propio, o cualquier modo con la plataforma apagada: así resuelve
+ * resolveSenderCredentials) o de la WABA de la plataforma.
+ */
+export function barberWaTemplateScope(
+  shop: Pick<ShopWaRow, "id" | "whatsappSenderMode">,
+  platformOn: boolean = platformSenderEnabled(),
+): string {
+  return shop.whatsappSenderMode === "OWN_WABA" || !platformOn ? shop.id : BARBER_WA_PLATFORM_SCOPE;
+}
+
+/**
+ * Credenciales de la WABA de la PLATAFORMA (BARBER_WA_PLATFORM_*), solo para
+ * dar de alta y listar sus plantillas. Las mismas variables que lee
+ * resolveSenderCredentials; null si falta alguna o el emisor está apagado.
+ */
+export function platformBarberWaCredentials(): BarberWaCredentials | null {
+  if (!platformSenderEnabled()) return null;
+  const phoneNumberId = process.env.BARBER_WA_PLATFORM_PHONE_NUMBER_ID;
+  const rawToken = process.env.BARBER_WA_PLATFORM_TOKEN;
+  const wabaId = process.env.BARBER_WA_PLATFORM_WABA_ID;
+  if (!phoneNumberId || !rawToken || !wabaId) return null;
+  const platform = readBarberWaSecret(rawToken, "plataforma");
+  if (platform.ok === false || !platform.value) return null;
+  return {
+    barbershopId: BARBER_WA_PLATFORM_SCOPE,
+    phoneNumberId,
+    accessToken: platform.value,
+    wabaId,
+    shopName: "DaleControl",
+    timezone: "America/Mexico_City",
+    locale: "es",
+    address: null,
+  };
+}
+
+/** El estado de las plantillas en la WABA de estas credenciales. Nunca lanza. */
+export async function listBarberTemplatesWith(creds: BarberWaCredentials): Promise<{
+  ok: boolean;
+  reason?: string;
+  templates: BarberTemplateStatus[];
+}> {
+  if (!creds.wabaId) return { ok: false, reason: "Falta el identificador de la cuenta de WhatsApp (WABA).", templates: [] };
   let rows: MetaTemplateRow[] = [];
   try {
     rows = await fetchBarberTemplateRows(creds);
@@ -1067,10 +1120,24 @@ export async function listBarberTemplates(barbershopId: string): Promise<{
  * autenticación). Las de MARKETING se activan a mano desde la pantalla,
  * porque cuestan ~4x y exigen consentimiento del cliente.
  */
-export async function provisionBarberTemplates(
-  barbershopId: string,
-  opts: { includeMarketing?: boolean } = {},
-): Promise<{
+export interface BarberProvisionOptions {
+  /** Todas las de promoción (la casilla de la pantalla). */
+  includeMarketing?: boolean;
+  /**
+   * Solo ESTAS de promoción (el alta automática: las que la barbería ya
+   * pidió, ver optionalKindsWanted en wa-plantillas-auto-core.ts).
+   */
+  optionalKinds?: readonly BarberWaKind[];
+  /**
+   * true = si no se puede leer la lista de Meta, no se pide nada (el alta
+   * automática: sin lista no se sabe qué falta y se pedirían todas).
+   */
+  stopIfListFails?: boolean;
+  /** Hora (ms) a partir de la cual ya no se pide ninguna más (el cron). */
+  deadline?: number;
+}
+
+export interface BarberProvisionResult {
   ok: boolean;
   reason?: string;
   created: string[];
@@ -1079,7 +1146,19 @@ export async function provisionBarberTemplates(
    * error_user_title, error_user_msg). `error` es el texto de siempre.
    */
   failed: Array<BarberTemplateFailure & { error: string; kind: BarberWaKind }>;
-}> {
+  /**
+   * El estado de cada plantilla del catálogo DESPUÉS del alta (lo que listó
+   * Meta + las recién pedidas como «En revisión»). null = no se pudo listar.
+   */
+  templates?: BarberTemplateStatus[] | null;
+  /** true = se cortó por tiempo (deadline) antes de pedir todas. */
+  partial?: boolean;
+}
+
+export async function provisionBarberTemplates(
+  barbershopId: string,
+  opts: BarberProvisionOptions = {},
+): Promise<BarberProvisionResult> {
   const shop = await loadShop(barbershopId);
   if (!shop) return { ok: false, reason: "No se encontró la barbería.", created: [], failed: [] };
   const creds = resolveSenderCredentials(shop);
@@ -1093,8 +1172,26 @@ export async function provisionBarberTemplates(
       failed: [],
     };
   }
+  const result = await provisionBarberTemplatesWith(creds, opts);
+  if (result.templates) await recordPlantillasStatuses(barberWaTemplateScope(shop), result.templates);
+  return result;
+}
 
-  const current = await listBarberTemplates(barbershopId);
+/**
+ * El alta en la WABA de ESTAS credenciales (la de una barbería o la de la
+ * plataforma). Misma regla que siempre; ver provisionBarberTemplates.
+ */
+export async function provisionBarberTemplatesWith(
+  creds: BarberWaCredentials,
+  opts: BarberProvisionOptions = {},
+): Promise<BarberProvisionResult> {
+  if (!creds.wabaId) {
+    return { ok: false, reason: "Falta el identificador de la cuenta de WhatsApp (WABA).", created: [], failed: [] };
+  }
+  const current = await listBarberTemplatesWith(creds);
+  if (!current.ok && opts.stopIfListFails) {
+    return { ok: false, reason: current.reason ?? "Meta no respondió.", created: [], failed: [], templates: null };
+  }
   // Existe = Meta la tiene EN NUESTRO IDIOMA (con el estado que sea). Si solo
   // la tiene en otro, se pide la versión es_MX: Meta deja varios idiomas con
   // el mismo nombre.
@@ -1107,9 +1204,14 @@ export async function provisionBarberTemplates(
   const created: string[] = [];
   const failed: Array<BarberTemplateFailure & { error: string; kind: BarberWaKind }> = [];
 
+  let partial = false;
   for (const tpl of BARBER_WA_TEMPLATES) {
-    if (tpl.optional && !opts.includeMarketing) continue;
+    if (tpl.optional && !opts.includeMarketing && !opts.optionalKinds?.includes(tpl.kind)) continue;
     if (existing.has(tpl.name)) continue;
+    if (opts.deadline && Date.now() >= opts.deadline) {
+      partial = true;
+      break;
+    }
     // Sin el dominio de la app no se puede armar el botón de liga: se avisa
     // en vez de dar de alta una plantilla sin botón (luego no serviría).
     if (tpl.urlButton && !barberPublicOrigin()) {
@@ -1180,7 +1282,14 @@ export async function provisionBarberTemplates(
     }
   }
 
-  return { ok: true, created, failed };
+  const templates = current.ok
+    ? current.templates.map((t) =>
+        created.includes(t.name)
+          ? { ...t, status: "PENDING", reason: null, language: BARBER_WA_LANG, otherLanguage: false }
+          : t,
+      )
+    : null;
+  return { ok: true, created, failed, templates, ...(partial ? { partial } : {}) };
 }
 
 /* ──────────────────────────── la cola ────────────────────────────────── */
@@ -1764,6 +1873,12 @@ export async function drainBarberOutbox(
     }
   }
 
+  // ws6-t5 (29-nov): Meta dijo #132001 («no existe») para estas plantillas en
+  // esta pasada. Se anotan para la siguiente pasada del alta automática (una
+  // escritura solo si no estaban ya anotadas; la cola sigue esperando como
+  // siempre y nadie reintenta el alta aquí). Nunca lanza.
+  if (pendingTemplates.size > 0) await markPlantillasMissing(barberWaTemplateScope(shop), [...pendingTemplates]);
+
   return { sent, failed, skipped };
 }
 
@@ -1832,7 +1947,10 @@ export async function deliverBarberMessageNow(
       return await fail("QUOTA", "Se acabaron los mensajes incluidos de este periodo.");
     }
 
-    const { outcome, error } = await processOutboxRow(shop, creds, row, { hasQuota: true });
+    const pendingTemplates = new Set<string>();
+    const { outcome, error } = await processOutboxRow(shop, creds, row, { hasQuota: true, pendingTemplates });
+    // ws6-t5: #132001 → se anota para la siguiente pasada del alta automática.
+    if (pendingTemplates.size > 0) await markPlantillasMissing(barberWaTemplateScope(shop), [...pendingTemplates]);
     if (outcome === "sent") return { status: "SENT", error: null, code: null };
     if (outcome === "busy") return { status: "PENDING", error: null, code: "BUSY" };
     // Aquí NO se espera a que Meta apruebe la plantilla: quien tocó "Avisar"
@@ -2704,6 +2822,11 @@ export async function sendBarberPortalCode(args: {
         },
       })
       .catch(() => {});
+    // ws6-t5: #132001 = la plantilla no está en la WABA. Se anota para la
+    // siguiente pasada del alta automática (no se reintenta aquí).
+    if (err instanceof WhatsAppApiError && err.code === WA_ERROR_CODE.TEMPLATE_NOT_FOUND) {
+      await markPlantillasMissing(barberWaTemplateScope(shop), [tpl.name]);
+    }
     return false;
   }
 }
@@ -2962,6 +3085,7 @@ export async function sendBarberCampaign(args: {
   let sent = 0;
   let failed = 0;
   let stop: "quota" | null = null;
+  let missingMarked = false;
 
   for (const client of clients) {
     const phone = barberWaPhone(client.phone);
@@ -3012,6 +3136,11 @@ export async function sendBarberCampaign(args: {
           },
         })
         .catch(() => {});
+      // ws6-t5: #132001 → se anota (una vez) para el alta automática.
+      if (err instanceof WhatsAppApiError && err.code === WA_ERROR_CODE.TEMPLATE_NOT_FOUND && !missingMarked) {
+        missingMarked = true;
+        await markPlantillasMissing(barberWaTemplateScope(shop), [tpl.name]);
+      }
     }
   }
 
@@ -4856,4 +4985,112 @@ export async function disconnectBarberWa(barbershopId: string): Promise<void> {
     where: { id: barbershopId },
     data: { wabaId: null, phoneNumberId: null, whatsappToken: null, whatsappVerifiedAt: null },
   });
+}
+
+/* ─────────────── acceso a «Mi cuenta» con contraseña (ws6-t2) ─────────────── */
+
+/**
+ * Lo que devuelve sendBarberPortalAccess. Las dos formas declaran los dos
+ * campos (con `strict: false`, TypeScript no estrecha por `ok`).
+ */
+export interface BarberPortalAccessSendResult {
+  ok: boolean;
+  /** null si salió. Si no, por qué (la ficha lo enseña y enseña los datos). */
+  motivo: import("@/lib/barber/portal-password-core").PortalAccessWaMotivo | null;
+}
+
+/**
+ * Usuario + clave TEMPORAL de «Mi cuenta» por WhatsApp (plantilla UTILITY
+ * dc_barber_acceso_cuenta). Gemela de sendBarberPortalCode: mismas
+ * credenciales (resolveSenderCredentials), mismo cupo (getBarberWaQuota /
+ * consumeQuota), sale EN EL MOMENTO (la barbería espera la respuesta en la
+ * ficha) y deja fila en barber_messages con un cuerpo NEUTRO: la clave no se
+ * guarda ahí, ni en errorMessage, ni en un log.
+ *
+ * Nunca lanza: devuelve { ok: false, motivo } para que la ficha diga por qué
+ * no salió y enseñe los datos una sola vez, para mandarlos a mano.
+ */
+export async function sendBarberPortalAccess(args: {
+  barbershopId: string;
+  phone: string;
+  clientName: string;
+  shopName: string;
+  password: string;
+  url: string;
+}): Promise<BarberPortalAccessSendResult> {
+  const core = await import("@/lib/barber/portal-password-core");
+  const phone = barberWaPhone(args.phone);
+  if (!phone) return { ok: false, motivo: "telefono" };
+  let shop: ShopWaRow | null;
+  try {
+    shop = await loadShop(args.barbershopId);
+  } catch {
+    return { ok: false, motivo: "error" };
+  }
+  if (!shop) return { ok: false, motivo: "error" };
+  const creds = resolveSenderCredentials(shop);
+  if (!creds) return { ok: false, motivo: "sin_whatsapp" };
+
+  try {
+    const quota = await getBarberWaQuota(shop.id);
+    if (!barberWaFits(quota.limit, quota.used)) return { ok: false, motivo: "sin_cupo" };
+  } catch {
+    return { ok: false, motivo: "error" };
+  }
+
+  const tpl = barberWaTemplate("portalAccess");
+  const params = core.portalAccessWaParams({
+    clientName: args.clientName,
+    shopName: args.shopName,
+    phone: args.phone,
+    password: args.password,
+    url: args.url,
+  });
+
+  let rowId: string | null = null;
+  try {
+    const row = await prisma.barberMessage.create({
+      data: {
+        barbershopId: shop.id,
+        direction: "OUTBOUND",
+        phone,
+        // La clave NO se guarda: la fila solo deja rastro del envío.
+        body: "Acceso a «Mi cuenta»: usuario y clave temporal (la clave no se guarda por seguridad).",
+        templateName: tpl.name,
+        status: "PENDING",
+        // Nace RECLAMADA: sale aquí mismo y el drenado no la puede tomar.
+        errorMessage: barberWaClaimMark(),
+      },
+      select: { id: true },
+    });
+    rowId = row.id;
+  } catch {
+    return { ok: false, motivo: "error" };
+  }
+
+  try {
+    const { wamid } = await sendTemplate(creds, phone, tpl, params);
+    await prisma.barberMessage
+      .update({ where: { id: rowId }, data: { status: "SENT", waMessageId: wamid, errorMessage: null } })
+      .catch(() => {});
+    await consumeQuota(shop);
+    return { ok: true, motivo: null };
+  } catch (err) {
+    const code = err instanceof WhatsAppApiError ? err.code : null;
+    const raw = err instanceof Error ? err.message : "No se pudo enviar el acceso";
+    await prisma.barberMessage
+      .update({
+        where: { id: rowId },
+        data: { status: "FAILED", errorMessage: core.scrubPortalSecret(raw, args.password).slice(0, 500) },
+      })
+      .catch(() => {});
+    // ws6-t5: #132001 = la plantilla no está en la WABA. Se anota para la
+    // siguiente pasada del alta automática, como en los otros envíos (no se
+    // reintenta aquí). markPlantillasMissing no lanza; el catch es por el
+    // «nunca lanza» de esta función.
+    if (code === WA_ERROR_CODE.TEMPLATE_NOT_FOUND) {
+      await markPlantillasMissing(barberWaTemplateScope(shop), [tpl.name]).catch(() => {});
+    }
+    return { ok: false, motivo: core.portalAccessMotivoFromWaCode(code) };
+  }
 }

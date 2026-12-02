@@ -2,13 +2,14 @@
 
 import { fechaHoraCliente } from "@/lib/barber/hora-cliente";
 import { useCallback, useMemo, useState } from "react";
-import { CalendarPlus, LogOut, MessageCircle } from "lucide-react";
+import { CalendarPlus, KeyRound, LogOut, MessageCircle } from "lucide-react";
 import { getBarberDict, getBarberT } from "@/i18n/dictionaries/barber";
 import type { Dictionary } from "@/i18n/t";
 import { StarsCard, StarsDetails, starsT } from "@/components/barber/stars/stars-card";
 import type { PortalPayload, PortalShopDTO } from "@/lib/barber/client-portal";
 import { formatBarberPhone } from "@/lib/barber/phone-format";
 import { ReschedulePicker } from "./reschedule-picker";
+import { PortalCambiarContrasena } from "./portal-cambiar-contrasena";
 
 /* ═══════════════════════════════════════════════════════════════════════
    El portal del cliente ya identificado.
@@ -28,10 +29,17 @@ export function PortalClient({
   slug,
   shop,
   initial,
+  password = null,
 }: {
   slug: string;
   shop: PortalShopDTO;
   initial: PortalPayload;
+  /**
+   * «Cambiar mi contraseña» (ws6-t2). null = sin el SQL de la contraseña: no
+   * se enseña. `has`: ¿ya tiene una? (si entró con código y nunca puso, no
+   * se le pide la actual). `min`: PORTAL_PASSWORD_MIN.
+   */
+  password?: { has: boolean; min: number } | null;
 }) {
   const t = useMemo(() => getBarberT(shop.locale), [shop.locale]);
   const st = useMemo(
@@ -44,6 +52,9 @@ export function PortalClient({
   const [tab, setTab] = useState<TabId>("citas");
   const starsOn = Boolean(initial.stars?.enabled);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [changingPassword, setChangingPassword] = useState(false);
+  // Tras poner la primera, ya la tiene: la siguiente vez se pide la actual.
+  const [hasPassword, setHasPassword] = useState(password?.has === true);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -141,10 +152,34 @@ export function PortalClient({
           </h1>
           <p className="dcb-head__meta">{shop.branchName ? `${shop.name} · ${shop.branchName}` : shop.name}</p>
         </div>
-        <button type="button" className="dcb-btn dcb-btn--ghost dcb-btn--sm" onClick={() => void logout()}>
-          <LogOut size={15} /> {t("barber.reserva.portal.nav.salir")}
-        </button>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
+          {password && !changingPassword ? (
+            <button
+              type="button"
+              className="dcb-btn dcb-btn--ghost dcb-btn--sm"
+              onClick={() => setChangingPassword(true)}
+              data-portal-accion="cambiar-contrasena"
+            >
+              <KeyRound size={15} /> {t("barber.reserva.portalCuenta.cambiar.abrir")}
+            </button>
+          ) : null}
+          <button type="button" className="dcb-btn dcb-btn--ghost dcb-btn--sm" onClick={() => void logout()}>
+            <LogOut size={15} /> {t("barber.reserva.portal.nav.salir")}
+          </button>
+        </div>
       </header>
+
+      {password && changingPassword ? (
+        <PortalCambiarContrasena
+          slug={slug}
+          shop={shop}
+          mode="voluntario"
+          passwordMin={password.min}
+          askCurrent={hasPassword}
+          onCancel={() => setChangingPassword(false)}
+          onDone={() => setHasPassword(true)}
+        />
+      ) : null}
 
       {error ? (
         <p className="dcb-alert dcb-alert--error" role="alert">

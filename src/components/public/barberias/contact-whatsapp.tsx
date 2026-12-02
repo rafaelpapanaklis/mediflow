@@ -3,6 +3,7 @@ import { WhatsAppGlyph } from "@/components/ui/whatsapp-glyph";
 import { BARBER_REGISTER_PATH, dalecontrolWhatsappDisplay, dalecontrolWhatsappUrl } from "@/lib/barber/marketing";
 import { BarberBarraMovil } from "./barra-movil";
 import { BarberWhatsappWidget, type BarberWhatsappWidgetCopy } from "./whatsapp-widget";
+import { EnlaceWhatsappMedido } from "./enlace-whatsapp-medido";
 
 /* ═══════════════════════════════════════════════════════════════════════
    Contacto con DaleControl por WhatsApp desde la landing de barberías: los
@@ -16,6 +17,11 @@ import { BarberWhatsappWidget, type BarberWhatsappWidgetCopy } from "./whatsapp-
 
    Esto es contacto visitante → DaleControl. El WhatsApp de cada barbería con
    SUS clientes (/b/<slug>) no pasa por aquí.
+
+   MEDICIÓN (ws6-t2): cada botón de aquí es un EnlaceWhatsappMedido con su
+   origen (hero, precio, banda, pie): al tocarlo sale Lead (píxel de Meta) y
+   generate_lead (GA4) marcados como Barber. El flotante y la barra de
+   celular miden dentro de sus propios componentes.
    ═══════════════════════════════════════════════════════════════════════ */
 
 /** Textos del botón flotante, resueltos en el servidor (la landing es estática). */
@@ -67,15 +73,14 @@ export function BarberWhatsappFloat({ t, className }: { t: TFunction; className?
  */
 export function BarberHeroWhatsapp({ t }: { t: TFunction }) {
   return (
-    <a
+    <EnlaceWhatsappMedido
+      origen="hero"
       className="dcbl-btn dcbl-btn--ghost dcbl-hero__wa"
       href={dalecontrolWhatsappUrl(t("contact.messages.band"))}
-      target="_blank"
-      rel="noopener noreferrer"
     >
       <WhatsAppGlyph size={20} />
       {t("contact.heroButton")}
-    </a>
+    </EnlaceWhatsappMedido>
   );
 }
 
@@ -101,15 +106,14 @@ export function BarberBarraMovilContacto({ t, className }: { t: TFunction; class
 /** Enlace verde bajo el botón de contratar de cada plan (como el dental). */
 export function BarberPriceWhatsapp({ t, plan }: { t: TFunction; plan: string }) {
   return (
-    <a
+    <EnlaceWhatsappMedido
+      origen="precio"
       className="dcbl-plan__wa"
       href={dalecontrolWhatsappUrl(t("contact.messages.price", { plan }))}
-      target="_blank"
-      rel="noopener noreferrer"
     >
       <WhatsAppGlyph size={15} />
       {t("contact.priceLink")}
-    </a>
+    </EnlaceWhatsappMedido>
   );
 }
 
@@ -135,15 +139,14 @@ export function BarberContactBand({ t }: { t: TFunction }) {
               <p className="dcbl-contact__body">{t("contact.body")}</p>
             </div>
           </div>
-          <a
+          <EnlaceWhatsappMedido
+            origen="banda"
             className="dcbl-btn dcbl-btn--wa dcbl-contact__btn"
             href={dalecontrolWhatsappUrl(t("contact.messages.band"))}
-            target="_blank"
-            rel="noopener noreferrer"
           >
             <WhatsAppGlyph size={19} />
             {t("contact.button")}
-          </a>
+          </EnlaceWhatsappMedido>
         </div>
       </div>
     </section>
@@ -153,9 +156,9 @@ export function BarberContactBand({ t }: { t: TFunction }) {
 /** «WhatsApp +52 …» de la columna Contacto del pie. */
 export function BarberFooterWhatsapp({ t }: { t: TFunction }) {
   return (
-    <a href={barberStartWhatsappHref(t)} target="_blank" rel="noopener noreferrer" className="dcbl-footer__wa">
+    <EnlaceWhatsappMedido origen="pie" href={barberStartWhatsappHref(t)} className="dcbl-footer__wa">
       <WhatsAppGlyph size={15} />
       {t("contact.footerWhatsapp", { number: dalecontrolWhatsappDisplay() })}
-    </a>
+    </EnlaceWhatsappMedido>
   );
 }

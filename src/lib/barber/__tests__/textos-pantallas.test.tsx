@@ -24,6 +24,8 @@ const leer = (rel: string) => fs.readFileSync(path.join(RAIZ, rel), "utf8");
 
 // ── Dobles por ruta resuelta (sin flags): «Mi cuenta» y la 404 ──────────
 let waConectado = false;
+/** ws6-t2: ¿ya se pegó el SQL de la contraseña de «Mi cuenta»? */
+let contrasenasListas = false;
 const SHOP = { id: "s1", name: "Barbería Uno", slug: "uno", phone: null, address: null, city: "CDMX", state: null, timezone: "America/Mexico_City", locale: "es", logoUrl: null, branchName: null };
 const dobles = new Map<string, unknown>([
   [path.join(SRC, "lib/barber/client-portal.ts"), {
@@ -31,10 +33,23 @@ const dobles = new Map<string, unknown>([
     PORTAL_CODE_TTL_MIN: 10,
     resolvePortalShop: async () => SHOP,
     getPortalSession: async () => null,
+    // ws6-t2: la página pregunta el estado completo (temporal pendiente) y si el portal tiene llave.
+    getPortalSessionState: async () => null,
+    portalAbierto: () => true,
     loadPortalData: async () => null,
   }],
+  [path.join(SRC, "lib/barber/portal-password.ts"), {
+    __esModule: true,
+    portalPasswordReady: async () => contrasenasListas,
+    readPortalPasswordById: async () => null,
+  }],
+  [path.join(SRC, "components/barber/portal/portal-cambiar-contrasena.tsx"), { __esModule: true, PortalCambiarContrasena: () => "CAMBIAR-CONTRASENA" }],
   [path.join(SRC, "lib/barber/whatsapp.ts"), { __esModule: true, barberiaPuedeMandarCodigoPortal: async () => waConectado }],
-  [path.join(SRC, "components/barber/portal/portal-login.tsx"), { __esModule: true, PortalLogin: () => "LOGIN-POR-WHATSAPP" }],
+  [path.join(SRC, "components/barber/portal/portal-login.tsx"), {
+    __esModule: true,
+    PortalLogin: (p: { passwordEnabled?: boolean; codeEnabled?: boolean }) =>
+      p.passwordEnabled ? `LOGIN-CON-CONTRASENA codigo=${p.codeEnabled ? "si" : "no"}` : "LOGIN-POR-WHATSAPP",
+  }],
   [path.join(SRC, "components/barber/portal/portal-client.tsx"), { __esModule: true, PortalClient: () => "PORTAL" }],
   [path.join(SRC, "lib/barber/captcha.ts"), { __esModule: true, barberCaptchaSiteKey: () => null }],
 ]);
@@ -132,6 +147,20 @@ test("m6: con WhatsApp conectado sigue la entrada por código (control)", async 
   assert.ok(!html.includes("todavía no tiene portal"));
 });
 
+test("ws6-t2: con las contraseñas listas se entra aunque no haya WhatsApp (sin «olvidé» por código)", async () => {
+  contrasenasListas = true;
+  try {
+    waConectado = false;
+    const sin = await pintarMiCuenta();
+    assert.ok(sin.includes("LOGIN-CON-CONTRASENA codigo=no"), sin);
+    assert.ok(!sin.includes("todavía no tiene portal"));
+    waConectado = true;
+    assert.ok((await pintarMiCuenta()).includes("LOGIN-CON-CONTRASENA codigo=si"));
+  } finally {
+    contrasenasListas = false;
+  }
+});
+
 // ── m7 ──────────────────────────────────────────────────────────────────
 
 test("m7: sin % contra una base ≤ 0 (antes «+493.3 %» contra −$150)", () => {
@@ -196,6 +225,8 @@ test("m8: ningún texto de barber dice «{count} <algo en plural>» sin forma de
     "comparar.escenarios.nBarberos", // escenarios fijos de la página de comparar (2+)
     "estrellas.bonos.max",
     "landing.features.groups.llenar.items.web.body", // número de plantillas (10)
+    "landing.features.groups.llenar.items.web.extra", // ws6-t5: BARBER_WEB_TEMPLATE_COUNT (3), nunca 1
+    "landing.pricing.features.miniWebEditor", // ídem
     "membresias.clientes.cutsUnlimited",
     "reserva.fecha.libres", // sin uso
     "reserva.solicitudes.clienteVisitas", // zona de t6 (solicitudes): queda para la unión

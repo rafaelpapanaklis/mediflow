@@ -40,6 +40,18 @@ import {
   leerRegistroBarber,
   type ResultadoCobro,
 } from "@/lib/barber/cobros";
+// Medición de anuncios (ws6-t2): marca de primera contratación, señales del
+// navegador para el Purchase de Meta y el primer pago que mide el navegador.
+import { sha256 } from "@/lib/analytics/meta-capi";
+import { normalizarCorreoGoogle } from "@/lib/gtag";
+import {
+  BARBER_PRIMERA_METADATA,
+  compraParaNavegador,
+  decidirCompraBarber,
+  type CompraBarberNavegador,
+  type SesionCompraBarber,
+} from "@/lib/barber/medicion-core";
+import { metadataMedicionDeLaPeticion, navegadorPuedeMedirCompra } from "@/lib/barber/medicion-servidor";
 
 /**
  * DaleControl BARBER — cobro de la suscripción de la BARBERÍA a DaleControl.
@@ -1113,7 +1125,18 @@ export async function handleBarberStripeEvent(
   stripe: BarberStripeReader,
   db: BarberBillingDb,
   event: { id: string; type: string; data: { object: unknown } },
-  opts?: { plans?: ReadonlyArray<Pick<BarberResolvedPlan, "id" | "stripePriceIdMonthly" | "stripePriceIdYearly">> },
+  opts?: {
+    plans?: ReadonlyArray<Pick<BarberResolvedPlan, "id" | "stripePriceIdMonthly" | "stripePriceIdYearly">>;
+    /**
+     * Medición de anuncios (ws6-t2): Purchase de Meta del PRIMER pago, con la
+     * sesión releída y la matriz ya resuelta. La ruta pasa medirPrimerPagoBarber
+     * (medicion-servidor.ts); sin él (pruebas) no se mide nada. Solo espera el
+     * reclamo de la marca (un INSERT); el envío a Meta va en segundo plano y no
+     * retrasa la respuesta (vuelta 2, m1). Nunca debe lanzar, y aun así va en try:
+     * medir jamás cambia la respuesta a Stripe.
+     */
+    medirPrimerPago?: (sesion: unknown, barbershopId: string) => Promise<unknown>;
+  },
 ): Promise<BarberWebhookOutcome> {
   if (!isBarberWebhookEventType(event.type)) return { handled: false, action: "ignored-type" };
   const objectId = eventObjectId(event);
@@ -1139,6 +1162,14 @@ export async function handleBarberStripeEvent(
     const sub = await retrieveLiveSubscription(stripe, subId);
     if (!sub) throw new Error(`Suscripción ${subId} no recuperable`);
     const result = await applyBarberSubscription(db, sub, { plans: opts?.plans });
+    // ── Medición (ws6-t2): primer pago → Purchase de Meta, una vez por barbería ──
+    if (result.applied && result.shopId && opts?.medirPrimerPago) {
+      try {
+        await opts.medirPrimerPago(session, result.shopId);
+      } catch {
+        /* medir nunca cambia la respuesta del webhook */
+      }
+    }
     return { handled: result.applied, action: `checkout:${result.reason}`, shopId: result.shopId };
   }
 
@@ -1315,7 +1346,13 @@ export async function createBarberCheckoutSession(args: {
     dc_interval: interval,
     firstMonthCoupon: coupon ?? "",
     dc_iva: iva.modo,
+    // Medición (ws6-t2): "1" = primera contratación → su pago es el Purchase.
+    [BARBER_PRIMERA_METADATA]: isFirstBarberContract(shop) ? "1" : "0",
   };
+  // Medición (ws6-t2): IP, user agent, fbp y fbc de quien abre el checkout, SOLO
+  // en la sesión (no en la suscripción): el webhook no tiene navegador y con
+  // ellas el Purchase de Meta casa con la persona. Fuera de una petición, {}.
+  const senalesMedicion = await metadataMedicionDeLaPeticion();
 
   const session = await stripe.checkout.sessions.create({
     mode: "subscription",
@@ -1327,7 +1364,7 @@ export async function createBarberCheckoutSession(args: {
     line_items: [{ price: priceId, quantity: 1, ...barberIvaLinea(iva) }],
     ...barberIvaAutomatico(iva),
     locale: shop.locale === "en" ? "en" : "es",
-    metadata: meta,
+    metadata: { ...senalesMedicion, ...meta },
     subscription_data: { metadata: meta },
     ...(coupon ? { discounts: [{ coupon }] } : {}),
     // Vuelve a /barber/suscripcion, que confirma la sesión contra Stripe
@@ -1351,7 +1388,13 @@ export async function confirmBarberCheckoutSession(
   db: BarberBillingDb,
   shop: BarberBillingShop,
   sessionId: string,
-): Promise<{ applied: boolean; status: string | null; paymentStatus: string | null }> {
+): Promise<{
+  applied: boolean;
+  status: string | null;
+  paymentStatus: string | null;
+  /** Medición (ws6-t2): solo en el PRIMER pago ya acreditado y aplicado; el navegador lo mide una vez. */
+  medicion?: CompraBarberNavegador | null;
+}> {
   let session: Stripe.Checkout.Session;
   try {
     session = await stripe.checkout.sessions.retrieve(sessionId, { expand: ["subscription.items.data.price"] });
@@ -1367,7 +1410,38 @@ export async function confirmBarberCheckoutSession(
   }
   const plans = await getBarberPlans();
   const result = await applyBarberSubscription(db, sub, { plans });
-  return { applied: result.applied, status: sub.status, paymentStatus: session.payment_status ?? null };
+  return {
+    applied: result.applied,
+    status: sub.status,
+    paymentStatus: session.payment_status ?? null,
+    medicion: result.applied && isLiveBarberSubscriptionStatus(sub.status) ? await medicionDelPrimerPago(session, shop, plans) : null,
+  };
+}
+
+/**
+ * Medición (ws6-t2): lo que el navegador manda a GA4 (purchase), Google Ads
+ * («Pago completado») y el píxel (Purchase, mismo event_id que el webhook) al
+ * volver de Stripe. null salvo que sea el PRIMER pago de ESTA barbería ya
+ * acreditado (decidirCompraBarber). El nombre del plan sale de la tabla y el
+ * correo viaja solo en SHA-256. Nunca lanza: medir no cambia la confirmación.
+ */
+async function medicionDelPrimerPago(
+  session: Stripe.Checkout.Session,
+  shop: Pick<BarberBillingShop, "id" | "email">,
+  plans: ReadonlyArray<Pick<BarberResolvedPlan, "id" | "name">>,
+): Promise<CompraBarberNavegador | null> {
+  try {
+    const compra = decidirCompraBarber(session as unknown as SesionCompraBarber, shop.id);
+    if (!compra) return null;
+    // Una vez por barbería también en el navegador: si su primer pago ya quedó
+    // marcado con OTRA sesión (dos pestañas pagadas), esta no se mide.
+    if (!(await navegadorPuedeMedirCompra(shop.id, compra.transactionId))) return null;
+    const correo = normalizarCorreoGoogle(shop.email);
+    const planName = plans.find((p) => p.id === compra.planId)?.name ?? null;
+    return compraParaNavegador(compra, planName, correo ? sha256(correo) : null);
+  } catch {
+    return null;
+  }
 }
 
 // ── Cambio de plan con prorrateo (espejo del enfoque del dental) ─────────

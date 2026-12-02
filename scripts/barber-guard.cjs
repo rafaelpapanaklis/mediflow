@@ -88,6 +88,13 @@ const SHARED_FILES = [
   // se declara para AÑADIR una entrada de menú del vertical; cualquier otro
   // cambio ahí se revisa a mano.
   "src/app/admin/admin-nav.tsx",
+  // Gráfica «Ingresos y altas» de la portada de /admin con TODAS las líneas
+  // (ws6-t2, 1-dic-2026): suma los cobros de barber y su Saldo IA a los del
+  // dental. Compartidos con el dental (VIVO): sólo para ese bloque.
+  "src/app/admin/page.tsx",
+  "src/components/admin/portada/grafica-negocio.tsx",
+  "src/components/admin/portada/portada-vista.tsx",
+  "src/lib/admin/ingresos-todas-lineas.ts",
 ];
 
 function isOwn(p) {
