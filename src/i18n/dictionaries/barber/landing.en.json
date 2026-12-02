@@ -103,8 +103,9 @@
             "body": "Answers WhatsApp at eleven at night with real openings from your schedule and leaves the appointment booked. If it's unsure, it hands the conversation to you."
           },
           "web": {
-            "title": "Your website in minutes",
-            "body": "{count} templates, an editor with live preview, your services, your team and your hours. With the booking button already in place."
+            "title": "Your website, with a booking button",
+            "body": "Your services, your team and your hours on your own page, with the booking button already in place.",
+            "extra": "From {editorPlan}: an editor with live preview and {count} templates to choose from."
           },
           "campanas": {
             "title": "Campaigns to bring them back",
@@ -294,7 +295,7 @@
     "features": {
       "agenda": "Schedule per barber, by day and by week",
       "clients": "Clients with history, photos and preferences",
-      "publicBooking": "Bookings from your link, no app",
+      "publicBooking": "Website with a booking button",
       "whatsappReminders": "WhatsApp reminders from your number",
       "cash": "Cash register by shift, with a count",
       "tips": "Ticket with tips",
@@ -302,9 +303,9 @@
       "commissions": "Commissions and payouts per barber",
       "walkinQueue": "Virtual queue with QR",
       "memberships": "Client memberships",
-      "deposits": "No-show deposits",
+      "deposits": "No-show deposits, recorded at the register",
       "whatsappInbox": "WhatsApp inbox and campaigns",
-      "miniWebEditor": "Your website with editor",
+      "miniWebEditor": "Website editor and {count} templates",
       "products": "Products and inventory",
       "multiBranch": "Several locations in one account",
       "whatsappBot": "WhatsApp booking bot",

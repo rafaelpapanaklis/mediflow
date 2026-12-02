@@ -226,7 +226,9 @@ export const BARBER_LANDING_GROUPS: BarberLandingGroup[] = [
       },
       {
         key: "web",
-        feature: "miniWebEditor",
+        // La página pública /b/<slug> no tiene candado de plan (el Básico la
+        // tiene con «Oficio»); el editor y las plantillas van en el «extra».
+        feature: "publicBooking",
         icon: "globe",
         verifiedIn: [
           "src/components/barber/templates/manifest.ts",

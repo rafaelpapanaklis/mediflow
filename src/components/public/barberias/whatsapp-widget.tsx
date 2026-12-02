@@ -8,6 +8,7 @@ import {
   type ModoNumero,
 } from "@/lib/landing/whatsapp-widget";
 import { EVENTO_ABRIR_WHATSAPP } from "@/components/public/landing/sales/v2/whatsapp-widget-eventos";
+import { medirLeadWhatsappBarber } from "@/lib/barber/medicion-navegador";
 import "./whatsapp-widget.css";
 
 /**
@@ -32,6 +33,11 @@ import "./whatsapp-widget.css";
  * Va FUERA de `.dcbl`: ese contenedor lleva container-type y atraparía el
  * position: fixed. Sin medición de embudo a propósito: registrarPaso es el
  * embudo del dental y contaría a las barberías como conversiones suyas.
+ *
+ * MEDICIÓN (ws6-t2): Lead (píxel) + generate_lead (GA4) de Barber, UNA vez por
+ * apertura de la tarjeta, al tocar «Iniciar conversación» o al enviar bien
+ * «Te escribimos» (abrir la tarjeta todavía no es contacto, como en el dental).
+ * Origen «barra_movil» si la abrió la barra de celular; si no, «flotante».
  */
 
 export interface BarberWhatsappWidgetCopy {
@@ -87,8 +93,19 @@ export function BarberWhatsappWidget({
   const enfocarNombre = useRef(true);
   /** Quien tenía el foco al abrir (el botón verde, o «WhatsApp» de la barra): ahí vuelve al cerrar. */
   const focoPrevio = useRef<HTMLElement | null>(null);
+  /** Medición (ws6-t2): desde dónde se abrió, y si ya se contó el Lead de esta apertura. */
+  const origenApertura = useRef<"flotante" | "barra_movil">("flotante");
+  const leadContado = useRef(false);
 
-  function abrir(conTeclado: boolean) {
+  function contarLead() {
+    if (leadContado.current) return;
+    leadContado.current = true;
+    medirLeadWhatsappBarber(origenApertura.current);
+  }
+
+  function abrir(conTeclado: boolean, origen: "flotante" | "barra_movil" = "flotante") {
+    origenApertura.current = origen;
+    leadContado.current = false;
     // Safari no enfoca un enlace al tocarlo: activeElement es <body>, que no sirve para volver.
     const activo = document.activeElement;
     focoPrevio.current =
@@ -110,7 +127,8 @@ export function BarberWhatsappWidget({
   useEffect(() => {
     const alAbrir = (e: Event) => {
       e.preventDefault();
-      abrir(!!(e as CustomEvent<{ conTeclado?: boolean }>).detail?.conTeclado);
+      const detalle = (e as CustomEvent<{ conTeclado?: boolean; origen?: string }>).detail;
+      abrir(!!detalle?.conTeclado, detalle?.origen === "barra_movil" ? "barra_movil" : "flotante");
     };
     window.addEventListener(EVENTO_ABRIR_WHATSAPP, alAbrir);
     return () => window.removeEventListener(EVENTO_ABRIR_WHATSAPP, alAbrir);
@@ -159,6 +177,8 @@ export function BarberWhatsappWidget({
         return;
       }
       setEstado("listo");
+      // Un bot que llenó el honeypot recibe 200 igual: no cuenta como Lead.
+      if (!honeypot.trim()) contarLead();
     } catch {
       setEstado("idle");
       setErrores({ general: copy.errorNetwork });
@@ -196,7 +216,7 @@ export function BarberWhatsappWidget({
           </div>
 
           <div className="dcbw__body">
-            <a href={startHref} target="_blank" rel="noopener noreferrer" className="dcbw__start">
+            <a href={startHref} target="_blank" rel="noopener noreferrer" className="dcbw__start" onClick={contarLead}>
               <WhatsAppGlyph size={19} />
               {copy.start}
             </a>

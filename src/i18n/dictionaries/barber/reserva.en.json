@@ -239,5 +239,71 @@
     "titulo": "No more online bookings for today",
     "cuerpo": "Message us on WhatsApp or give us a call and we'll find you a spot.",
     "cuerpoConTelefono": "Message us on WhatsApp or call {phone} and we'll find you a spot."
+  },
+  "portalCuenta": {
+    "login": {
+      "title": "Sign in to your account",
+      "sub": "Your username is your WhatsApp number.",
+      "password": "Password",
+      "entrar": "Sign in",
+      "entrando": "Signing in…",
+      "mostrar": "Show",
+      "ocultar": "Hide",
+      "olvide": "Forgot your password?",
+      "olvideSinCodigo": "If you forgot it, ask the barbershop to reset it.",
+      "crear": "Create my account",
+      "conCodigo": "Sign in with a WhatsApp code",
+      "conContrasena": "Sign in with my password",
+      "invalido": "Wrong phone or password. If you don't have a password yet, tap “Create my account”.",
+      "muchos": "Too many attempts. Wait a few minutes or sign in with a WhatsApp code.",
+      "codigoSub": "We'll send you a 6-digit code on WhatsApp."
+    },
+    "registro": {
+      "title": "Create your account",
+      "sub": "With your WhatsApp number and a password you can see your appointments, visits and stars.",
+      "nombre": "Your name",
+      "nombrePlaceholder": "First and last name",
+      "password": "Password (at least {min} characters)",
+      "confirm": "Repeat your password",
+      "crear": "Create my account",
+      "creando": "Creating…",
+      "yaTengo": "I already have an account: sign in",
+      "existe": "You already have an account. Sign in with your password or ask the barbershop to reset it.",
+      "neutral": "We couldn't create your account. Please contact the barbershop.",
+      "nombreInvalido": "Type your name."
+    },
+    "errores": {
+      "corta": "Your password must have at least {min} characters.",
+      "larga": "Your password is too long.",
+      "distintas": "The passwords don't match.",
+      "igual": "Choose a password different from the one you had.",
+      "actual": "Your current password doesn't match.",
+      "sesion": "Your session ended. Please sign in again."
+    },
+    "olvide": {
+      "title": "Recover your password",
+      "sub": "We'll send you a WhatsApp code so you can set a new password.",
+      "pedir": "Send me the code",
+      "codigoTitle": "Set your new password",
+      "codigoSub": "Type the code we sent you on WhatsApp (it expires in {min} minutes) and your new password.",
+      "noLlega": "Not getting it? Ask the barbershop to reset your password.",
+      "guardar": "Save and sign in",
+      "guardando": "Saving…",
+      "volver": "Back to sign in with my password"
+    },
+    "cambiar": {
+      "titleTemporal": "Set your own password",
+      "subTemporal": "You signed in with the temporary password {shop} sent you. Before going on, choose your own.",
+      "title": "Change my password",
+      "abrir": "Change my password",
+      "actual": "Current password",
+      "nueva": "New password (at least {min} characters)",
+      "confirm": "Repeat the new password",
+      "guardar": "Save",
+      "guardando": "Saving…",
+      "listo": "Done: your password was saved.",
+      "cancelar": "Cancel",
+      "salir": "Sign out"
+    }
   }
 }

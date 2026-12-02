@@ -49,7 +49,12 @@ test("fuente: ya no se compara el secreto con === y las dos crons pasan por cron
   const server = readFileSync(join(RAIZ, "src/app/api/barber/whatsapp/_server.ts"), "utf8");
   assert.doesNotMatch(server, /===\s*`Bearer/);
   assert.match(server, /timingSafeEqual\(a, b\)/);
-  for (const r of ["src/app/api/barber/whatsapp/dispatch/route.ts", "src/app/api/barber/saldo-ia/cron/route.ts"]) {
+  for (const r of [
+    "src/app/api/barber/whatsapp/dispatch/route.ts",
+    "src/app/api/barber/saldo-ia/cron/route.ts",
+    // ws6-t5: el alta automática de plantillas (una vez al día).
+    "src/app/api/barber/whatsapp/plantillas/cron/route.ts",
+  ]) {
     assert.match(readFileSync(join(RAIZ, r), "utf8"), /cronAuthorized\(/, r);
   }
 });

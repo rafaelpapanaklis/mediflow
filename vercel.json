@@ -127,6 +127,10 @@
     {
       "path": "/api/barber/saldo-ia/cron",
       "schedule": "0 * * * *"
+    },
+    {
+      "path": "/api/barber/whatsapp/plantillas/cron",
+      "schedule": "15 10 * * *"
     }
   ]
 }

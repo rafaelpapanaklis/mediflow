@@ -5,6 +5,7 @@
 // dental viven en la WABA de cada clínica y aquí no se tocan ni por nombre.
 import { NextResponse } from "next/server";
 import { listBarberTemplates, provisionBarberTemplates } from "@/lib/barber/whatsapp";
+import { claimPlantillasRun, setPlantillasMarketingWanted } from "@/lib/barber/wa-plantillas-estado";
 import { asString, jsonError, openWaGate, readJson } from "../_server";
 
 export const dynamic = "force-dynamic";
@@ -35,7 +36,13 @@ export async function POST(req: Request) {
     // includeMarketing solo si la barbería lo pide EXPLÍCITAMENTE: las de
     // marketing cuestan ~4x y exigen consentimiento del cliente.
     const includeMarketing = body?.includeMarketing === true;
+    // El botón siempre corre (tope 0), pero deja anotada la pasada: la
+    // automática de la pantalla no la repite encima en la misma hora.
+    await claimPlantillasRun(gate.gate.shopId, { throttleMs: 0 });
     const result = await provisionBarberTemplates(gate.gate.shopId, { includeMarketing });
+    // ws6-t5: la casilla marcada se recuerda; desde entonces el alta
+    // automática también completa las de promoción de esta barbería.
+    if (includeMarketing && result.ok) await setPlantillasMarketingWanted(gate.gate.shopId);
     return NextResponse.json(result);
   } catch (err) {
     console.error("[POST barber/whatsapp/templates]", err);
