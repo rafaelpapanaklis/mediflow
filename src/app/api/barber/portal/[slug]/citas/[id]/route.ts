@@ -53,6 +53,12 @@ const RESCHEDULE_ERROR_UI: Record<PortalRescheduleErrorCode, { status: number; m
   pastDate: { status: 400, message: "Ese horario ya pasó o es demasiado pronto. Elige otro, porfa." },
   tooFar: { status: 400, message: "Esa fecha está demasiado lejos." },
   same: { status: 400, message: "Esa es la hora que ya tienes. Elige otra." },
+  // Cita de quien reservó un grupo (ws6-t2, vuelta 3): se mueve con todos o con nadie.
+  grupoTaken: { status: 409, message: "A esa hora ya no caben todos los de tu grupo. Elige otra, porfa." },
+  grupoManual: {
+    status: 409,
+    message: "Tu cita va con la de tu grupo y la barbería aprueba los cambios a mano. Para moverlas todas, escríbele por WhatsApp, porfa.",
+  },
 };
 
 type PortalRescheduleErrorCode = Extract<PortalRescheduleResult, { ok: false }>["code"];

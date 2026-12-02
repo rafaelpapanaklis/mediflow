@@ -44,7 +44,10 @@ export function ReschedulePicker({
   const [time, setTime] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** La cita es de quien reservó un grupo: los demás se mueven con ella (ws6-t2, vuelta 3). */
+  const [grupo, setGrupo] = useState<string[] | null>(null);
   const slotsReq = useRef(0);
+  const lista = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} ${k("y")} ${xs[xs.length - 1]}`);
 
   useEffect(() => {
     let alive = true;
@@ -54,10 +57,12 @@ export function ReschedulePicker({
         const data = await res.json().catch(() => null);
         if (!alive) return;
         if (res.status === 409) {
-          setError(k("tarde"));
+          const otros = Array.isArray(data?.grupo) ? (data.grupo as string[]) : [];
+          setError(data?.code === "grupoManual" ? k("grupoManual", { otros: lista(otros) }) : k("tarde"));
           setDays([]);
           return;
         }
+        if (Array.isArray(data?.grupo) && data.grupo.length > 0) setGrupo(data.grupo as string[]);
         setDays(res.ok && Array.isArray(data?.days) ? data.days : []);
       } catch {
         if (alive) {
@@ -103,7 +108,7 @@ export function ReschedulePicker({
         return;
       }
       setError(typeof data?.error === "string" ? data.error : t("barber.reserva.errores.generico"));
-      if (data?.code === "taken") void pickDay(day);
+      if (data?.code === "taken" || data?.code === "grupoTaken") void pickDay(day);
     } catch {
       setError(t("barber.reserva.errores.sinRed"));
     } finally {
@@ -126,7 +131,9 @@ export function ReschedulePicker({
       <p className="dcb-section" style={{ margin: "0 0 4px" }}>
         <CalendarClock size={15} style={{ verticalAlign: "-3px" }} aria-hidden="true" /> {k("titulo")}
       </p>
-      <p className="dcb-help" style={{ marginTop: 0 }}>{needsApproval ? k("subSolicitud") : k("subMover")}</p>
+      <p className="dcb-help" style={{ marginTop: 0 }}>
+        {grupo ? k("subGrupo", { otros: lista(grupo) }) : needsApproval ? k("subSolicitud") : k("subMover")}
+      </p>
 
       {error ? (
         <p className="dcb-alert dcb-alert--error" role="alert" style={{ marginTop: 8 }}>

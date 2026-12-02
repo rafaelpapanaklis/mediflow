@@ -65,7 +65,10 @@
     "cancelar": "Cancelar",
     "pendiente": "Pediste cambiarla al {when}. La barbería lo está revisando; mientras, tu cita sigue a esta hora.",
     "movida": "Listo, tu cita quedó el {when}.",
-    "pedida": "Le pedimos a la barbería cambiarla al {when}. Te avisamos cuando lo acepte; mientras, tu cita sigue a su hora."
+    "pedida": "Le pedimos a la barbería cambiarla al {when}. Te avisamos cuando lo acepte; mientras, tu cita sigue a su hora.",
+    "subGrupo": "Tu cita va con la de {otros}: se mueven todas juntas, y solo ves los horarios donde caben todos.",
+    "grupoManual": "Tu cita va con la de {otros} y la barbería aprueba los cambios a mano. Para moverlas todas, escríbele por WhatsApp, porfa.",
+    "y": "y"
   },
   "cambios": {
     "titulo": "Cambios de horario",

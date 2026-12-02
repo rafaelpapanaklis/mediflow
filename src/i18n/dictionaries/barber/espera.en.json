@@ -65,7 +65,10 @@
     "cancelar": "Cancel",
     "pendiente": "You asked to move it to {when}. The barbershop is reviewing it; meanwhile your booking stays at this time.",
     "movida": "Done, your booking is now {when}.",
-    "pedida": "We asked the barbershop to move it to {when}. We'll let you know when they accept; meanwhile your booking stays at its time."
+    "pedida": "We asked the barbershop to move it to {when}. We'll let you know when they accept; meanwhile your booking stays at its time.",
+    "subGrupo": "Your appointment goes with {otros}'s: they all move together, and you only see times where everyone fits.",
+    "grupoManual": "Your appointment goes with {otros}'s and the barbershop approves changes by hand. To move them all, message them on WhatsApp, please.",
+    "y": "and"
   },
   "cambios": {
     "titulo": "Time changes",

@@ -1059,8 +1059,16 @@ const NUM_VARIOS = "(\\d{1,2}|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)"
 const RE_Y_N_PARIENTES = new RegExp(`\\b(?:y|con) ${NUM_VARIOS} ${PARIENTE}\\b`, "g");
 /** «yo y otro», «yo y otra persona», «para mí y alguien más». */
 const RE_YO_Y_OTRO = new RegExp(
-  `\\b(?:yo|mi) y (?:otro|otra|otra persona|otro mas|alguien mas|uno mas|una mas)\\b(?! (?:mas )?${PARIENTE}\\b)`,
+  `\\b(?:yo|mi) y (?:otro|otra|otra persona|otro mas|alguien mas|uno mas|una mas)\\b(?! (?:mas )?${PARIENTE}\\b)` +
+    // «yo y otro horario», «para mí y otro día»: no es otra persona (vuelta 3, R2-6).
+    `(?! (?:mas )?(?:horarios?|horas?|dias?|fechas?|servicios?|cortes?|barberos?|turnos?|lugar|lado|momento|rato|tipo|estilo|color|precio|cosa|semana|mes)\\b)`,
 );
+/**
+ * Lo que YA PASÓ («la otra vez fui yo y mi hijo», «fuimos los dos», «vinimos
+ * con mi papá»): cuenta una historia, no pide lugar para varios (vuelta 3,
+ * R2-6). Con esto solo valen «somos N» y «para N», que sí son de ahora.
+ */
+const RE_PASADO = /\b(fui|fuimos|fue|fueron|vine|vinimos|vino|vinieron|estuve|estuvimos|estuvo|nos atendio|nos atendieron|me atendio|la otra vez|la vez pasada|la ultima vez)\b/;
 /** «2 cortes», «tres servicios»: ¿una persona o varias? Se pregunta. */
 const RE_N_SERVICIOS = /(?<!\b(?:los|las|ambos) )\b(2|3|4|dos|tres|cuatro) (cortes|cortecitos|servicios|barbas|rasurados|afeitados|fades|degradados|citas|turnos)\b/;
 /** «para nosotros», «mi familia»: varias, sin número. Se pregunta. */
@@ -1105,14 +1113,15 @@ export function detectarPersonas(text: string): CuantasPersonas | null {
   if (mencionaNoCita(text.replace(/lugares/gi, "lugar").replace(/espacios/gi, "espacio"))) return null;
 
   // 1. Número explícito de personas.
+  const pasado = RE_PASADO.test(n);
   const explicitos: number[] = [];
-  for (const re of [RE_N_PERSONAS, RE_SOMOS, RE_PARA_N]) {
+  for (const re of pasado ? [RE_SOMOS, RE_PARA_N] : [RE_N_PERSONAS, RE_SOMOS, RE_PARA_N]) {
     const m = re.exec(n);
     if (!m) continue;
     const v = numDe(re === RE_N_PERSONAS ? m[1] : m[2]);
     if (v > 0) explicitos.push(v);
   }
-  const losN = leerLosN(n);
+  const losN = pasado ? null : leerLosN(n);
   if (losN) explicitos.push(losN);
 
   // 2. Acompañantes nombrados («mi hijo», «mis dos hermanos»), con o sin quien escribe.
@@ -1120,15 +1129,17 @@ export function detectarPersonas(text: string): CuantasPersonas | null {
   let acompanantes = 0;
   let sinCuenta = false;
   let conAlguien = false;
-  for (const m of Array.from(n.matchAll(RE_ACOMPANANTE))) {
+  for (const m of pasado ? [] : Array.from(n.matchAll(RE_ACOMPANANTE))) {
     const v = numDe(m[2]);
     if (v > 0) acompanantes += v;
     else if (esPlural(m[3]) && m[1] !== "un" && m[1] !== "una" && m[1] !== "otro" && m[1] !== "otra") sinCuenta = true;
     else acompanantes += 1;
     if (m.index !== undefined && /\bcon $/.test(n.slice(Math.max(0, m.index - 4), m.index))) conAlguien = true;
   }
-  for (const m of Array.from(n.matchAll(RE_Y_N_PARIENTES))) acompanantes += numDe(m[1]);
-  if (RE_YO_Y_OTRO.test(n)) acompanantes += 1;
+  if (!pasado) {
+    for (const m of Array.from(n.matchAll(RE_Y_N_PARIENTES))) acompanantes += numDe(m[1]);
+    if (RE_YO_Y_OTRO.test(n)) acompanantes += 1;
+  }
   let porAcompanantes: CuantasPersonas | null = null;
   if (sinCuenta) porAcompanantes = "preguntar";
   else if (acompanantes > 0 && yo) porAcompanantes = acompanantes + 1;
@@ -1164,11 +1175,35 @@ export function leerCuantas(text: string): number | null {
   if (n.split(" ").length > 6) return null;
   // «mañana a las 4», «el sábado a las 3», «el 15»: es un día o una hora, no
   // cuántos son (revisión ws6-t3, hallazgo 6). Quien llama los guarda y vuelve
-  // a preguntar.
-  if (traeDiaUHora(text)) return null;
+  // a preguntar. Pero «2 a las 5», «3 mañana»: el número que queda SIN el día
+  // ni la hora sí es cuántos (vuelta 3, R2-5).
+  if (traeDiaUHora(text)) {
+    const resto = sinDiaNiHora(n);
+    const m = new RegExp(`^(?:somos |seriamos |seremos |son |seran |para )?${NUM}(?: personas?| lugares?| gentes?)?$`).exec(resto);
+    const v = numDe(m?.[1]);
+    return v > 0 ? v : null;
+  }
   const m = new RegExp(`\\b${NUM}\\b`).exec(n);
   const v = numDe(m?.[1]);
   return v > 0 ? v : null;
+}
+
+/**
+ * El texto (ya `plain`: sin acentos ni signos, «6:30» llega como «6 30») sin lo
+ * que es día u hora: «2 a las 5» → «2», «mañana a las 4» → «», «3 el sábado en
+ * la tarde» → «3». Para leer cuántos son.
+ */
+function sinDiaNiHora(n: string): string {
+  const HORA_COLA = "(?:\\s*(?:am|pm|a\\.?m\\.?|p\\.?m\\.?|hrs?|horas|en punto|y media|y cuarto|de la (?:manana|tarde|noche)))*";
+  return n
+    .replace(new RegExp(`\\b(?:(?:como|tipo|sobre|para|por|a eso de)\\s+)?(?:a\\s+)?las?\\s+(?:\\d{1,2}(?:\\s\\d{2}\\b)?|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce)\\b${HORA_COLA}`, "g"), " ")
+    .replace(/\b\d{1,2}\s*(?:am|pm|hrs?)\b/g, " ")
+    .replace(/\b(?:(?:para|el|este|esta|el proximo|este proximo)\s+)?(?:hoy|manana|pasado manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/g, " ")
+    .replace(/\b(?:para\s+)?el\s+\d{1,2}(?:\s+de\s+[a-z]+)?\b/g, " ")
+    .replace(/\b(?:en|por)\s+la\s+(?:manana|tarde|noche)\b/g, " ")
+    .replace(/[,.!?¿¡]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 /** ¿El texto trae un día o una hora («mañana», «el 15», «a las 4», «5 pm»)? */
@@ -1267,7 +1302,8 @@ export function leerNombresDetalle(text: string, yo: string | null): NombresLeid
   t = sinTel.replace(/[ \t]+/g, " ").replace(/[\s,;]+$/, "").trim();
   t = t.replace(/^(se llaman|sus nombres son|los nombres son|nombres?:?|ellos son|somos|son|seríamos|seriamos)\s+/i, "");
   // «De saul y diego», «el de Juan», «para Saúl y Diego»: el «de» no es parte del nombre.
-  t = t.replace(/^(?:de|del|el de|la de|los de|las de|para(?!\s+m[ií](?:\s|,|$)))\s+/i, "");
+  // «Del Río», «De la Cruz», «De los Santos» sí lo son: apellidos (vuelta 3, R2-6).
+  t = t.replace(/^(?:el de|la de|los de|las de|de(?!\s+(?:la|las|los)\s)|para(?!\s+m[ií](?:\s|,|$)))\s+/i, "");
   const piezas = t
     .split(/\s*(?:,|;|\n|\/|&|\s+y\s+|\s+e\s+)\s*/i)
     .map((x) => x.trim())
@@ -1288,7 +1324,7 @@ export function leerNombresDetalle(text: string, yo: string | null): NombresLeid
     if (["mi", "mis", "el", "la", "su"].includes(low()[0] ?? "") && RE_PARIENTE_PALABRA.test(low()[1] ?? "")) palabras = palabras.slice(2);
     else if (["mi", "el", "la"].includes(low()[0] ?? "") && palabras.length >= 2) palabras = palabras.slice(1);
     else if (RE_PARIENTE_PALABRA.test(low()[0] ?? "") && palabras.length >= 2) palabras = palabras.slice(1);
-    if (["de", "del"].includes(low()[0] ?? "") && palabras.length >= 2) palabras = palabras.slice(1);
+    if (low()[0] === "de" && palabras.length >= 2 && !["la", "las", "los"].includes(low()[1] ?? "")) palabras = palabras.slice(1);
     const name = limpiarNombre(palabras.join(" "));
     if (!name) return null;
     out.push(name);

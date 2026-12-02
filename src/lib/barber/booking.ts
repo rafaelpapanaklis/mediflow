@@ -31,8 +31,11 @@ import {
   barberTodayISO,
   barberTzLocalToUtc,
   computeFreeBarbersForDay,
+  getBarberTzParts,
   isValidIsoDate,
+  isoDateWeekday,
   isoDaysBetween,
+  overlaps,
   parseHhMm,
   pickLeastBusy,
   pickPublicShop,
@@ -581,6 +584,49 @@ export async function getFreeBarbersByTime(
     excludeAppointmentIds: input.excludeAppointmentIds ?? null,
   });
   return freeForDay(data, dateISO, durationMin, shop.timezone, now, input.durationByBarber, input.group);
+}
+
+/**
+ * ¿Un barbero puede atender de `startAt` a `endAt` EXACTOS, aunque no caigan
+ * en la rejilla de 15 min? Para poner a un acompañante justo después de una
+ * cita de 35 o 40 min (ws6-t2, vuelta 3: la rejilla decía «no cabe» con el
+ * barbero libre). Las mismas reglas que un hueco: completo dentro de un turno
+ * suyo ese día, sin bloqueo suyo ni de barbería ni cita suya que lo pise, y no
+ * antes del piso de hoy (ahora + BARBER_MIN_LEAD_MIN).
+ */
+export async function barberoLibreEntre(args: {
+  shop: { id: string; timezone: string };
+  barberId: string;
+  startAt: Date;
+  endAt: Date;
+  now?: Date;
+  db?: Db;
+  excludeAppointmentIds?: readonly string[] | null;
+}): Promise<boolean> {
+  const { shop, barberId, startAt, endAt } = args;
+  const now = args.now ?? new Date();
+  const ms = endAt.getTime() - startAt.getTime();
+  if (!barberId || !(ms > 0)) return false;
+  if (startAt.getTime() <= now.getTime() + BARBER_MIN_LEAD_MIN * 60_000) return false;
+  const p = getBarberTzParts(startAt, shop.timezone);
+  const dateISO = `${p.year}-${String(p.month).padStart(2, "0")}-${String(p.day).padStart(2, "0")}`;
+  const inicio = p.hour * 60 + p.minute;
+  const fin = inicio + Math.ceil(ms / 60_000);
+  const data = await loadAvailabilityData({
+    db: args.db ?? prisma,
+    shop,
+    barberId,
+    fromISO: dateISO,
+    days: 1,
+    excludeAppointmentIds: args.excludeAppointmentIds ?? null,
+  });
+  if (!data.barberIds.includes(barberId)) return false;
+  const dow = isoDateWeekday(dateISO);
+  const enTurno = data.schedules.some(
+    (s) => s.barberId === barberId && s.dayOfWeek === dow && s.startMinute <= inicio && fin <= s.endMinute,
+  );
+  if (!enTurno) return false;
+  return !overlaps(startAt.getTime(), endAt.getTime(), data.busyByBarber.get(barberId) ?? []);
 }
 
 /** Los huecos del día tal como se publican: hora + cuántos barberos hay. */
