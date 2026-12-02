@@ -4,6 +4,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
   advisoryLockKey,
+  barberoLibreEntre,
   barberTzLocalToUtc,
   getBarberTzParts,
   getFreeBarbersByTime,
@@ -13,7 +14,7 @@ import {
   resolveBookingPolicy,
 } from "@/lib/barber/booking";
 import { isBarberOverlapError, pendingReminderInvalidationWhere, reminderInvalidationData } from "@/lib/barber/agenda";
-import { crearGrupoTx, grupoDeCita, gruposReady } from "@/lib/barber/grupo";
+import { cancelarAcompanantes, crearGrupoTx, grupoDeCita, gruposReady } from "@/lib/barber/grupo";
 import { duracionesDelGrupo, horariosEnFila, type DuracionPersona, type ModoGrupo } from "@/lib/barber/grupo-core";
 import { cargarAjustes } from "@/lib/barber/precio-barbero";
 import { duracionPorBarbero, precioConBarbero, type AjustesPorBarbero } from "@/lib/barber/precio-barbero-core";
@@ -215,17 +216,17 @@ async function planear(
     return { ok: true, modo: "juntos", plan, ajustes };
   }
 
-  // «seguidas»: justo después de la cita que ya hay, con el mismo barbero.
+  // «seguidas»: justo después de la cita que ya hay, con el mismo barbero. Se
+  // mide el hueco EXACTO desde su fin (vuelta 3, R2-3): una cita de 35 o 40 min
+  // termina fuera de la rejilla de 15 y la rejilla decía «no cabe» con el
+  // barbero libre.
   if (head.barberId) {
     const next = localDayTime(head.endAt, shop.timezone);
     if (next.dateISO === dateISO) {
-      const s = duracionesDelGrupo(per, "seguidas");
-      const libres2 = await getFreeBarbersByTime({
-        shop, dateISO, durationMin: s.durationMin, durationByBarber: s.durationByBarber, barberId: head.barberId, now, db,
-      });
-      if ((libres2.get(next.time) ?? []).includes(head.barberId)) {
-        const b = head.barberId;
-        const turnos = horariosEnFila(head.endAt, companions.map((_, i) => minDe(i, b)));
+      const b = head.barberId;
+      const turnos = horariosEnFila(head.endAt, companions.map((_, i) => minDe(i, b)));
+      const fin = turnos[turnos.length - 1]?.endAt;
+      if (fin && (await barberoLibreEntre({ shop, barberId: b, startAt: head.endAt, endAt: fin, now, db }))) {
         const plan = companions.map((c, i) => ({ name: c.name, barberId: b, ...turnos[i], services: deCada[i] }));
         return { ok: true, modo: "seguidas", plan, ajustes };
       }
@@ -353,6 +354,39 @@ export async function agregarAcompanantes(args: {
     if (isBarberOverlapError(err)) return { ok: false, code: "taken" };
     throw err;
   }
+}
+
+/* ── Cancelar: los acompañantes van con quien reservó ──────────────── */
+
+/**
+ * Dentro de la MISMA transacción en que quien reservó cancela SU cita (botón
+ * «Sí, cancelar» del recordatorio, «CANCELAR» + «sí», o el bot sin ficha): las
+ * de sus acompañantes —sin teléfono ni cuenta— se cancelan con ella, se
+ * invalidan sus recordatorios y se devuelven sus nombres para decirlo
+ * (vuelta 3, R2-2). Igual que «Mi cuenta» (cancelarAcompanantes). Si la cita no
+ * es cabeza de un grupo, o no están las tablas, no hace nada.
+ */
+export async function cancelarAcompanantesTx(
+  tx: Prisma.TransactionClient,
+  shopId: string,
+  headAppointmentId: string,
+): Promise<{ ids: string[]; nombres: string[] }> {
+  const ids = await cancelarAcompanantes(tx, shopId, headAppointmentId);
+  if (ids.length === 0) return { ids, nombres: [] };
+  for (const id of ids) {
+    await tx.barberMessage.updateMany({
+      where: pendingReminderInvalidationWhere(shopId, id),
+      data: reminderInvalidationData("CANCELLED"),
+    });
+  }
+  const rows = await tx.$queryRaw<Array<{ name: string | null }>>`
+    SELECT a."clientName" AS "name"
+    FROM "barber_appointments" a
+    JOIN "barber_appointment_group_items" i ON i."appointmentId" = a."id" AND i."barbershopId" = a."barbershopId"
+    WHERE a."id" = ANY(${ids}::text[]) AND a."barbershopId" = ${shopId}
+    ORDER BY i."position"
+  `;
+  return { ids, nombres: rows.map((r) => r.name ?? "") };
 }
 
 /* ── 2. Mover el grupo entero ───────────────────────────────────────── */
@@ -493,8 +527,11 @@ export async function moverGrupo(args: {
   dateISO: string;
   time: string;
   now: Date;
+  /** Quién lo pidió, para la nota de la cita: el bot (por omisión) o «Mi cuenta» (vuelta 3, R2-4). */
+  origen?: "whatsapp" | "portal";
 }): Promise<MoverGrupoResult> {
   const { shop, grupo, dateISO, time, now } = args;
+  const porDonde = (t: string) => (args.origen === "portal" ? t : t.replace("desde «Mi cuenta»", "por WhatsApp"));
   if (!(await puedeMoverGrupo(shop.id, grupo))) return { ok: false, code: "aprobacion" };
   const actual = localDayTime(grupo.items[0].startAt, shop.timezone);
   if (actual.dateISO === dateISO && actual.time === time) return { ok: false, code: "same" };
@@ -546,6 +583,21 @@ export async function moverGrupo(args: {
         }
         const fromText = shortWhen(grupo.items[0].startAt, shop.timezone, shop.locale ?? "es");
         const toText = shortWhen(startAt, shop.timezone, shop.locale ?? "es");
+        // 1) APARTAR a todo el grupo antes de colocar a nadie (vuelta 3, R2-1).
+        //    barber_appt_no_overlap NO es diferible: Postgres la revisa en cada
+        //    UPDATE. Moviendo una por una, la primera ya movida chocaba con la
+        //    segunda aún en su lugar viejo (grupo «una tras otra» corrido 15 min).
+        //    Su WHERE ignora "barberId" NULL, así que sin barbero ninguna cuenta;
+        //    nadie más lo ve (misma transacción) y si algo falla se deshace todo.
+        //    De paso, aquí se exige que cada una siga viva y EN SU HORA DE ANTES.
+        for (const x of grupo.items) {
+          const res = await tx.barberAppointment.updateMany({
+            where: { id: x.id, barbershopId: shop.id, status: { in: [...VIVAS] }, startAt: x.startAt },
+            data: { barberId: null },
+          });
+          if (res.count === 0) throw new GrupoMovidoEnMedio();
+        }
+        // 2) Colocar a cada quien. Un empalme aquí ya es con OTRA cita: `taken`.
         for (let i = 0; i < grupo.items.length; i++) {
           const x = grupo.items[i];
           const nota =
@@ -553,7 +605,7 @@ export async function moverGrupo(args: {
               ? await tx.barberAppointment.findFirst({ where: { id: x.id, barbershopId: shop.id }, select: { notes: true } })
               : null;
           const res = await tx.barberAppointment.updateMany({
-            where: { id: x.id, barbershopId: shop.id, status: { in: [...VIVAS] }, startAt: x.startAt },
+            where: { id: x.id, barbershopId: shop.id, status: { in: [...VIVAS] }, barberId: null },
             data: {
               startAt: plan[i].startAt,
               endAt: plan[i].endAt,
@@ -562,7 +614,7 @@ export async function moverGrupo(args: {
                 ? {
                     notes: appendRescheduleNote(
                       nota?.notes ?? null,
-                      `${rescheduleNoteText("moved", fromText, toText).replace("desde «Mi cuenta»", "por WhatsApp")} Con su grupo (${n} personas).`,
+                      `${porDonde(rescheduleNoteText("moved", fromText, toText))} Con su grupo (${n} personas).`,
                       now,
                     ),
                   }

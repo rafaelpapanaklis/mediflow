@@ -121,8 +121,38 @@ function localKey(date: Date, timezone: string): string {
 // ── Horarios para elegir ────────────────────────────────────────────────
 
 export type RescheduleOptionsResult =
-  | { ok: true; days?: string[]; slots?: BarberSlotDTO[]; code?: undefined }
-  | { ok: false; code: "notFound" | "tooLate" | "badRequest"; days?: undefined; slots?: undefined };
+  | {
+      ok: true;
+      days?: string[];
+      slots?: BarberSlotDTO[];
+      /** La cita es de quien reservó un GRUPO: los nombres de los demás, que se mueven con ella. */
+      grupo?: string[];
+      code?: undefined;
+    }
+  | {
+      ok: false;
+      code: "notFound" | "tooLate" | "badRequest" | "grupoManual";
+      grupo?: string[];
+      days?: undefined;
+      slots?: undefined;
+    };
+
+/**
+ * ¿La cita es la de quien reservó un grupo con acompañantes vivos? (ws6-t2,
+ * vuelta 3, R2-4). Entonces «Mi cuenta» la mueve con TODO el grupo, con la
+ * misma lógica que el bot (grupo-bot.ts). Import diferido: grupo-bot ya
+ * importa de aquí. Si algo falla al leerlo, se sigue como cita sola.
+ */
+async function grupoDeLaCita(shopId: string, appointmentId: string) {
+  try {
+    const gb = await import("@/lib/barber/grupo-bot");
+    const grupo = await gb.grupoParaMover(shopId, appointmentId);
+    return grupo ? { gb, grupo, otros: grupo.items.slice(1).map((x) => x.name || "tu acompañante") } : null;
+  } catch (err) {
+    console.error(`[barber/reagendar] no se pudo leer el grupo de ${appointmentId}:`, err);
+    return null;
+  }
+}
 
 /**
  * Días con lugar (modo «dias») u horas libres de un día (modo «horas») para
@@ -145,6 +175,18 @@ export async function getRescheduleOptions(args: {
   }
   const durationMin = durationOf(appt);
   const todayISO = barberTodayISO(args.shop.timezone, now);
+  // Grupo (vuelta 3, R2-4): solo días y horas donde caben TODOS.
+  const g = await grupoDeLaCita(args.shop.id, appt.id);
+  if (g) {
+    if (!(await g.gb.puedeMoverGrupo(args.shop.id, g.grupo))) return { ok: false, code: "grupoManual", grupo: g.otros };
+    if (args.mode === "dias") {
+      return { ok: true, days: await g.gb.diasParaGrupo({ shop: args.shop, grupo: g.grupo, fromISO: todayISO, now }), grupo: g.otros };
+    }
+    const fecha = typeof args.dateISO === "string" ? args.dateISO : "";
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || fecha < todayISO) return { ok: false, code: "badRequest" };
+    const horas = await g.gb.horasParaGrupo({ shop: args.shop, grupo: g.grupo, dateISO: fecha, now });
+    return { ok: true, slots: Array.from(horas.keys()).map((time) => ({ time, available: 1 })), grupo: g.otros };
+  }
   if (args.mode === "dias") {
     const days = await getOpenDays({
       shop: args.shop,
@@ -270,7 +312,9 @@ export type PortalRescheduleResult =
   | { ok: true; mode: "moved" | "requested" | "noted"; startAt: string; code?: undefined }
   | {
       ok: false;
-      code: "notFound" | "tooLate" | "badStatus" | "taken" | RescheduleTargetError;
+      // grupoTaken: a esa hora ya no caben todos los del grupo; grupoManual: el
+      // grupo ya aceptado y la barbería aprueba a mano (vuelta 3, R2-4).
+      code: "notFound" | "tooLate" | "badStatus" | "taken" | "grupoTaken" | "grupoManual" | RescheduleTargetError;
       mode?: undefined;
       startAt?: undefined;
     };
@@ -310,6 +354,18 @@ export async function rescheduleFromPortal(args: {
   if (targetError) return { ok: false, code: targetError };
   const dateISO = args.dateISO as string;
   const time = args.time as string;
+
+  // Quien reservó un GRUPO: se mueve con todos o con nadie (vuelta 3, R2-4).
+  const g = await grupoDeLaCita(shop.id, appt.id);
+  if (g) {
+    const r = await g.gb.moverGrupo({ shop, grupo: g.grupo, dateISO, time, now, origen: "portal" });
+    if (r.ok === true) return { ok: true, mode: "moved", startAt: r.people[0].startAt.toISOString() };
+    if (r.code === "aprobacion") return { ok: false, code: "grupoManual" };
+    if (r.code === "same") return { ok: false, code: "same" };
+    if (r.code === "taken") return { ok: false, code: "grupoTaken" };
+    return { ok: false, code: "badStatus" };
+  }
+
   const minute = parseInt(time.slice(0, 2), 10) * 60 + parseInt(time.slice(3, 5), 10);
   const toStartAt = barberTzLocalToUtc(dateISO, Math.floor(minute / 60), minute % 60, shop.timezone);
   const toEndAt = new Date(toStartAt.getTime() + durationOf(appt) * 60_000);

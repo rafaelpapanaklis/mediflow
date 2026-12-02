@@ -251,3 +251,18 @@ export function leerPeticionSlots(q: { get(name: string): string | null }): Peti
   }
   return { pide: "horas", grupo };
 }
+
+/**
+ * « (y la de Juan)», « (y las de Juan y Pedro)»: para decirle a quien reservó
+ * que las citas de sus acompañantes también se cancelaron (ws6-t2). Sin
+ * acompañantes, «». Si alguno no tiene nombre, se dice «tu acompañante».
+ */
+export function yLasDe(nombres: readonly (string | null | undefined)[]): string {
+  if (nombres.length === 0) return "";
+  const xs = nombres.map((x) => (x ?? "").trim()).filter(Boolean);
+  if (xs.length < nombres.length) {
+    return nombres.length === 1 ? " (y la de tu acompañante)" : ` (y las de tus ${nombres.length} acompañantes)`;
+  }
+  const lista = xs.length === 1 ? xs[0] : `${xs.slice(0, -1).join(", ")} y ${xs[xs.length - 1]}`;
+  return ` (y ${xs.length === 1 ? "la" : "las"} de ${lista})`;
+}

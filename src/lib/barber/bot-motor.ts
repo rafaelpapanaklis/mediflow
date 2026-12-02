@@ -42,11 +42,12 @@ import { readBarberCancelHours } from "@/lib/barber/cancelar-horas";
 import { pendingReminderInvalidationWhere, reminderInvalidationData } from "@/lib/barber/agenda";
 import { sincronizarCitaGoogleEnSegundoPlano } from "@/lib/barber/google-calendar";
 import { botPublicBase } from "@/lib/barber/bot-productos-core";
-import { GRUPO_MAX_PERSONAS, duracionesDelGrupo, type DuracionPersona } from "@/lib/barber/grupo-core";
+import { GRUPO_MAX_PERSONAS, duracionesDelGrupo, yLasDe, type DuracionPersona } from "@/lib/barber/grupo-core";
 import { gruposReady } from "@/lib/barber/grupo";
 import { duracionPorBarbero } from "@/lib/barber/precio-barbero-core";
 import {
   agregarAcompanantes,
+  cancelarAcompanantesTx,
   citaPropiaA,
   diasParaGrupo,
   grupoParaMover,
@@ -1881,6 +1882,14 @@ async function groupBookingError(env: Env, ctx: MotorCtx, g: GrupoBot, code: str
 }
 
 /** Lo que escribió a media cita del grupo, leído contra la pregunta que tenía delante. */
+/** El día y la hora que trae el texto, encima de lo que ya se llevaba. */
+function conDiaYHoraDelTexto(env: Env, ctx: MotorCtx, text: string): MotorCtx {
+  if (!traeDiaUHora(text)) return ctx;
+  const d = parseDateText(text, env.todayISO);
+  const t = parseTimeText(text);
+  return { ...ctx, ...(d ? { d } : {}), ...(t ? { t: t.candidates[0] } : {}) };
+}
+
 async function continueGroup(env: Env, flow: Extract<FlowContext, { kind: "group" }>): Promise<MotorOutput | null> {
   const text = env.text;
   const ctx: MotorCtx = { ...flow.ctx, o: 0 };
@@ -1894,15 +1903,14 @@ async function continueGroup(env: Env, flow: Extract<FlowContext, { kind: "group
     if (n === null) {
       // «mañana a las 4» no es «4 personas»: se anota el día o la hora y se vuelve a preguntar.
       if (!traeDiaUHora(text)) return null;
-      const d = parseDateText(text, env.todayISO);
-      const t = parseTimeText(text);
-      const c: MotorCtx = { ...ctx, ...(d ? { d } : {}), ...(t ? { t: t.candidates[0] } : {}) };
-      return askCount(env, c, "Anotado. Y para apartar bien:");
+      return askCount(env, conDiaYHoraDelTexto(env, ctx, text), "Anotado. Y para apartar bien:");
     }
-    if (n <= 1) return await advanceBooking(env, { ...ctx, p: undefined, c: null });
-    if (n > GRUPO_MAX_PERSONAS) return tooMany(env, ctx);
+    // «2 a las 5»: el 2 son ellos y la hora se anota de una vez (vuelta 3, R2-5).
+    const conDH = conDiaYHoraDelTexto(env, ctx, text);
+    if (n <= 1) return await advanceBooking(env, { ...conDH, p: undefined, c: null });
+    if (n > GRUPO_MAX_PERSONAS) return tooMany(env, conDH);
     if (!(await gruposListos())) return grupoApagado(env);
-    return await advanceGroup(env, { ...ctx, p: n, c: null }, null);
+    return await advanceGroup(env, { ...conDH, p: n, c: null }, null);
   }
 
   if (flow.paso === "names" || flow.paso === "yo") {
@@ -2267,7 +2275,7 @@ async function doCancel(env: Env, ctx: MotorCtx): Promise<MotorOutput> {
     const done = await cancelWithoutClient(env, appt);
     if (!done) return out(env, "sin-citas", "Esa cita ya no se puede cancelar desde aquí. Si quieres, te paso con alguien.", mainMenu(env));
     const ref = shortReference(appt.id);
-    const text = `❌ Tu cita ${ref} quedó cancelada.`;
+    const text = `❌ Tu cita ${ref} quedó cancelada${yLasDe(done.nombres)}.`;
     env.effects.cancelled.push(ref);
     env.effects.summary.push(text);
     return out(env, "cancelada", text, env.settings.abilities.agendar ? [bookChoice()] : []);
@@ -2282,10 +2290,8 @@ async function doCancel(env: Env, ctx: MotorCtx): Promise<MotorOutput> {
   });
   if (r.ok === true) {
     const ref = shortReference(appt.id);
-    const otros = grupoCancelado ? grupoCancelado.items.slice(1).map((x) => x.name).filter(Boolean) : [];
-    const text = otros.length > 0
-      ? `❌ Tu cita ${ref} quedó cancelada (y ${otros.length === 1 ? "la" : "las"} de ${nombresConY(otros)}).`
-      : `❌ Tu cita ${ref} quedó cancelada.`;
+    const otros = grupoCancelado ? grupoCancelado.items.slice(1).map((x) => x.name) : [];
+    const text = `❌ Tu cita ${ref} quedó cancelada${yLasDe(otros)}.`;
     env.effects.cancelled.push(ref);
     env.effects.summary.push(text);
     return out(env, "cancelada", text, env.settings.abilities.agendar ? [bookChoice()] : []);
@@ -2324,21 +2330,22 @@ export async function runMotorFlow(
  * mismo con la pertenencia por teléfono — estado, recordatorios en cola y
  * Google Calendar. Devuelve false si la cita ya no estaba viva.
  */
-async function cancelWithoutClient(env: Env, appt: MyAppt): Promise<boolean> {
+async function cancelWithoutClient(env: Env, appt: MyAppt): Promise<{ nombres: string[] } | null> {
   const done = await prisma.$transaction(async (tx) => {
     const res = await tx.barberAppointment.updateMany({
       where: { id: appt.id, barbershopId: env.shop.id, status: { in: ["PENDING", "CONFIRMED"] } },
       data: { status: "CANCELLED" },
     });
-    if (res.count === 0) return false;
+    if (res.count === 0) return null;
     await tx.barberMessage.updateMany({
       where: pendingReminderInvalidationWhere(env.shop.id, appt.id),
       data: reminderInvalidationData("CANCELLED"),
     });
-    return true;
+    // Sus acompañantes se van con ella (vuelta 3: este camino los dejaba vivos).
+    return cancelarAcompanantesTx(tx, env.shop.id, appt.id);
   });
-  if (done) await sincronizarCitaGoogleEnSegundoPlano(env.shop.id, appt.id);
-  return done;
+  if (done) await sincronizarCitaGoogleEnSegundoPlano(env.shop.id, [appt.id, ...done.ids]);
+  return done ? { nombres: done.nombres } : null;
 }
 
 /**

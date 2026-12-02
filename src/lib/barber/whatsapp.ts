@@ -67,6 +67,9 @@ import {
   pendingReminderInvalidationWhere,
   reminderInvalidationData,
 } from "@/lib/barber/agenda";
+// Reserva en grupo (ws6-t2, vuelta 3): cancelar por el recordatorio se lleva a los acompañantes.
+import { cancelarAcompanantesTx } from "@/lib/barber/grupo-bot";
+import { yLasDe } from "@/lib/barber/grupo-core";
 import { canTransition, type BarberAppointmentStatus } from "@/lib/barber/types";
 import {
   advisoryLockKey,
@@ -4174,7 +4177,7 @@ async function applyReminderAction(
 
   if (action === "do-cancel") {
     if (!canTransition(current, "CANCELLED")) return false;
-    await prisma.$transaction(async (tx) => {
+    const acompanantes = await prisma.$transaction(async (tx) => {
       await tx.barberAppointment.update({ where: { id: appt.id }, data: { status: "CANCELLED" } });
       // Los recordatorios que quedaran en cola para esa visita ya no tienen
       // sentido: se invalidan con los helpers de T1 (misma marca, mismo
@@ -4183,14 +4186,18 @@ async function applyReminderAction(
         where: pendingReminderInvalidationWhere(shop.id, appt.id),
         data: reminderInvalidationData("CANCELLED"),
       });
+      // Reserva en grupo: el recordatorio sale solo a quien reservó; si cancela,
+      // las citas de sus acompañantes se van con la suya (como en el bot y en
+      // «Mi cuenta»), en la misma transacción. Una cita sola: no hace nada.
+      return cancelarAcompanantesTx(tx, shop.id, appt.id);
     });
-    // Google Calendar del barbero (idea 14): sale de su calendario.
-    await sincronizarCitaGoogleEnSegundoPlano(shop.id, appt.id);
+    // Google Calendar del barbero (idea 14): salen de su calendario (también las de los acompañantes).
+    await sincronizarCitaGoogleEnSegundoPlano(shop.id, [appt.id, ...acompanantes.ids]);
     await replyInline(
       shop,
       creds,
       phone,
-      `❌ Tu visita del ${when} quedó cancelada. Cuando quieras agendar de nuevo, escríbenos por aquí. ¡Nos vemos!`,
+      `❌ Tu visita del ${when} quedó cancelada${yLasDe(acompanantes.nombres)}. Cuando quieras agendar de nuevo, escríbenos por aquí. ¡Nos vemos!`,
     );
     return true;
   }

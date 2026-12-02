@@ -39,10 +39,12 @@ export async function GET(req: NextRequest, props: { params: Promise<{ slug: str
       dateISO: q.get("fecha"),
     });
     if (r.ok === false) {
-      const status = r.code === "notFound" ? 404 : r.code === "tooLate" ? 409 : 400;
-      return NextResponse.json({ error: r.code, code: r.code }, { status });
+      const status = r.code === "notFound" ? 404 : r.code === "tooLate" || r.code === "grupoManual" ? 409 : 400;
+      return NextResponse.json({ error: r.code, code: r.code, ...(r.grupo ? { grupo: r.grupo } : {}) }, { status });
     }
-    return NextResponse.json(r.days ? { days: r.days } : { slots: r.slots ?? [] });
+    // grupo: la cita de quien reservó un grupo se mueve con TODOS (ws6-t2, vuelta 3).
+    const grupo = r.grupo ? { grupo: r.grupo } : {};
+    return NextResponse.json(r.days ? { days: r.days, ...grupo } : { slots: r.slots ?? [], ...grupo });
   } catch (err) {
     console.error("[barber/portal/horarios] error:", err);
     return NextResponse.json({ error: "No pudimos leer los horarios." }, { status: 500 });
