@@ -383,6 +383,25 @@
     "explicaRestablecer": "Their current password stops working and their open sessions are closed. We'll send them a WhatsApp link to set a new one. It works once and expires in 7 days.",
     "confirmarCrear": "Send the link",
     "confirmarRestablecer": "Reset and send the link",
+    "explicaCrearCopiar": "We'll give you a link to send yourself: with it they set their password and enter “My account”. It works once and expires in 7 days; if they had another one, that one stops working.",
+    "explicaRestablecerCopiar": "If you continue, their current password stops working, their open sessions are closed, and we give you a link to send yourself. If you cancel, everything stays as it is.",
+    "noVaASalir": "It won't go out on WhatsApp: {motivo}",
+    "confirmarOtra": "Send another link",
+    "confirmarCopiar": "Give me the link to copy",
+    "confirmarRestablecerCopiar": "Reset and give me the link",
+    "copiarNueva": "Copy a new link",
+    "sacando": "Preparing the link…",
+    "revisando": "Checking WhatsApp…",
+    "siNoLlega": "If WhatsApp can't deliver it, you'll see it on this page and can copy a new link.",
+    "aviso": {
+      "sinEntregar": "The last link didn't reach them: {motivo} Send another one, or copy a new link and send it yourself.",
+      "vencida": "Their link no longer works: the 7 days passed or their phone changed. Send them another one.",
+      "pendiente": "They already have a link and haven't used it yet. If you make another one, that one stops working."
+    },
+    "chip": {
+      "sinEntregar": "“My account” link wasn't delivered",
+      "vencida": "“My account” link expired"
+    },
     "enviando": "Sending…",
     "enviado": "We sent them a WhatsApp link to sign in ({phone}).",
     "noEnviado": "It couldn't be sent on WhatsApp: {motivo}",
@@ -392,7 +411,7 @@
     "copiar": "Copy message",
     "copiado": "Copied",
     "copiarFallo": "It couldn't be copied. Select the text and copy it by hand.",
-    "mensaje": "Hi {name}, {shop} activated your account so you can see and manage your appointments.\nFinish here: {link}\nThe link is only for you and works for 7 days.",
+    "mensaje": "Hi {name}, your appointments account at {shop} is ready.\nOpen it here: {link}\nThis link is personal and expires in 7 days.",
     "cerrar": "Close",
     "confirmarCerrar": "Close without copying the link? You won't be able to see it again; you'd have to send another one.",
     "motivos": {
@@ -401,6 +420,7 @@
       "sin_cupo": "this month's WhatsApp messages ran out.",
       "plantilla": "the “My account link” template isn't approved by Meta yet (or was rejected).",
       "no_entregable": "that number doesn't receive WhatsApp.",
+      "limite_meta": "Meta didn't deliver it (it limits the messages that person gets).",
       "error": "WhatsApp didn't respond."
     },
     "errores": {

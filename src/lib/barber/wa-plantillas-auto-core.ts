@@ -129,10 +129,23 @@ export function portalCodeTemplateApproved(estado: {
   return String(estado.statuses[name]?.status ?? "").toUpperCase() === "APPROVED";
 }
 
+/**
+ * ¿SE SABE que con esa plantilla no se puede mandar? (Meta la tiene en otro
+ * estado que Aprobada, o dijo #132001.) Sin dato guardado no se sabe: false.
+ */
+export function templateKnownUnsendable(
+  estado: { statuses: StoredTemplateStatuses; missing: Record<string, string> },
+  name: string,
+): boolean {
+  if (estado.missing[name]) return true;
+  const status = String(estado.statuses[name]?.status ?? "").toUpperCase();
+  return status !== "" && status !== "APPROVED";
+}
+
 /* ───────────────────────────── el aviso ─────────────────────────────── */
 
 /** El último estado visto de cada plantilla (por nombre), tal como se guarda. */
-export type StoredTemplateStatuses = Record<string, { status: string; reason?: string | null; at?: string | null }>;
+export type StoredTemplateStatuses = Record<string, { status: string; reason?: string | null; at?: string | null; /** La que le puso Meta. */ category?: string | null }>;
 
 /** Por nombre: el estado con el que la barbería YA cerró el aviso. */
 export type DismissedAlerts = Record<string, string>;
@@ -203,6 +216,7 @@ export function readStoredStatuses(raw: unknown): StoredTemplateStatuses {
       status: o.status.toUpperCase(),
       reason: typeof o.reason === "string" ? o.reason : null,
       at: typeof o.at === "string" ? o.at : null,
+      ...(typeof o.category === "string" && o.category ? { category: o.category.toUpperCase() } : {}),
     };
   }
   return out;
@@ -224,7 +238,7 @@ export function readStringMap(raw: unknown): Record<string, string> {
 export function mergeStoredStatuses(
   prev: StoredTemplateStatuses,
   now: Date,
-  rows: readonly { name: string; status: string; reason?: string | null }[],
+  rows: readonly { name: string; status: string; reason?: string | null; metaCategory?: string | null }[],
 ): StoredTemplateStatuses {
   const out: StoredTemplateStatuses = {};
   for (const r of rows) {
@@ -234,6 +248,7 @@ export function mergeStoredStatuses(
       status,
       reason: r.reason ?? null,
       at: before && before.status === status && before.at ? before.at : now.toISOString(),
+      ...(r.metaCategory ? { category: r.metaCategory.toUpperCase() } : {}),
     };
   }
   return out;
@@ -246,7 +261,7 @@ export function sameStoredStatuses(a: StoredTemplateStatuses, b: StoredTemplateS
   return ka.every((k) => {
     const x = a[k];
     const y = b[k];
-    return !!y && x.status === y.status && (x.reason ?? null) === (y.reason ?? null) && (x.at ?? null) === (y.at ?? null);
+    return !!y && x.status === y.status && (x.reason ?? null) === (y.reason ?? null) && (x.at ?? null) === (y.at ?? null) && (x.category ?? null) === (y.category ?? null);
   });
 }
 

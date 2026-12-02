@@ -1,5 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
+import { taparLigaCuenta } from "@/lib/barber/liga-tapada";
 import { barberiaTieneWhatsApp } from "@/lib/barber/wa-conectado";
 import { barberClientOptedOut, barberWaWindowOpen } from "@/lib/barber/whatsapp-core";
 import { mxTenDigits } from "@/lib/phone-mx";
@@ -151,7 +152,7 @@ async function enqueueBarberMessageTx(
       barbershopId: input.barbershopId,
       direction: "OUTBOUND",
       phone: input.phone,
-      body: input.body,
+      body: taparLigaCuenta(input.body),
       templateName: input.templateName,
       status: "PENDING",
       clientId: input.clientId,

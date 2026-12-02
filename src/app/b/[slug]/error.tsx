@@ -19,12 +19,15 @@
    ella. El patrón que tumbó el editor —un throw al pintar sin ningún
    límite de error encima— existía igual aquí.
 
-   Sin dependencias: estilos en línea, cero componentes compartidos. Y
+   Sin dependencias: estilos en línea, cero componentes compartidos (salvo
+   PortalLigaLimpia, que no pinta nada: si lo que tronó fue la liga de «Mi
+   cuenta», quita su token de la dirección antes de que se mida). Y
    sin decir nunca QUÉ falló: esto lo lee un cliente de la barbería, no
    un programador.
    ═══════════════════════════════════════════════════════════════════════ */
 
 import { useEffect } from "react";
+import { PortalLigaLimpia } from "@/components/barber/portal/portal-liga-limpia";
 
 export default function ErrorPaginaBarberia({
   error,
@@ -50,6 +53,7 @@ export default function ErrorPaginaBarberia({
         fontFamily: "var(--font-sans), system-ui, sans-serif",
       }}
     >
+      <PortalLigaLimpia />
       <div style={{ maxWidth: 420 }}>
         <h1 style={{ fontSize: 24, fontWeight: 700, marginBottom: 10 }}>
           Esta página no se pudo cargar

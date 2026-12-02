@@ -177,6 +177,8 @@ export interface MetaTemplateRow {
   status: string;
   language?: string | null;
   rejectedReason?: string | null;
+  /** La categoría con la que Meta la tiene (y la cobra). */
+  category?: string | null;
 }
 
 /** Estados con los que la plantilla SÍ se puede mandar (o pronto podrá). */
@@ -209,7 +211,7 @@ export function pickBarberTemplateRow(
   rows: MetaTemplateRow[],
   name: string,
   lang: string,
-): { status: string; reason: string | null; language: string | null; otherLanguage: boolean } | null {
+): { status: string; reason: string | null; language: string | null; otherLanguage: boolean; category: string | null } | null {
   const same = rows.filter((r) => r.name === name);
   if (same.length === 0) return null;
   const exact = same.find((r) => (r.language ?? "") === lang);
@@ -220,7 +222,25 @@ export function pickBarberTemplateRow(
     reason: barberTemplateRejection(status, row.rejectedReason),
     language: row.language ?? null,
     otherLanguage: !exact && !!row.language,
+    category: row.category ? String(row.category).toUpperCase() : null,
   };
+}
+
+/** Categorías de Meta con texto propio en la pantalla (templates.category.*). */
+export const BARBER_TEMPLATE_CATEGORIES = ["UTILITY", "AUTHENTICATION", "MARKETING"] as const;
+
+/**
+ * La categoría que se PINTA: la de Meta si se sabe (desde abril de 2025 puede
+ * pasar una de utilidad a Promoción sin rechazarla), si no la que pedimos.
+ * `changed` = Meta la tiene en otra que la pedida.
+ */
+export function shownBarberTemplateCategory(row: { category: string; metaCategory?: string | null }): {
+  category: string;
+  changed: boolean;
+} {
+  const meta = String(row.metaCategory ?? "").toUpperCase();
+  if (!(BARBER_TEMPLATE_CATEGORIES as readonly string[]).includes(meta)) return { category: row.category, changed: false };
+  return { category: meta, changed: meta !== row.category };
 }
 
 /** ¿Con esta plantilla se puede mandar? (aprobada, o en revisión) */

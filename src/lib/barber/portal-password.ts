@@ -194,8 +194,10 @@ export async function readPortalPasswordById(barbershopId: string, clientId: str
  * Nunca sobre un bloqueado. `onlyIfNone`: solo si todavía no tenía
  * contraseña (el autorregistro: dos altas a la vez no se pisan).
  * `onlyIfHash`: solo si lo guardado sigue siendo EXACTAMENTE eso (la liga de
- * un solo uso: dos envíos a la vez, gana uno). Devuelve cuántas filas cambió
- * (0 o 1).
+ * un solo uso: dos envíos a la vez, gana uno; y cambiar la contraseña: un
+ * «Restablecer» que cae a medio cambio manda). `onlyIfPhone`: solo si la ficha
+ * sigue con ese teléfono. `onlyIfEnabled`: solo con el portal encendido.
+ * Devuelve cuántas filas cambió (0 o 1).
  */
 async function writePassword(args: {
   barbershopId: string;
@@ -206,6 +208,8 @@ async function writePassword(args: {
   at: Date;
   onlyIfNone?: boolean;
   onlyIfHash?: string;
+  onlyIfPhone?: string;
+  onlyIfEnabled?: boolean;
 }): Promise<number> {
   if (!args.barbershopId || !args.clientId) return 0;
   const iso = args.at.toISOString();
@@ -221,9 +225,9 @@ async function writePassword(args: {
       AND "barbershopId" = ${args.barbershopId}
       AND "blockedAt" IS NULL
       ${args.onlyIfNone ? Prisma.sql`AND "portalPasswordHash" IS NULL` : Prisma.empty}
-      ${args.onlyIfHash !== undefined
-        ? Prisma.sql`AND "portalPasswordHash" = ${args.onlyIfHash} AND "portalEnabled" = true`
-        : Prisma.empty}`;
+      ${args.onlyIfHash !== undefined ? Prisma.sql`AND "portalPasswordHash" = ${args.onlyIfHash}` : Prisma.empty}
+      ${args.onlyIfPhone !== undefined ? Prisma.sql`AND phone = ${args.onlyIfPhone}` : Prisma.empty}
+      ${args.onlyIfEnabled ? Prisma.sql`AND "portalEnabled" = true` : Prisma.empty}`;
 }
 
 async function markLogin(barbershopId: string, clientId: string): Promise<void> {
@@ -411,7 +415,9 @@ export interface PortalChangeResult {
 /**
  * Con la temporal (mustChange) no se pide la actual: acaba de entrar con
  * ella. Sin temporal, sí. En los dos casos la nueva no puede ser la misma
- * que ya tenía. Guardarla saca a las demás sesiones del cliente.
+ * que ya tenía. Guardarla saca a las demás sesiones del cliente. Solo escribe
+ * si lo guardado sigue siendo lo que se leyó: si a medio cambio la barbería
+ * restableció (bcrypt tarda ~200 ms), gana la barbería y esta sesión no vale.
  */
 export async function changePortalPassword(args: {
   barbershopId: string;
@@ -421,6 +427,8 @@ export async function changePortalPassword(args: {
 }): Promise<PortalChangeResult> {
   const row = await readPortalPasswordById(args.barbershopId, args.clientId);
   if (!row || row.blockedAt) return { ok: false, reason: "session" };
+  // Una liga sin abrir: la barbería acaba de restablecer (la sesión ya no vale).
+  if (isPortalLinkHash(row.hash)) return { ok: false, reason: "session" };
   if (row.hash && !row.mustChange) {
     const current = typeof args.current === "string" ? args.current : "";
     if (!current || !(await bcrypt.compare(current, row.hash))) return { ok: false, reason: "current" };
@@ -435,6 +443,7 @@ export async function changePortalPassword(args: {
     mustChange: false,
     setBy: PORTAL_PASSWORD_SET_BY_CLIENT,
     at,
+    ...(row.hash === null ? { onlyIfNone: true } : { onlyIfHash: row.hash }),
   });
   return changed === 0 ? { ok: false, reason: "session" } : { ok: true, issuedAt: at };
 }
@@ -480,7 +489,8 @@ export interface PortalLinkIssueResult {
  * Emite la liga de un solo uso. Guarda SOLO el hash de su secreto donde iba
  * el de la clave temporal, con «debe cambiarla»: la contraseña que tuviera
  * deja de servir y se cierran sus sesiones (igual que «Restablecer» hasta
- * hoy), y cualquier liga anterior deja de valer. El alcance (rol Barbero:
+ * hoy), y cualquier liga anterior deja de valer. Si después se cambia el
+ * teléfono de la ficha, la liga muere. El alcance (rol Barbero:
  * solo sus clientes) lo comprueba la ruta antes con findBarberClient.
  */
 export async function issuePortalLink(args: {
@@ -504,10 +514,12 @@ export async function issuePortalLink(args: {
   const changed = await writePassword({
     barbershopId: args.barbershopId,
     clientId: row.id,
-    hash: hashPortalLinkSecret(secret),
+    hash: hashPortalLinkSecret(secret, row.phone),
     mustChange: true,
     setBy: args.byUserId || "panel",
     at,
+    // El teléfono entra en el hash: si lo cambian a la vez, no se emite.
+    onlyIfPhone: row.phone,
   });
   if (changed === 0) return { ok: false, reason: "blocked" };
   return {
@@ -534,7 +546,7 @@ export async function findPortalLinkClient(args: {
   if (!link) return null;
   const row = await readPortalPasswordById(args.barbershopId, link.clientId);
   if (!row || row.blockedAt || !row.portalEnabled || !row.mustChange) return null;
-  if (!portalLinkSecretMatches(link.secret, row.hash)) return null;
+  if (!portalLinkSecretMatches(link.secret, row.phone, row.hash)) return null;
   // Doble llave del vencimiento: además de la fecha firmada, la de la base.
   if (portalTempPasswordExpired(true, row.setAtMs, nowMs)) return null;
   return row;
@@ -571,6 +583,8 @@ export async function redeemPortalLink(args: {
     setBy: PORTAL_PASSWORD_SET_BY_CLIENT,
     at,
     onlyIfHash: row.hash,
+    onlyIfPhone: row.phone,
+    onlyIfEnabled: true,
   });
   if (changed === 0) return { ok: false };
   await markLogin(args.barbershopId, row.id);

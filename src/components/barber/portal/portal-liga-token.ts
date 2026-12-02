@@ -24,3 +24,20 @@ export function takePortalLinkToken(): string {
   if (hash) window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
   return hash || guardado || "";
 }
+
+/**
+ * Lo mismo que el script, para cuando no corrió: la página truena y la pinta
+ * error.tsx, o se llegó navegando. Guarda el token (si luego se reintenta,
+ * sigue ahí) y limpia la dirección.
+ */
+export function stashPortalLinkToken(): void {
+  const hash = window.location.hash.slice(1);
+  if (!hash) return;
+  (window as unknown as Record<string, string | undefined>)[KEY] = hash;
+  window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+}
+
+/** ¿Es la página de la liga? (`/b/<slug>/mi-cuenta/entrar`) */
+export function isPortalLinkPath(pathname: string): boolean {
+  return /\/mi-cuenta\/entrar\/?$/.test(pathname);
+}

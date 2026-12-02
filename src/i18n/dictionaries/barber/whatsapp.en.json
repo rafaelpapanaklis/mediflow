@@ -72,6 +72,7 @@
     },
     "otherLanguage": "Meta has it in another language ({lang}); to send it we need Mexican Spanish (es_MX). Tap “Register the missing ones”.",
     "notUsable": "Meta has it like this, and with that status it can’t be sent.",
+    "categoryChanged": "Meta has it as “{meta}” (we requested “{ours}”): it may cost more and be delivered less.",
     "category": {
       "UTILITY": "Utility",
       "AUTHENTICATION": "Access code",

@@ -24,11 +24,14 @@ import {
   hashPortalLinkSecret,
   isPortalLinkHash,
   packPortalLink,
+  portalAccessCodeFromError,
   portalLinkSecretMatches,
+  portalLinkState,
   portalLinkUrl,
   portalLinkWaParams,
   readPortalLink,
 } from "../portal-password-core";
+import { LIGA_TAPADA, taparLigaCuenta } from "../liga-tapada";
 import { PORTAL_SESSION_DAYS } from "../portal-core";
 import {
   BARBER_WA_LANG,
@@ -132,6 +135,9 @@ test("plantilla dc_barber_cuenta_liga: UTILITY, reglas de Meta y NINGUNA palabra
     assert.doesNotMatch(texto, /\p{Extended_Pictographic}/u);
   }
   assert.ok(tpl.body.length < 300, "texto corto");
+  // Vale igual para crear y para restablecer (#437 r2), y no invita a nada.
+  assert.doesNotMatch(tpl.body, /activ|crea|termin|restablec|nuev|cambi|vuelve/i);
+  assert.doesNotMatch(tpl.body, /para que|gratis|descuento|promo|aprovecha|reserva|maneja/i);
   assert.equal(BARBER_WA_TEMPLATES.filter((t) => t.kind === "portalLink").length, 1);
   assert.equal(BARBER_WA_TEMPLATES[BARBER_WA_TEMPLATES.length - 1].kind, "ownerOrder");
   // El nombre de la plantilla en la pantalla de Plantillas, en los dos idiomas.
@@ -206,15 +212,20 @@ test("liga: en la base solo el hash del secreto, marcado para no confundirlo con
   const b = generatePortalLinkSecret();
   assert.notEqual(a, b);
   assert.match(a, /^[0-9a-f]{48}$/, "192 bits");
-  const h = hashPortalLinkSecret(a);
+  const TEL = "5512345678";
+  const h = hashPortalLinkSecret(a, TEL);
   assert.ok(!h.includes(a));
   assert.equal(isPortalLinkHash(h), true);
   assert.equal(isPortalLinkHash("$2a$10$abcdefghijklmnopqrstuv"), false);
   assert.equal(isPortalLinkHash(null), false);
-  assert.equal(portalLinkSecretMatches(a, h), true);
-  assert.equal(portalLinkSecretMatches(b, h), false);
-  assert.equal(portalLinkSecretMatches("", h), false);
-  assert.equal(portalLinkSecretMatches(a, "$2a$10$abc"), false);
+  assert.equal(portalLinkSecretMatches(a, TEL, h), true);
+  assert.equal(portalLinkSecretMatches(b, TEL, h), false);
+  assert.equal(portalLinkSecretMatches("", TEL, h), false);
+  assert.equal(portalLinkSecretMatches(a, TEL, "$2a$10$abc"), false);
+  // El teléfono entra en el hash: con otro (o sin él), no.
+  assert.equal(portalLinkSecretMatches(a, "5512345679", h), false);
+  assert.equal(portalLinkSecretMatches(a, "", h), false);
+  assert.ok(!h.includes(TEL), "el teléfono tampoco va en claro");
 });
 
 test("liga: el token va DESPUÉS del «#» (no llega al servidor) y en caracteres que WhatsApp no corta", () => {
@@ -232,6 +243,7 @@ test("motivos: los errores de plantilla de Meta se dicen como «plantilla»", ()
   assert.equal(portalAccessMotivoFromWaCode(132000), "plantilla");
   assert.equal(portalAccessMotivoFromWaCode(132015), "plantilla");
   assert.equal(portalAccessMotivoFromWaCode(131026), "no_entregable");
+  assert.equal(portalAccessMotivoFromWaCode(131049), "limite_meta");
   assert.equal(portalAccessMotivoFromWaCode(190), "sin_whatsapp");
   assert.equal(portalAccessMotivoFromWaCode(null), "error");
   assert.equal(portalAccessMotivoFromWaCode(131000), "error");
@@ -240,6 +252,16 @@ test("motivos: los errores de plantilla de Meta se dicen como «plantilla»", ()
 test("la clave no se guarda en el error de Meta", () => {
   assert.equal(scrubPortalSecret("Parámetro k7m2qx4p inválido (k7m2qx4p)", "k7m2qx4p"), "Parámetro •••••••• inválido (••••••••)");
   assert.equal(scrubPortalSecret("sin nada", ""), "sin nada");
+  // La liga RECORTADA (Meta corta sus errores) también se tapa; lo demás queda igual.
+  const { token } = ligaDe();
+  const url = portalLinkUrl("https://dalecontrol.com", "uno", token);
+  for (const corte of [url.length, 100, 70, 62]) {
+    const limpio = scrubPortalSecret(`Parámetro {{3}}=${url.slice(0, corte)} no válido`, token);
+    assert.doesNotMatch(limpio, /entrar#[^•]/, `cortada a ${corte}`);
+    assert.match(limpio, /no válido$/);
+    if (corte > 70) assert.ok(!limpio.includes(token.slice(0, 20)), `cortada a ${corte}`);
+  }
+  assert.equal(scrubPortalSecret("visita dalecontrol.com/b/uno#citas hoy", "zz9"), "visita dalecontrol.com/b/uno#citas hoy");
 });
 
 test("textos: es y en tienen las mismas claves del portal y de la ficha", () => {
@@ -257,7 +279,7 @@ test("textos: es y en tienen las mismas claves del portal y de la ficha", () => 
   }
   // Los motivos que devuelve el servidor tienen su texto.
   const motivos = (es.clientes.portalAcceso as Record<string, Record<string, string>>).motivos;
-  for (const m of ["telefono", "sin_whatsapp", "sin_cupo", "plantilla", "no_entregable", "error"]) {
+  for (const m of ["telefono", "sin_whatsapp", "sin_cupo", "plantilla", "no_entregable", "limite_meta", "error"]) {
     assert.ok(motivos[m], `motivo ${m}`);
   }
   // Español neutro con tú: nada de voseo.
@@ -320,4 +342,92 @@ test("las rutas públicas usan el captcha del portal y los topes", () => {
   assert.doesNotMatch(liga, /export async function GET/, "abrir una dirección no gasta nada");
   // La ficha: el mismo permiso que editar clientes.
   assert.match(leer("app/api/barber/clients/[id]/portal-acceso/route.ts"), /gateBarberClients\("clients\.edit"\)[\s\S]*gateBarberClients\("clients\.edit"\)/);
+});
+
+// ── r2 del PR #437 ───────────────────────────────────────────────────────
+
+test("tapar la liga: ningún pedazo del token queda (tal cual, codificada, suelta o en mayúsculas)", () => {
+  const { token, secret } = ligaDe();
+  const url = portalLinkUrl("https://dalecontrol.com", "el-corte", token);
+  const mensaje = `Hola Ana, tu cuenta está lista.\nÁbrela aquí: ${url}\nEsta liga es personal.`;
+  assert.equal(
+    taparLigaCuenta(mensaje),
+    `Hola Ana, tu cuenta está lista.\nÁbrela aquí: https://dalecontrol.com/b/el-corte/mi-cuenta/entrar#${LIGA_TAPADA}\nEsta liga es personal.`,
+  );
+  for (const t of [url, url.replace("#", "%23"), url.replace("/entrar#", "/entrar/#"), url.replace("/entrar#", "/entrar?x=1#"), token, `la clave es ${token}, no me abre`, url.replace("https", "HTTPS").replace("/b/", "/B/"), `(${url})`, `${url} y otra vez ${url}`, token.slice(0, token.lastIndexOf(".") + 9)]) {
+    assert.ok(!taparLigaCuenta(t).includes(secret), t);
+  }
+});
+
+test("tapar la liga: los DEMÁS mensajes quedan iguales, letra por letra (contraprueba)", () => {
+  for (const t of [
+    "Hola, ¿tienes lugar a las 5:30? #urgente",
+    "Reserva en https://dalecontrol.com/b/el-corte/reservar?utm_source=wa#servicios",
+    "Entra a https://dalecontrol.com/b/el-corte/mi-cuenta para ver tus citas",
+    "https://dalecontrol.com/b/el-corte/mi-cuenta/entrar",
+    "para entrar#por favor toca el timbre",
+    "https://dalecontrol.com/b/x/tarjeta/8f14e45fceea167a5a36dedd4bea2543",
+    "mi correo es ana.lopez.perez@correo.com y mi CURP XEXX010101HNEXXXA4",
+    "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    "👍",
+    "",
+  ]) {
+    assert.equal(taparLigaCuenta(t), t);
+  }
+  assert.equal(taparLigaCuenta(null), null);
+});
+
+test("tapar la liga: TODO lo que escribe un cuerpo en barber_messages pasa por ahí (lectura del código)", () => {
+  // Textos fijos, sin nada de nadie: no hace falta.
+  const FIJOS = /^body: (null|"[^"]*"),?$/;
+  let vistos = 0;
+  for (const rel of ["lib/barber/whatsapp.ts", "lib/barber/automaticos.ts", "lib/barber/tarjeta-cobro.ts"]) {
+    const lineas = leer(rel).split("\n");
+    lineas.forEach((linea, i) => {
+      if (!/^\s+direction: "(OUTBOUND|INBOUND)",$/.test(linea)) return;
+      const bloque = lineas.slice(i, i + 9).map((l) => l.trim());
+      const body = bloque.find((l) => /^body(:|,)/.test(l));
+      if (!body) return; // un `where`, no una escritura
+      vistos++;
+      const propio = body === "body," && /const body = taparLigaCuenta\(/.test(lineas.slice(Math.max(0, i - 60), i).join("\n"));
+      assert.ok(propio || /^body: taparLigaCuenta\(/.test(body) || FIJOS.test(body), `${rel}:${i + 1} guarda «${body}» sin tapar`);
+    });
+  }
+  assert.ok(vistos >= 13, `se miraron ${vistos} escrituras`);
+});
+
+test("el estado de la liga: pendiente, vencida (7 días u otro teléfono) o ninguna", () => {
+  const TEL = "5512345678";
+  const hash = hashPortalLinkSecret(generatePortalLinkSecret(), TEL);
+  const now = Date.now();
+  const DIA = 86_400_000;
+  assert.equal(portalLinkState({ hash, phone: TEL, setAtMs: now - 7 * DIA + 60_000 }, now), "pending");
+  assert.equal(portalLinkState({ hash, phone: TEL, setAtMs: now - 8 * DIA }, now), "expired");
+  assert.equal(portalLinkState({ hash, phone: "5599999999", setAtMs: now }, now), "expired", "cambió el teléfono");
+  assert.equal(portalLinkState({ hash: "$2a$10$abc", phone: TEL, setAtMs: now - 8 * DIA }, now), "none", "una contraseña no es una liga");
+  assert.equal(portalLinkState({ hash: null, phone: TEL, setAtMs: null }, now), "none");
+  assert.equal(portalLinkState(null, now), "none");
+});
+
+test("el código de Meta que quedó en el error se lee para decir por qué no llegó", () => {
+  assert.equal(portalAccessCodeFromError("(#131026) Message undeliverable"), 131026);
+  assert.equal(portalAccessCodeFromError("sin número"), null);
+  assert.equal(portalAccessCodeFromError(null), null);
+});
+
+test("el texto que copia la barbería es el mismo, neutro, en los dos idiomas", () => {
+  for (const l of ["es", "en"] as const) {
+    const m = (getBarberDict(l).barber as any).clientes.portalAcceso.mensaje as string;
+    assert.match(m, /\{name\}[\s\S]*\{shop\}[\s\S]*\{link\}/);
+    assert.doesNotMatch(m, /activ|termin|finish|activated/i);
+  }
+});
+
+test("el # se quita en TODAS las ramas: el script va en el layout y la pantalla de error también limpia", () => {
+  const layout = leer("app/b/[slug]/mi-cuenta/entrar/layout.tsx");
+  assert.ok(layout.indexOf("PORTAL_LIGA_SCRIPT }}") > 0 && layout.indexOf("PORTAL_LIGA_SCRIPT }}") < layout.indexOf("{children}"));
+  assert.match(layout, /<PortalLigaLimpia \/>/);
+  assert.match(leer("app/b/[slug]/error.tsx"), /<PortalLigaLimpia \/>/);
+  // useLayoutEffect: antes que los useEffect de GA4 y del píxel.
+  assert.match(leer("components/barber/portal/portal-liga-limpia.tsx"), /useLayoutEffect\(/);
 });

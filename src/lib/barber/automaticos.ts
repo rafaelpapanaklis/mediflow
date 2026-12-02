@@ -1,6 +1,7 @@
 import "server-only";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { taparLigaCuenta } from "@/lib/barber/liga-tapada";
 import { mxTenDigits } from "@/lib/phone-mx";
 import { isMissingColumnError } from "@/lib/barber/db-errors";
 import { advisoryLockKey } from "@/lib/barber/booking-core";
@@ -429,7 +430,7 @@ async function scheduleReviewAsks(shop: AutoShop, url: string, now: Date, room: 
           phone,
           // Lo que se ve en la bandeja mientras está en cola; al mandar se
           // vuelve a redactar (autoMessageForSend).
-          body: renderReviewText(reviewParams({ firstName: firstNameOf(c.name), shopName: shop.name, url })),
+          body: taparLigaCuenta(renderReviewText(reviewParams({ firstName: firstNameOf(c.name), shopName: shop.name, url }))),
           templateName: autoMsgMark("resena", p.saleId),
           status: "PENDING",
           clientId: c.id,
@@ -609,7 +610,7 @@ async function scheduleRebooks(shop: AutoShop, origin: string, now: Date, room: 
           barbershopId,
           direction: "OUTBOUND",
           phone,
-          body: renderRebookText(params, url),
+          body: taparLigaCuenta(renderRebookText(params, url)),
           templateName: autoMsgMark("yatetoca", rebookCycleKey(c.id, last)),
           status: "PENDING",
           clientId: c.id,
@@ -730,7 +731,7 @@ async function scheduleBirthdays(
           barbershopId,
           direction: "OUTBOUND",
           phone,
-          body: renderBirthdayText(params),
+          body: taparLigaCuenta(renderBirthdayText(params)),
           templateName: autoMsgMark("cumple", birthdayYearKey(c.id, today)),
           status: "PENDING",
           clientId: c.id,

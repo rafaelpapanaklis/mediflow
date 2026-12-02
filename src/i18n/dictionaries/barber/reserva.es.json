@@ -301,6 +301,9 @@
       "muertaSub": "Venció, ya se usó o se mandó otra más nueva. Vuelve a tocar la liga del último mensaje o pídele a {shop} que te mande otra.",
       "cerradoTitle": "«Mi cuenta» no está disponible",
       "sinRedTitle": "No pudimos revisar tu liga",
+      "esperaTitle": "Espera unos minutos",
+      "esperaSub": "Hubo muchos intentos desde esta conexión. Tu liga sigue igual: espera unos minutos y toca «Reintentar».",
+      "esperaGuardar": "Hubo muchos intentos desde esta conexión. Espera unos minutos y vuelve a guardar; tu liga sigue igual.",
       "reintentar": "Reintentar",
       "irAMiCuenta": "Ir a Mi cuenta"
     },

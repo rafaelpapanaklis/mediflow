@@ -4,7 +4,6 @@ import { portalPasswordReady } from "@/lib/barber/portal-password";
 import { PORTAL_PASSWORD_MIN } from "@/lib/barber/portal-password-core";
 import { getBarberT } from "@/i18n/dictionaries/barber";
 import { PortalLiga } from "@/components/barber/portal/portal-liga";
-import { PORTAL_LIGA_SCRIPT } from "@/components/barber/portal/portal-liga-token";
 import { Head, Shell, SinPortal } from "../_piezas";
 import "@/app/barber/barber-theme.css";
 import "@/components/barber/booking/barber-public.css";
@@ -15,7 +14,7 @@ import "@/components/barber/booking/barber-public.css";
 
    El token va después del «#»: el servidor no lo recibe al abrir la página
    (ni registros, ni Referer, ni la vista previa de WhatsApp lo tienen), y el
-   script de abajo lo quita de la dirección ANTES de que corra nada más (las
+   script de layout.tsx lo quita de la dirección ANTES de que corra nada más (las
    etiquetas de medición leen location). Lo comprueba y lo gasta el POST de
    /api/barber/portal/[slug]/liga.
 
@@ -59,7 +58,6 @@ export default async function BarberPortalLinkPage(props: PageProps) {
   const disponible = portalAbierto() && (await portalPasswordReady());
   return (
     <Shell>
-      <script dangerouslySetInnerHTML={{ __html: PORTAL_LIGA_SCRIPT }} />
       <Head shop={shop} />
       {disponible ? (
         <PortalLiga slug={shop.slug} shop={shop} passwordMin={PORTAL_PASSWORD_MIN} />

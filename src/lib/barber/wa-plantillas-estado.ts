@@ -241,7 +241,7 @@ export async function finishPlantillasRun(
  */
 export async function recordPlantillasStatuses(
   scope: string,
-  rows: readonly { name: string; status: string; reason?: string | null }[],
+  rows: readonly { name: string; status: string; reason?: string | null; metaCategory?: string | null }[],
   now: Date = new Date(),
 ): Promise<void> {
   if (!scope || !(await plantillasEstadoReady())) return;

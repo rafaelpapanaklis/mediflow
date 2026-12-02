@@ -22,9 +22,12 @@ import {
   borrarTodo,
   crearCliente,
   crearTienda,
+  ecoDelCelular,
+  entrante,
   enviados,
   instalarFetch,
   limpiar,
+  mensajes,
   onGraph,
   prisma,
   restaurarFetch,
@@ -35,6 +38,7 @@ import {
 import { TURNSTILE_SITEVERIFY_URL } from "../captcha-core";
 import { BARBER_PORTAL_COOKIE, getPortalSession, getPortalSessionState, packPortalSession } from "../client-portal";
 import {
+  changePortalPassword,
   issuePortalLink,
   issuePortalTempPassword,
   olvidarSondaPortalPassword,
@@ -42,8 +46,15 @@ import {
   portalSessionPasswordCheck,
   readPortalPasswordById,
 } from "../portal-password";
-import { PORTAL_LOGIN_RL_PHONE, packPortalLink } from "../portal-password-core";
-import { barberiaTieneCodigoPortalAprobado, sendBarberPortalLink } from "../whatsapp";
+import { PORTAL_LINK_RL_IP, PORTAL_LOGIN_RL_PHONE, packPortalLink, portalLinkUrl } from "../portal-password-core";
+import {
+  applyBarberDeliveryStatuses,
+  barberiaTieneCodigoPortalAprobado,
+  ingestBarberEchoes,
+  ingestBarberInbound,
+  sendBarberManualMessage,
+  sendBarberPortalLink,
+} from "../whatsapp";
 import { POST as loginPOST } from "@/app/api/barber/portal/[slug]/login/route";
 import { POST as registroPOST } from "@/app/api/barber/portal/[slug]/registro/route";
 import { POST as cambiarPOST } from "@/app/api/barber/portal/[slug]/cambiar-contrasena/route";
@@ -657,7 +668,7 @@ test("ficha: el Barbero (sin clients.edit) no puede; el dueño sí; el dueño de
   // Contraprueba: el dueño de A. A tiene WhatsApp conectado → sale y NO devuelve la clave.
   panel.supabaseId = await usuario(A, "OWNER");
   const antes = (await (await accesoGET(req(url, undefined, "GET"), params)).json()) as any;
-  assert.deepEqual(antes, { disponible: true, tieneContrasena: false, debeCambiarla: false, ligaPendiente: false, bloqueado: false });
+  assert.deepEqual(antes, { disponible: true, tieneContrasena: false, debeCambiarla: false, ligaPendiente: false, ligaVencida: false, sinEntregar: null, bloqueado: false });
   const crear = await accesoPOST(req(url), params);
   assert.equal(crear.status, 200);
   assert.equal(crear.headers.get("cache-control"), "no-store, max-age=0");
@@ -669,7 +680,7 @@ test("ficha: el Barbero (sin clients.edit) no puede; el dueño sí; el dueño de
   const st = await readPortalPasswordById(A.id, c.id);
   assert.equal(st?.mustChange, true);
   const despues = (await (await accesoGET(req(url, undefined, "GET"), params)).json()) as any;
-  assert.deepEqual(despues, { disponible: true, tieneContrasena: false, debeCambiarla: false, ligaPendiente: true, bloqueado: false }, "liga sin abrir ≠ contraseña");
+  assert.deepEqual(despues, { disponible: true, tieneContrasena: false, debeCambiarla: false, ligaPendiente: true, ligaVencida: false, sinEntregar: null, bloqueado: false }, "liga sin abrir ≠ contraseña");
   // La liga que salió por WhatsApp es la que sirve.
   const mandada = enviados().at(-1)!.body.template.components[0].parameters[2].text as string;
   assert.match(mandada, new RegExp(`/b/${slugA}/mi-cuenta/entrar#`));
@@ -692,6 +703,8 @@ test("ficha: el Barbero (sin clients.edit) no puede; el dueño sí; el dueño de
   assert.ok(!JSON.stringify(filas).includes(token));
   assert.ok(!JSON.stringify(filas).includes(token.split(".")[2]), "ni el secreto suelto");
   assert.equal((await ponerCon(slugA, token, "otra-vez-mia")).status, 200);
+  // El #132001 de arriba quedó anotado: que no frene a las pruebas de abajo.
+  await prisma.$executeRaw`DELETE FROM "barber_wa_plantillas_estado" WHERE "scope" = ${A.id}`;
 });
 
 test("ficha: bloqueado → no se le crea cuenta", { skip }, async () => {
@@ -797,4 +810,252 @@ test("r2 · m1: un «Restablecer» que cae a media entrada (dentro de markLogin)
   const ok = await entrar(slugA, phone2, "otra-clave-77");
   frasco.set(BARBER_PORTAL_COOKIE, cookieDe(ok, BARBER_PORTAL_COOKIE)!);
   assert.equal((await getPortalSessionState(A.id))?.mustChange, false);
+});
+
+// ── r2 del PR #437 (revisión de ws6-t3) ──────────────────────────────────
+
+const fichaDe = (c: { id: string }) => {
+  const params = { params: Promise.resolve({ id: c.id }) };
+  const url = `http://x/api/barber/clients/${c.id}/portal-acceso`;
+  return {
+    get: async (q = "") => (await (await accesoGET(req(url + q, undefined, "GET"), params)).json()) as any,
+    post: (body?: unknown) => accesoPOST(req(url, body), params),
+  };
+};
+const estadoLiga = (t: Tienda, status: string | null) =>
+  status === null
+    ? prisma.$executeRaw`DELETE FROM "barber_wa_plantillas_estado" WHERE "scope" = ${t.id}`
+    : prisma.$executeRaw`
+        INSERT INTO "barber_wa_plantillas_estado" ("scope", "statuses")
+        VALUES (${t.id}, ${JSON.stringify({ [LIGA_TPL]: { status } })}::jsonb)
+        ON CONFLICT ("scope") DO UPDATE SET "statuses" = EXCLUDED."statuses", "missing" = '{}'::jsonb`;
+
+test("r2 · 1: la liga mandada a mano (eco, Mensajes) o reenviada por el cliente NO queda viva; lo demás, igual", { skip }, async () => {
+  const phone = telefono();
+  const c = await crearCliente(A, phone, "Ana López");
+  const token = await emitir(A, c.id);
+  const secreto = token.split(".")[2];
+  const url = portalLinkUrl("https://dalecontrol.test", slugA, token);
+  const aMano = `Hola Ana, tu cuenta está lista.\nÁbrela aquí: ${url}\nEsta liga es personal.`;
+  const otros = ["Te espero a las 5:30 #puntual", "https://dalecontrol.test/b/x/reservar#hoy", "Entra en /mi-cuenta cuando quieras"];
+
+  // Entrante (el cliente la reenvía): abre también la ventana de 24 h.
+  for (const texto of [`no me abre ${url}`, otros[0]]) {
+    const { value, msg } = entrante(A, phone, texto);
+    await ingestBarberInbound(value, msg);
+  }
+  // Eco de coexistencia.
+  for (const texto of [aMano, otros[1]]) {
+    assert.equal(await ingestBarberEchoes(ecoDelCelular(A, phone, { texto }).entry[0].changes[0].value), true);
+  }
+  // Desde Mensajes del panel: SALE entera, se guarda tapada.
+  limpiar();
+  assert.equal((await sendBarberManualMessage({ barbershopId: A.id, phone, body: aMano })).ok, true);
+  assert.equal(enviados().at(-1)!.body.text.body, aMano, "al cliente le llega la liga completa");
+  assert.equal((await sendBarberManualMessage({ barbershopId: A.id, phone, body: otros[2] })).ok, true);
+
+  const filas = await mensajes(A, phone);
+  const todo = JSON.stringify(filas);
+  assert.ok(!todo.includes(secreto), "el secreto no está en ninguna fila");
+  assert.ok(!todo.includes(token.slice(0, 40)));
+  const cuerpos = filas.map((f: any) => f.body as string);
+  assert.equal(cuerpos.filter((b) => (b ?? "").includes("entrar#•••")).length, 3, "eco, manual y entrante");
+  assert.ok(cuerpos.includes(aMano.replace(token, "•••")), "el resto del mensaje se conserva");
+  for (const o of otros) assert.ok(cuerpos.includes(o), `contraprueba: ${o}`);
+  // Con lo leído de la base nadie entra; con la de verdad, sí.
+  for (const b of cuerpos) {
+    const leido = /entrar#(\S+)/.exec(b ?? "")?.[1];
+    if (leido) assert.equal((await ponerCon(slugA, leido, "robada-123")).status, 410);
+  }
+  assert.equal((await ponerCon(slugA, token, "con-la-buena-1")).status, 200);
+});
+
+test("r2 · 2: Meta la acepta y luego NO la entrega → la ficha lo dice y da otra liga para copiar; el registro sigue cerrado", { skip }, async () => {
+  const phone = telefono();
+  const c = await crearCliente(A, phone, "Nolle Gó");
+  panel.supabaseId = await usuario(A, "OWNER");
+  const ficha = fichaDe(c);
+  const r = (await (await ficha.post({ modo: "enviar" })).json()) as any;
+  assert.deepEqual(r, { ok: true, accion: "creada", enviado: true });
+  const vieja = (enviados().at(-1)!.body.template.components[0].parameters[2].text as string).split("#")[1];
+  assert.equal((await ficha.get()).sinEntregar, null, "contraprueba: mientras Meta no diga nada, no se inventa");
+
+  const fila = (await mensajes(A, phone)).at(-1) as any;
+  for (const [code, motivo] of [[131049, "limite_meta"], [131026, "no_entregable"]] as const) {
+    await prisma.barberMessage.update({ where: { id: fila.id }, data: { status: "SENT", errorMessage: null } });
+    await applyBarberDeliveryStatuses(A.phoneNumberId, [{ id: fila.waMessageId, status: "failed", errors: [{ code, title: "Undeliverable" }] }]);
+    const st = await ficha.get();
+    assert.equal(st.sinEntregar, motivo);
+    assert.equal(st.ligaPendiente, true);
+  }
+  // ⚠️ El registro NO se abre: ni pendiente, ni vencida.
+  assert.notEqual((await registrar(slugA, phone, "me-cuelo-123")).status, 200);
+  await prisma.$executeRaw`UPDATE barber_clients SET "portalPasswordSetAt" = "portalPasswordSetAt" - interval '30 days' WHERE id = ${c.id}`;
+  assert.notEqual((await registrar(slugA, phone, "me-cuelo-123")).status, 200, "ni con la liga vencida");
+  await prisma.$executeRaw`UPDATE barber_clients SET "portalPasswordSetAt" = "portalPasswordSetAt" + interval '30 days' WHERE id = ${c.id}`;
+
+  // «Copiar una liga nueva»: sin WhatsApp, una vez, y mata la anterior.
+  limpiar();
+  const copia = (await (await ficha.post({ modo: "copiar" })).json()) as any;
+  assert.equal(copia.enviado, false);
+  assert.equal(copia.motivo, null);
+  assert.equal(enviados().length, 0, "no mandó nada");
+  const nueva = copia.liga.split("#")[1];
+  assert.equal((await ficha.get()).sinEntregar, null, "la nueva todavía no ha fallado");
+  assert.ok(!JSON.stringify(await mensajes(A, phone)).includes(nueva.split(".")[2]), "no se guarda en claro");
+  assert.equal((await ponerCon(slugA, vieja, "con-la-vieja")).status, 410);
+  assert.equal((await ponerCon(slugA, nueva, "con-la-nueva")).status, 200);
+});
+
+test("r2 · 2: el «no llegó» es de ESA barbería y de ESE teléfono", { skip }, async () => {
+  const otra = await crearTienda({ name: "Barbería C" });
+  const phone = telefono();
+  const enA = await crearCliente(A, phone, "Ana");
+  const enC = await crearCliente(otra, phone, "Ana");
+  await emitir(A, enA.id);
+  await emitir(otra, enC.id);
+  await prisma.barberMessage.create({
+    data: { barbershopId: otra.id, direction: "OUTBOUND", phone, body: "x", templateName: LIGA_TPL, status: "FAILED", waMessageId: `w-${RUN}-c`, errorMessage: "(#131026) x" },
+  });
+  panel.supabaseId = await usuario(A, "OWNER");
+  assert.equal((await fichaDe(enA).get()).sinEntregar, null);
+  panel.supabaseId = await usuario(otra, "OWNER");
+  assert.equal((await fichaDe(enC).get()).sinEntregar, "no_entregable", "contraprueba");
+  // El Barbero (sin clients.edit) no puede sacar una liga para copiar.
+  panel.supabaseId = await usuario(otra, "BARBER");
+  const antes = (await readPortalPasswordById(otra.id, enC.id))?.hash;
+  assert.equal((await fichaDe(enC).post({ modo: "copiar" })).status, 403);
+  assert.equal((await readPortalPasswordById(otra.id, enC.id))?.hash, antes);
+  await prisma.barberUser.deleteMany({ where: { barbershopId: otra.id } });
+});
+
+test("r2 · 3: cambiar el teléfono de la ficha mata la liga (contraprueba: con el de siempre sirve)", { skip }, async () => {
+  const malo = telefono();
+  const bueno = telefono();
+  const c = await crearCliente(A, malo, "Telé Fono");
+  const token = await emitir(A, c.id);
+  panel.supabaseId = await usuario(A, "OWNER");
+  await prisma.barberClient.update({ where: { id: c.id }, data: { phone: bueno } });
+  assert.equal((await liga(slugA, { token })).status, 410);
+  assert.equal((await ponerCon(slugA, token, "del-equivocado")).status, 410);
+  assert.equal((await entrar(slugA, bueno, "del-equivocado")).status, 401);
+  const st = await fichaDe(c).get();
+  assert.equal(st.ligaPendiente, false);
+  assert.equal(st.ligaVencida, true, "la ficha la da por muerta");
+  // Contraprueba: con el teléfono de siempre, y la que se emite con el nuevo.
+  await prisma.barberClient.update({ where: { id: c.id }, data: { phone: malo } });
+  assert.equal((await liga(slugA, { token })).status, 200);
+  await prisma.barberClient.update({ where: { id: c.id }, data: { phone: bueno } });
+  assert.equal((await ponerCon(slugA, await emitir(A, c.id), "ya-con-el-bueno")).status, 200);
+});
+
+test("r2 · 4: un cambio de contraseña EN VUELO no le gana a «Restablecer»", { skip }, async () => {
+  const phone = telefono();
+  await registrar(slugA, phone, "la-de-antes-1");
+  const c = await prisma.barberClient.findUnique({ where: { barbershopId_phone: { barbershopId: A.id, phone } } });
+  // «Restablecer» cae mientras bcrypt trabaja (después de leer, antes de escribir).
+  const compare = bcrypt.compare;
+  let token = "";
+  (bcrypt as any).compare = async (a: string, b: string) => {
+    const r = await compare(a, b);
+    if (!token) token = await emitir(A, c!.id);
+    return r;
+  };
+  let r: Awaited<ReturnType<typeof changePortalPassword>>;
+  try {
+    r = await changePortalPassword({ barbershopId: A.id, clientId: c!.id, password: "me-quedo-dentro", current: "la-de-antes-1" });
+  } finally {
+    (bcrypt as any).compare = compare;
+  }
+  assert.ok(token, "el doble sí se disparó");
+  assert.deepEqual({ ok: r.ok, reason: r.reason }, { ok: false, reason: "session" });
+  assert.equal((await entrar(slugA, phone, "me-quedo-dentro")).status, 401);
+  // Y si el «Restablecer» cayó ANTES de leer, tampoco (la liga no se pisa).
+  assert.equal((await changePortalPassword({ barbershopId: A.id, clientId: c!.id, password: "me-quedo-dentro" })).reason, "session");
+  assert.equal((await ponerCon(slugA, token, "la-del-cliente")).status, 200, "la liga de la barbería sobrevive");
+  // Contraprueba: sin carrera cambia; con el portal apagado también, como antes; y sin contraseña la crea.
+  assert.equal((await changePortalPassword({ barbershopId: A.id, clientId: c!.id, password: "otra-normal-1", current: "la-del-cliente" })).ok, true);
+  await prisma.barberClient.update({ where: { id: c!.id }, data: { portalEnabled: false } });
+  assert.equal((await changePortalPassword({ barbershopId: A.id, clientId: c!.id, password: "otra-normal-2", current: "otra-normal-1" })).ok, true);
+  const sin = await crearCliente(A, telefono());
+  assert.equal((await changePortalPassword({ barbershopId: A.id, clientId: sin.id, password: "primera-vez-1" })).ok, true);
+});
+
+test("r2 · 7: si ya se sabe que no sale, NO se apaga la contraseña: se avisa y decide la barbería", { skip }, async () => {
+  const phone = telefono();
+  await registrar(slugA, phone, "la-que-tengo-1");
+  const c = (await prisma.barberClient.findUnique({ where: { barbershopId_phone: { barbershopId: A.id, phone } } }))!;
+  panel.supabaseId = await usuario(A, "OWNER");
+  const ficha = fichaDe(c);
+  try {
+    // Sin nada guardado no se sabe: no frena (contraprueba).
+    assert.equal((await ficha.get("?revisar=1")).noSale, null);
+    assert.equal("noSale" in (await ficha.get()), false, "sin revisar no se pregunta");
+
+    await estadoLiga(A, "PENDING");
+    assert.equal((await ficha.get("?revisar=1")).noSale, "plantilla");
+    const no = await ficha.post();
+    assert.equal(no.status, 409);
+    assert.deepEqual(await no.json(), { error: "La liga no va a salir por WhatsApp.", code: "NO_SALE", motivo: "plantilla" });
+    assert.equal(enviados().length, 0);
+    assert.equal((await entrar(slugA, phone, "la-que-tengo-1")).status, 200, "sigue entrando: no se tocó nada");
+
+    // Meta ya la aprobó aunque lo guardado diga que no: se pregunta en vivo y sale.
+    onGraph((call) =>
+      call.url.includes("/message_templates")
+        ? { status: 200, json: { data: [{ name: LIGA_TPL, status: "APPROVED", category: "MARKETING", language: "es_MX" }] } }
+        : null,
+    );
+    assert.equal((await ficha.get("?revisar=1")).noSale, null);
+    const guardado = await prisma.$queryRaw<any[]>`SELECT statuses FROM "barber_wa_plantillas_estado" WHERE "scope" = ${A.id}`;
+    assert.equal(guardado[0].statuses[LIGA_TPL].category, "MARKETING", "se guarda la categoría de Meta");
+    assert.equal(((await (await ficha.post()).json()) as any).enviado, true);
+    assert.equal((await entrar(slugA, phone, "la-que-tengo-1")).status, 401, "ahora sí se restableció");
+
+    // Meta no contesta: se queda con lo que se sabe.
+    limpiar();
+    await estadoLiga(A, "REJECTED");
+    onGraph(() => ({ status: 500, json: {} }));
+    assert.equal((await ficha.get("?revisar=1")).noSale, "plantilla");
+  } finally {
+    onGraph(null);
+    await estadoLiga(A, null);
+  }
+  // Sin WhatsApp conectado: avisa, y «copiar» funciona igual.
+  const enB = await crearCliente(B, telefono(), "Bea");
+  panel.supabaseId = await usuario(B, "OWNER");
+  assert.equal((await fichaDe(enB).get("?revisar=1")).noSale, "sin_whatsapp");
+  assert.equal((await fichaDe(enB).post({ modo: "enviar" })).status, 409);
+  assert.equal((await readPortalPasswordById(B.id, enB.id))?.hash, null);
+  const copia = (await (await fichaDe(enB).post({ modo: "copiar" })).json()) as any;
+  assert.equal((await ponerCon(slugB, copia.liga.split("#")[1], "desde-la-copia")).status, 200);
+});
+
+test("r2 · 8: el tope de la liga es por IP Y barbería", { skip }, async () => {
+  const desde = (slug: string) =>
+    ligaPOST(
+      new NextRequest(`http://x/api/barber/portal/${slug}/liga`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": "10.99.1.2" },
+        body: JSON.stringify({ token: "x" }),
+      }),
+      ctxDe(slug),
+    );
+  for (let k = 0; k < PORTAL_LINK_RL_IP.limit; k++) assert.equal((await desde(slugA)).status, 410);
+  assert.equal((await desde(slugA)).status, 429);
+  assert.equal((await desde(slugB)).status, 410, "la misma IP en otra barbería no se ve afectada");
+});
+
+test("r2 · 10: la ficha distingue la liga vencida de la pendiente", { skip }, async () => {
+  const c = await crearCliente(A, telefono(), "Vence Pronto");
+  panel.supabaseId = await usuario(A, "OWNER");
+  await emitir(A, c.id);
+  let st = await fichaDe(c).get();
+  assert.deepEqual([st.ligaPendiente, st.ligaVencida], [true, false]);
+  await prisma.$executeRaw`UPDATE barber_clients SET "portalPasswordSetAt" = "portalPasswordSetAt" - interval '8 days' WHERE id = ${c.id}`;
+  st = await fichaDe(c).get();
+  assert.deepEqual([st.ligaPendiente, st.ligaVencida, st.tieneContrasena], [false, true, false]);
+  await emitir(A, c.id);
+  st = await fichaDe(c).get();
+  assert.deepEqual([st.ligaPendiente, st.ligaVencida], [true, false], "contraprueba: otra nueva");
 });

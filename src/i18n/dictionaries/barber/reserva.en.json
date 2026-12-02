@@ -301,6 +301,9 @@
       "muertaSub": "It expired, was already used, or a newer one was sent. Tap the link in the latest message again or ask {shop} to send you another one.",
       "cerradoTitle": "“My account” isn't available",
       "sinRedTitle": "We couldn't check your link",
+      "esperaTitle": "Wait a few minutes",
+      "esperaSub": "There were too many attempts from this connection. Your link is unchanged: wait a few minutes and tap “Try again”.",
+      "esperaGuardar": "There were too many attempts from this connection. Wait a few minutes and save again; your link is unchanged.",
       "reintentar": "Try again",
       "irAMiCuenta": "Go to My account"
     },

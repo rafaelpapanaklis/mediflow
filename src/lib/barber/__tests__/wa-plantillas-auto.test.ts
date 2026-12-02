@@ -11,6 +11,8 @@ import {
   portalCodeTemplateApproved,
   readStoredStatuses,
   renderBarberTemplateAlerts,
+  sameStoredStatuses,
+  templateKnownUnsendable,
   BARBER_WA_AUTO_THROTTLE_MS,
   type BarberTemplateAlert,
 } from "../wa-plantillas-auto-core";
@@ -215,4 +217,26 @@ test("textos: es y en para cada plantilla del catálogo; una desconocida cae al 
     assert.ok(nueva.title.includes("dc_barber_acceso_cuenta"), nueva.title);
     assert.ok(!nueva.impact.startsWith("barber."), nueva.impact);
   }
+});
+
+test("se guarda la categoría de Meta: si la cambia, cuenta como cambio; sin dato, queda como antes", () => {
+  const t0 = new Date("2026-12-01T10:00:00Z");
+  const util = mergeStoredStatuses({}, t0, [{ name: "x", status: "APPROVED", metaCategory: "UTILITY" }]);
+  assert.equal(util.x.category, "UTILITY");
+  const mkt = mergeStoredStatuses(util, t0, [{ name: "x", status: "APPROVED", metaCategory: "marketing" }]);
+  assert.equal(mkt.x.category, "MARKETING");
+  assert.equal(sameStoredStatuses(util, mkt), false, "se escribe");
+  assert.deepEqual(readStoredStatuses(JSON.parse(JSON.stringify(mkt))), mkt, "ida y vuelta");
+  const sin = mergeStoredStatuses({}, t0, [{ name: "x", status: "APPROVED" }]);
+  assert.ok(!("category" in sin.x));
+  assert.equal(sameStoredStatuses(sin, mergeStoredStatuses(sin, t0, [{ name: "x", status: "APPROVED" }])), true);
+});
+
+test("¿se sabe que no va a salir? solo con dato: sin nada guardado no se frena", () => {
+  const n = "dc_barber_cuenta_liga";
+  const con = (status: string) => ({ statuses: { [n]: { status } }, missing: {} });
+  assert.equal(templateKnownUnsendable({ statuses: {}, missing: {} }, n), false);
+  assert.equal(templateKnownUnsendable(con("APPROVED"), n), false);
+  for (const s of ["PENDING", "REJECTED", "MISSING", "PAUSED"]) assert.equal(templateKnownUnsendable(con(s), n), true, s);
+  assert.equal(templateKnownUnsendable({ ...con("APPROVED"), missing: { [n]: "2026-12-01" } }, n), true, "#132001 pendiente");
 });

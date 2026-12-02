@@ -383,6 +383,25 @@
     "explicaRestablecer": "Su contraseña de ahora deja de servir y se cierran sus sesiones abiertas. Le mandamos por WhatsApp una liga para que ponga una nueva. Sirve una sola vez y vence en 7 días.",
     "confirmarCrear": "Mandar la liga",
     "confirmarRestablecer": "Restablecer y mandar la liga",
+    "explicaCrearCopiar": "Te damos una liga para que se la mandes tú: con ella pone su contraseña y entra a Mi cuenta. Sirve una sola vez y vence en 7 días; si ya tenía otra, la anterior deja de servir.",
+    "explicaRestablecerCopiar": "Si sigues, su contraseña de ahora deja de servir, se cierran sus sesiones abiertas y te damos una liga para que se la mandes tú. Si cancelas, todo se queda como está.",
+    "noVaASalir": "No va a salir por WhatsApp: {motivo}",
+    "confirmarOtra": "Mandar otra liga",
+    "confirmarCopiar": "Darme la liga para copiar",
+    "confirmarRestablecerCopiar": "Restablecer y darme la liga",
+    "copiarNueva": "Copiar una liga nueva",
+    "sacando": "Preparando la liga…",
+    "revisando": "Revisando WhatsApp…",
+    "siNoLlega": "Si WhatsApp no logra entregarla, lo verás en esta ficha y podrás copiar una liga nueva.",
+    "aviso": {
+      "sinEntregar": "La última liga no le llegó: {motivo} Manda otra o copia una liga nueva y mándasela tú.",
+      "vencida": "La liga que tenía ya no sirve: pasaron los 7 días o cambió su teléfono. Mándale otra.",
+      "pendiente": "Ya tiene una liga y todavía no la usa. Si sacas otra, esa deja de servir."
+    },
+    "chip": {
+      "sinEntregar": "La liga de Mi cuenta no le llegó",
+      "vencida": "Liga de Mi cuenta vencida"
+    },
     "enviando": "Mandando…",
     "enviado": "Le mandamos por WhatsApp una liga para entrar ({phone}).",
     "noEnviado": "No se pudo mandar por WhatsApp: {motivo}",
@@ -392,7 +411,7 @@
     "copiar": "Copiar mensaje",
     "copiado": "Copiado",
     "copiarFallo": "No se pudo copiar. Selecciona el texto y cópialo a mano.",
-    "mensaje": "Hola {name}, en {shop} activaron tu cuenta para que veas y manejes tus citas.\nEntra aquí para terminar: {link}\nLa liga es solo para ti y sirve durante 7 días.",
+    "mensaje": "Hola {name}, tu cuenta de citas en {shop} está lista.\nÁbrela aquí: {link}\nEsta liga es personal y vence en 7 días.",
     "cerrar": "Cerrar",
     "confirmarCerrar": "¿Cerrar sin copiar la liga? No la vas a poder volver a ver; tendrías que mandar otra.",
     "motivos": {
@@ -401,6 +420,7 @@
       "sin_cupo": "se acabaron los mensajes de WhatsApp del mes.",
       "plantilla": "la plantilla «Liga para entrar a Mi cuenta» todavía no está aprobada por Meta (o la rechazó).",
       "no_entregable": "ese número no recibe WhatsApp.",
+      "limite_meta": "Meta no se lo entregó (limita los mensajes que recibe esa persona).",
       "error": "WhatsApp no respondió."
     },
     "errores": {

@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from "crypto";
 import { formatBarberPhone } from "@/lib/barber/phone-format";
+import { taparLigaCuenta } from "@/lib/barber/liga-tapada";
 import { PORTAL_SESSION_DAYS, portalSecretOrThrow, portalVerifySecrets } from "@/lib/barber/portal-core";
 import { cleanBarberClientName } from "@/lib/barber/booking-core";
 
@@ -168,6 +169,8 @@ export function portalSessionPredatesPassword(expiresAt: Date, passwordSetAtMs: 
 //   · el secreto son 192 bits al azar; en la base solo queda su hash, en
 //     portalPasswordHash con «debe cambiarla», en el lugar de la clave
 //     temporal de antes (por eso no hace falta SQL nuevo);
+//   · el hash cubre también el TELÉFONO de la ficha (tampoco viaja): corregir
+//     un teléfono mal puesto mata la liga que se fue al equivocado;
 //   · todo en hexadecimal: WhatsApp no corta la liga ni lee «_» como formato;
 //   · un solo uso: al poner la contraseña ese hash se reemplaza. Mandar otra
 //     liga también lo reemplaza: solo vale la última.
@@ -184,20 +187,43 @@ export function generatePortalLinkSecret(): string {
   return randomBytes(24).toString("hex");
 }
 
-/**
- * Lo único que se guarda. SHA-256 y no bcrypt: el secreto es de 192 bits al
- * azar (no se adivina por fuerza bruta) y abrir la liga no debe costar CPU.
- */
-export function hashPortalLinkSecret(secret: string): string {
-  return PORTAL_LINK_HASH_PREFIX + createHash("sha256").update(secret).digest("hex");
+/** Con qué teléfono se emitió (para saber, sin el secreto, si la liga ya murió). */
+function portalLinkPhoneTag(phone: string): string {
+  return createHash("sha256").update(`tel|${phone}`).digest("hex").slice(0, 16);
 }
 
-/** ¿El secreto corresponde a lo guardado? Comparación en tiempo constante. */
-export function portalLinkSecretMatches(secret: string, stored: string | null | undefined): boolean {
-  if (!secret || !isPortalLinkHash(stored)) return false;
-  const a = Buffer.from(hashPortalLinkSecret(secret));
+/**
+ * Lo único que se guarda: «liga1:<hash del secreto + teléfono>:<teléfono>».
+ * SHA-256 y no bcrypt: el secreto es de 192 bits al azar (no se adivina por
+ * fuerza bruta) y abrir la liga no debe costar CPU.
+ */
+export function hashPortalLinkSecret(secret: string, phone: string): string {
+  const main = createHash("sha256").update(`${secret}|${phone}`).digest("hex");
+  return `${PORTAL_LINK_HASH_PREFIX}${main}:${portalLinkPhoneTag(phone)}`;
+}
+
+/** ¿El secreto y el teléfono ACTUAL corresponden a lo guardado? En tiempo constante. */
+export function portalLinkSecretMatches(secret: string, phone: string, stored: string | null | undefined): boolean {
+  if (!secret || !phone || !isPortalLinkHash(stored)) return false;
+  const a = Buffer.from(hashPortalLinkSecret(secret, phone));
   const b = Buffer.from(stored as string);
   return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/** Qué sabe la ficha de la liga de este cliente. */
+export type PortalLinkState = "none" | "pending" | "expired";
+
+/**
+ * ¿Le sirve todavía la liga que se le mandó? «expired» = ya pasaron los 7 días
+ * o se le cambió el teléfono después de mandarla.
+ */
+export function portalLinkState(
+  row: { hash: string | null; phone: string; setAtMs: number | null } | null | undefined,
+  nowMs: number = Date.now(),
+): PortalLinkState {
+  if (!row || !isPortalLinkHash(row.hash)) return "none";
+  if (portalTempPasswordExpired(true, row.setAtMs, nowMs)) return "expired";
+  return (row.hash as string).endsWith(`:${portalLinkPhoneTag(row.phone)}`) ? "pending" : "expired";
 }
 
 function portalLinkMac(key: string, barbershopId: string, clientId: string, exp: string, secret: string): string {
@@ -306,6 +332,7 @@ export type PortalAccessWaMotivo =
   | "sin_cupo" // se acabaron los mensajes del mes
   | "plantilla" // Meta: la plantilla no existe, no está aprobada o la rechazó
   | "no_entregable" // Meta: ese número no recibe WhatsApp
+  | "limite_meta" // Meta: no lo entregó por sus topes de mensajes a ese cliente
   | "error"; // cualquier otra cosa
 
 /** Códigos de Meta que significan «la plantilla no está lista». */
@@ -324,16 +351,24 @@ export function portalAccessMotivoFromWaCode(code: number | null | undefined): P
   if (code == null) return "error";
   if (PORTAL_ACCESS_TEMPLATE_ERROR_CODES.includes(code)) return "plantilla";
   if (code === 131026) return "no_entregable";
+  if (code === 131049 || code === 131050) return "limite_meta";
   if (code === 190) return "sin_whatsapp";
   return "error";
+}
+
+/** El código de Meta que quedó en errorMessage («(#131026) …»), o null. */
+export function portalAccessCodeFromError(errorMessage: string | null | undefined): number | null {
+  const m = /#(\d{3,6})/.exec(errorMessage ?? "");
+  return m ? Number(m[1]) : null;
 }
 
 /**
  * Quita la contraseña de cualquier texto que se vaya a guardar (el mensaje
  * de error de Meta que queda en barber_messages.errorMessage). Meta no suele
- * repetir los parámetros, pero si algún día lo hace, no se guarda.
+ * repetir los parámetros, pero si algún día lo hace, no se guarda. La liga se
+ * tapa aunque venga recortada («entrar#cmx40pb…»).
  */
 export function scrubPortalSecret(text: string, secret: string): string {
-  if (!secret) return text;
-  return text.split(secret).join("••••••••");
+  const clean = secret ? text.split(secret).join("••••••••") : text;
+  return taparLigaCuenta(clean).replace(/entrar(#|%23)\S+/gi, "entrar$1•••");
 }

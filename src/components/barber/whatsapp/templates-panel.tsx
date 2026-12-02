@@ -12,6 +12,7 @@ import {
   barberTemplateUsable,
   explainBarberTemplateFailure,
   isBarberTemplateAccountLimit,
+  shownBarberTemplateCategory,
   type BarberTemplateFailure,
 } from "@/lib/barber/wa-plantillas-core";
 
@@ -29,6 +30,8 @@ export interface TemplateRow {
   kind: BarberWaKind;
   name: string;
   category: string;
+  /** La que le puso Meta. */
+  metaCategory?: string | null;
   status: string;
   reason: string | null;
   optional: boolean;
@@ -125,8 +128,16 @@ export function TemplatesPanel({
               <div style={{ minWidth: 0 }}>
                 <div className={s.tplName}>{t(`templates.kind.${row.kind}`)}</div>
                 <div className={s.tplMeta}>
-                  {row.name} · {t(`templates.category.${row.category}`)}
+                  {row.name} · {t(`templates.category.${shownBarberTemplateCategory(row).category}`)}
                 </div>
+                {shownBarberTemplateCategory(row).changed ? (
+                  <p className={s.tplReason}>
+                    {t("templates.categoryChanged", {
+                      meta: t(`templates.category.${shownBarberTemplateCategory(row).category}`),
+                      ours: t(`templates.category.${row.category}`),
+                    })}
+                  </p>
+                ) : null}
                 {(() => {
                   // Solo un rechazo real, traducido (nunca «NONE» en crudo).
                   const code = barberTemplateRejection(row.status, row.reason);

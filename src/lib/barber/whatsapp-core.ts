@@ -551,9 +551,11 @@ export const BARBER_WA_TEMPLATES: readonly BarberWaTemplate[] = [
     category: "UTILITY",
     lang: BARBER_WA_LANG,
     body:
-      "Hola {{1}}, en {{2}} activaron tu cuenta para que veas y manejes tus citas.\n\n" +
-      "Entra aquí para terminar: {{3}}\n\n" +
-      "La liga es solo para ti y sirve durante 7 días.",
+      // Vale igual para «crear» y para «restablecer». Habla de SU cuenta (no
+      // invita ni enumera ventajas: Meta la pasaría a MARKETING).
+      "Hola {{1}}, tu cuenta de citas en {{2}} está lista.\n\n" +
+      "Ábrela aquí: {{3}}\n\n" +
+      "Esta liga es personal y vence en 7 días.",
     variables: ["cliente", "barbería", "liga a Mi cuenta"],
     sample: ["Luis", "Barbería El Corte", "https://dalecontrol.com/b/barberia-el-corte/mi-cuenta/entrar#abc123"],
     optional: false,

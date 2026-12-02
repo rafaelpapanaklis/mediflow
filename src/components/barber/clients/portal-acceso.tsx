@@ -13,6 +13,10 @@ import { Field, Modal, clientStyles as s, type BarberT } from "./ui";
    mandar una clave). Si el WhatsApp no salió, la respuesta trae la liga UNA
    sola vez: se enseña aquí con «Copiar» para que la barbería se la mande
    ella. Al cerrar el diálogo se pierde (no vive en ningún otro lado).
+
+   2-dic: antes de apagar nada se revisa si el WhatsApp va a salir (si ya se
+   sabe que no, se dice y se puede cancelar); y si Meta la aceptó pero no la
+   entregó, o venció, se puede sacar OTRA para copiar.
    ═══════════════════════════════════════════════════════════════════════ */
 
 export interface PortalAccesoEstado {
@@ -21,6 +25,12 @@ export interface PortalAccesoEstado {
   debeCambiarla: boolean;
   /** Ya se le mandó una liga y todavía no la usa. */
   ligaPendiente?: boolean;
+  /** La que se le mandó ya no sirve (pasaron los 7 días o cambió su teléfono). */
+  ligaVencida?: boolean;
+  /** Meta la aceptó y después no la entregó: por qué. */
+  sinEntregar?: string | null;
+  /** Solo con `?revisar=1`: por qué se sabe ya que no va a salir. */
+  noSale?: string | null;
   bloqueado: boolean;
 }
 
@@ -52,8 +62,21 @@ export function usePortalAcceso(clientId: string, enabled: boolean) {
  */
 interface Resultado {
   enviado: boolean;
-  motivo?: string;
+  motivo?: string | null;
   liga?: string;
+}
+
+const MOTIVOS = ["telefono", "sin_whatsapp", "sin_cupo", "plantilla", "no_entregable", "limite_meta", "error"];
+const motivoConocido = (m: unknown): string => (MOTIVOS.includes(String(m)) ? String(m) : "error");
+
+type Aviso = { tipo: "sinEntregar" | "vencida" | "pendiente"; motivo?: string };
+
+/** Qué pasó con la liga que se le mandó antes (null = nada que decir). */
+export function avisoDeLiga(estado: PortalAccesoEstado | null | undefined): Aviso | null {
+  if (!estado) return null;
+  if (estado.sinEntregar) return { tipo: "sinEntregar", motivo: estado.sinEntregar };
+  if (estado.ligaVencida) return { tipo: "vencida" };
+  return estado.ligaPendiente ? { tipo: "pendiente" } : null;
 }
 
 export function PortalAccesoModal({
@@ -62,6 +85,7 @@ export function PortalAccesoModal({
   shopName,
   phoneLabel,
   reset,
+  estado,
   t,
   onClose,
   onDone,
@@ -73,6 +97,7 @@ export function PortalAccesoModal({
   phoneLabel: string;
   /** true = ya tiene contraseña: «Restablecer». */
   reset: boolean;
+  estado: PortalAccesoEstado | null;
   t: BarberT;
   onClose: () => void;
   onDone: () => void;
@@ -83,16 +108,43 @@ export function PortalAccesoModal({
   const [copiado, setCopiado] = useState<"liga" | "mensaje" | "fallo" | null>(null);
   // Fijo desde que se abre: al terminar, la ficha refresca y `reset` cambia.
   const [modoReset] = useState(reset);
+  const [aviso] = useState(() => avisoDeLiga(estado));
+  // ¿Se sabe ya que el WhatsApp no va a salir? undefined = revisando.
+  const [noSale, setNoSale] = useState<string | null | undefined>(undefined);
 
-  const enviar = async () => {
+  useEffect(() => {
+    let vivo = true;
+    fetch(`/api/barber/clients/${encodeURIComponent(clientId)}/portal-acceso?revisar=1`, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(12_000),
+    })
+      .then(async (res) => (res.ok ? ((await res.json()) as PortalAccesoEstado) : null))
+      .catch(() => null)
+      // Sin respuesta no se frena: el servidor lo vuelve a revisar al confirmar.
+      .then((data) => {
+        if (vivo) setNoSale(data?.noSale ?? null);
+      });
+    return () => {
+      vivo = false;
+    };
+  }, [clientId]);
+
+  const enviar = async (modo: "enviar" | "copiar") => {
     setBusy(true);
     setError(null);
     try {
       const res = await fetch(`/api/barber/clients/${encodeURIComponent(clientId)}/portal-acceso`, {
         method: "POST",
         cache: "no-store",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ modo }),
       });
       const data = await res.json().catch(() => null);
+      if (data?.code === "NO_SALE") {
+        // No se tocó nada: se avisa y decide la barbería.
+        setNoSale(motivoConocido(data.motivo));
+        return;
+      }
       if (!res.ok || !data?.ok) {
         const code = typeof data?.code === "string" ? data.code : "";
         const known = ["NOT_READY", "BLOCKED", "RATE", "PORTAL_CLOSED"].includes(code);
@@ -106,7 +158,7 @@ export function PortalAccesoModal({
       setResultado(
         data.enviado
           ? { enviado: true }
-          : { enviado: false, motivo: String(data.motivo ?? "error"), liga: String(data.liga) },
+          : { enviado: false, motivo: modo === "copiar" ? null : motivoConocido(data.motivo), liga: String(data.liga) },
       );
       onDone();
     } catch {
@@ -159,13 +211,15 @@ export function PortalAccesoModal({
       >
         {!conDatos ? (
           <p className={s.sectionSub} role="status" data-portal-acceso="enviado">
-            {t("portalAcceso.enviado", { phone: phoneLabel })}
+            {t("portalAcceso.enviado", { phone: phoneLabel })} {t("portalAcceso.siNoLlega")}
           </p>
         ) : (
           <div data-portal-acceso="manual" style={{ display: "grid", gap: 12 }}>
-            <p className={s.errorText} role="alert">
-              {t("portalAcceso.noEnviado", { motivo: t(`portalAcceso.motivos.${resultado.motivo}`) })}
-            </p>
+            {resultado.motivo ? (
+              <p className={s.errorText} role="alert">
+                {t("portalAcceso.noEnviado", { motivo: t(`portalAcceso.motivos.${resultado.motivo}`) })}
+              </p>
+            ) : null}
             <p className={s.sectionSub}>{t("portalAcceso.mandaTu")}</p>
             <Field label={t("portalAcceso.liga")} htmlFor="pa-liga">
               <input id="pa-liga" className={s.input} readOnly value={liga} onFocus={(e) => e.currentTarget.select()} />
@@ -187,6 +241,8 @@ export function PortalAccesoModal({
   }
 
   // ── Paso 1: confirmar ─────────────────────────────────────────────────
+  const revisando = noSale === undefined;
+  const aMano = !!noSale;
   return (
     <Modal
       title={title}
@@ -200,21 +256,60 @@ export function PortalAccesoModal({
           <button
             type="button"
             className={`${s.btn} barber-btn-primary`}
-            onClick={() => void enviar()}
-            disabled={busy}
+            onClick={() => void enviar(aMano ? "copiar" : "enviar")}
+            disabled={busy || revisando}
             data-accion="confirmar-acceso"
           >
-            <KeyRound size={14} aria-hidden="true" />
+            {aMano ? <Copy size={14} aria-hidden="true" /> : <KeyRound size={14} aria-hidden="true" />}
             {busy
-              ? t("portalAcceso.enviando")
-              : modoReset
-                ? t("portalAcceso.confirmarRestablecer")
-                : t("portalAcceso.confirmarCrear")}
+              ? aMano
+                ? t("portalAcceso.sacando")
+                : t("portalAcceso.enviando")
+              : revisando
+                ? t("portalAcceso.revisando")
+                : aMano
+                  ? modoReset
+                    ? t("portalAcceso.confirmarRestablecerCopiar")
+                    : t("portalAcceso.confirmarCopiar")
+                  : modoReset
+                    ? t("portalAcceso.confirmarRestablecer")
+                    : aviso
+                      ? t("portalAcceso.confirmarOtra")
+                      : t("portalAcceso.confirmarCrear")}
           </button>
         </>
       }
     >
-      <p className={s.sectionSub}>{modoReset ? t("portalAcceso.explicaRestablecer") : t("portalAcceso.explicaCrear")}</p>
+      {aviso ? (
+        <p className={aviso.tipo === "pendiente" ? s.sectionSub : s.errorText} data-portal-acceso={aviso.tipo}>
+          {t(`portalAcceso.aviso.${aviso.tipo}`, {
+            motivo: aviso.motivo ? t(`portalAcceso.motivos.${motivoConocido(aviso.motivo)}`) : "",
+          })}
+        </p>
+      ) : null}
+      {aMano ? (
+        <p className={s.errorText} role="alert" data-portal-acceso="no-sale">
+          {t("portalAcceso.noVaASalir", { motivo: t(`portalAcceso.motivos.${motivoConocido(noSale)}`) })}
+        </p>
+      ) : null}
+      <p className={s.sectionSub}>
+        {t(`portalAcceso.${modoReset ? "explicaRestablecer" : "explicaCrear"}${aMano ? "Copiar" : ""}`)}
+      </p>
+      {/* En el cuerpo y no en el pie: tres botones no caben en un celular. */}
+      {aviso && !aMano ? (
+        <p style={{ margin: 0 }}>
+          <button
+            type="button"
+            className={s.btn}
+            onClick={() => void enviar("copiar")}
+            disabled={busy || revisando}
+            data-accion="liga-nueva-copiar"
+          >
+            <Copy size={14} aria-hidden="true" />
+            {t("portalAcceso.copiarNueva")}
+          </button>
+        </p>
+      ) : null}
       {error ? (
         <p className={s.errorText} role="alert">
           {error}

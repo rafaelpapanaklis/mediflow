@@ -71,6 +71,7 @@
     },
     "otherLanguage": "Meta la tiene en otro idioma ({lang}); para mandarla necesitamos español de México (es_MX). Toca «Dar de alta las que falten».",
     "notUsable": "Meta la tiene así y con ese estado no deja mandarla.",
+    "categoryChanged": "Meta la tiene como «{meta}» (la pedimos como «{ours}»): puede costar más y entregarse menos.",
     "category": {
       "UTILITY": "Utilidad",
       "AUTHENTICATION": "Código de acceso",

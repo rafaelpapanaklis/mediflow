@@ -79,7 +79,7 @@ import {
   useToast,
 } from "./ui";
 import f from "./ficha.module.css";
-import { PortalAccesoModal, usePortalAcceso } from "./portal-acceso";
+import { PortalAccesoModal, avisoDeLiga, usePortalAcceso } from "./portal-acceso";
 
 /**
  * La ficha del cliente «A» (ws6-t3, elegida por Rafael el 16-nov): cabecera
@@ -217,6 +217,7 @@ export function BarberClientDetailScreen({
   // «Mi cuenta» con contraseña (ws6-t2): ¿se puede y ya tiene una?
   const [showPortalAcceso, setShowPortalAcceso] = useState(false);
   const portalAcceso = usePortalAcceso(client.id, canEdit);
+  const avisoLiga = canEdit && portalAcceso.estado?.disponible ? avisoDeLiga(portalAcceso.estado) : null;
   const [lightbox, setLightbox] = useState<BarberVisitPhotoView | null>(null);
   const [selling, setSelling] = useState<{ planId: string | null } | null>(null);
   const [historySeg, setHistorySeg] = useState<"visits" | "stars">(() =>
@@ -483,6 +484,16 @@ export function BarberClientDetailScreen({
                     <Ban size={12} aria-hidden="true" /> {t("badges.blocked")}
                   </span>
                 ) : null}
+                {!blocked && (avisoLiga?.tipo === "sinEntregar" || avisoLiga?.tipo === "vencida") ? (
+                  <button
+                    type="button"
+                    className={`${f.chip} ${f.chipWarn} ${f.chipBtn}`}
+                    onClick={() => setShowPortalAcceso(true)}
+                    data-accion="portal-acceso-aviso"
+                  >
+                    <KeyRound size={12} aria-hidden="true" /> {t(`portalAcceso.chip.${avisoLiga.tipo}`)}
+                  </button>
+                ) : null}
               </div>
               <div className={f.metaLine}>
                 <a className={f.phone} href={telHref(client.phone)} data-telefono>
@@ -585,7 +596,7 @@ export function BarberClientDetailScreen({
                         <KeyRound size={15} aria-hidden="true" />{" "}
                         {portalAcceso.estado.tieneContrasena
                           ? t("portalAcceso.restablecer")
-                          : portalAcceso.estado.ligaPendiente
+                          : portalAcceso.estado.ligaPendiente || portalAcceso.estado.ligaVencida
                             ? t("portalAcceso.otraLiga")
                             : t("portalAcceso.crear")}
                       </button>
@@ -1053,6 +1064,7 @@ export function BarberClientDetailScreen({
           shopName={shopName}
           phoneLabel={prettyPhone(client.phone)}
           reset={portalAcceso.estado?.tieneContrasena === true}
+          estado={portalAcceso.estado}
           t={t}
           onClose={() => setShowPortalAcceso(false)}
           onDone={() => void portalAcceso.refresh()}

@@ -10,6 +10,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
+  shownBarberTemplateCategory,
   BARBER_TEMPLATE_REJECTION_CODES,
   barberTemplateRejection,
   barberTemplateRejectionKey,
@@ -155,10 +156,10 @@ test("de las filas con ese nombre cuenta la de es_MX; si solo hay otro idioma, s
     { name: "otra", status: "APPROVED", language: "es_MX" },
   ];
   assert.deepEqual(pickBarberTemplateRow(rows, "dc_barber_codigo_acceso", "es_MX"), {
-    status: "PENDING", reason: null, language: "es_MX", otherLanguage: false,
+    status: "PENDING", reason: null, language: "es_MX", otherLanguage: false, category: null,
   });
   assert.deepEqual(pickBarberTemplateRow(rows.slice(0, 1), "dc_barber_codigo_acceso", "es_MX"), {
-    status: "APPROVED", reason: null, language: "es", otherLanguage: true,
+    status: "APPROVED", reason: null, language: "es", otherLanguage: true, category: null,
   });
   assert.equal(pickBarberTemplateRow(rows, "no_esta", "es_MX"), null);
 });
@@ -191,4 +192,21 @@ test("nunca un «ya existe» silencioso: solo se calla si Meta la tiene y sirve"
   const nu = explainBarberTemplateFailure({ name: "t", taken: "notUsable", foundStatus: "DISABLED", foundLanguage: "es_MX" });
   assert.equal(nu.key, "notUsable");
   assert.match(nu.raw, /Meta: DISABLED · es_MX/);
+});
+
+// ── la categoría que se pinta es la de Meta (ws6-t2, #437 r2) ───────────
+
+test("categoría: se pinta la de Meta y se avisa si la cambió", () => {
+  assert.deepEqual(shownBarberTemplateCategory({ category: "UTILITY", metaCategory: "MARKETING" }), { category: "MARKETING", changed: true });
+  assert.deepEqual(shownBarberTemplateCategory({ category: "UTILITY", metaCategory: "utility" }), { category: "UTILITY", changed: false });
+  // Sin dato de Meta (no está dada de alta) o con una que no conocemos: la nuestra.
+  assert.deepEqual(shownBarberTemplateCategory({ category: "UTILITY", metaCategory: null }), { category: "UTILITY", changed: false });
+  assert.deepEqual(shownBarberTemplateCategory({ category: "UTILITY", metaCategory: "OTRA" }), { category: "UTILITY", changed: false });
+  const row = pickBarberTemplateRow([{ name: "x", status: "APPROVED", language: "es_MX", category: "marketing" }], "x", "es_MX");
+  assert.equal(row?.category, "MARKETING");
+  assert.equal(pickBarberTemplateRow([{ name: "x", status: "APPROVED", language: "es_MX" }], "x", "es_MX")?.category, null);
+  for (const l of ["es", "en"]) {
+    const d = JSON.parse(readFileSync(`src/i18n/dictionaries/barber/whatsapp.${l}.json`, "utf8"));
+    assert.match(d.templates.categoryChanged, /\{meta\}[\s\S]*\{ours\}/);
+  }
 });

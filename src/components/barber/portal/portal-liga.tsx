@@ -15,7 +15,7 @@ import { takePortalLinkToken } from "./portal-liga-token";
    no está: hay que volver a tocar la liga del mensaje.
    ═══════════════════════════════════════════════════════════════════════ */
 
-type Estado = "revisando" | "lista" | "muerta" | "sinRed" | "cerrado" | "entrando";
+type Estado = "revisando" | "lista" | "muerta" | "sinRed" | "espera" | "cerrado" | "entrando";
 
 export function PortalLiga({ slug, shop, passwordMin = 8 }: { slug: string; shop: PortalShopDTO; passwordMin?: number }) {
   const t = useMemo(() => getBarberT(shop.locale), [shop.locale]);
@@ -59,6 +59,8 @@ export function PortalLiga({ slug, shop, passwordMin = 8 }: { slug: string; shop
         setEstado("lista");
       } else if (res.status === 410) {
         setEstado("muerta");
+      } else if (res.status === 429) {
+        setEstado("espera");
       } else if (res.status === 404 || res.status === 503) {
         setEstado("cerrado");
       } else {
@@ -111,7 +113,9 @@ export function PortalLiga({ slug, shop, passwordMin = 8 }: { slug: string; shop
       }
       const code = data?.code as string | undefined;
       setError(
-        code === "PASSWORD_SHORT"
+        res.status === 429
+          ? t(`${L}esperaGuardar`)
+          : code === "PASSWORD_SHORT"
           ? t("barber.reserva.portalCuenta.errores.corta", { min: passwordMin })
           : code === "PASSWORD_LONG"
             ? t("barber.reserva.portalCuenta.errores.larga")
@@ -156,25 +160,25 @@ export function PortalLiga({ slug, shop, passwordMin = 8 }: { slug: string; shop
     </div>
   );
 
-  if (estado === "muerta" || estado === "cerrado" || estado === "sinRed") {
+  if (estado === "muerta" || estado === "cerrado" || estado === "sinRed" || estado === "espera") {
     return (
       <section className="dcb-card" style={{ marginTop: 18 }} data-portal-liga={estado}>
         <h1 className="dcb-title" style={{ marginTop: 0 }}>
-          {t(estado === "muerta" ? `${L}muertaTitle` : estado === "cerrado" ? `${L}cerradoTitle` : `${L}sinRedTitle`)}
+          {t(estado === "muerta" ? `${L}muertaTitle` : estado === "cerrado" ? `${L}cerradoTitle` : estado === "espera" ? `${L}esperaTitle` : `${L}sinRedTitle`)}
         </h1>
         <p className="dcb-sub">
           {estado === "muerta"
             ? t(`${L}muertaSub`, { shop: shop.name })
             : estado === "cerrado"
               ? t("barber.reserva.portal.login.cerrado")
-              : t("barber.reserva.errores.sinRed")}
+              : t(estado === "espera" ? `${L}esperaSub` : "barber.reserva.errores.sinRed")}
         </p>
-        {estado !== "sinRed" && shop.phone ? (
+        {estado !== "sinRed" && estado !== "espera" && shop.phone ? (
           <p className="dcb-sub">
             <a href={`tel:${shop.phone.replace(/[^\d+]/g, "")}`}>{shop.phone}</a>
           </p>
         ) : null}
-        {estado === "sinRed" ? (
+        {estado === "sinRed" || estado === "espera" ? (
           <button type="button" className="dcb-btn dcb-btn--primary" onClick={() => void revisar()}>
             {t(`${L}reintentar`)}
           </button>

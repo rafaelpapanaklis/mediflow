@@ -35,7 +35,11 @@ const DEAD = {
 export async function POST(req: NextRequest, props: { params: Promise<{ slug: string }> }) {
   const params = await props.params;
   try {
-    const limited = await persistentRateLimit(req, { ...PORTAL_LINK_RL_IP, scope: "barber-portal-liga" });
+    // Por IP Y barbería: una IP de datos móviles la comparten clientes de muchas.
+    const limited = await persistentRateLimit(req, {
+      ...PORTAL_LINK_RL_IP,
+      scope: `barber-portal-liga:${String(params.slug).trim().toLowerCase().slice(0, 80)}`,
+    });
     if (limited) return limited;
     if (!portalAbierto()) {
       return NextResponse.json({ error: PORTAL_CLOSED_MESSAGE, code: "PORTAL_CLOSED" }, { status: 503 });

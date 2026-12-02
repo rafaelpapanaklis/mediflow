@@ -100,7 +100,8 @@ import {
   type BarberTemplateFailure,
   type MetaTemplateRow,
 } from "@/lib/barber/wa-plantillas-core";
-import { BARBER_WA_PLATFORM_SCOPE, portalCodeTemplateApproved } from "@/lib/barber/wa-plantillas-auto-core";
+import { taparLigaCuenta } from "@/lib/barber/liga-tapada";
+import { BARBER_WA_PLATFORM_SCOPE, portalCodeTemplateApproved, templateKnownUnsendable } from "@/lib/barber/wa-plantillas-auto-core";
 import { markPlantillasMissing, plantillasEstadoReady, readPlantillasEstado, recordPlantillasStatuses } from "@/lib/barber/wa-plantillas-estado";
 import {
   BARBER_WA_ARCHIVE_MARK,
@@ -882,6 +883,8 @@ export interface BarberTemplateStatus {
   kind: BarberWaKind;
   name: string;
   category: string;
+  /** La que le puso META (puede cambiarla sola a MARKETING: cuesta más y se entrega menos). */
+  metaCategory?: string | null;
   /** APPROVED | PENDING | REJECTED | MISSING */
   status: string;
   /**
@@ -925,6 +928,7 @@ async function fetchBarberTemplateRows(
       rows.push({
         name: row.name,
         status: String(row.status ?? "PENDING"),
+        category: typeof row.category === "string" ? row.category : null,
         language: typeof row.language === "string" ? row.language : null,
         rejectedReason: typeof row.rejected_reason === "string" ? row.rejected_reason : null,
       });
@@ -1103,6 +1107,7 @@ export async function listBarberTemplatesWith(creds: BarberWaCredentials): Promi
         kind: t.kind,
         name: t.name,
         category: t.category,
+        metaCategory: found?.category ?? null,
         status: found?.status ?? "MISSING",
         reason: found?.reason ?? null,
         optional: t.optional,
@@ -1316,7 +1321,8 @@ export async function enqueueBarberMessage(input: EnqueueInput): Promise<string 
       barbershopId: input.barbershopId,
       direction: "OUTBOUND",
       phone,
-      body: input.body,
+      // Una liga de «Mi cuenta» nunca se guarda viva (liga-tapada.ts).
+      body: taparLigaCuenta(input.body),
       templateName: input.templateName,
       status: "PENDING",
       clientId: input.clientId ?? null,
@@ -2045,7 +2051,7 @@ export async function notifyBarberWalkIn(args: {
           // El MISMO aviso: un doble clic repite el texto palabra por palabra.
           // Un aviso distinto («faltan 2» y, a los 6 minutos, «ya es tu
           // turno») es legítimo y antes se quedaba sin salir.
-          body: args.body,
+          body: taparLigaCuenta(args.body),
           // Cuenta lo que ya salió, no solo lo que sigue en cola: ahora el
           // aviso se manda en el momento y casi nunca queda PENDING.
           status: { in: ["PENDING", "SENT", "DELIVERED", "READ"] },
@@ -2059,7 +2065,7 @@ export async function notifyBarberWalkIn(args: {
           barbershopId: shop.id,
           direction: "OUTBOUND",
           phone,
-          body: args.body,
+          body: taparLigaCuenta(args.body),
           templateName: BARBER_WALKIN_NOTIFY_TEMPLATE,
           status: "PENDING",
           clientId: client?.id ?? null,
@@ -2411,7 +2417,7 @@ export async function scheduleBarberReminders(barbershopId: string): Promise<{ q
           phone,
           // Lo que se ve en la bandeja mientras está en cola. Al enviar se
           // vuelve a redactar leyendo la cita (ver planDelivery).
-          body: renderReminderText(reminderParamsFrom(shop, appt as unknown as ApptForMessage)),
+          body: taparLigaCuenta(renderReminderText(reminderParamsFrom(shop, appt as unknown as ApptForMessage))),
           templateName: template.name,
           status: "PENDING",
           clientId: appt.clientId,
@@ -2554,7 +2560,7 @@ export async function sendBarberReminderNow(args: {
             barbershopId: shop.id,
             direction: "OUTBOUND",
             phone,
-            body: renderReminderText(reminderParamsFrom(shop, appt as unknown as ApptForMessage)),
+            body: taparLigaCuenta(renderReminderText(reminderParamsFrom(shop, appt as unknown as ApptForMessage))),
             templateName: template.name,
             status: "PENDING",
             clientId: appt.clientId,
@@ -3130,7 +3136,7 @@ export async function sendBarberCampaign(args: {
         barbershopId: shop.id,
         direction: "OUTBOUND",
         phone,
-        body: renderCampaignText(args.kind, params),
+        body: taparLigaCuenta(renderCampaignText(args.kind, params)),
         templateName: tpl.name,
         status: "PENDING",
         errorMessage: barberWaClaimMark(),
@@ -3323,6 +3329,8 @@ export async function ingestBarberInbound(value: any, msg: any): Promise<boolean
       msg?.button?.text ??
       "",
   ).trim();
+  // El cliente que reenvía su liga («no me abre»): ni a la base ni al bot.
+  rawText = taparLigaCuenta(rawText);
   // ¿Tocó un botón o una fila? El id dice de quién era, sin adivinar por el
   // texto: un «Sí, agéndala» del BOT no es un «sí» al recordatorio, y un
   // «❌ Cancelar» del RECORDATORIO dice además de qué visita se trata.
@@ -3367,7 +3375,7 @@ export async function ingestBarberInbound(value: any, msg: any): Promise<boolean
           barbershopId: shop.id,
           direction: "INBOUND",
           phone,
-          body: rawText || incoming!.body,
+          body: taparLigaCuenta(rawText || incoming!.body),
           waMessageId: wamid,
           status: "DELIVERED",
           clientId: client?.id ?? null,
@@ -3420,7 +3428,7 @@ export async function ingestBarberInbound(value: any, msg: any): Promise<boolean
       }
       return true;
     }
-    rawText = voz.texto;
+    rawText = taparLigaCuenta(voz.texto);
     fromVoice = true;
   }
 
@@ -3588,7 +3596,7 @@ async function understandBarberVoice(
     },
     cobrar: (barbershopId, segundos) => charge(barbershopId, segundos, wamid ?? inMsgId),
     reescribirEntrada: async (barbershopId, messageId, body) => {
-      await prisma.barberMessage.updateMany({ where: { id: messageId, barbershopId }, data: { body } });
+      await prisma.barberMessage.updateMany({ where: { id: messageId, barbershopId }, data: { body: taparLigaCuenta(body) } });
     },
     // Nunca el texto ni el audio: solo qué pasó.
     log: (evento, datos) => console.info(`[barber/wa-voz] ${evento}`, datos),
@@ -3947,7 +3955,7 @@ async function maybeSendBarberWaAck(
             barbershopId: shop.id,
             direction: "OUTBOUND",
             phone,
-            body,
+            body: taparLigaCuenta(body),
             status: "PENDING",
             // Nace RECLAMADA, como las respuestas en línea: el drenado de la
             // cola no puede mandarla una segunda vez.
@@ -4331,7 +4339,7 @@ async function replyInline(
         phone,
         // En la bandeja (y en lo que lee el bot en el turno siguiente) queda
         // también QUÉ se le ofreció: «🔘 Opciones: Corte · Barba».
-        body: rich ? `${body}\n${lineaDeOpciones(rich.shape)}` : body,
+        body: taparLigaCuenta(rich ? `${body}\n${lineaDeOpciones(rich.shape)}` : body),
         status: "PENDING",
         // Nace RECLAMADA: el drenado no puede mandarla una segunda vez.
         errorMessage: barberWaClaimMark(),
@@ -4365,7 +4373,7 @@ async function replyInline(
           waMessageId: wamid,
           errorMessage: null,
           // Si salió el respaldo, la bandeja guarda lo que el cliente leyó.
-          ...(sentBody ? { body: sentBody } : {}),
+          ...(sentBody ? { body: taparLigaCuenta(sentBody) } : {}),
         },
       });
     }
@@ -4428,7 +4436,8 @@ export async function ingestBarberEchoes(value: any): Promise<boolean> {
       const text = typeof echo?.text?.body === "string" ? echo.text.body.trim() : "";
       // Solo lo que ES un mensaje: los ecos de "editar" o "borrar para todos"
       // no traen contenido y no se inventa una fila para ellos.
-      const body = text || ECHO_NON_TEXT[String(echo?.type ?? "")] || "";
+      // Es como la barbería manda a mano la liga de «Mi cuenta»: se guarda tapada.
+      const body = taparLigaCuenta(text) || ECHO_NON_TEXT[String(echo?.type ?? "")] || "";
       if (!body) continue;
 
       const client = await prisma.barberClient.findUnique({
@@ -4537,7 +4546,7 @@ export async function applyBarberDeliveryStatuses(
           where: { id: row.id },
           // El código va DENTRO del texto: es lo que lee la pantalla para
           // explicarle a la barbería por qué no se entregó.
-          data: { status: "FAILED", errorMessage: code == null ? title : `(#${code}) ${title}` },
+          data: { status: "FAILED", errorMessage: taparLigaCuenta(code == null ? title : `(#${code}) ${title}`) },
         });
         continue;
       }
@@ -4883,7 +4892,8 @@ export async function sendBarberManualMessage(args: {
       barbershopId: shop.id,
       direction: "OUTBOUND",
       phone,
-      body,
+      // Sale tal cual; se GUARDA con la liga de «Mi cuenta» tapada.
+      body: taparLigaCuenta(body),
       status: "PENDING",
       errorMessage: barberWaClaimMark(),
       clientId: client?.id ?? null,
@@ -4911,7 +4921,7 @@ export async function sendBarberManualMessage(args: {
   } catch (err) {
     const message = err instanceof Error ? err.message : "No se pudo enviar";
     await prisma.barberMessage
-      .update({ where: { id: row.id }, data: { status: "FAILED", errorMessage: message } })
+      .update({ where: { id: row.id }, data: { status: "FAILED", errorMessage: taparLigaCuenta(message) } })
       .catch(() => {});
     return { ok: false, error: message };
   }
@@ -5086,6 +5096,103 @@ export async function sendBarberPortalAccess(args: {
   });
 }
 
+/** Lo que hace falta para mandar un acceso, o por qué no se puede. Nunca lanza. */
+async function puertaAccesoPortal(
+  barbershopId: string,
+  rawPhone: string,
+): Promise<{
+  motivo: BarberPortalAccessSendResult["motivo"];
+  phone: string;
+  shop: ShopWaRow | null;
+  creds: BarberWaCredentials | null;
+}> {
+  const no = (motivo: BarberPortalAccessSendResult["motivo"]) => ({ motivo, phone: "", shop: null, creds: null });
+  const phone = barberWaPhone(rawPhone);
+  if (!phone) return no("telefono");
+  try {
+    const shop = await loadShop(barbershopId);
+    if (!shop) return no("error");
+    const creds = resolveSenderCredentials(shop);
+    if (!creds) return no("sin_whatsapp");
+    const quota = await getBarberWaQuota(shop.id);
+    if (!barberWaFits(quota.limit, quota.used)) return no("sin_cupo");
+    return { motivo: null, phone, shop, creds };
+  } catch {
+    return no("error");
+  }
+}
+
+/** Tope de la pregunta en vivo a Meta al abrir el diálogo de la ficha. */
+const LIGA_PREGUNTA_META_MS = 5_000;
+
+/**
+ * ¿Va a salir la liga por WhatsApp? Se pregunta ANTES de apagar la contraseña
+ * del cliente: sin WhatsApp, sin cupo, o con la plantilla sin aprobar, ya se
+ * sabe que no. Lo que no se sabe no frena (se intenta y, si Meta dice que no,
+ * la ficha da la liga para copiar). Con `live`, si lo guardado dice que la
+ * plantilla no está lista se le pregunta a Meta (pudo aprobarla hace un
+ * minuto). Nunca lanza ni manda nada.
+ */
+export async function barberPuedeMandarLigaPortal(args: {
+  barbershopId: string;
+  phone: string;
+  live?: boolean;
+}): Promise<BarberPortalAccessSendResult> {
+  const puerta = await puertaAccesoPortal(args.barbershopId, args.phone);
+  // «error» = no se pudo preguntar: no se sabe, así que no frena.
+  if (puerta.motivo && puerta.motivo !== "error") return { ok: false, motivo: puerta.motivo };
+  if (!puerta.shop) return { ok: true, motivo: null };
+  const name = barberWaTemplate("portalLink").name;
+  try {
+    if (!(await plantillasEstadoReady())) return { ok: true, motivo: null };
+    const estado = await readPlantillasEstado(barberWaTemplateScope(puerta.shop));
+    if (!templateKnownUnsendable(estado, name)) return { ok: true, motivo: null };
+    if (args.live) {
+      let reloj: ReturnType<typeof setTimeout> | undefined;
+      const limite = new Promise<null>((resolve) => {
+        reloj = setTimeout(() => resolve(null), LIGA_PREGUNTA_META_MS);
+      });
+      const visto = await Promise.race([listBarberTemplates(args.barbershopId), limite]).catch(() => null);
+      clearTimeout(reloj);
+      const fila = visto?.ok ? visto.templates.find((t) => t.name === name) : null;
+      if (fila?.status === "APPROVED" && !fila.otherLanguage) return { ok: true, motivo: null };
+    }
+    return { ok: false, motivo: "plantilla" };
+  } catch {
+    return { ok: true, motivo: null };
+  }
+}
+
+/**
+ * ¿La última liga que Meta ACEPTÓ (desde `sinceMs`, cuando se emitió) acabó sin
+ * entregarse? Meta lo avisa después, por el webhook, cuando la ficha ya dijo
+ * «le mandamos». null = no consta. Una que Meta rechazó al momento no cuenta:
+ * ahí la ficha ya dio la liga para copiar.
+ */
+export async function ligaPortalSinEntregar(args: {
+  barbershopId: string;
+  phone: string;
+  sinceMs: number | null;
+}): Promise<BarberPortalAccessSendResult["motivo"]> {
+  const phone = barberWaPhone(args.phone);
+  if (!args.barbershopId || !phone || args.sinceMs == null) return null;
+  const row = await prisma.barberMessage.findFirst({
+    where: {
+      barbershopId: args.barbershopId,
+      phone,
+      direction: "OUTBOUND",
+      templateName: barberWaTemplate("portalLink").name,
+      waMessageId: { not: null },
+      createdAt: { gte: new Date(args.sinceMs) },
+    },
+    orderBy: { createdAt: "desc" },
+    select: { status: true, errorMessage: true },
+  });
+  if (row?.status !== "FAILED") return null;
+  const core = await import("@/lib/barber/portal-password-core");
+  return core.portalAccessMotivoFromWaCode(core.portalAccessCodeFromError(row.errorMessage));
+}
+
 /**
  * El envío de un acceso a «Mi cuenta». Gemelo de sendBarberPortalCode: mismas
  * credenciales (resolveSenderCredentials), mismo cupo (getBarberWaQuota /
@@ -5106,24 +5213,8 @@ async function enviarAccesoPortal(args: {
   secret: string;
 }): Promise<BarberPortalAccessSendResult> {
   const core = await import("@/lib/barber/portal-password-core");
-  const phone = barberWaPhone(args.phone);
-  if (!phone) return { ok: false, motivo: "telefono" };
-  let shop: ShopWaRow | null;
-  try {
-    shop = await loadShop(args.barbershopId);
-  } catch {
-    return { ok: false, motivo: "error" };
-  }
-  if (!shop) return { ok: false, motivo: "error" };
-  const creds = resolveSenderCredentials(shop);
-  if (!creds) return { ok: false, motivo: "sin_whatsapp" };
-
-  try {
-    const quota = await getBarberWaQuota(shop.id);
-    if (!barberWaFits(quota.limit, quota.used)) return { ok: false, motivo: "sin_cupo" };
-  } catch {
-    return { ok: false, motivo: "error" };
-  }
+  const { motivo, phone, shop, creds } = await puertaAccesoPortal(args.barbershopId, args.phone);
+  if (motivo || !shop || !creds) return { ok: false, motivo: motivo ?? "error" };
 
   const tpl = barberWaTemplate(args.kind);
 
@@ -5135,7 +5226,7 @@ async function enviarAccesoPortal(args: {
         direction: "OUTBOUND",
         phone,
         // El secreto NO se guarda: la fila solo deja rastro del envío.
-        body: args.body,
+        body: taparLigaCuenta(args.body),
         templateName: tpl.name,
         status: "PENDING",
         // Nace RECLAMADA: sale aquí mismo y el drenado no la puede tomar.
