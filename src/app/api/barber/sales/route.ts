@@ -31,7 +31,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-// POST /api/barber/sales → cobra un ticket (cash.manage, turno abierto).
+// POST /api/barber/sales → cobra un ticket (cash.manage; sin turno, se abre uno solo).
 // Body: { appointmentId?, clientId?, barberId?, items: [{kind, id, qty}],
 //         discount?, tip?, paymentMethod, redeemLoyaltyItemIndex?,
 //         redeemBonusId?, membershipItemIndex?, notes? }. Los precios NO viajan

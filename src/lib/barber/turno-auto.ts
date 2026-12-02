@@ -17,10 +17,8 @@
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import type { MovementsDb } from "@/lib/barber/cash-movements";
-import { AUTO_OPENED_NOTE } from "@/lib/barber/turno-auto-core";
-
-// Literal y no import de commissions.ts: commissions → cash-movements → aquí.
-const TZ_POR_DEFECTO = "America/Mexico_City";
+import { AUTO_CLOSED_NOTE, AUTO_OPENED_NOTE } from "@/lib/barber/turno-auto-core";
+import { DEFAULT_BARBER_TZ, startOfDayInTz } from "@/lib/barber/zona-core";
 
 /** Instante → `timestamp` sin zona en UTC, como guarda Prisma. */
 function utcTs(d: Date): Prisma.Sql {
@@ -28,25 +26,42 @@ function utcTs(d: Date): Prisma.Sql {
 }
 
 /**
+ * 00:00 de hoy en la zona de la barbería. Se calcula AQUÍ y viaja como instante:
+ * la base nunca necesita conocer la zona (con una que Postgres no tiene, cobrar
+ * tronaba), y SQL y JS usan la misma regla. Una zona inservible cae a la zona
+ * por defecto. Quien no tiene la zona a mano la deja sin pasar y se lee.
+ */
+export async function inicioDeHoy(db: MovementsDb, barbershopId: string, now: Date, tz?: string | null): Promise<Date> {
+  let zona = tz;
+  if (zona === undefined) {
+    const rows = await db.$queryRaw<Array<{ timezone: string | null }>>`SELECT "timezone" FROM "barber_shops" WHERE "id" = ${barbershopId}`;
+    zona = rows[0]?.timezone ?? null;
+  }
+  return startOfDayInTz(now, zona || DEFAULT_BARBER_TZ);
+}
+
+/**
  * Condición SQL «es un automático de otro día» sobre la fila `alias` de
  * barber_cash_sessions. Nunca da NULL (la nota de un turno a mano suele serlo).
  */
-export function autoDeOtroDiaSql(barbershopId: string, now: Date, alias = "barber_cash_sessions"): Prisma.Sql {
+export function autoDeOtroDiaSql(inicioDia: Date, alias = "barber_cash_sessions"): Prisma.Sql {
   const a = Prisma.raw(`"${alias}"`);
-  const tz = Prisma.sql`COALESCE(NULLIF((SELECT sh."timezone" FROM "barber_shops" sh WHERE sh."id" = ${barbershopId}), ''), ${TZ_POR_DEFECTO})`;
-  return Prisma.sql`(
-    COALESCE(${a}."notes", '') LIKE ${`${AUTO_OPENED_NOTE}%`}
-    AND (timezone(${tz}, timezone('UTC', ${a}."openedAt")))::date < (timezone(${tz}, ${now.toISOString()}::timestamptz))::date
-  )`;
+  return Prisma.sql`(COALESCE(${a}."notes", '') LIKE ${`${AUTO_OPENED_NOTE}%`} AND ${a}."openedAt" < ${utcTs(inicioDia)})`;
+}
+
+/** Condición SQL «lo cerró el sistema solo, sin contar» (gemela de isAutoClosedSession). Nunca da NULL. */
+export function cerradoSoloSql(alias = "barber_cash_sessions"): Prisma.Sql {
+  const a = Prisma.raw(`"${alias}"`);
+  return Prisma.sql`(${a}."countedAmount" IS NULL AND COALESCE(${a}."notes", '') LIKE ${`%${AUTO_CLOSED_NOTE}%`})`;
 }
 
 /** El turno vigente, FOR SHARE (ver cash-movements.ts · lockOpenSessionShared). */
-export async function lockVigenteShared(db: MovementsDb, barbershopId: string, now: Date): Promise<{ id: string } | null> {
+export async function lockVigenteShared(db: MovementsDb, barbershopId: string, inicioDia: Date): Promise<{ id: string } | null> {
   if (!barbershopId) return null;
   const rows = await db.$queryRaw<Array<{ id: string }>>`
     SELECT "id" FROM "barber_cash_sessions"
     WHERE "barbershopId" = ${barbershopId} AND "closedAt" IS NULL
-      AND NOT ${autoDeOtroDiaSql(barbershopId, now)}
+      AND NOT ${autoDeOtroDiaSql(inicioDia)}
     ORDER BY "openedAt" DESC LIMIT 1
     FOR SHARE
   `;
@@ -59,12 +74,12 @@ export async function candadoDeApertura(db: MovementsDb, barbershopId: string): 
 }
 
 /** Id del automático de otro día que sigue abierto, bloqueado FOR UPDATE. null = no hay. */
-export async function lockAutoDeOtroDia(db: MovementsDb, barbershopId: string, now: Date): Promise<string | null> {
+export async function lockAutoDeOtroDia(db: MovementsDb, barbershopId: string, inicioDia: Date): Promise<string | null> {
   if (!barbershopId) return null;
   const rows = await db.$queryRaw<Array<{ id: string }>>`
     SELECT "id" FROM "barber_cash_sessions"
     WHERE "barbershopId" = ${barbershopId} AND "closedAt" IS NULL
-      AND ${autoDeOtroDiaSql(barbershopId, now)}
+      AND ${autoDeOtroDiaSql(inicioDia)}
     ORDER BY "openedAt" DESC LIMIT 1
     FOR UPDATE
   `;

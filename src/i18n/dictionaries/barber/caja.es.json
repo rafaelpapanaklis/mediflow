@@ -108,7 +108,8 @@
     "pendingDeposit": "anticipo pagado {amount}",
     "cancelMembershipBody": "Este ticket es la venta o renovación de una membresía. Al cancelarlo, la membresía se cancela (o vuelve a como estaba antes de renovar) y el ticket deja de contar en el corte. Esta acción no se puede deshacer.",
     "cancelDepositBody": "Este ticket es el anticipo de una cita. Al cancelarlo, la cita queda sin anticipo y el ticket deja de contar en el corte. Esta acción no se puede deshacer.",
-    "cancelRefundBody": "Este ticket es la devolución de un anticipo. Al cancelarlo, la devolución se deshace: el anticipo vuelve a quedar pagado y el dinero vuelve a contar en el corte. Esta acción no se puede deshacer."
+    "cancelRefundBody": "Este ticket es la devolución de un anticipo. Al cancelarlo, la devolución se deshace: el anticipo vuelve a quedar pagado y el dinero vuelve a contar en el corte. Esta acción no se puede deshacer.",
+    "noSessionVerComo": "En «Ver como barbería» cobrar no abre la caja: tiene que abrirla la barbería."
   },
   "session": {
     "openTitle": "Abrir turno",
@@ -164,7 +165,33 @@
     "openingSuggested": "Es el fondo que se dejó en el último corte ({amount}). Cámbialo si no es lo que hay.",
     "openWithDiff": "Abrir con esa diferencia",
     "openDiffShort": "En el último corte se dejaron {left} de fondo y vas a abrir con {amount}: faltan {diff}. Si es correcto, vuelve a pulsar; queda anotado en el corte.",
-    "openDiffOver": "En el último corte se dejaron {left} de fondo y vas a abrir con {amount}: sobran {diff}. Si es correcto, vuelve a pulsar; queda anotado en el corte."
+    "openDiffOver": "En el último corte se dejaron {left} de fondo y vas a abrir con {amount}: sobran {diff}. Si es correcto, vuelve a pulsar; queda anotado en el corte.",
+    "adoptTitle": "Poner fondo",
+    "adoptBody": {
+      "one": "Este turno se abrió solo al cobrar, con $0. Escribe cuánto había en el cajón antes de cobrar. El ticket ya cobrado se conserva y entra a tu corte: no se abre otro turno.",
+      "other": "Este turno se abrió solo al cobrar, con $0. Escribe cuánto había en el cajón antes de cobrar. Los {count} tickets ya cobrados se conservan y entran a tu corte: no se abre otro turno."
+    },
+    "adoptConfirm": "Poner fondo",
+    "adoptWithDiff": "Poner ese fondo con la diferencia",
+    "adoptDone": "Fondo puesto. Los tickets se conservan.",
+    "openingSuggestedSum": "Son {left} del último corte y {uncounted} en efectivo sin contar de turnos que se cerraron solos: {amount}. Cámbialo si no es lo que hay.",
+    "openDiffShortSum": "Con lo que dejó el último corte y lo que quedó sin contar debería haber {left} y vas a empezar con {amount}: faltan {diff}. Si es correcto, vuelve a pulsar; queda anotado en el corte.",
+    "openDiffOverSum": "Con lo que dejó el último corte y lo que quedó sin contar debería haber {left} y vas a empezar con {amount}: sobran {diff}. Si es correcto, vuelve a pulsar; queda anotado en el corte.",
+    "closeFloatAsk": "El último corte dejó {left} en el cajón y este turno empezó en {opening}. ¿Pones ese fondo antes de cortar?",
+    "closeFloatAskSum": "El último corte dejó {left} en el cajón, quedaron {uncounted} en efectivo sin contar de turnos que se cerraron solos y este turno empezó en {opening}. ¿Pones {suggested} de fondo antes de cortar?",
+    "closeFloatPut": "Poner {amount} de fondo",
+    "closeFloatSkipShort": "Si ese dinero no está, pulsa otra vez «Cortar sin ese fondo»: en el corte queda anotado «faltan {diff}».",
+    "closeFloatSkipOver": "Si es correcto, pulsa otra vez «Cortar sin ese fondo»: en el corte queda anotado «sobran {diff}».",
+    "closeFloatMissing": "Debería haber {suggested} de fondo y este turno empezó en {opening}.",
+    "closeWithoutFloat": "Cortar sin ese fondo",
+    "closeFloatDone": "Fondo puesto. Ahora cuenta el cajón y cierra.",
+    "uncounted": {
+      "one": "Hay {amount} en efectivo sin contar, de 1 turno que se cerró solo después del último corte.",
+      "other": "Hay {amount} en efectivo sin contar, de {count} turnos que se cerraron solos después del último corte."
+    },
+    "uncountedOpen": "Si sigue en el cajón, súmalo al fondo al abrir caja.",
+    "uncountedAuto": "Si sigue en el cajón, súmalo con «Poner fondo».",
+    "uncountedClose": "Si sigue en el cajón y no está en el fondo de este turno, te va a sobrar esa cantidad."
   },
   "ticket": {
     "title": "Cobrar",
@@ -245,7 +272,8 @@
     "depositDue": "Por cobrar",
     "loyaltyRedeemEffect": "«{service}» queda gratis en este ticket. El premio de la barbería es «{reward}».",
     "orderPrice": "Precio del pedido {folio}",
-    "fromOrder": "Entregar pedido {folio}"
+    "fromOrder": "Entregar pedido {folio}",
+    "afterCut": "La caja se cortó hoy a las {time}: este cobro quedó en un turno nuevo que se abrió solo, no en ese corte."
   },
   "print": {
     "printer": "Impresora",
@@ -614,7 +642,8 @@
     "auto": "abierto solo al cobrar",
     "setFloat": "Poner fondo",
     "autoClosed": "se cerró solo, sin contar",
-    "autoClosedBody": "Este turno se abrió solo al cobrar y se cerró solo al cambiar de día. Nadie contó el efectivo."
+    "autoClosedBody": "Este turno se abrió solo al cobrar y se cerró solo al cambiar de día. Nadie contó el efectivo.",
+    "afterCut": "Hoy ya se hizo un corte ({time}). Lo cobrado después está en este turno nuevo, que se abrió solo: córtalo también. Si no, se cierra solo al cambiar de día, sin contar."
   },
   "cards": {
     "expected": "Debe haber en caja",

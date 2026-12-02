@@ -22,13 +22,27 @@ interface PostResult<T> {
   data: T | null;
   error: string | null;
   code?: string;
+  details?: unknown;
+}
+
+/** El fondo que debería tener el cajón según el último corte (CashState). */
+export interface FondoDelCorte {
+  /** Con cuánto debería empezar: fondo del último corte + lo no contado. null = no se sabe. */
+  suggested: number | null;
+  /** Efectivo de turnos que se cerraron solos desde el último corte, sin contar. */
+  uncounted: { amount: number; sessions: number } | null;
+}
+
+/** El fondo del último corte solo (sin lo no contado). */
+function leftOf(f: FondoDelCorte): number {
+  return fromCents(toCents(f.suggested ?? 0) - toCents(f.uncounted?.amount ?? 0));
 }
 
 async function postJson<T>(url: string, body: unknown): Promise<PostResult<T>> {
   try {
     const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    const data = (await res.json().catch(() => ({}))) as T & { error?: string; code?: string };
-    if (!res.ok) return { ok: false, data: null, error: data.error ?? "network" /* respuesta sin mensaje (502 del proxy): texto genérico, no «Error» pelado */, code: data.code };
+    const data = (await res.json().catch(() => ({}))) as T & { error?: string; code?: string; details?: unknown };
+    if (!res.ok) return { ok: false, data: null, error: data.error ?? "network" /* respuesta sin mensaje (502 del proxy): texto genérico, no «Error» pelado */, code: data.code, details: data.details };
     return { ok: true, data, error: null };
   } catch {
     return { ok: false, data: null, error: "network" };
@@ -38,12 +52,18 @@ async function postJson<T>(url: string, body: unknown): Promise<PostResult<T>> {
 export function OpenSessionModal({
   dict,
   suggested = null,
+  uncounted = null,
+  adopt = null,
   onClose,
   onDone,
 }: {
   dict: Dictionary;
-  /** Fondo que se dejó en el último corte (caja completa): se propone, se puede cambiar. */
+  /** Fondo que se dejó en el último corte (caja completa): se propone, se puede cambiar. Ya incluye lo no contado. */
   suggested?: number | null;
+  /** Efectivo de turnos que se cerraron solos desde el último corte. */
+  uncounted?: FondoDelCorte["uncounted"];
+  /** «Poner fondo» a un turno que se abrió solo al cobrar: no abre otro, conserva sus tickets. */
+  adopt?: { tickets: number } | null;
   onClose: () => void;
   onDone: () => void;
 }) {
@@ -83,32 +103,46 @@ export function OpenSessionModal({
   return (
     <BarberModal
       open
-      title={t("session.openTitle")}
+      title={t(adopt ? "session.adoptTitle" : "session.openTitle")}
       onClose={onClose}
       closeLabel={t("common.close")}
       footer={
         <>
           <button type="button" className="btn-new btn-new--ghost" onClick={onClose} disabled={busy}>{t("common.cancel")}</button>
-          <button type="button" className="btn-new barber-btn-primary" onClick={submit} disabled={amount === null || busy}>
-            {busy ? t("common.saving") : confirming && diffCents !== 0 ? t("session.openWithDiff") : t("session.openConfirm")}
+          <button type="button" className="btn-new barber-btn-primary" onClick={submit} disabled={amount === null || busy} data-confirmar-fondo={adopt ? "poner" : "abrir"}>
+            {busy
+              ? t("common.saving")
+              : confirming && diffCents !== 0
+                ? t(adopt ? "session.adoptWithDiff" : "session.openWithDiff")
+                : t(adopt ? "session.adoptConfirm" : "session.openConfirm")}
           </button>
         </>
       }
     >
       <div className="bcaja-form">
-        <p className="bcaja-hint" style={{ margin: 0 }}>{t("session.openBody")}</p>
+        <p className="bcaja-hint" style={{ margin: 0 }} data-fondo-explica>
+          {adopt ? t("session.adoptBody", { count: adopt.tickets }) : t("session.openBody")}
+        </p>
         {error && <div className="bcaja-alert bcaja-alert--danger" role="alert">{error}</div>}
         <div className="field-new">
           <label className="field-new__label">{t("session.openingAmount")}</label>
           <input className="input-new bcaja-amount" inputMode="decimal" autoFocus value={amountText} onChange={(e) => { setAmountText(e.target.value); setConfirming(false); }} placeholder="0.00" data-fondo-abrir />
           {amountText.trim() === "" && <div className="bcaja-hint">{t("session.openingRequired")}</div>}
           {suggested !== null && suggested !== undefined && (
-            <div className="bcaja-hint" data-fondo-sugerido>{t("session.openingSuggested", { amount: fmtMoney(suggested) })}</div>
+            <div className="bcaja-hint" data-fondo-sugerido>
+              {uncounted
+                ? t("session.openingSuggestedSum", {
+                    left: fmtMoney(leftOf({ suggested, uncounted })),
+                    uncounted: fmtMoney(uncounted.amount),
+                    amount: fmtMoney(suggested),
+                  })
+                : t("session.openingSuggested", { amount: fmtMoney(suggested) })}
+            </div>
           )}
           {amountText.trim() !== "" && amount === null && <div className="bcaja-hint" role="alert" style={{ color: "var(--danger)" }}>{t("session.amountInvalid")}</div>}
           {confirming && diffCents !== 0 && suggested !== null && amount !== null && (
             <div className={`bcaja-alert ${diffCents < 0 ? "bcaja-alert--danger" : "bcaja-alert--warning"}`} role="alert" style={{ marginTop: 8 }} data-fondo-distinto>
-              {t(diffCents < 0 ? "session.openDiffShort" : "session.openDiffOver", {
+              {t(`session.${diffCents < 0 ? "openDiffShort" : "openDiffOver"}${uncounted ? "Sum" : ""}`, {
                 left: fmtMoney(suggested),
                 amount: fmtMoney(amount),
                 diff: fmtMoney(Math.abs(fromCents(diffCents))),
@@ -136,16 +170,22 @@ export function OpenSessionModal({
  */
 export function CloseSessionModal({
   dict,
-  summary,
+  summary: summaryProp,
   tz,
   openDrafts = 0,
   pendingAppointments = 0,
   shopName = "",
   categoryLabel = (c: string) => c,
   canTakeOut = false,
+  fondo: fondoProp = null,
+  onFloatSet,
   onClose,
   onDone,
 }: {
+  /** El fondo que dejó el último corte (para un turno que se abrió solo en $0) y lo que quedó sin contar. */
+  fondo?: FondoDelCorte | null;
+  /** Se le puso fondo al turno desde aquí: Caja se refresca (el diálogo sigue abierto). */
+  onFloatSet?: () => void;
   /**
    * Puede llevarse efectivo al cerrar (cash.withdraw; revisión ws6-t8, M3).
    * Sin ella, todo lo contado se queda de fondo (el servidor también lo hace).
@@ -178,6 +218,16 @@ export function CloseSessionModal({
   const [error, setError] = useState<string | null>(null);
   const [closed, setClosed] = useState<CashSessionSummary | null>(null);
   const [byOther, setByOther] = useState(false);
+  // Turno que se abrió solo en $0: el fondo del último corte no se borra en
+  // silencio. Se pone desde aquí, o se confirma y queda anotado (lo exige el
+  // servidor: 409 OPENING_DIFFERS).
+  const [conFondo, setConFondo] = useState<CashSessionSummary | null>(null);
+  const [fondoServidor, setFondoServidor] = useState<FondoDelCorte | null>(null);
+  const [skipFloat, setSkipFloat] = useState(false);
+  const summary = conFondo ?? summaryProp;
+  const fondo = fondoServidor ?? fondoProp;
+  const faltaCents =
+    summary.session.auto === true && fondo && fondo.suggested !== null ? toCents(summary.session.openingAmount) - toCents(fondo.suggested) : 0;
 
   const parsedCount = useMemo(() => parseCashCount(count), [count]);
   const countCents = parsedCount ? parsedCount.cents : null;
@@ -201,8 +251,26 @@ export function CloseSessionModal({
     }
   }
 
+  async function putFloat() {
+    if (busy || !fondo || fondo.suggested === null) return;
+    setBusy(true);
+    setError(null);
+    const r = await postJson<CashSessionSummary>("/api/barber/cash-sessions/open", { openingAmount: fondo.suggested });
+    setBusy(false);
+    if (!r.ok || !r.data) {
+      setError(r.error === "network" || !r.error ? t("common.error") : r.error);
+      return;
+    }
+    setConFondo(r.data);
+    onFloatSet?.();
+  }
+
   async function submit() {
     if (counted === null || busy || leftInvalid) return;
+    if (faltaCents !== 0 && !skipFloat) {
+      setSkipFloat(true);
+      return;
+    }
     setBusy(true);
     setError(null);
     const r = await postJson<CashSessionSummary>("/api/barber/cash-sessions/close", {
@@ -211,9 +279,18 @@ export function CloseSessionModal({
       countedBreakdown: mode === "count" ? parsedCount?.count ?? null : null,
       leftForNext: ready && canTakeOut && left !== null ? left : null,
       notes: notes.trim() || null,
+      confirmDifference: skipFloat && faltaCents !== 0,
     });
     setBusy(false);
     if (!r.ok || !r.data) {
+      if (r.code === "OPENING_DIFFERS") {
+        // La pantalla no lo sabía (cargó antes): se pregunta con lo que dice el servidor.
+        const d = (r.details ?? {}) as Partial<FondoDelCorte>;
+        if (typeof d.suggested === "number") setFondoServidor({ suggested: d.suggested, uncounted: d.uncounted ?? null });
+        else setError(r.error);
+        setSkipFloat(false);
+        return;
+      }
       if (r.code === "SESSION_CLOSED") {
         await showClosed(summary.session.id);
         return;
@@ -289,7 +366,7 @@ export function CloseSessionModal({
         <>
           <button type="button" className="btn-new btn-new--ghost" onClick={onClose} disabled={busy}>{t("common.cancel")}</button>
           <button type="button" className="btn-new barber-btn-primary" onClick={submit} disabled={counted === null || busy || leftInvalid} data-confirmar-corte>
-            {busy ? t("common.saving") : t("session.closeConfirm")}
+            {busy ? t("common.saving") : skipFloat && faltaCents !== 0 ? t("session.closeWithoutFloat") : t("session.closeConfirm")}
           </button>
         </>
       }
@@ -297,6 +374,27 @@ export function CloseSessionModal({
       <div className="bcaja-form">
         <p className="bcaja-hint" style={{ margin: 0 }}>{t("session.closeBody")}</p>
         {error && <div className="bcaja-alert bcaja-alert--danger" role="alert">{error}</div>}
+        {faltaCents !== 0 && fondo && fondo.suggested !== null && (
+          <div className="bcaja-alert bcaja-alert--warning" role="alert" data-cortar-sin-fondo style={{ display: "grid", gap: 8, justifyItems: "start" }}>
+            <span>
+              {t(fondo.uncounted ? "session.closeFloatAskSum" : "session.closeFloatAsk", {
+                left: fmtMoney(leftOf(fondo)),
+                uncounted: fmtMoney(fondo.uncounted?.amount ?? 0),
+                opening: fmtMoney(summary.session.openingAmount),
+                suggested: fmtMoney(fondo.suggested),
+              })}
+            </span>
+            <button type="button" className="btn-new btn-new--sm barber-btn-primary" onClick={putFloat} disabled={busy} data-poner-fondo-al-cortar>
+              {t("session.closeFloatPut", { amount: fmtMoney(fondo.suggested) })}
+            </button>
+          </div>
+        )}
+        {conFondo && <div className="bcaja-alert bcaja-alert--success" role="status">{t("session.closeFloatDone")}</div>}
+        {faltaCents === 0 && !conFondo && fondo?.uncounted && fondo.uncounted.amount > 0 && (
+          <div className="bcaja-alert bcaja-alert--warning" data-sin-contar>
+            {t("session.uncounted", { count: fondo.uncounted.sessions, amount: fmtMoney(fondo.uncounted.amount) })} {t("session.uncountedClose")}
+          </div>
+        )}
         {pendingAppointments > 0 && (
           <div className="bcaja-alert bcaja-alert--warning" data-aviso-citas-por-cobrar>
             <strong>{t("session.apptsPending", { count: pendingAppointments })}</strong>{" "}
@@ -376,6 +474,13 @@ export function CloseSessionModal({
           </div>
         </div>
 
+        {/* Junto a lo contado: al pulsar «Cerrar turno» el aviso de arriba puede quedar fuera de la vista. */}
+        {faltaCents !== 0 && skipFloat && fondo && fondo.suggested !== null && (
+          <div className="bcaja-alert bcaja-alert--danger" role="alert" data-faltara>
+            {t("session.closeFloatMissing", { suggested: fmtMoney(fondo.suggested), opening: fmtMoney(summary.session.openingAmount) })}{" "}
+            {t(faltaCents < 0 ? "session.closeFloatSkipShort" : "session.closeFloatSkipOver", { diff: fmtMoney(Math.abs(fromCents(faltaCents))) })}
+          </div>
+        )}
         {ready && !canTakeOut && (
           <div className="bcaja-hint" data-fondo-todo>{t("corte.leftAll")}</div>
         )}

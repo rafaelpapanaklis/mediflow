@@ -487,6 +487,11 @@ export function TicketModal({
           <div className="bcaja-success__icon"><CheckCircle2 size={28} /></div>
           <div className="bcaja-success__amount">{fmtMoney(result.total)}</div>
           <div className="bcaja-hint">{t("ticket.successBody", { amount: fmtMoney(result.total), method: t(PAYMENT_METHOD_KEYS[result.paymentMethod]) })}</div>
+          {result.newSessionAfterCut ? (
+            <div className="bcaja-alert bcaja-alert--warning" role="status" data-cobro-tras-corte style={{ textAlign: "left" }}>
+              {t("ticket.afterCut", { time: fmtTime(result.newSessionAfterCut, tz) })}
+            </div>
+          ) : null}
           {(result.giftCardPaid ?? 0) > 0 ? (
             <div className="bcaja-hint" data-pagado-regalo>{t("regalo.paidWith", { amount: fmtMoney(result.giftCardPaid) })}</div>
           ) : null}

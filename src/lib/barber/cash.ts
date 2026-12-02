@@ -174,7 +174,7 @@ import {
   type CashMovementRow,
   type SessionExtras,
 } from "@/lib/barber/cash-movements";
-import { candadoDeApertura, insertarTurnoAuto, lockAutoDeOtroDia } from "@/lib/barber/turno-auto";
+import { candadoDeApertura, cerradoSoloSql, insertarTurnoAuto, lockAutoDeOtroDia } from "@/lib/barber/turno-auto";
 import { AUTO_CLOSED_NOTE, AUTO_SESSION_PREFIX, isAutoClosedSession, isAutoSession, stripAutoNotes } from "@/lib/barber/turno-auto-core";
 
 type Tx = Prisma.TransactionClient;
@@ -322,6 +322,11 @@ export interface SaleRow {
    * total de un ticket de venta. `total` es solo lo que pagó `paymentMethod`.
    */
   giftCardPaid: number;
+  /**
+   * Solo en la respuesta del cobro: hoy ya se había hecho un corte (a esta hora)
+   * y este cobro quedó en un turno nuevo que se abrió solo.
+   */
+  newSessionAfterCut?: string;
 }
 
 export interface SaleDetail extends SaleRow {
@@ -492,6 +497,12 @@ export interface CashState {
   movementsReady?: boolean;
   /** Fondo que se dejó en el último corte: se sugiere al abrir. null = no hay. */
   suggestedOpening?: number | null;
+  /** Efectivo de turnos que se cerraron solos desde el último corte: nadie lo contó. null = nada. */
+  uncounted?: SinContar | null;
+  /** Lo abierto es un automático posterior a un corte de HOY (cobro tardío o en vuelo): hora de ese corte. */
+  afterCutAt?: string | null;
+  /** Cobrar sin turno lo abre solo. false en «Ver como barbería». */
+  chargeOpens?: boolean;
 }
 
 // ── Helpers de lectura ──────────────────────────────────────────────────
@@ -729,7 +740,7 @@ function isAutoOfAnotherDay(s: { notes: string | null; openedAt: Date }, tz: str
  * cerrado al final de SU día, sin persona. Un turno abierto a mano no se toca.
  */
 async function closeStaleAutoSessionTx(tx: Tx, barbershopId: string, tz: string, now: Date): Promise<boolean> {
-  const id = await lockAutoDeOtroDia(tx, barbershopId, now);
+  const id = await lockAutoDeOtroDia(tx, barbershopId, startOfDayInTz(now, tz || DEFAULT_BARBER_TZ));
   if (!id) return false;
   const session = await tx.barberCashSession.findFirstOrThrow({ where: { id, barbershopId }, include: sessionInclude });
   const summary = await summarizeSession(barbershopId, session, tx);
@@ -750,22 +761,124 @@ async function closeStaleAutoSessionTx(tx: Tx, barbershopId: string, tz: string,
   return r.count > 0;
 }
 
+// ── El fondo del último corte y lo que quedó sin contar ─────────────────
+
+/** Con el último corte más viejo que esto, la barbería no está llevando caja: no se le avisa de lo no contado. */
+const DIAS_CORTE_VIGENTE = 31;
+
+/** Efectivo de turnos que se cerraron solos DESPUÉS del último corte: nadie lo contó. */
+export interface SinContar {
+  amount: number;
+  sessions: number;
+}
+
+export interface FondoPendiente {
+  /** Fondo que se dejó en el último corte. null = no se anotó (o no hay corte). */
+  left: number | null;
+  /** null = nada sin contar. */
+  uncounted: SinContar | null;
+  /** Con cuánto debería empezar el cajón: left + lo no contado. null = no se sabe. */
+  suggested: number | null;
+  lastCutAt: Date | null;
+  /** Su último corte es reciente: la barbería lleva caja. */
+  vigente: boolean;
+}
+
+async function fondoPendiente(db: Tx | typeof prisma, barbershopId: string, now: Date): Promise<FondoPendiente> {
+  const left = (await cashMovementsReady(db)) ? await lastLeftForNext(db, barbershopId) : null;
+  // expectedAmount quedó congelado al cerrarse solo (fondo $0 + efectivo − salidas).
+  const [r] = await db.$queryRaw<Array<{ at: Date | null; n: number; neto: Prisma.Decimal | null }>>`
+    SELECT u."at", COUNT(s."id")::int AS "n", SUM(s."expectedAmount") AS "neto"
+    FROM (
+      SELECT MAX("closedAt") AS "at" FROM "barber_cash_sessions"
+      WHERE "barbershopId" = ${barbershopId} AND "closedAt" IS NOT NULL AND NOT ${cerradoSoloSql()}
+    ) u
+    LEFT JOIN "barber_cash_sessions" s
+      ON s."barbershopId" = ${barbershopId} AND s."closedAt" > u."at" AND ${cerradoSoloSql("s")}
+    GROUP BY u."at"`;
+  const lastCutAt = r?.at ?? null;
+  const vigente = lastCutAt !== null && now.getTime() - lastCutAt.getTime() <= DIAS_CORTE_VIGENTE * 86_400_000;
+  const neto = vigente && r.neto !== null ? money(r.neto) : ZERO;
+  const suggested = left === null ? null : Prisma.Decimal.max(D(left).plus(neto), 0).toNumber();
+  return { left, uncounted: neto.isZero() ? null : { amount: neto.toNumber(), sessions: Number(r.n) }, suggested, lastCutAt, vigente };
+}
+
+const turnosSolos = (n: number) => (n === 1 ? "1 turno que se cerró solo" : `${n} turnos que se cerraron solos`);
+const conSigno = (v: Money) => `${v.isNegative() ? "−" : ""}$${v.abs().toFixed(2)}`;
+
+/** «$1000.00» o «$1000.00, más $300.00 en efectivo sin contar de 1 turno que se cerró solo». */
+function fraseDelFondo(p: FondoPendiente, deFondo = ""): string {
+  const base = `$${D(p.left ?? 0).toFixed(2)}${deFondo}`;
+  return p.uncounted ? `${base}, más ${conSigno(D(p.uncounted.amount))} en efectivo sin contar de ${turnosSolos(p.uncounted.sessions)}` : base;
+}
+
+/**
+ * Revisión ws6-t8 (M3) y ws6-t3 (vuelta 2 del cobro sin turno): el fondo que se
+ * dejó en el último corte tiene que ser el del turno. Si no lo es, se pide
+ * confirmar (409 OPENING_DIFFERS) y la diferencia queda anotada en el turno (se
+ * ve en su corte, impreso y en el CSV). Vale igual al ABRIR, al PONER FONDO y al
+ * CORTAR un turno automático (nació en $0 sin pasar por aquí).
+ * Devuelve la línea que hay que anotar, o null.
+ */
+function controlDelFondo(p: FondoPendiente, opening: Money, o: { confirmed: boolean; momento: "abrir" | "cortar" }): string | null {
+  if (p.suggested === null) {
+    return p.uncounted
+      ? `Desde el último corte quedaron ${conSigno(D(p.uncounted.amount))} en efectivo sin contar de ${turnosSolos(p.uncounted.sessions)}.`
+      : null;
+  }
+  const diff = money(opening.minus(p.suggested));
+  if (diff.isZero()) {
+    return p.uncounted
+      ? `El fondo incluye ${conSigno(D(p.uncounted.amount))} en efectivo sin contar de ${turnosSolos(p.uncounted.sessions)}.`
+      : null;
+  }
+  if (!o.confirmed) {
+    const suma = p.uncounted ? ` (suman $${D(p.suggested).toFixed(2)})` : "";
+    throw new BarberCajaError(
+      409,
+      "OPENING_DIFFERS",
+      o.momento === "abrir"
+        ? `En el último corte se dejaron ${fraseDelFondo(p, " de fondo")}${suma} y vas a abrir con $${opening.toFixed(2)}. Confirma para abrir así (queda anotado en el corte).`
+        : `El último corte dejó ${fraseDelFondo(p, " de fondo")}${suma} en el cajón y este turno empezó en $${opening.toFixed(2)}. ¿Pones ese fondo antes de cortar?`,
+      { suggested: p.suggested, difference: diff.toNumber(), ...(p.uncounted ? { uncounted: p.uncounted } : {}) },
+    );
+  }
+  const como = o.momento === "abrir" ? "se abrió con" : "este turno se abrió solo con";
+  return `Fondo distinto al del último corte: se dejaron ${fraseDelFondo(p)} y ${como} $${opening.toFixed(2)} (${diff.isNegative() ? "faltan" : "sobran"} $${diff.abs().toFixed(2)}).`;
+}
+
 /**
  * El turno donde entra un cobro, bloqueado FOR SHARE. Si no hay ninguno
  * vigente, abre uno automático en la MISMA transacción: si el cobro se deshace,
  * el turno también. Dos cobros a la vez → un solo turno (candado + índice).
+ *
+ * trasCorte: hoy ya se hizo un corte y este cobro —porque llegó después, o
+ * porque estaba en vuelo mientras cortaban— cayó en un turno nuevo. Se le dice
+ * a quien cobra: ese dinero no está en el corte que acaban de hacer.
+ * «Ver como barbería» no abre turnos (a nombre del dueño): 409.
  */
-async function ensureOpenSessionTx(tx: Tx, p: { barbershopId: string; userId: string; tz: string; now: Date }): Promise<{ id: string }> {
-  const vigente = await lockOpenSessionShared(tx, p.barbershopId, p.now);
-  if (vigente) return vigente;
+async function ensureOpenSessionTx(
+  tx: Tx,
+  p: { barbershopId: string; userId: string; tz: string; now: Date; puedeAbrir: boolean },
+): Promise<{ id: string; trasCorte: Date | null }> {
+  const vigente = await lockOpenSessionShared(tx, p.barbershopId, p.now, p.tz);
+  if (vigente) return { id: vigente.id, trasCorte: null };
+  if (!p.puedeAbrir) {
+    throw new BarberCajaError(409, "NO_OPEN_SESSION", "Estás en «Ver como barbería»: cobrar desde aquí no abre la caja. Tiene que abrirla la barbería.");
+  }
   await candadoDeApertura(tx, p.barbershopId);
-  const otro = await lockOpenSessionShared(tx, p.barbershopId, p.now);
-  if (otro) return otro;
-  await closeStaleAutoSessionTx(tx, p.barbershopId, p.tz, p.now);
-  await insertarTurnoAuto(tx, { barbershopId: p.barbershopId, userId: p.userId, now: p.now });
-  const nuevo = await lockOpenSessionShared(tx, p.barbershopId, p.now);
+  let nuevo = await lockOpenSessionShared(tx, p.barbershopId, p.now, p.tz);
+  if (!nuevo) {
+    await closeStaleAutoSessionTx(tx, p.barbershopId, p.tz, p.now);
+    await insertarTurnoAuto(tx, { barbershopId: p.barbershopId, userId: p.userId, now: p.now });
+    nuevo = await lockOpenSessionShared(tx, p.barbershopId, p.now, p.tz);
+  }
   if (!nuevo) throw new BarberCajaError(409, "SESSION_BUSY", "No se pudo registrar el cobro. Intenta de nuevo.");
-  return nuevo;
+  const [corte] = await tx.$queryRaw<Array<{ at: Date | null }>>`
+    SELECT MAX("closedAt") AS "at" FROM "barber_cash_sessions"
+    WHERE "barbershopId" = ${p.barbershopId} AND "closedAt" IS NOT NULL AND NOT ${cerradoSoloSql()}`;
+  const trasCorte = corte?.at && corte.at.getTime() >= startOfDayInTz(p.now, p.tz).getTime() ? corte.at : null;
+  return { id: nuevo.id, trasCorte };
 }
 
 export async function summarizeSession(
@@ -824,29 +937,7 @@ export async function openCashSession(
 ): Promise<CashSessionSummary> {
   assertBarberPermission(ctx, "cash.manage");
   const openingAmount = parseMoneyInput(input.openingAmount, { field: "openingAmount" });
-  let notes = cleanNotes(input.notes);
-
-  // Revisión ws6-t8 (M3): el fondo que se dejó en el último corte tiene que
-  // ser el que se abre. Si no, se pide confirmar y la diferencia queda
-  // anotada en el turno nuevo (se ve en su corte, impreso y en el CSV).
-  if (await cashMovementsReady(prisma)) {
-    const left = await lastLeftForNext(prisma, ctx.barbershopId);
-    if (left !== null) {
-      const diff = money(openingAmount.minus(left));
-      if (!diff.isZero()) {
-        if (input.confirmDifference !== true) {
-          throw new BarberCajaError(
-            409,
-            "OPENING_DIFFERS",
-            `En el último corte se dejaron $${D(left).toFixed(2)} de fondo y vas a abrir con $${openingAmount.toFixed(2)}. Confirma para abrir así (queda anotado en el corte).`,
-            { suggested: left, difference: diff.toNumber() },
-          );
-        }
-        const nota = `Fondo distinto al del último corte: se dejaron $${D(left).toFixed(2)} y se abrió con $${openingAmount.toFixed(2)} (${diff.isNegative() ? "faltan" : "sobran"} $${diff.abs().toFixed(2)}).`;
-        notes = [nota, notes].filter(Boolean).join("\n");
-      }
-    }
-  }
+  const notes = cleanNotes(input.notes);
 
   const tz = ctx.barbershop.timezone || DEFAULT_BARBER_TZ;
   const created = await prisma.$transaction(async (tx) => {
@@ -860,26 +951,32 @@ export async function openCashSession(
     const existing = locked
       ? await tx.barberCashSession.findFirst({ where: { id: locked.id, barbershopId: ctx.barbershopId }, select: { id: true, notes: true } })
       : null;
-    if (existing && isAutoSession(existing.notes)) {
+    if (existing && !isAutoSession(existing.notes)) {
+      throw new BarberCajaError(409, "SESSION_ALREADY_OPEN", "Ya hay un turno abierto. Ciérralo antes de abrir otro.");
+    }
+    // Dentro de la transacción: ya se cerró el automático viejo (su efectivo
+    // cuenta como no contado) y nadie más puede abrir ni cortar mientras tanto.
+    const notaFondo = controlDelFondo(await fondoPendiente(tx, ctx.barbershopId, now), openingAmount, {
+      confirmed: input.confirmDifference === true,
+      momento: "abrir",
+    });
+    if (existing) {
       return tx.barberCashSession.update({
         where: { id: existing.id },
         data: {
           openingAmount,
           openedByUserId: ctx.barberUserId,
-          notes: [AUTO_ADOPTED_NOTE, stripAutoNotes(existing.notes), notes].filter(Boolean).join("\n"),
+          notes: [AUTO_ADOPTED_NOTE, stripAutoNotes(existing.notes), notaFondo, notes].filter(Boolean).join("\n"),
         },
         include: sessionInclude,
       });
-    }
-    if (existing) {
-      throw new BarberCajaError(409, "SESSION_ALREADY_OPEN", "Ya hay un turno abierto. Ciérralo antes de abrir otro.");
     }
     try {
       return await tx.barberCashSession.create({
         data: {
           barbershopId: ctx.barbershopId,
           openingAmount,
-          notes,
+          notes: [notaFondo, notes].filter(Boolean).join("\n") || null,
           openedByUserId: ctx.barberUserId,
           openedAt: now,
         },
@@ -905,10 +1002,13 @@ export async function openCashSession(
  * (≤ contado). La diferencia se deriva (contado − esperado). No se cierra
  * dos veces: el turno se bloquea FOR UPDATE; la segunda pestaña recibe 409
  * SESSION_CLOSED con { sessionId } para enseñar el corte ya hecho.
+ *
+ * Cortar un turno AUTOMÁTICO sin ponerle fondo pasa por el mismo control que
+ * abrir (controlDelFondo): el fondo del último corte no se borra en silencio.
  */
 export async function closeCashSession(
   ctx: BarberContext,
-  input: { countedAmount?: unknown; countedBreakdown?: unknown; leftForNext?: unknown; notes?: unknown; sessionId?: unknown },
+  input: { countedAmount?: unknown; countedBreakdown?: unknown; leftForNext?: unknown; notes?: unknown; sessionId?: unknown; confirmDifference?: unknown },
   now: Date = new Date(),
 ): Promise<CashSessionSummary> {
   assertBarberPermission(ctx, "cash.manage");
@@ -983,6 +1083,12 @@ export async function closeCashSession(
         throw new BarberCajaError(409, "SESSION_CLOSED", "Esta caja ya se cerró (otra persona o pestaña hizo el corte).", { sessionId: row.id });
       }
       const session = await tx.barberCashSession.findFirstOrThrow({ where: { id: row.id, barbershopId }, include: sessionInclude });
+      const notaFondo = isAutoSession(session.notes)
+        ? controlDelFondo(await fondoPendiente(tx, barbershopId, now), money(session.openingAmount), {
+            confirmed: input.confirmDifference === true,
+            momento: "cortar",
+          })
+        : null;
       const summary = await summarizeSession(barbershopId, session, tx);
       const r = await tx.barberCashSession.updateMany({
         where: { id: row.id, barbershopId, closedAt: null },
@@ -991,7 +1097,7 @@ export async function closeCashSession(
           closedByUserId: ctx.barberUserId,
           countedAmount,
           expectedAmount: money(summary.expectedCash),
-          notes: [session.notes, notes].filter(Boolean).join("\n") || null,
+          notes: [session.notes, notaFondo, notes].filter(Boolean).join("\n") || null,
         },
       });
       if (r.count === 0) throw new BarberCajaError(409, "SESSION_CLOSED", "Esta caja ya se cerró.", { sessionId: row.id });
@@ -1119,7 +1225,10 @@ async function getCashStateOnce(ctx: BarberContext, now: Date): Promise<CashStat
     include: sessionInclude,
   });
   const stale = abierto !== null && isAutoOfAnotherDay(abierto, tz, now);
-  if (stale) {
+  // Mirar no escribe: ni «Ver como barbería» ni quien solo tiene «Ver caja»
+  // cierran nada (Caja lo trata como cerrado igual).
+  const puedeCerrar = !ctx.verComo && hasBarberPermission({ role: ctx.role, permissionsOverride: ctx.user.permissionsOverride }, "cash.manage");
+  if (stale && puedeCerrar) {
     // El automático de otro día se cierra al entrar a Caja (o al abrir el
     // siguiente turno). Si fallara, Caja lo trata como cerrado igual.
     await prisma
@@ -1139,13 +1248,30 @@ async function getCashStateOnce(ctx: BarberContext, now: Date): Promise<CashStat
     listCashSessions(ctx, { limit: 15, onlyClosed: true }),
   ]);
   const movementsReady = await cashMovementsReady(prisma);
-  const suggestedOpening = movementsReady && (!open || isAutoSession(open.notes)) ? await lastLeftForNext(prisma, ctx.barbershopId) : null;
+  const fondo = await fondoPendiente(prisma, ctx.barbershopId, now);
+  if (stale && !puedeCerrar) {
+    // Sigue abierto en la base porque quien mira no escribe: su efectivo también está sin contar.
+    const viejo = await summarizeSession(ctx.barbershopId, abierto);
+    const suma = money(D(fondo.uncounted?.amount ?? 0).plus(viejo.expectedCash));
+    if (fondo.vigente && !suma.isZero()) {
+      fondo.uncounted = { amount: suma.toNumber(), sessions: (fondo.uncounted?.sessions ?? 0) + 1 };
+      if (fondo.left !== null) fondo.suggested = Prisma.Decimal.max(D(fondo.left).plus(suma), 0).toNumber();
+    }
+  }
+  const auto = open !== null && isAutoSession(open.notes);
+  const suggestedOpening = !open || auto ? fondo.suggested : null;
+  // Un turno a mano ya pasó por el control del fondo al abrirse (o quedó anotado).
+  const uncounted = fondo.uncounted && (!open || auto || fondo.left === null) ? fondo.uncounted : null;
+  const cutToday = fondo.lastCutAt && fondo.lastCutAt.getTime() >= startOfDayInTz(now, tz).getTime() ? fondo.lastCutAt : null;
   return {
     open: openSummary,
     history,
     timezone: ctx.barbershop.timezone || DEFAULT_BARBER_TZ,
     movementsReady,
     suggestedOpening,
+    uncounted,
+    afterCutAt: auto && cutToday ? cutToday.toISOString() : null,
+    chargeOpens: !ctx.verComo,
   };
 }
 
@@ -1807,6 +1933,7 @@ export async function createSale(
     }
   }
 
+  let trasCorte: Date | null = null;
   const sale = await prisma.$transaction(
     async (tx) => {
       // 1. Turno abierto (se re-verifica DENTRO de la transacción) y
@@ -1815,7 +1942,8 @@ export async function createSale(
       //    encuentra ese turno abierto (no se cuela en un corte congelado).
       //    Sin turno vigente se abre uno automático aquí mismo: cobrar nunca
       //    pide abrir caja (el permiso de cobrar ya se exigió arriba).
-      const session = await ensureOpenSessionTx(tx, { barbershopId, userId: ctx.barberUserId, tz, now });
+      const session = await ensureOpenSessionTx(tx, { barbershopId, userId: ctx.barberUserId, tz, now, puedeAbrir: !ctx.verComo });
+      trasCorte = session.trasCorte;
 
       // 2. Cita (opcional): de esta barbería, COMPLETADA y sin ticket vivo.
       //    Se BLOQUEA la fila: dos cobros simultáneos de la misma cita se
@@ -2311,7 +2439,7 @@ export async function createSale(
     { maxWait: 5000, timeout: 15000 },
   );
 
-  return toSaleRow(sale);
+  return trasCorte ? { ...toSaleRow(sale), newSessionAfterCut: (trasCorte as Date).toISOString() } : toSaleRow(sale);
 }
 
 // ── Cancelación ─────────────────────────────────────────────────────────

@@ -6,6 +6,8 @@ export const dynamic = "force-dynamic";
 
 // POST /api/barber/cash-sessions/close { countedAmount, notes? } → cierra el
 // turno abierto: congela esperado, registra contado y quién cerró. cash.manage.
+// Cortar un turno que se abrió solo al cobrar sin ponerle el fondo del último
+// corte → 409 OPENING_DIFFERS hasta que llegue confirmDifference: true.
 // Un turno cerrado NO se reabre (no existe endpoint para ello a propósito).
 export async function POST(req: NextRequest) {
   const ctx = await getBarberContext();
@@ -19,6 +21,7 @@ export async function POST(req: NextRequest) {
       leftForNext: body.leftForNext,
       notes: body.notes,
       sessionId: body.sessionId,
+      confirmDifference: body.confirmDifference,
     });
     return NextResponse.json(summary);
   } catch (e) {

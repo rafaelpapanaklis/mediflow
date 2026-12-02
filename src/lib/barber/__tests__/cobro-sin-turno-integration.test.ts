@@ -259,17 +259,18 @@ test("poner fondo a un turno automático de hoy: deja de ser automático, conser
   const v = await cobrar(t, {}); // hoy: cierra el de ayer y abre otro
   const st = await getCashState(t.ctx);
   assert.equal(st.open?.session.auto, true);
-  assert.equal(st.suggestedOpening, 1000, "se sigue sugiriendo el fondo del último corte de verdad");
+  assert.deepEqual(st.uncounted, { amount: 150, sessions: 1 }, "lo de ayer nadie lo contó");
+  assert.equal(st.suggestedOpening, 1150, "el fondo del último corte de verdad + lo no contado");
   await assert.rejects(openCashSession(recep, { openingAmount: 500 }), conCodigo("OPENING_DIFFERS"));
-  const mio = await openCashSession(recep, { openingAmount: 1000, notes: "turno tarde" });
+  const mio = await openCashSession(recep, { openingAmount: 1150, notes: "turno tarde" });
   assert.equal(mio.session.id, v.cashSessionId);
   assert.equal(mio.session.auto, false);
-  assert.equal(mio.session.openingAmount, 1000);
+  assert.equal(mio.session.openingAmount, 1150);
   assert.equal(mio.session.openedByUserId, recep.barberUserId);
-  assert.match(mio.session.notes ?? "", /Se abrió solo al cobrar; después se le puso este fondo\.\nturno tarde/);
-  assert.equal(mio.expectedCash, 1150);
+  assert.match(mio.session.notes ?? "", /Se abrió solo al cobrar; después se le puso este fondo\.\nEl fondo incluye \$150\.00 en efectivo sin contar de 1 turno que se cerró solo\.\nturno tarde/);
+  assert.equal(mio.expectedCash, 1300);
   await assert.rejects(openCashSession(recep, { openingAmount: 0, confirmDifference: true }), conCodigo("SESSION_ALREADY_OPEN"));
-  const corte = await closeCashSession(t.ctx, { countedAmount: 1150 });
+  const corte = await closeCashSession(t.ctx, { countedAmount: 1300 });
   assert.equal(corte.session.difference, 0);
 });
 
@@ -353,5 +354,312 @@ test("lockOpenSessionShared: manual de ayer sí, automático de ayer no, automá
     await prisma.barberCashSession.create({ data: { barbershopId: t.ctx.barbershopId, openedByUserId: t.ctx.barberUserId, notes, openedAt } });
     const r = await prisma.$transaction((tx) => lockOpenSessionShared(tx, t.ctx.barbershopId));
     assert.equal(r !== null, vigente, `${notes} / ${openedAt.toISOString()}`);
+  }
+});
+
+// ── Vuelta 2 (revisión ws6-t3) ──────────────────────────────────────────
+
+const VER_COMO = { id: "insp-1", adminEmail: "admin@test.local", expiresAt: new Date(Date.now() + 3_600_000).toISOString() };
+const dias = (d: number, ms = 0) => new Date(Date.now() - d * DIA + ms);
+
+/** Un corte a mano hace `d` días que deja `left` de fondo (null = no se anotó). */
+async function corteAMano(t: Tienda, d: number, left: number | null, contado = left ?? 1000) {
+  await openCashSession(t.ctx, { openingAmount: contado, confirmDifference: true }, dias(d));
+  return closeCashSession(t.ctx, { countedAmount: contado, leftForNext: left }, dias(d, 1000));
+}
+
+test("r2 M1: cortar un automático en $0 cuando el último corte dejó $1,000 pide confirmar y deja «faltan $1000.00»", { skip }, async (tc) => {
+  if (!(await cashMovementsReady(prisma))) return tc.skip(SIN_CAJA_COMPLETA);
+  const t = await tienda();
+  const recep = await usuario(t, "RECEPTION");
+  await corteAMano(t, 1, 1000);
+  await cobrar(t, {}, undefined, recep);
+  const v = await cobrar(t, {}, undefined, recep);
+  // Sin confirmar (o con algo que no es true): 409 y el turno sigue abierto.
+  for (const confirmDifference of [undefined, false, "true", 1]) {
+    await assert.rejects(closeCashSession(recep, { countedAmount: 300, confirmDifference }), (e: unknown) => {
+      assert.ok(e instanceof BarberCajaError && e.code === "OPENING_DIFFERS" && e.status === 409);
+      assert.equal(e.message, "El último corte dejó $1000.00 de fondo en el cajón y este turno empezó en $0.00. ¿Pones ese fondo antes de cortar?");
+      assert.deepEqual(e.details, { suggested: 1000, difference: -1000 });
+      return true;
+    });
+  }
+  const abierto = (await turnos(t)).find((x) => x.id === v.cashSessionId)!;
+  assert.equal(abierto.closedAt, null, "no se cortó");
+  assert.equal(abierto.notes, AUTO_OPENED_NOTE, "ni se anotó nada");
+  const corte = await closeCashSession(recep, { countedAmount: 300, confirmDifference: true });
+  assert.equal(corte.session.difference, 0);
+  assert.equal(
+    corte.session.notes,
+    "Fondo distinto al del último corte: se dejaron $1000.00 y este turno se abrió solo con $0.00 (faltan $1000.00).",
+  );
+  // El rastro llega al CSV.
+  const L = new Proxy({}, { get: (_o, k) => `<${String(k)}>` }) as unknown as CortesCsvLabels;
+  const csv = cortesCsv([{ ...corte.session, resumen: corte.resumen! }] as Parameters<typeof cortesCsv>[0], L, TZ);
+  assert.match(csv, /faltan \$1000\.00/);
+});
+
+test("r2 M1: poniendo el fondo antes de cortar, el corte dice lo que de verdad falta", { skip }, async (tc) => {
+  if (!(await cashMovementsReady(prisma))) return tc.skip(SIN_CAJA_COMPLETA);
+  for (const [contado, dif] of [[1150, 0], [650, -500], [150, -1000]]) {
+    const t = await tienda();
+    await corteAMano(t, 1, 1000);
+    await cobrar(t);
+    await openCashSession(t.ctx, { openingAmount: 1000 });
+    const corte = await closeCashSession(t.ctx, { countedAmount: contado });
+    assert.equal(corte.session.difference, dif);
+    assert.ok(!/faltan/.test(corte.session.notes ?? ""), "sin rastro de fondo: se puso entero");
+  }
+});
+
+test("r2 M1: sin fondo que cuidar no se pregunta nada (sin cortes, fondo no anotado, fondo $0) y a mano tampoco", { skip }, async (tc) => {
+  if (!(await cashMovementsReady(prisma))) return tc.skip(SIN_CAJA_COMPLETA);
+  const nueva = await tienda();
+  await cobrar(nueva);
+  assert.equal((await closeCashSession(nueva.ctx, { countedAmount: 150 })).session.notes, null);
+  for (const left of [null, 0]) {
+    const t = await tienda();
+    await corteAMano(t, 1, left);
+    await cobrar(t);
+    assert.equal((await closeCashSession(t.ctx, { countedAmount: 150 })).session.notes, null);
+  }
+  const manual = await tienda();
+  await corteAMano(manual, 1, 1000);
+  await openCashSession(manual.ctx, { openingAmount: 1000 });
+  await cobrar(manual);
+  assert.equal((await closeCashSession(manual.ctx, { countedAmount: 1150 })).session.difference, 0);
+});
+
+test("r2 M1: un automático de AYER que se corta a mano también pasa por el control", { skip }, async (tc) => {
+  if (!(await cashMovementsReady(prisma))) return tc.skip(SIN_CAJA_COMPLETA);
+  const t = await tienda();
+  await corteAMano(t, 3, 800);
+  const v = await cobrar(t, {}, dias(1));
+  await assert.rejects(closeCashSession(t.ctx, { countedAmount: 150, sessionId: v.cashSessionId }), conCodigo("OPENING_DIFFERS"));
+});
+
+test("r2 M1 CARRERA: «Poner fondo» y cortar en $0 a la vez → nunca se pierde el fondo sin rastro", { skip }, async (tc) => {
+  if (!(await cashMovementsReady(prisma))) return tc.skip(SIN_CAJA_COMPLETA);
+  for (let i = 0; i < 10; i += 1) {
+    const t = await tienda();
+    await corteAMano(t, 1, 1000);
+    const v = await cobrar(t);
+    await Promise.allSettled([
+      closeCashSession(t.ctx, { countedAmount: 150, sessionId: v.cashSessionId, confirmDifference: i % 2 === 0 }),
+      openCashSession(t.ctx, { openingAmount: 1000 }),
+      cobrar(t),
+    ]);
+    const s = (await turnos(t)).find((x) => x.id === v.cashSessionId)!;
+    if (!s.closedAt) continue; // no se confirmó y nadie había puesto fondo
+    const enCero = Number(s.openingAmount) === 0;
+    assert.equal(/faltan \$1000\.00/.test(s.notes ?? ""), enCero, s.notes ?? "(sin nota)");
+    if (enCero) assert.equal(i % 2, 0, "en $0 solo se corta confirmando");
+    const { expectedCash } = await getCashSessionSummary(t.ctx, s.id);
+    assert.equal(Number(s.expectedAmount), expectedCash, "esperado congelado = fondo + efectivo");
+  }
+});
+
+test("r2 m2: el efectivo de un turno que se cerró solo se avisa en Caja, se propone sumado y queda en el siguiente corte", { skip }, async (tc) => {
+  if (!(await cashMovementsReady(prisma))) return tc.skip(SIN_CAJA_COMPLETA);
+  const prep = async () => {
+    const t = await tienda();
+    await corteAMano(t, 2, 1000);
+    await cobrar(t, {}, dias(1));
+    await cobrar(t, {}, dias(1, 1));
+    return t;
+  };
+  // Suma exacta: se abre sin preguntar y el corte dice que ya va dentro.
+  const a = await prep();
+  const st = await getCashState(a.ctx);
+  assert.equal(st.open, null);
+  assert.deepEqual(st.uncounted, { amount: 300, sessions: 1 });
+  assert.equal(st.suggestedOpening, 1300);
+  await openCashSession(a.ctx, { openingAmount: 1300 });
+  assert.equal((await getCashState(a.ctx)).uncounted, null, "ya va en el fondo: no se repite el aviso");
+  const ca = await closeCashSession(a.ctx, { countedAmount: 1300, leftForNext: 1000 });
+  assert.equal(ca.session.notes, "El fondo incluye $300.00 en efectivo sin contar de 1 turno que se cerró solo.");
+  const limpio = await getCashState(a.ctx);
+  assert.equal(limpio.uncounted, null, "contado: se acabó el aviso");
+  assert.equal(limpio.suggestedOpening, 1000);
+  // Solo el fondo viejo: pide confirmar y deja «faltan $300».
+  const b = await prep();
+  await assert.rejects(openCashSession(b.ctx, { openingAmount: 1000 }), (e: unknown) => {
+    assert.ok(e instanceof BarberCajaError && e.code === "OPENING_DIFFERS");
+    assert.match(e.message, /se dejaron \$1000\.00 de fondo, más \$300\.00 en efectivo sin contar de 1 turno que se cerró solo \(suman \$1300\.00\) y vas a abrir con \$1000\.00/);
+    assert.deepEqual(e.details, { suggested: 1300, difference: -300, uncounted: { amount: 300, sessions: 1 } });
+    return true;
+  });
+  await openCashSession(b.ctx, { openingAmount: 1000, confirmDifference: true });
+  const cb = await closeCashSession(b.ctx, { countedAmount: 1000 });
+  assert.match(cb.session.notes ?? "", /más \$300\.00 en efectivo sin contar.*\(faltan \$300\.00\)/);
+  // Otro día sin abrir y se corta el automático: mismo control, con la suma.
+  const c = await prep();
+  await cobrar(c);
+  await assert.rejects(closeCashSession(c.ctx, { countedAmount: 150 }), conCodigo("OPENING_DIFFERS"));
+  const cc = await closeCashSession(c.ctx, { countedAmount: 150, confirmDifference: true });
+  assert.match(cc.session.notes ?? "", /\$1000\.00, más \$300\.00 en efectivo sin contar.*\(faltan \$1300\.00\)/);
+});
+
+test("r2 m2: fondo del último corte sin anotar → se avisa y queda escrito, sin inventar cuánto debería haber", { skip }, async (tc) => {
+  if (!(await cashMovementsReady(prisma))) return tc.skip(SIN_CAJA_COMPLETA);
+  const t = await tienda();
+  await corteAMano(t, 2, null);
+  await cobrar(t, {}, dias(1));
+  const st = await getCashState(t.ctx);
+  assert.deepEqual(st.uncounted, { amount: 150, sessions: 1 });
+  assert.equal(st.suggestedOpening, null);
+  await openCashSession(t.ctx, { openingAmount: 1000 });
+  assert.deepEqual((await getCashState(t.ctx)).uncounted, { amount: 150, sessions: 1 }, "sigue avisando hasta el corte");
+  const corte = await closeCashSession(t.ctx, { countedAmount: 1150 });
+  assert.equal(corte.session.notes, "Desde el último corte quedaron $150.00 en efectivo sin contar de 1 turno que se cerró solo.");
+  assert.equal((await getCashState(t.ctx)).uncounted, null);
+});
+
+test("r2 m2: a quien no lleva caja no se le avisa (nunca cortó, o su último corte es de hace más de 31 días)", { skip }, async (tc) => {
+  if (!(await cashMovementsReady(prisma))) return tc.skip(SIN_CAJA_COMPLETA);
+  const nunca = await tienda();
+  for (const d of [3, 2, 1]) await cobrar(nunca, {}, dias(d));
+  assert.equal((await getCashState(nunca.ctx)).uncounted, null);
+  const viejo = await tienda();
+  await corteAMano(viejo, 40, 500);
+  for (const d of [3, 2, 1]) await cobrar(viejo, {}, dias(d));
+  const st = await getCashState(viejo.ctx);
+  assert.equal(st.uncounted, null);
+  assert.equal(st.suggestedOpening, 500, "el fondo del último corte se sigue proponiendo");
+  // Pagos con tarjeta no son efectivo en el cajón.
+  const tarjeta = await tienda();
+  await corteAMano(tarjeta, 2, 500);
+  await cobrar(tarjeta, { paymentMethod: "CARD" }, dias(1));
+  const st2 = await getCashState(tarjeta.ctx);
+  assert.equal(st2.uncounted, null);
+  assert.equal(st2.suggestedOpening, 500);
+});
+
+test("r2 m2 CARRERA: cobro en vuelo durante el corte → o entra al corte, o se le dice a quien cobra y Caja lo enseña", { skip }, async () => {
+  let enVuelo = 0;
+  for (let i = 0; i < 12; i += 1) {
+    const t = await tienda();
+    const m = await openCashSession(t.ctx, { openingAmount: 0 });
+    // La mitad de las vueltas, a la suerte; la otra, formados en este orden: el
+    // corte primero y los cobros detrás, todos esperando el mismo renglón.
+    let soltar = () => {};
+    const espera = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+    const tope =
+      i % 2 === 0
+        ? Promise.resolve()
+        : prisma.$transaction(
+            async (tx) => {
+              await tx.$queryRaw`SELECT "id" FROM "barber_cash_sessions" WHERE "id" = ${m.session.id} FOR UPDATE`;
+              await new Promise<void>((ok) => (soltar = ok));
+            },
+            { maxWait: 5000, timeout: 20000 },
+          );
+    if (i % 2 === 1) await espera(60);
+    const corte = closeCashSession(t.ctx, { countedAmount: 0, sessionId: m.session.id });
+    if (i % 2 === 1) await espera(80);
+    const todos = Promise.allSettled([cobrar(t), corte, cobrar(t), cobrar(t)]);
+    if (i % 2 === 1) await espera(150);
+    soltar();
+    await tope;
+    const r = await todos;
+    for (const k of [0, 2, 3]) {
+      assert.equal(r[k].status, "fulfilled", String((r[k] as PromiseRejectedResult).reason));
+      const v = (r[k] as PromiseFulfilledResult<Awaited<ReturnType<typeof cobrar>>>).value;
+      const fuera = v.cashSessionId !== m.session.id;
+      if (!fuera) assert.equal(v.newSessionAfterCut, undefined, "entró al corte: no hay nada que avisar");
+      else enVuelo += 1;
+    }
+    const ss = await turnos(t);
+    const nuevos = ss.filter((x) => x.id !== m.session.id);
+    const avisados = [0, 2, 3].filter((k) => (r[k] as PromiseFulfilledResult<{ newSessionAfterCut?: string }>).value.newSessionAfterCut).length;
+    if (nuevos.length > 0) {
+      assert.equal(nuevos.length, 1);
+      assert.ok(avisados >= 1, "quien abrió el turno nuevo lo sabe");
+      const cerrado = ss.find((x) => x.id === m.session.id)!.closedAt!.toISOString();
+      assert.equal((await getCashState(t.ctx)).afterCutAt, cerrado, "Caja avisa que ya se cortó hoy");
+    } else assert.equal(avisados, 0);
+  }
+  assert.ok(enVuelo > 0, "la carrera se provocó al menos una vez");
+});
+
+test("r2 m2: cobro después del corte de HOY → avisado; sin corte hoy no se avisa nada", { skip }, async () => {
+  const t = await tienda();
+  assert.equal((await cobrar(t)).newSessionAfterCut, undefined, "primer cobro del día, sin corte");
+  assert.equal((await getCashState(t.ctx)).afterCutAt, null);
+  const corte = await closeCashSession(t.ctx, { countedAmount: 150 });
+  const v = await cobrar(t);
+  assert.equal(v.newSessionAfterCut, corte.session.closedAt);
+  assert.equal((await cobrar(t)).newSessionAfterCut, undefined, "ya abierto el turno nuevo: no se repite");
+  const st = await getCashState(t.ctx);
+  assert.equal(st.afterCutAt, corte.session.closedAt);
+  // Con el corte de AYER no hay nada que decir.
+  const b = await tienda();
+  await openCashSession(b.ctx, { openingAmount: 0 }, dias(2));
+  await closeCashSession(b.ctx, { countedAmount: 0 }, dias(1));
+  assert.equal((await cobrar(b)).newSessionAfterCut, undefined);
+  assert.equal((await getCashState(b.ctx)).afterCutAt, null);
+});
+
+test("r2 m3: «Ver como» no abre turno al cobrar ni cierra el viejo al entrar o al cobrar; con turno a mano sí cobra", { skip }, async () => {
+  const t = await tienda();
+  const insp = { ...t.ctx, verComo: VER_COMO } as BarberContext;
+  await assert.rejects(cobrar(t, {}, undefined, insp), (e: unknown) => {
+    assert.ok(e instanceof BarberCajaError && e.code === "NO_OPEN_SESSION" && e.status === 409);
+    assert.match(e.message, /Ver como barbería/);
+    return true;
+  });
+  assert.equal((await turnos(t)).length, 0, "no abrió nada");
+  const viejo = await cobrar(t, {}, dias(1));
+  const st = await getCashState(insp);
+  assert.equal(st.open, null, "lo enseña como cerrado");
+  assert.equal(st.chargeOpens, false);
+  await assert.rejects(cobrar(t, {}, undefined, insp), conCodigo("NO_OPEN_SESSION"));
+  const [s, ...mas] = await turnos(t);
+  assert.equal(mas.length, 0);
+  assert.equal(s.id, viejo.cashSessionId);
+  assert.equal(s.closedAt, null, "entrar o cobrar en «Ver como» no lo cerró");
+  assert.equal(s.notes, AUTO_OPENED_NOTE);
+  // El dueño de verdad sí.
+  const st2 = await getCashState(t.ctx);
+  assert.equal(st2.chargeOpens, true);
+  assert.ok((await turnos(t))[0].closedAt);
+  const m = await openCashSession(t.ctx, { openingAmount: 0 });
+  assert.equal((await cobrar(t, {}, undefined, insp)).cashSessionId, m.session.id);
+});
+
+test("r2 m3: solo «Ver caja» (sin cash.manage) tampoco cierra el viejo al entrar; ve el efectivo sin contar igual", { skip }, async (tc) => {
+  if (!(await cashMovementsReady(prisma))) return tc.skip(SIN_CAJA_COMPLETA);
+  const t = await tienda();
+  const mira = await usuario(t, "BARBER", ["agenda.view", "cash.view"]);
+  await corteAMano(t, 3, 200);
+  await cobrar(t, {}, dias(1));
+  const st = await getCashState(mira);
+  assert.equal(st.open, null);
+  assert.deepEqual(st.uncounted, { amount: 150, sessions: 1 });
+  assert.equal((await turnos(t)).filter((x) => x.closedAt === null).length, 1, "sigue abierto en la base");
+  const cobra = await usuario(t, "RECEPTION");
+  const st2 = await getCashState(cobra);
+  assert.deepEqual(st2.uncounted, st.uncounted, "cerrado de verdad, la misma cuenta");
+  assert.equal((await turnos(t)).filter((x) => x.closedAt === null).length, 0);
+});
+
+test("r2 m4: con una zona que Postgres no conoce se cobra igual, en un solo turno por día", { skip }, async () => {
+  for (const zona of ["Nope/Zona", "", "+05:45"]) {
+    const t = await tienda();
+    await prisma.barbershop.update({ where: { id: t.ctx.barbershopId }, data: { timezone: zona } });
+    const ctx = { ...t.ctx, barbershop: { ...t.ctx.barbershop, timezone: zona } } as BarberContext;
+    const ayer = await cobrar(t, {}, dias(1), ctx);
+    const r = await Promise.allSettled(Array.from({ length: 4 }, () => cobrar(t, {}, undefined, ctx)));
+    assert.deepEqual(r.filter((x) => x.status === "rejected").map((x) => String((x as PromiseRejectedResult).reason)), [], zona);
+    const ss = await turnos(t);
+    assert.equal(ss.length, 2, zona);
+    assert.equal(ss[0].id, ayer.cashSessionId);
+    assert.ok(ss[0].closedAt && ss[0].closedAt < ss[1].openedAt, "el de ayer, cerrado");
+    assert.equal((await getCashState(ctx)).open?.session.id, ss[1].id);
+    // Sin pasar la zona se lee de la base: el mismo turno.
+    assert.equal((await prisma.$transaction((tx) => lockOpenSessionShared(tx, t.ctx.barbershopId, new Date())))?.id, ss[1].id);
+    await createCashMovement(ctx, { type: "EXPENSE", amount: 10, category: "SUPPLIES" }).catch((e: unknown) => {
+      if (!(e instanceof BarberCajaError)) throw e;
+    });
   }
 });

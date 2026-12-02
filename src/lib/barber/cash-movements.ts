@@ -15,8 +15,7 @@ import { Prisma } from "@prisma/client";
 import type { BarberPayoutKind, CashMovementMethod, CashMovementType } from "@/lib/barber/caja-movimientos-core";
 import { isSchemaBehindError } from "@/lib/barber/db-errors";
 import { cargarFotos, duenoSql } from "@/lib/barber/barberos-eliminados";
-import { AUTO_CLOSED_NOTE } from "@/lib/barber/turno-auto-core";
-import { lockVigenteShared } from "@/lib/barber/turno-auto";
+import { cerradoSoloSql, inicioDeHoy, lockVigenteShared } from "@/lib/barber/turno-auto";
 
 /** Lo mínimo que se pide de prisma o de una transacción. */
 export type MovementsDb = {
@@ -283,8 +282,15 @@ export async function loadSessionExtras(db: MovementsDb, barbershopId: string, s
  * AUTOMÁTICO de otro día no cuenta (turno-auto.ts): el dinero de hoy no entra
  * al corte de ayer.
  */
-export async function lockOpenSessionShared(db: MovementsDb, barbershopId: string, now: Date = new Date()): Promise<{ id: string } | null> {
-  return lockVigenteShared(db, barbershopId, now);
+export async function lockOpenSessionShared(
+  db: MovementsDb,
+  barbershopId: string,
+  now: Date = new Date(),
+  /** Zona de la barbería; sin pasarla se lee de la base. */
+  tz?: string | null,
+): Promise<{ id: string } | null> {
+  if (!barbershopId) return null;
+  return lockVigenteShared(db, barbershopId, await inicioDeHoy(db, barbershopId, now, tz));
 }
 
 /** ¿Este turno de ESTA barbería sigue abierto? (FOR SHARE: el cierre espera). */
@@ -455,7 +461,7 @@ export async function lastLeftForNext(db: MovementsDb, barbershopId: string): Pr
   const rows = await db.$queryRaw<Array<{ leftForNext: Prisma.Decimal | string | number | null }>>`
     SELECT "leftForNext" FROM "barber_cash_sessions"
     WHERE "barbershopId" = ${barbershopId} AND "closedAt" IS NOT NULL
-      AND NOT ("countedAmount" IS NULL AND COALESCE("notes", '') LIKE ${`%${AUTO_CLOSED_NOTE}%`})
+      AND NOT ${cerradoSoloSql()}
     ORDER BY "closedAt" DESC LIMIT 1
   `;
   const v = rows[0]?.leftForNext;

@@ -66,6 +66,7 @@ import {
   type BarberSalaryPeriod,
 } from "@/lib/barber/sueldo-core";
 import { insertSalaryPayment, loadSalaries, loadSalaryPaid, salaryReady } from "@/lib/barber/sueldo";
+import { DEFAULT_BARBER_TZ, zonedMidnightUtc, zonedParts } from "@/lib/barber/zona-core";
 import { cashMovementsReady, insertMovement, loadAdvances, lockOpenSessionShared, retryIfCajaSqlGone, settleAdvances, unsettleAdvances, type AdvanceRow } from "@/lib/barber/cash-movements";
 import { isCashMovementMethod, type CashMovementMethod } from "@/lib/barber/caja-movimientos-core";
 // Comisión por producto (ws6-t5 · idea 25): SQL crudo que degrada; no importa este archivo.
@@ -191,68 +192,8 @@ export function isSaleCancelled(sale: { notes: string | null }): boolean {
 
 // ── Periodos por zona horaria ───────────────────────────────────────────
 
-export const DEFAULT_BARBER_TZ = "America/Mexico_City";
+export { DEFAULT_BARBER_TZ, startOfDayInTz, zonedMidnightUtc, zonedParts } from "@/lib/barber/zona-core";
 
-interface ZonedParts {
-  y: number;
-  m: number; // 1-12
-  d: number;
-  h: number;
-  min: number;
-  s: number;
-}
-
-function formatterFor(tz: string): Intl.DateTimeFormat {
-  try {
-    return new Intl.DateTimeFormat("en-US", {
-      timeZone: tz,
-      hourCycle: "h23",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-    });
-  } catch {
-    return formatterFor(DEFAULT_BARBER_TZ);
-  }
-}
-
-/** Componentes de `date` vistos desde la zona `tz`. */
-export function zonedParts(date: Date, tz: string): ZonedParts {
-  const map: Record<string, string> = {};
-  for (const p of formatterFor(tz || DEFAULT_BARBER_TZ).formatToParts(date)) {
-    if (p.type !== "literal") map[p.type] = p.value;
-  }
-  return {
-    y: Number(map.year),
-    m: Number(map.month),
-    d: Number(map.day),
-    h: Number(map.hour) % 24,
-    min: Number(map.minute),
-    s: Number(map.second),
-  };
-}
-
-function tzOffsetMs(date: Date, tz: string): number {
-  const p = zonedParts(date, tz);
-  const asUtc = Date.UTC(p.y, p.m - 1, p.d, p.h, p.min, p.s);
-  return asUtc - date.getTime();
-}
-
-/** Instante UTC de las 00:00 del día (y, m, d) en la zona `tz`. */
-export function zonedMidnightUtc(y: number, m: number, d: number, tz: string): Date {
-  const guess = Date.UTC(y, m - 1, d, 0, 0, 0);
-  const offset = tzOffsetMs(new Date(guess), tz);
-  return new Date(guess - offset);
-}
-
-/** Inicio del día natural de `date` en la zona (instante UTC). */
-export function startOfDayInTz(date: Date, tz: string): Date {
-  const p = zonedParts(date, tz);
-  return zonedMidnightUtc(p.y, p.m, p.d, tz);
-}
 
 /** "YYYY-MM" del instante `date` visto desde la zona de la barbería. */
 export function periodKeyFor(date: Date, tz: string): string {
@@ -1592,7 +1533,7 @@ export async function markCommissionsPaid(
       // para pagar en efectivo, no se marca nada.
       let movementId: string | null = null;
       if (cashOut && money(row.totalToPay).gt(ZERO)) {
-        const session = await lockOpenSessionShared(tx, barbershopId, now);
+        const session = await lockOpenSessionShared(tx, barbershopId, now, ctx.barbershop.timezone);
         if (!session && cashOut.method === "CASH") {
           throw new BarberCajaError(409, "NO_OPEN_SESSION", "No hay caja abierta: ábrela para pagar en efectivo desde la caja, o quita «sale de la caja».");
         }
@@ -1646,7 +1587,7 @@ export async function markCommissionsPaid(
       // Saldo a favor del dueño (renta de silla, o adelantos mayores que lo
       // ganado): lo que el barbero entrega ENTRA al cajón, ligado a este pago.
       if (cashIn && money(row.totalToPay).lt(ZERO)) {
-        const session = await lockOpenSessionShared(tx, barbershopId, now);
+        const session = await lockOpenSessionShared(tx, barbershopId, now, ctx.barbershop.timezone);
         if (!session) {
           throw new BarberCajaError(409, "NO_OPEN_SESSION", "No hay caja abierta: ábrela para que el efectivo entre a la caja, o quita «entra a la caja».");
         }

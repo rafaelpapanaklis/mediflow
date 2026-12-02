@@ -187,7 +187,7 @@ export function CajaClient({
         ) : (
           <>
             <span className="bcaja-session__main">{t("status.closed")}</span>
-            <span className="bcaja-session__meta">{canManage ? t("caja.noSessionBody") : t("caja.noCashManage")}</span>
+            <span className="bcaja-session__meta">{canManage ? t(state.chargeOpens === false ? "caja.noSessionVerComo" : "caja.noSessionBody") : t("caja.noCashManage")}</span>
           </>
         )}
         {!canManage && open && <span className="bcaja-session__meta">{t("caja.noCashManage")}</span>}
@@ -204,6 +204,18 @@ export function CajaClient({
               {t("status.staleClose")}
             </button>
           )}
+        </div>
+      )}
+
+      {open && state.afterCutAt && (
+        <div className="bcaja-alert bcaja-alert--warning" role="status" data-tras-corte>
+          {t("status.afterCut", { time: fmtTime(state.afterCutAt, tz) })}
+        </div>
+      )}
+      {state.uncounted && state.uncounted.amount > 0 && (
+        <div className="bcaja-alert bcaja-alert--warning" role="status" data-sin-contar>
+          {t("session.uncounted", { count: state.uncounted.sessions, amount: fmtMoney(state.uncounted.amount) })}
+          {canManage && (!open || auto) ? ` ${t(auto ? "session.uncountedAuto" : "session.uncountedOpen")}` : ""}
         </div>
       )}
 
@@ -437,9 +449,11 @@ export function CajaClient({
         <OpenSessionModal
           dict={dict}
           suggested={state.suggestedOpening ?? null}
+          uncounted={state.uncounted ?? null}
+          adopt={auto && open ? { tickets: open.session.ticketCount } : null}
           onClose={closeModal}
           onDone={() => {
-            toast.success(t("session.openConfirm"));
+            toast.success(t(auto ? "session.adoptDone" : "session.openConfirm"));
             closeModal();
             refresh();
           }}
@@ -455,6 +469,8 @@ export function CajaClient({
           shopName={shopName}
           categoryLabel={(c) => categoryLabel(t, c)}
           canTakeOut={can.withdraw}
+          fondo={{ suggested: state.suggestedOpening ?? null, uncounted: state.uncounted ?? null }}
+          onFloatSet={refresh}
           onClose={closeModal}
           onDone={() => {
             closeModal();

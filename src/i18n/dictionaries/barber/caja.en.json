@@ -108,7 +108,8 @@
     "pendingDeposit": "deposit paid {amount}",
     "cancelMembershipBody": "This ticket is a membership sale or renewal. Cancelling it cancels the membership (or puts it back as it was before the renewal) and the ticket stops counting in the cash count. This cannot be undone.",
     "cancelDepositBody": "This ticket is the deposit for an appointment. Cancelling it leaves the appointment without a deposit and the ticket stops counting in the cash count. This cannot be undone.",
-    "cancelRefundBody": "This ticket is a deposit refund. Cancelling it undoes the refund: the deposit goes back to paid and the money counts in the cash count again. This cannot be undone."
+    "cancelRefundBody": "This ticket is a deposit refund. Cancelling it undoes the refund: the deposit goes back to paid and the money counts in the cash count again. This cannot be undone.",
+    "noSessionVerComo": "In “View as barbershop” charging doesn't open the register: the barbershop has to open it."
   },
   "session": {
     "openTitle": "Open shift",
@@ -164,7 +165,33 @@
     "openingSuggested": "This is the float left at the last close ({amount}). Change it if it's not what's there.",
     "openWithDiff": "Open with that difference",
     "openDiffShort": "The last close left a float of {left} and you're opening with {amount}: {diff} short. If that's right, press again; it's noted in the close.",
-    "openDiffOver": "The last close left a float of {left} and you're opening with {amount}: {diff} over. If that's right, press again; it's noted in the close."
+    "openDiffOver": "The last close left a float of {left} and you're opening with {amount}: {diff} over. If that's right, press again; it's noted in the close.",
+    "adoptTitle": "Set float",
+    "adoptBody": {
+      "one": "This shift opened by itself when charging, with $0. Enter how much was in the drawer before charging. The ticket already charged is kept and goes into your close: no new shift is opened.",
+      "other": "This shift opened by itself when charging, with $0. Enter how much was in the drawer before charging. The {count} tickets already charged are kept and go into your close: no new shift is opened."
+    },
+    "adoptConfirm": "Set float",
+    "adoptWithDiff": "Set that float with the difference",
+    "adoptDone": "Float set. The tickets are kept.",
+    "openingSuggestedSum": "That's {left} from the last close plus {uncounted} in uncounted cash from shifts that closed by themselves: {amount}. Change it if it's not what's there.",
+    "openDiffShortSum": "With what the last close left and the uncounted cash there should be {left} and you're starting with {amount}: {diff} short. If that's right, press again; it's noted in the close.",
+    "openDiffOverSum": "With what the last close left and the uncounted cash there should be {left} and you're starting with {amount}: {diff} over. If that's right, press again; it's noted in the close.",
+    "closeFloatAsk": "The last close left {left} in the drawer and this shift started at {opening}. Set that float before closing?",
+    "closeFloatAskSum": "The last close left {left} in the drawer, {uncounted} in cash was left uncounted from shifts that closed by themselves, and this shift started at {opening}. Set a float of {suggested} before closing?",
+    "closeFloatPut": "Set a float of {amount}",
+    "closeFloatSkipShort": "If that money isn't there, press “Close without that float” again: the close will note “{diff} short”.",
+    "closeFloatSkipOver": "If that's right, press “Close without that float” again: the close will note “{diff} over”.",
+    "closeFloatMissing": "There should be a float of {suggested} and this shift started at {opening}.",
+    "closeWithoutFloat": "Close without that float",
+    "closeFloatDone": "Float set. Now count the drawer and close.",
+    "uncounted": {
+      "one": "There is {amount} in uncounted cash, from 1 shift that closed by itself after the last close.",
+      "other": "There is {amount} in uncounted cash, from {count} shifts that closed by themselves after the last close."
+    },
+    "uncountedOpen": "If it's still in the drawer, add it to the float when you open the register.",
+    "uncountedAuto": "If it's still in the drawer, add it with “Set float”.",
+    "uncountedClose": "If it's still in the drawer and isn't in this shift's float, you'll be over by that amount."
   },
   "ticket": {
     "title": "Charge",
@@ -245,7 +272,8 @@
     "depositDue": "Left to charge",
     "loyaltyRedeemEffect": "“{service}” is free on this ticket. This shop's reward is “{reward}”.",
     "orderPrice": "Order {folio} price",
-    "fromOrder": "Hand over order {folio}"
+    "fromOrder": "Hand over order {folio}",
+    "afterCut": "The register was closed today at {time}: this charge went to a new shift that opened by itself, not to that close."
   },
   "print": {
     "printer": "Printer",
@@ -614,7 +642,8 @@
     "auto": "opened by itself when charging",
     "setFloat": "Set float",
     "autoClosed": "closed by itself, not counted",
-    "autoClosedBody": "This shift opened by itself when charging and closed by itself when the day changed. Nobody counted the cash."
+    "autoClosedBody": "This shift opened by itself when charging and closed by itself when the day changed. Nobody counted the cash.",
+    "afterCut": "The register was already closed today ({time}). What was charged after that is in this new shift, which opened by itself: close it too. Otherwise it closes by itself when the day changes, uncounted."
   },
   "cards": {
     "expected": "Should be in the drawer",
