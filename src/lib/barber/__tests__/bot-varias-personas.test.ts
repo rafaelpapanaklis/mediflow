@@ -205,7 +205,7 @@ test("bloque 👥: se escribe y se lee igual (nombres, servicios, barbero, día,
     [
       "👥 3 personas:",
       "• Carlos — Corte de caballero",
-      "• Juan Pérez — Corte de caballero + Barba",
+      "• Juan Pérez — Corte de caballero ➕ Barba",
       "• Pedro",
       "👤 con Luis",
       "🗓️ viernes 4 de diciembre, 5:30 pm",

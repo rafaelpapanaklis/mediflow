@@ -44,6 +44,19 @@ import { botPublicBase } from "@/lib/barber/bot-productos-core";
 import { GRUPO_MAX_PERSONAS, duracionesDelGrupo, type DuracionPersona } from "@/lib/barber/grupo-core";
 import { gruposReady } from "@/lib/barber/grupo";
 import { duracionPorBarbero } from "@/lib/barber/precio-barbero-core";
+import {
+  agregarAcompanantes,
+  citaPropiaA,
+  diasParaGrupo,
+  grupoParaMover,
+  horasParaGrupo,
+  moverGrupo,
+  planAgregar,
+  puedeMoverGrupo,
+  type AgregarResult,
+  type CitaPropia,
+  type GrupoParaMover,
+} from "@/lib/barber/grupo-bot";
 import type { BarberBotSettings } from "@/lib/barber/bot-core";
 import {
   BLOCKED_REPLY,
@@ -90,7 +103,12 @@ import {
   ejemploNombres,
   grupoBlock,
   leerCuantas,
-  leerNombres,
+  leerNombresDetalle,
+  limpiarNombre,
+  diceSoloYo,
+  traeDiaUHora,
+  huellaGrupo,
+  huellaCorta,
   ponerServicio,
   sinServicio,
   type CuantasPersonas,
@@ -289,6 +307,12 @@ async function apptByWhen(env: Env, when: string | null): Promise<MyAppt | null>
 /** Horas libres de un día para MOVER una cita (la propia cita no estorba). */
 async function moveSlots(env: Env, appt: MyAppt, dateISO: string): Promise<string[]> {
   if (!appt.clientId) return [];
+  // Con acompañantes: solo las horas donde cabe el grupo entero.
+  const grupo = await grupoDeMiCita(env, appt.id);
+  if (grupo) {
+    const horas = await horasParaGrupo({ shop: { id: env.shop.id, timezone: env.shop.timezone }, grupo, dateISO, now: env.now });
+    return Array.from(horas.keys());
+  }
   const r = await getRescheduleOptions({
     shop: { id: env.shop.id, timezone: env.shop.timezone },
     clientId: appt.clientId,
@@ -633,6 +657,9 @@ async function handleStep(env: Env, step: MotorStep, ctx: MotorCtx): Promise<Mot
       const next: MotorCtx = { ...ctx, c: null, o: 0 };
       if (!g || !ctx.c) return await advanceGroup(env, next, g);
       const i = Math.floor(ctx.o / 1000);
+      // Botón de una lista vieja (otras personas): no se le pone el servicio a nadie.
+      const h = ctx.o % 1000;
+      if (h !== 0 && h !== huellaCorta(g)) return await advanceGroup(env, next, g, BOTON_VIEJO);
       const svc = ctx.c;
       const g2 = svc === GRUPO_LO_MISMO
         ? ponerServicio(g, i, GRUPO_LO_MISMO)
@@ -641,8 +668,22 @@ async function handleStep(env: Env, step: MotorStep, ctx: MotorCtx): Promise<Mot
           : g;
       return await advanceGroup(env, next, g2);
     }
-    case "gk":
-      return await doGroupBooking(env, ctx, grupoDelChat(env, ctx.p ?? 0));
+    case "gk": {
+      // c = modo («j»/«s») + huella de las personas que se confirmaron. Si el
+      // resumen de ahora es OTRO (lo rehízo con los mismos números) o es de
+      // otro día u hora, el toque viejo no agenda: se le enseña el de ahora.
+      const g = grupoDelChat(env, ctx.p ?? 0);
+      const c = ctx.c ?? "";
+      const modo = c.charAt(0);
+      const huella = c.slice(1);
+      const ahora = parseFlowContext(env.lastBotText, env.services, env.barbers, env.todayISO);
+      const mismoMomento = !!ahora && ahora.kind === "group" && ahora.ctx.d === ctx.d && ahora.ctx.t === ctx.t;
+      if (g && huella && (huella !== huellaGrupo(g) || !mismoMomento)) {
+        const actual = ahora && ahora.kind === "group" ? ahora.ctx : ctx;
+        return await advanceGroup(env, { ...actual, c: null, o: 0 }, g, BOTON_VIEJO);
+      }
+      return await doGroupBooking(env, { ...ctx, c: modo === "j" || modo === "s" ? modo : null }, g);
+    }
     case "mi":
       return await showMine(env);
     case "rs":
@@ -1239,6 +1280,9 @@ async function bookingError(env: Env, ctx: MotorCtx, code: string): Promise<Moto
    El flujo de UNA persona no pasa por aquí.
 */
 
+/** Un toque de un mensaje anterior que ya no corresponde a lo que va del grupo. */
+const BOTON_VIEJO = "Ese botón era de un mensaje anterior; así va ahora:";
+
 /** Textos del grupo (español, como el resto del motor). */
 const GRUPO_TEXT = {
   off: "Para apartar lugar a varias personas juntas te paso con alguien de la barbería. Te escriben en un momento. 🙏",
@@ -1317,13 +1361,47 @@ function tooMany(env: Env, ctx: MotorCtx): MotorOutput {
   );
 }
 
+/**
+ * La salida del grupo, siempre a mano (revisión ws6-t3, hallazgo 2): «👤 Solo
+ * yo» lleva a la cita de UNA persona con lo ya elegido (servicio, día, hora).
+ */
+function soloYoRow(ctx: MotorCtx): MotorChoice {
+  return { id: encodeId("gp", { ...ctx, p: 1, c: null, o: 0 }), title: "👤 Solo yo" };
+}
+
 function askNames(env: Env, ctx: MotorCtx, prefix = ""): MotorOutput {
   const p = ctx.p ?? 0;
   return out(
     env,
     "grupo-nombres",
     conGrupo(env, { ...ctx, o: 0 }, null, `${GRUPO_MARKS.names} Escríbeme los ${p} nombres separados por coma (por ejemplo: «${ejemploNombres(p)}»).`, prefix),
+    [soloYoRow(ctx)],
   );
+}
+
+/** Dijo «yo y Diego» y su perfil no trae un nombre que sirva: solo el suyo (los demás viajan en 📝). */
+function askYo(env: Env, ctx: MotorCtx, yaDichos: string[], prefix = ""): MotorOutput {
+  const block = grupoBlock({ ...ctx, o: 0 }, null, env.services, env.barbers, { yaDichos });
+  return out(
+    env,
+    "grupo-tu-nombre",
+    `${prefix}${block ? `${block}\n\n` : ""}${GRUPO_MARKS.yo} Escríbeme solo tu nombre (ya anoté a ${yaDichos.join(" y ")}).`,
+    [soloYoRow(ctx)],
+  );
+}
+
+/** Un «no» suelto donde se piden nombres: no se tira todo, se pregunta si es solo para él. */
+function askSoloParaTi(env: Env, ctx: MotorCtx): MotorOutput {
+  return out(env, "grupo-solo-yo", "¿Entonces la cita es solo para ti?", [
+    { id: encodeId("gp", { ...ctx, p: 1, c: null, o: 0 }), title: "👤 Sí, solo para mí" },
+    { id: encodeId("cx"), title: "✖️ No agendes nada" },
+  ]);
+}
+
+/** «no, solo yo», «nomás yo» (o el botón): la cita de siempre, con lo que ya dijo. */
+async function salirASoloYo(env: Env, ctx: MotorCtx, g: GrupoBot | null): Promise<MotorOutput> {
+  const s = g && g.personas[0]?.s.length ? g.personas[0].s.slice() : ctx.s.slice();
+  return await advanceBooking(env, { ...ctx, s, p: undefined, c: null, o: 0 }, "Va, solo para ti.");
 }
 
 function serviceRow(env: Env, s: MotorService, id: string): MotorChoice {
@@ -1336,9 +1414,11 @@ function groupServicePicker(env: Env, ctx: MotorCtx, g: GrupoBot, i: number, pre
   const person = g.personas[i];
   const rows: MotorChoice[] = [];
   const base = resolveServices(env, g.personas[0].s);
+  // La huella del grupo en `o` (1-200): un toque de una lista vieja no pone el servicio a otra gente.
+  const oDe = i * 1000 + huellaCorta(g);
   if (i >= 1 && base.length > 0) {
     rows.push({
-      id: encodeId("gs", { ...ctx, c: GRUPO_LO_MISMO, o: i * 1000 }),
+      id: encodeId("gs", { ...ctx, c: GRUPO_LO_MISMO, o: oDe }),
       title: "🟰 Lo mismo para todos",
       description: base.map((s) => s.name).join(" + ").slice(0, 72),
     });
@@ -1348,7 +1428,7 @@ function groupServicePicker(env: Env, ctx: MotorCtx, g: GrupoBot, i: number, pre
   const start = Math.min(ctx.o % 1000, lista.length);
   const rest = lista.slice(start);
   const page = rest.length <= cap ? rest : rest.slice(0, cap - 1);
-  for (const s of page) rows.push(serviceRow(env, s, encodeId("gs", { ...ctx, c: s.id, o: i * 1000 })));
+  for (const s of page) rows.push(serviceRow(env, s, encodeId("gs", { ...ctx, c: s.id, o: oDe })));
   if (rest.length > cap) rows.push({ id: encodeId("gp", { ...ctx, c: null, o: start + page.length }), title: "Ver más servicios" });
   const ask = `${GRUPO_MARKS.service}${person.name}?${i >= 1 && base.length > 0 ? " Si es lo mismo, toca «🟰 Lo mismo para todos»." : ""}`;
   return out(env, "grupo-servicio", conGrupo(env, { ...ctx, o: 0 }, g, ask, prefix), rows);
@@ -1434,17 +1514,36 @@ async function groupFullDay(env: Env, ctx: MotorCtx, g: GrupoBot, prefix: string
   return out(env, "grupo-dia-lleno", conGrupo(env, { ...ctx, o: 0 }, g, `${aviso} Estos días sí tienen lugar para todos:`, prefix, { omitDate: true }), rows);
 }
 
-/** Lo que cuestan todas (con el barbero elegido para quien escribe; los demás, catálogo). */
-async function groupTotal(env: Env, g: GrupoBot, barberId: string | null, modo: ModoBot): Promise<number | null> {
+/**
+ * Lo que cuestan todas. Quien tiene barbero ya sabido (el elegido, o todos en
+ * «seguidas» con uno elegido) va con SU precio; quien no, puede tocarle
+ * cualquiera, y con precios por barbero se da el rango (del más barato al más
+ * caro): el «Total» final sale con el barbero de verdad y nunca contradice lo
+ * confirmado (revisión ws6-t3, hallazgo 9).
+ */
+async function groupTotal(env: Env, g: GrupoBot, barberId: string | null, modo: ModoBot): Promise<{ min: number; max: number } | null> {
   try {
     const ajustes = indexarAjustes(await getPublicBarberPrices(env.shop.id));
-    return g.personas.reduce(
-      (acc, x, i) => acc + totalConBarbero(resolveServices(env, x.s), i === 0 || modo === "s" ? barberId : null, ajustes),
-      0,
-    );
+    const todos = env.barbers.map((b) => b.id);
+    let min = 0;
+    let max = 0;
+    g.personas.forEach((x, i) => {
+      const svcs = resolveServices(env, x.s);
+      const fijo = barberId && (i === 0 || modo === "s") ? barberId : null;
+      const precios = fijo || todos.length === 0 ? [totalConBarbero(svcs, fijo, ajustes)] : todos.map((b) => totalConBarbero(svcs, b, ajustes));
+      min += Math.min(...precios);
+      max += Math.max(...precios);
+    });
+    return { min: Math.round(min * 100) / 100, max: Math.round(max * 100) / 100 };
   } catch {
     return null;
   }
+}
+
+function lineaTotal(t: { min: number; max: number }): string {
+  return t.min === t.max
+    ? `💵 ${money(t.min)} en total`
+    : `💵 Entre ${money(t.min)} y ${money(t.max)} en total (según el barbero que les toque)`;
 }
 
 /**
@@ -1489,6 +1588,16 @@ async function advanceGroup(env: Env, ctx0: MotorCtx, g0: GrupoBot | null, note 
   }
   if (!ctx.d) return await groupDayPicker(env, ctx, g, dayNote);
 
+  // Quien escribe YA tiene su cita a esa hora (el caso de Fénix): se agregan
+  // los demás a la suya, en vez de pedirle un lugar que ya tiene.
+  if (ctx.t) {
+    const propia = await citaPropiaDelChat(env, ctx.d, ctx.t);
+    if (propia) {
+      const r = await confirmarAgregar(env, ctx, g, propia, prefix);
+      if (r) return r;
+    }
+  }
+
   // Hora: solo donde caben TODOS.
   const libres = await groupSlots(env, g, barberId, ctx.d);
   if (libres.size === 0) return await groupFullDay(env, { ...ctx, t: null }, g, prefix);
@@ -1529,14 +1638,129 @@ async function advanceGroup(env: Env, ctx0: MotorCtx, g0: GrupoBot | null, note 
   const lines = [
     GRUPO_CONFIRM_HEADER,
     grupoBlock(ctx, g, env.services, env.barbers, { modo }),
-    ...(total !== null ? [`💵 ${money(total)} en total`] : []),
+    ...(total !== null ? [lineaTotal(total)] : []),
     "¿Las agendo?",
   ];
   return out(env, "grupo-confirmar", `${prefix}${lines.join("\n")}`, [
-    { id: encodeId("gk", ctx), title: "✅ Sí, agéndalas" },
+    // c = modo + huella de las personas: un «✅» de un resumen anterior no agenda otro grupo (hallazgo 8).
+    { id: encodeId("gk", { ...ctx, c: `${modo}${huellaGrupo(g)}` }), title: "✅ Sí, agéndalas" },
     { id: encodeId("gp", { ...ctx, t: null, c: null, o: 0 }), title: "🕒 Otro horario" },
     { id: encodeId("cx"), title: "✖️ Mejor no" },
   ]);
+}
+
+/** La cita viva de quien escribe justo ese día a esa hora (null si no hay o si falla la lectura). */
+async function citaPropiaDelChat(env: Env, dateISO: string, time: string): Promise<CitaPropia | null> {
+  try {
+    return await citaPropiaA({ shop: { id: env.shop.id, timezone: env.shop.timezone }, phone: env.phone, dateISO, time });
+  } catch {
+    return null;
+  }
+}
+
+function acompanantesDe(g: GrupoBot): { name: string; serviceIds: string[] }[] {
+  return g.personas.slice(1).map((x) => ({ name: x.name, serviceIds: x.s.slice() }));
+}
+
+function nombresConY(xs: string[]): string {
+  return xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} y ${xs[xs.length - 1]}`;
+}
+
+function lineaPropia(env: Env, g: GrupoBot, propia: CitaPropia): string {
+  const p = localParts(propia.startAt, env.shop.timezone);
+  return (
+    `📌 ${g.personas[0].name} ya tiene su cita el ${humanDate(p.dateISO)} a las ${humanTime(p.hhmm)}` +
+    `${propia.barberName ? ` con ${propia.barberName}` : ""} (folio ${shortReference(propia.id)}).`
+  );
+}
+
+/**
+ * «Ya tienes tu cita a esa hora»: se confirma AGREGAR a los demás a ella (a la
+ * misma hora con otro barbero o justo después con el mismo). null = la cita ya
+ * no está; sigue el grupo normal.
+ */
+async function confirmarAgregar(env: Env, ctx: MotorCtx, g: GrupoBot, propia: CitaPropia, prefix: string): Promise<MotorOutput | null> {
+  const r = await planAgregar({
+    shop: { id: env.shop.id, timezone: env.shop.timezone },
+    head: propia,
+    companions: acompanantesDe(g),
+    now: env.now,
+  });
+  if (r.ok === false && r.code === "notFound") return null;
+  if (r.ok === false) return agregarNoSe(env, g, propia, r.code, prefix);
+  const modo: ModoBot = r.modo === "juntos" ? "j" : "s";
+  const c: MotorCtx = { ...ctx, c: modo, o: 0 };
+  const otros = nombresConY(g.personas.slice(1).map((x) => x.name));
+  const varios = g.personas.length > 2;
+  const tz = env.shop.timezone;
+  const total = env.settings.abilities.precios ? r.people.reduce((acc, x) => acc + x.total, 0) : null;
+  const lines = [
+    GRUPO_CONFIRM_HEADER,
+    grupoBlock(c, g, env.services, env.barbers, { modo }),
+    lineaPropia(env, g, propia),
+    `Agrego a ${otros} a esa cita:`,
+    // «➡️», nunca «• »: esas líneas son las del bloque 👥 y se leen de vuelta.
+    ...r.people.map((x) => `➡️ ${x.name} — ${humanTime(localParts(x.startAt, tz).hhmm)}${x.barberName ? ` con ${x.barberName}` : ""}`),
+    ...(total !== null ? [`💵 ${money(Math.round(total * 100) / 100)} más`] : []),
+    varios ? "¿Los agrego?" : "¿Lo agrego?",
+  ];
+  return out(env, "grupo-agregar-confirmar", `${prefix}${lines.join("\n")}`, [
+    { id: encodeId("gk", { ...c, c: `${modo}${huellaGrupo(g)}` }), title: varios ? "✅ Sí, agrégalos" : "✅ Sí, agrégalo" },
+    { id: encodeId("cx"), title: "✖️ Mejor no" },
+  ]);
+}
+
+/** No se pudo agregar a los demás: se dice claro qué quedó (su cita) y qué no (los demás). */
+function agregarNoSe(env: Env, g: GrupoBot, propia: CitaPropia, code: Exclude<AgregarResult["code"], undefined>, prefix: string): MotorOutput {
+  const otros = nombresConY(g.personas.slice(1).map((x) => x.name));
+  const why =
+    code === "taken"
+      ? `Para ${otros} no hay lugar a esa hora ni justo después de tu cita.`
+      : code === "enGrupo"
+        ? "Tu cita ya va con otras personas apartadas."
+        : code === "aprobacion"
+          ? `Tu cita ya está confirmada y la barbería aprueba cada cita a mano: a ${otros} lo tiene que agregar alguien de la barbería.`
+          : `A ${otros} no lo pude agregar por aquí.`;
+  const handoffOk = env.settings.abilities.handoff;
+  const text =
+    `${prefix}${lineaPropia(env, g, propia)}\n` +
+    `${why} Tu lugar sigue apartado; ${otros} todavía NO tiene lugar.\n` +
+    (handoffOk ? "¿Te paso con alguien de la barbería para acomodarlo?" : "Escríbele directo a la barbería para acomodarlo, por favor.");
+  const rows: MotorChoice[] = handoffOk
+    ? [{ id: encodeId("hp"), title: "🙋 Sí, con una persona" }, { id: encodeId("cx"), title: "👍 Así déjalo" }]
+    : [{ id: encodeId("cx"), title: "👍 Así déjalo" }];
+  return out(env, "grupo-ya-tenias", text, rows);
+}
+
+/** Agrega de verdad a los acompañantes a la cita que ya tenía (dentro del candado). */
+async function doAgregar(env: Env, ctx: MotorCtx, g: GrupoBot, propia: CitaPropia): Promise<MotorOutput> {
+  const r = await agregarAcompanantes({
+    shop: { id: env.shop.id, timezone: env.shop.timezone },
+    headId: propia.id,
+    phone: env.phone,
+    companions: acompanantesDe(g),
+    source: "WHATSAPP",
+    now: env.now,
+  });
+  if (r.ok === false) {
+    if (r.code === "notFound") return await advanceGroup(env, { ...ctx, o: 0 }, g);
+    return agregarNoSe(env, g, propia, r.code, "");
+  }
+  const tz = env.shop.timezone;
+  const p = localParts(propia.startAt, tz);
+  const ref = shortReference(propia.id);
+  const lista = [
+    `• ${g.personas[0].name} — ${humanTime(p.hhmm)}${propia.barberName ? ` con ${propia.barberName}` : ""} (ya la tenías)`,
+    ...r.people.map((x) => `• ${x.name} — ${humanTime(localParts(x.startAt, tz).hhmm)}${x.barberName ? ` con ${x.barberName}` : ""}`),
+  ].join("\n");
+  const extra = env.settings.abilities.precios ? ` Lo de ${nombresConY(r.people.map((x) => x.name))}: ${money(Math.round(r.people.reduce((a, x) => a + x.total, 0) * 100) / 100)}.` : "";
+  const text =
+    propia.status === "CONFIRMED"
+      ? `✅ Listo, quedaron juntos el ${humanDate(p.dateISO)}:\n${lista}\n${extra ? `${extra.trim()} ` : ""}Su folio sigue siendo ${ref}.`
+      : `📝 Listo, quedaron juntos el ${humanDate(p.dateISO)}:\n${lista}\nFalta que la barbería las confirme.${extra} Su folio sigue siendo ${ref}.`;
+  env.effects.booked.push(ref);
+  env.effects.summary.push(text);
+  return out(env, "grupo-agregados", text);
 }
 
 function mismosServicios(a: string[], b: string[]): boolean {
@@ -1550,6 +1774,10 @@ async function doGroupBooking(env: Env, ctx: MotorCtx, g: GrupoBot | null): Prom
   const barberId = barberIdOf(ctx);
   const modo: ModoBot | null = ctx.c === "j" || ctx.c === "s" ? ctx.c : null;
   if (!modo) return await advanceGroup(env, ctx, g);
+
+  // Ya tiene su cita a esa hora: se agregan los demás a ella (nunca «ya tenías cita» callando a los demás).
+  const propia = await citaPropiaDelChat(env, ctx.d, ctx.t);
+  if (propia) return await doAgregar(env, ctx, g, propia);
 
   const shopRow = await prisma.barbershop.findUnique({
     where: { id: env.shop.id },
@@ -1588,8 +1816,12 @@ async function doGroupBooking(env: Env, ctx: MotorCtx, g: GrupoBot | null): Prom
   const dia = humanDate(ctx.d);
   const price = env.settings.abilities.precios ? ` Total: ${money(result.total)}.` : "";
   if (result.duplicate || !result.group) {
-    // Ya existía una cita de este número a esa hora (doble toque): no se creó nada nuevo.
-    const text = `Ya tenías apartada una cita el ${dia} a las ${humanTime(ctx.t)}${result.barberName ? ` con ${result.barberName}` : ""}. Tu folio es ${result.reference}.`;
+    // Ya existía una cita de este número a esa hora (dos toques a la vez): no se creó
+    // nada nuevo. Se dice claro que los demás NO quedaron (revisión ws6-t3, hallazgo 3).
+    const otros = nombresConY(g.personas.slice(1).map((x) => x.name));
+    const text =
+      `Ya tenías apartada una cita el ${dia} a las ${humanTime(ctx.t)}${result.barberName ? ` con ${result.barberName}` : ""}. Tu folio es ${result.reference}.\n` +
+      `${otros} todavía NO tiene lugar: escríbeme otra vez «somos ${g.personas.length}» para acomodarlos.`;
     return out(env, "grupo-duplicada", text);
   }
   const lista = [
@@ -1650,28 +1882,59 @@ async function continueGroup(env: Env, flow: Extract<FlowContext, { kind: "group
   const ctx: MotorCtx = { ...flow.ctx, o: 0 };
   const p = ctx.p ?? 0;
 
+  // La salida, en cualquier paso: «no, solo yo», «nomás yo», «mejor uno».
+  if (diceSoloYo(text)) return await salirASoloYo(env, ctx, flow.g);
+
   if (flow.paso === "count") {
     const n = leerCuantas(text);
-    if (n === null) return null;
+    if (n === null) {
+      // «mañana a las 4» no es «4 personas»: se anota el día o la hora y se vuelve a preguntar.
+      if (!traeDiaUHora(text)) return null;
+      const d = parseDateText(text, env.todayISO);
+      const t = parseTimeText(text);
+      const c: MotorCtx = { ...ctx, ...(d ? { d } : {}), ...(t ? { t: t.candidates[0] } : {}) };
+      return askCount(env, c, "Anotado. Y para apartar bien:");
+    }
     if (n <= 1) return await advanceBooking(env, { ...ctx, p: undefined, c: null });
     if (n > GRUPO_MAX_PERSONAS) return tooMany(env, ctx);
     if (!(await gruposListos())) return grupoApagado(env);
     return await advanceGroup(env, { ...ctx, p: n, c: null }, null);
   }
 
-  if (flow.paso === "names") {
-    if (yesNo(text) === "no") return out(env, "cx", "Listo, no agendé nada. Aquí sigo para lo que necesites. 🙌", mainMenu(env));
+  if (flow.paso === "names" || flow.paso === "yo") {
+    // Un «no» suelto no tira la cita: se pregunta si es solo para él (hallazgo 2).
+    if (yesNo(text) === "no") return askSoloParaTi(env, ctx);
     // «hola», «quiero una cita», una pregunta larga: no son nombres; sigue su camino normal.
     if (detectIntent(text) !== null) return null;
-    const names = leerNombres(text, yoNombre(env));
-    if (!names && plain(text).split(" ").length > 8) return null;
-    if (!names || names.length < 2) {
-      return askNames(env, ctx, `Necesito el nombre de cada una de las ${p} personas, separados por coma.\n\n`);
-    }
-    // Si da más (o menos) nombres que los que dijo, cuentan los nombres (hasta el tope).
-    if (names.length > GRUPO_MAX_PERSONAS) return tooMany(env, ctx);
+  }
+
+  if (flow.paso === "yo") {
+    // «¿Y tú cómo te llamas?»: solo su nombre; los demás ya venían en 📝.
+    const otros = flow.yaDichos ?? [];
+    const raw = text.replace(/^\s*(me llamo|mi nombre es|yo soy|soy|yo)\s+/i, "").trim();
+    const mio = limpiarNombre(raw);
+    if (!mio || otros.length === 0) return askYo(env, ctx, otros, "Solo tu nombre, con letras (por ejemplo «Saúl»).\n\n");
+    const names = [mio, ...otros].slice(0, GRUPO_MAX_PERSONAS);
     const g: GrupoBot = { personas: names.map((name, i) => ({ name, s: i === 0 ? ctx.s.slice() : [] })) };
     return await advanceGroup(env, { ...ctx, p: names.length, c: null }, g);
+  }
+
+  if (flow.paso === "names") {
+    const leido = leerNombresDetalle(text, yoNombre(env));
+    if (!leido && plain(text).split(" ").length > 8) return null;
+    const tel = leido?.telefono ? "No necesito sus teléfonos: con el tuyo basta. " : "";
+    if (!leido || leido.nombres.length < 2) {
+      return askNames(env, ctx, `${tel}Necesito el nombre de cada una de las ${p} personas, separados por coma.\n\n`);
+    }
+    // Si da más (o menos) nombres que los que dijo, cuentan los nombres (hasta el tope).
+    if (leido.nombres.length > GRUPO_MAX_PERSONAS) return tooMany(env, ctx);
+    // «yo y Diego» y su perfil no trae un nombre que sirva: se le pregunta solo el suyo.
+    const otros = leido.nombres.filter((x): x is string => !!x);
+    if (otros.length !== leido.nombres.length) {
+      return askYo(env, { ...ctx, p: leido.nombres.length, c: null }, otros, tel ? `${tel}\n\n` : "");
+    }
+    const g: GrupoBot = { personas: otros.map((name, i) => ({ name, s: i === 0 ? ctx.s.slice() : [] })) };
+    return await advanceGroup(env, { ...ctx, p: otros.length, c: null }, g, tel.trim());
   }
 
   const g = flow.g;
@@ -1713,7 +1976,16 @@ async function continueGroup(env: Env, flow: Extract<FlowContext, { kind: "group
     ctx.c = null;
     if (ctx.d) {
       const libres = await groupSlots(env, g, barberIdOf(ctx), ctx.d);
-      const hit = time.candidates.find((c) => libres.has(c));
+      let hit = time.candidates.find((c) => libres.has(c));
+      // A esa hora ya tiene SU cita: advanceGroup ofrece agregar a los demás a ella.
+      if (!hit) {
+        for (const c of time.candidates) {
+          if (await citaPropiaDelChat(env, ctx.d, c)) {
+            hit = c;
+            break;
+          }
+        }
+      }
       if (!hit) return await advanceGroup(env, { ...ctx, t: null }, g, `A esa hora no caben los ${p}, pero en estos horarios sí:`);
       ctx.t = hit;
     } else {
@@ -1848,6 +2120,9 @@ async function rescheduleDays(env: Env, ctx: MotorCtx): Promise<MotorOutput> {
   }
   if (barberTooLateToChange(appt.startAt, env.now)) return lateReply(env);
   if (!appt.clientId) return handoff(env, "Cita sin ficha de cliente: no se puede mover por el bot", MOTOR_TEXT.handoffAuto);
+  // Cita con acompañantes (ws6-t2): se mueve el grupo ENTERO.
+  const grupoDias = await grupoDeMiCita(env, appt.id);
+  if (grupoDias) return await groupMoveDays(env, ctx, appt, grupoDias);
 
   const r = await getRescheduleOptions({
     shop: { id: env.shop.id, timezone: env.shop.timezone },
@@ -1874,6 +2149,8 @@ async function rescheduleHours(env: Env, ctx: MotorCtx): Promise<MotorOutput> {
   if (!appt || !ctx.d) return out(env, "sin-citas", "Esa cita ya no se puede mover desde aquí.", mainMenu(env));
   if (barberTooLateToChange(appt.startAt, env.now)) return lateReply(env);
   if (!appt.clientId) return handoff(env, "Cita sin ficha de cliente: no se puede mover por el bot", MOTOR_TEXT.handoffAuto);
+  const grupoHoras = await grupoDeMiCita(env, appt.id);
+  if (grupoHoras) return await groupMoveHours(env, ctx, appt, grupoHoras);
   const r = await getRescheduleOptions({
     shop: { id: env.shop.id, timezone: env.shop.timezone },
     clientId: appt.clientId,
@@ -1910,6 +2187,8 @@ async function doReschedule(env: Env, ctx: MotorCtx): Promise<MotorOutput> {
   if (!appt || !ctx.d || !ctx.t) return out(env, "sin-citas", "Esa cita ya no se puede mover desde aquí.", mainMenu(env));
   if (barberTooLateToChange(appt.startAt, env.now)) return lateReply(env);
   if (!appt.clientId) return handoff(env, "Cita sin ficha de cliente: no se puede mover por el bot", MOTOR_TEXT.handoffAuto);
+  const grupoMover = await grupoDeMiCita(env, appt.id);
+  if (grupoMover) return await doGroupMove(env, ctx, appt, grupoMover);
 
   const r = await rescheduleFromPortal({
     shop: { id: env.shop.id, timezone: env.shop.timezone, locale: env.shop.locale },
@@ -1975,6 +2254,8 @@ async function doCancel(env: Env, ctx: MotorCtx): Promise<MotorOutput> {
     env.effects.summary.push(text);
     return out(env, "cancelada", text, env.settings.abilities.agendar ? [bookChoice()] : []);
   }
+  // Sus acompañantes se cancelan con ella (cancelarAcompanantes): se dice quiénes (ws6-t2, hallazgo 10).
+  const grupoCancelado = await grupoDeMiCita(env, appt.id);
   const r = await cancelPortalAppointment({
     barbershopId: env.shop.id,
     clientId: appt.clientId,
@@ -1983,7 +2264,10 @@ async function doCancel(env: Env, ctx: MotorCtx): Promise<MotorOutput> {
   });
   if (r.ok === true) {
     const ref = shortReference(appt.id);
-    const text = `❌ Tu cita ${ref} quedó cancelada.`;
+    const otros = grupoCancelado ? grupoCancelado.items.slice(1).map((x) => x.name).filter(Boolean) : [];
+    const text = otros.length > 0
+      ? `❌ Tu cita ${ref} quedó cancelada (y ${otros.length === 1 ? "la" : "las"} de ${nombresConY(otros)}).`
+      : `❌ Tu cita ${ref} quedó cancelada.`;
     env.effects.cancelled.push(ref);
     env.effects.summary.push(text);
     return out(env, "cancelada", text, env.settings.abilities.agendar ? [bookChoice()] : []);
@@ -2056,5 +2340,128 @@ async function pendingDeposit(env: Env, appointmentId: string): Promise<number |
     return Number.isFinite(amount) ? amount : 0;
   } catch {
     return null;
+  }
+}
+
+/* ── Mover una cita de grupo (ws6-t2, vuelta 2) ───────────────────────── */
+
+/*
+   «Cámbiame la cita» de quien reservó un grupo mueve a TODOS (revisión ws6-t3,
+   hallazgo 4): solo se ofrecen días y horas donde cabe el grupo entero (a la
+   misma hora con barberos distintos o una tras otra con el mismo) y se mueven
+   todas en una sola transacción (grupo-bot.ts → moverGrupo). Si no caben, se
+   dice. Con la política manual el cambio va por la barbería: no hay solicitud
+   de «todo el grupo» en el panel.
+*/
+
+/** El grupo con acompañantes vivos de esta cita de quien escribe (null = cita sola, o sin las tablas). */
+async function grupoDeMiCita(env: Env, appointmentId: string): Promise<GrupoParaMover | null> {
+  try {
+    return await grupoParaMover(env.shop.id, appointmentId);
+  } catch {
+    return null;
+  }
+}
+
+function otrosDelGrupo(grupo: GrupoParaMover): string {
+  return nombresConY(grupo.items.slice(1).map((x) => x.name).filter(Boolean)) || "sus acompañantes";
+}
+
+function grupoNoSeMueve(env: Env, grupo: GrupoParaMover): MotorOutput {
+  return handoff(
+    env,
+    "Quiere mover una cita de grupo y la barbería aprueba los cambios a mano",
+    `Tu cita va junto con ${otrosDelGrupo(grupo)}. Para moverlos a todos te paso con alguien de la barbería. 🙏`,
+  );
+}
+
+async function groupMoveDays(env: Env, ctx: MotorCtx, appt: MyAppt, grupo: GrupoParaMover, note = ""): Promise<MotorOutput> {
+  if (!(await puedeMoverGrupo(env.shop.id, grupo))) return grupoNoSeMueve(env, grupo);
+  const n = grupo.items.length;
+  const days = await diasParaGrupo({ shop: { id: env.shop.id, timezone: env.shop.timezone }, grupo, fromISO: env.todayISO, now: env.now });
+  if (days.length === 0) {
+    return handoff(
+      env,
+      "No hay días con lugar para mover la cita de grupo",
+      `${note}No veo un día en las próximas semanas donde quepan los ${n} juntos. Te paso con alguien de la barbería. 🙏`,
+    );
+  }
+  const { page, more, next } = paginate(days, ctx.o);
+  const rows: MotorChoice[] = page.map((d) => ({
+    id: encodeId("rd", { c: appt.id, d }),
+    title: dayRowTitle(d),
+    description: dayRowDescription(d, env.todayISO),
+  }));
+  if (more) rows.push({ id: encodeId("rp", { c: appt.id, o: next }), title: "Ver más días" });
+  const when = apptWhen(env, appt);
+  return out(
+    env,
+    "mover-grupo-dias",
+    `🔁 Cita del ${when}\n\n${note}Tu cita es el ${when}, junto con ${otrosDelGrupo(grupo)}: los muevo a todos. ¿A qué día la movemos? Elige uno o escríbeme el día.`,
+    rows,
+  );
+}
+
+async function groupMoveHours(env: Env, ctx: MotorCtx, appt: MyAppt, grupo: GrupoParaMover, note = ""): Promise<MotorOutput> {
+  if (!(await puedeMoverGrupo(env.shop.id, grupo))) return grupoNoSeMueve(env, grupo);
+  if (!ctx.d) return await groupMoveDays(env, ctx, appt, grupo, note);
+  const n = grupo.items.length;
+  const horas = await horasParaGrupo({ shop: { id: env.shop.id, timezone: env.shop.timezone }, grupo, dateISO: ctx.d, now: env.now });
+  if (horas.size === 0) {
+    return await groupMoveDays(env, { ...ctx, d: null, o: 0 }, appt, grupo, `${note}El ${humanDate(ctx.d)} ya no caben los ${n}. `);
+  }
+  const when = apptWhen(env, appt);
+  const picker = hourPicker(Array.from(horas.keys()), ctx.o);
+  if (picker.kind === "periods") {
+    const periodRows: MotorChoice[] = picker.periods.map((p) => ({
+      id: encodeId("rd", { c: appt.id, d: ctx.d, o: p.period * 1000 }),
+      title: p.label,
+      description: p.description,
+    }));
+    return out(env, "mover-grupo-periodos", `🔁 Cita del ${when}\n\n${note}Para el ${humanDate(ctx.d)}, ¿a qué hora del día la movemos? (los ${n} juntos)`, periodRows);
+  }
+  const rows: MotorChoice[] = picker.page.map((t) => ({
+    id: encodeId("rh", { c: appt.id, d: ctx.d, t }),
+    title: humanTime(t),
+    description: horas.get(t) === "juntos" ? "Todos a la misma hora" : "Una tras otra",
+  }));
+  if (picker.more) rows.push({ id: encodeId("rd", { c: appt.id, d: ctx.d, o: picker.nextO }), title: "Ver más horarios" });
+  return out(
+    env,
+    "mover-grupo-horas",
+    `🔁 Cita del ${when}\n\n${note}Horarios libres del ${humanDate(ctx.d)}. Ahí caben los ${n}. ¿A qué hora la movemos? Elige una o escríbeme la hora.`,
+    rows,
+  );
+}
+
+async function doGroupMove(env: Env, ctx: MotorCtx, appt: MyAppt, grupo: GrupoParaMover): Promise<MotorOutput> {
+  if (!ctx.d || !ctx.t) return await groupMoveDays(env, { ...ctx, o: 0 }, appt, grupo);
+  const r = await moverGrupo({
+    shop: { id: env.shop.id, timezone: env.shop.timezone, locale: env.shop.locale },
+    grupo,
+    dateISO: ctx.d,
+    time: ctx.t,
+    now: env.now,
+  });
+  const ref = shortReference(appt.id);
+  if (r.ok === true) {
+    const tz = env.shop.timezone;
+    const lista = r.people
+      .map((x) => `• ${x.name} — ${humanTime(localParts(x.startAt, tz).hhmm)}${x.barberName ? ` con ${x.barberName}` : ""}`)
+      .join("\n");
+    const text = `🗓️ Sus citas se movieron al ${humanDate(ctx.d)}:\n${lista}\nTu folio sigue siendo ${ref}.`;
+    env.effects.rescheduled.push(ref);
+    env.effects.summary.push(text);
+    return out(env, "movida-grupo", text);
+  }
+  switch (r.code) {
+    case "taken":
+      return await groupMoveHours(env, { ...ctx, t: null, o: 0 }, appt, grupo, `A esa hora ya no caben los ${grupo.items.length} 😕. `);
+    case "aprobacion":
+      return grupoNoSeMueve(env, grupo);
+    case "same":
+      return await groupMoveDays(env, { ...ctx, d: null, t: null, o: 0 }, appt, grupo, "Ya están a esa hora. ");
+    default:
+      return out(env, "sin-citas", "Esa cita cambió mientras tanto; revisa tus citas.", mainMenu(env));
   }
 }

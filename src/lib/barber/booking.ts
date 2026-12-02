@@ -481,6 +481,11 @@ export interface AvailabilityInput {
    * ella misma.
    */
   excludeAppointmentId?: string | null;
+  /**
+   * Varias citas que NO cuentan como ocupadas: las de un grupo que se mueve
+   * entero desde el bot (ws6-t2). Se suman a excludeAppointmentId.
+   */
+  excludeAppointmentIds?: readonly string[] | null;
 }
 
 export interface BookingGroupQuery {
@@ -573,6 +578,7 @@ export async function getFreeBarbersByTime(
     fromISO: dateISO,
     days: 1,
     excludeAppointmentId: input.excludeAppointmentId ?? null,
+    excludeAppointmentIds: input.excludeAppointmentIds ?? null,
   });
   return freeForDay(data, dateISO, durationMin, shop.timezone, now, input.durationByBarber, input.group);
 }
@@ -601,6 +607,8 @@ export async function getOpenDays(args: {
   now?: Date;
   /** Ver AvailabilityInput.excludeAppointmentId. */
   excludeAppointmentId?: string | null;
+  /** Ver AvailabilityInput.excludeAppointmentIds. */
+  excludeAppointmentIds?: readonly string[] | null;
 }): Promise<string[]> {
   const { shop, fromISO, days, durationMin, barberId } = args;
   const now = args.now ?? new Date();
@@ -612,6 +620,7 @@ export async function getOpenDays(args: {
     fromISO,
     days,
     excludeAppointmentId: args.excludeAppointmentId ?? null,
+    excludeAppointmentIds: args.excludeAppointmentIds ?? null,
   });
   const out: string[] = [];
   for (let i = 0; i < days; i++) {
@@ -637,8 +646,11 @@ async function loadAvailabilityData(args: {
   fromISO: string;
   days: number;
   excludeAppointmentId?: string | null;
+  excludeAppointmentIds?: readonly string[] | null;
 }): Promise<AvailabilityData> {
   const { db, shop, barberId, fromISO, days } = args;
+  // Las de un grupo que se mueve entero (ws6-t2), además de la de excludeAppointmentId.
+  const fuera = Array.from(new Set(args.excludeAppointmentIds ?? []));
 
   const barbers = await db.barber.findMany({
     where: {
@@ -679,6 +691,7 @@ async function loadAvailabilityData(args: {
         endAt: { gt: rangeStart },
         status: { in: [...BARBER_BUSY_STATUSES] },
         ...(args.excludeAppointmentId ? { id: { not: args.excludeAppointmentId } } : {}),
+        ...(fuera.length > 0 ? { AND: [{ id: { notIn: fuera } }] } : {}),
       },
       select: { barberId: true, startAt: true, endAt: true },
     }),
