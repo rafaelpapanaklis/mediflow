@@ -427,6 +427,7 @@
       "NOT_READY": "“My account” passwords aren't active yet.",
       "BLOCKED": "The client is blocked: unblock them before giving access.",
       "RATE": "It was already sent several times. Wait a while before trying again.",
+      "PHONE_CHANGED": "The client's phone changed while the link was being prepared. Reload the page, check the number and try again.",
       "PORTAL_CLOSED": "“My account” is closed for now.",
       "generico": "Something went wrong. Please try again."
     }

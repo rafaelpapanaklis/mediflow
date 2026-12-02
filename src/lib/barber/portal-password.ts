@@ -418,17 +418,25 @@ export interface PortalChangeResult {
  * que ya tenía. Guardarla saca a las demás sesiones del cliente. Solo escribe
  * si lo guardado sigue siendo lo que se leyó: si a medio cambio la barbería
  * restableció (bcrypt tarda ~200 ms), gana la barbería y esta sesión no vale.
+ *
+ * Con una LIGA sin abrir (o vencida) decide de CUÁNDO es la sesión: si se abrió
+ * antes de emitirla, la barbería acaba de restablecer y no vale; si es
+ * posterior —entró con el código de WhatsApp—, pone su contraseña y la liga
+ * queda anulada (el hash que la sostenía se reemplaza).
  */
 export async function changePortalPassword(args: {
   barbershopId: string;
   clientId: string;
+  /** Vencimiento de la sesión con la que se pide (de ahí sale cuándo se abrió). */
+  sessionExpiresAt: Date;
   password: string;
   current?: string | null;
 }): Promise<PortalChangeResult> {
   const row = await readPortalPasswordById(args.barbershopId, args.clientId);
   if (!row || row.blockedAt) return { ok: false, reason: "session" };
-  // Una liga sin abrir: la barbería acaba de restablecer (la sesión ya no vale).
-  if (isPortalLinkHash(row.hash)) return { ok: false, reason: "session" };
+  // La ruta ya validó la sesión, pero pudo caer un «Restablecer» desde entonces:
+  // se repite sobre la fila que se va a pisar.
+  if (portalSessionPredatesPassword(args.sessionExpiresAt, row.setAtMs)) return { ok: false, reason: "session" };
   if (row.hash && !row.mustChange) {
     const current = typeof args.current === "string" ? args.current : "";
     if (!current || !(await bcrypt.compare(current, row.hash))) return { ok: false, reason: "current" };
@@ -521,7 +529,12 @@ export async function issuePortalLink(args: {
     // El teléfono entra en el hash: si lo cambian a la vez, no se emite.
     onlyIfPhone: row.phone,
   });
-  if (changed === 0) return { ok: false, reason: "blocked" };
+  if (changed === 0) {
+    // Entre la lectura y la escritura cambió algo: se dice qué.
+    const now = await readPortalPasswordById(args.barbershopId, row.id);
+    if (!now) return { ok: false, reason: "not_found" };
+    return { ok: false, reason: now.blockedAt ? "blocked" : "phone_changed" };
+  }
   return {
     ok: true,
     token,
@@ -595,7 +608,11 @@ export async function redeemPortalLink(args: {
 // Meta no deja mandarla (ver la liga, arriba). Se conserva: las temporales ya
 // emitidas siguen entrando hasta que venzan.
 
-export type PortalStaffIssueFailure = "not_found" | "blocked";
+export type PortalStaffIssueFailure =
+  | "not_found"
+  | "blocked"
+  /** Solo la liga: le cambiaron el teléfono justo al emitirla. */
+  | "phone_changed";
 
 export interface PortalStaffIssueResult {
   ok: boolean;

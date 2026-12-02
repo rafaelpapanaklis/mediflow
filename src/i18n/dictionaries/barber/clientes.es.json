@@ -427,6 +427,7 @@
       "NOT_READY": "Las contraseñas de Mi cuenta todavía no están activas.",
       "BLOCKED": "El cliente está bloqueado: desbloquéalo antes de darle acceso.",
       "RATE": "Ya se le mandó varias veces. Espera un rato antes de volver a intentarlo.",
+      "PHONE_CHANGED": "Cambió el teléfono del cliente mientras se preparaba la liga. Recarga la ficha, revisa el número y vuelve a intentarlo.",
       "PORTAL_CLOSED": "Mi cuenta está cerrada por ahora.",
       "generico": "Algo salió mal. Inténtalo otra vez."
     }

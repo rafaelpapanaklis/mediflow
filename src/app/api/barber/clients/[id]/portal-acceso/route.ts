@@ -160,6 +160,12 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
       byUserId: ctx.barberUserId,
     });
     if (!issued.ok || !issued.token || !issued.phone) {
+      if (issued.reason === "phone_changed") {
+        return NextResponse.json(
+          { error: "Cambió el teléfono del cliente mientras se preparaba la liga. Revísalo y vuelve a intentarlo.", code: "PHONE_CHANGED" },
+          { status: 409, headers: NO_STORE },
+        );
+      }
       return issued.reason === "blocked"
         ? NextResponse.json({ error: "El cliente está bloqueado.", code: "BLOCKED" }, { status: 409, headers: NO_STORE })
         : NextResponse.json({ error: "No encontrado" }, { status: 404, headers: NO_STORE });

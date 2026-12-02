@@ -147,7 +147,7 @@ export function PortalAccesoModal({
       }
       if (!res.ok || !data?.ok) {
         const code = typeof data?.code === "string" ? data.code : "";
-        const known = ["NOT_READY", "BLOCKED", "RATE", "PORTAL_CLOSED"].includes(code);
+        const known = ["NOT_READY", "BLOCKED", "RATE", "PORTAL_CLOSED", "PHONE_CHANGED"].includes(code);
         setError(known ? t(`portalAcceso.errores.${code}`) : t("portalAcceso.errores.generico"));
         return;
       }

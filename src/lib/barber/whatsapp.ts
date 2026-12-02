@@ -5124,6 +5124,8 @@ async function puertaAccesoPortal(
 
 /** Tope de la pregunta en vivo a Meta al abrir el diálogo de la ficha. */
 const LIGA_PREGUNTA_META_MS = 5_000;
+/** Cuántas veces por barbería se le pregunta a Meta en vivo por la liga. */
+export const LIGA_PREGUNTA_META_RL = { limit: 10, windowSec: 600 } as const;
 
 /**
  * ¿Va a salir la liga por WhatsApp? Se pregunta ANTES de apagar la contraseña
@@ -5131,7 +5133,8 @@ const LIGA_PREGUNTA_META_MS = 5_000;
  * sabe que no. Lo que no se sabe no frena (se intenta y, si Meta dice que no,
  * la ficha da la liga para copiar). Con `live`, si lo guardado dice que la
  * plantilla no está lista se le pregunta a Meta (pudo aprobarla hace un
- * minuto). Nunca lanza ni manda nada.
+ * minuto), con tope por barbería: pasado, vale lo guardado. Nunca lanza ni
+ * manda nada.
  */
 export async function barberPuedeMandarLigaPortal(args: {
   barbershopId: string;
@@ -5147,7 +5150,17 @@ export async function barberPuedeMandarLigaPortal(args: {
     if (!(await plantillasEstadoReady())) return { ok: true, motivo: null };
     const estado = await readPlantillasEstado(barberWaTemplateScope(puerta.shop));
     if (!templateKnownUnsendable(estado, name)) return { ok: true, motivo: null };
-    if (args.live) {
+    // Tope propio: no gasta los envíos por cliente (PORTAL_STAFF_ISSUE_RL).
+    const preguntar =
+      args.live === true &&
+      (await (
+        await import("@/lib/failban")
+      ).persistentRateLimitKey(
+        `barber-liga-meta:${args.barbershopId}`,
+        LIGA_PREGUNTA_META_RL.limit,
+        LIGA_PREGUNTA_META_RL.windowSec,
+      ));
+    if (preguntar) {
       let reloj: ReturnType<typeof setTimeout> | undefined;
       const limite = new Promise<null>((resolve) => {
         reloj = setTimeout(() => resolve(null), LIGA_PREGUNTA_META_MS);

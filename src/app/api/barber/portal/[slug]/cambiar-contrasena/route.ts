@@ -15,8 +15,9 @@ import { PORTAL_CHANGE_RL_CLIENT, PORTAL_CHANGE_RL_IP, portalPasswordProblem } f
 /**
  * POST /api/barber/portal/[slug]/cambiar-contrasena — con sesión (ws6-t2).
  *
- * Dos casos: entró con la TEMPORAL de la barbería (la página no le deja ver
- * nada hasta cambiarla; no se le pide la actual) o la cambia porque quiere
+ * Dos casos: entró con la TEMPORAL de la barbería, o con el código teniendo una
+ * liga sin abrir (la página no le deja ver nada hasta poner la suya; no se le
+ * pide la actual), o la cambia porque quiere
  * (se pide la actual). El clientId sale SOLO de la cookie, comparada contra
  * la barbería de este slug. Guardarla deja sin valor las demás sesiones del
  * cliente; ésta recibe una cookie nueva.
@@ -67,6 +68,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ slug: st
     const result = await changePortalPassword({
       barbershopId: shop.id,
       clientId: state.session.clientId,
+      sessionExpiresAt: state.session.expiresAt,
       password,
       current: typeof body?.current === "string" ? body.current : null,
     });
