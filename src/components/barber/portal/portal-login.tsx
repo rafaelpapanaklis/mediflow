@@ -15,7 +15,9 @@ import { portalLoginPhone } from "@/lib/barber/telefono-wa";
    Desde ws6-t2 (29-nov) la entrada principal es teléfono + CONTRASEÑA, con
    «Crear mi cuenta», «¿Olvidaste tu contraseña?» (código por WhatsApp +
    contraseña nueva) y, como segunda opción, «Entrar con un código por
-   WhatsApp». Sin el SQL de la contraseña (`passwordEnabled` falso) la
+   WhatsApp». Si el código no puede llegar (sin WhatsApp, o Meta no ha
+   aprobado la plantilla del código), «¿Olvidaste tu contraseña?» no lo
+   promete: dice que le pida una liga a la barbería. Sin el SQL de la contraseña (`passwordEnabled` falso) la
    pantalla es la de siempre: teléfono + código.
 
    Ni el login con contraseña ni el código dicen si el teléfono existe: el
@@ -41,7 +43,7 @@ export function PortalLogin({
   captchaSiteKey?: string | null;
   /** ¿Ya está el SQL de la contraseña? Sin él, solo el código (como antes). */
   passwordEnabled?: boolean;
-  /** ¿Puede salir el código por WhatsApp de esta barbería? */
+  /** ¿Le llegaría el código por WhatsApp de esta barbería (con WhatsApp y la plantilla aprobada)? */
   codeEnabled?: boolean;
   /** Mínimo de la contraseña (PORTAL_PASSWORD_MIN, del servidor). */
   passwordMin?: number;
@@ -80,10 +82,14 @@ export function PortalLogin({
     switch (data?.code) {
       case "PORTAL_CLOSED":
         return t("barber.reserva.portal.login.cerrado");
+      case "CODE_OFF":
+        return t("barber.reserva.portalCuenta.olvide.sinCodigo");
       case "INVALID":
         return mode === "password" ? t("barber.reserva.portalCuenta.login.invalido") : t("barber.reserva.portal.login.invalido");
       case "RATE":
-        return t("barber.reserva.portalCuenta.login.muchos");
+        return codeEnabled
+          ? t("barber.reserva.portalCuenta.login.muchos")
+          : t("barber.reserva.portalCuenta.login.muchosSinCodigo");
       case "EXISTS":
         return t("barber.reserva.portalCuenta.registro.existe");
       case "NEUTRAL":
@@ -402,7 +408,9 @@ export function PortalLogin({
       : mode === "register"
         ? t("barber.reserva.portalCuenta.registro.sub")
         : mode === "forgot"
-          ? phase === "phone"
+          ? !codeEnabled
+            ? t("barber.reserva.portalCuenta.olvide.sinCodigo")
+            : phase === "phone"
             ? t("barber.reserva.portalCuenta.olvide.sub")
             : t("barber.reserva.portalCuenta.olvide.codigoSub", { min: codeTtlMin })
           : phase === "phone"
@@ -450,13 +458,8 @@ export function PortalLogin({
               </>
             )}
           </button>
-          {codeEnabled ? null : (
-            <p className="dcb-sub" style={{ marginTop: 10 }}>
-              {t("barber.reserva.portalCuenta.login.olvideSinCodigo")}
-            </p>
-          )}
           {links([
-            codeEnabled ? { key: "olvide", label: t("barber.reserva.portalCuenta.login.olvide"), onClick: () => go("forgot") } : null,
+            { key: "olvide", label: t("barber.reserva.portalCuenta.login.olvide"), onClick: () => go("forgot") },
             { key: "crear", label: t("barber.reserva.portalCuenta.login.crear"), onClick: () => go("register") },
             codeEnabled ? { key: "codigo", label: t("barber.reserva.portalCuenta.login.conCodigo"), onClick: () => go("code") } : null,
           ])}
@@ -510,6 +513,16 @@ export function PortalLogin({
           </button>
           {links([{ key: "entrar", label: t("barber.reserva.portalCuenta.registro.yaTengo"), onClick: () => go("password") }])}
         </form>
+      ) : mode === "forgot" && !codeEnabled ? (
+        // El código no le llegaría: no se promete (ws6-t2, 1-dic).
+        <div data-portal-sin-codigo="si">
+          {shop.phone ? (
+            <p className="dcb-sub">
+              <a href={`tel:${shop.phone.replace(/[^\d+]/g, "")}`}>{shop.phone}</a>
+            </p>
+          ) : null}
+          {links([{ key: "contrasena", label: t("barber.reserva.portalCuenta.olvide.volver"), onClick: () => go("password") }])}
+        </div>
       ) : phase === "phone" ? (
         <form
           onSubmit={(e) => {

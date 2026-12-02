@@ -3,16 +3,16 @@ import { persistentRateLimitKey } from "@/lib/failban";
 import { findBarberClient } from "@/lib/barber/clients";
 import { portalAbierto } from "@/lib/barber/client-portal";
 import {
-  issuePortalTempPassword,
+  issuePortalLink,
   portalPasswordReady,
   readPortalPasswordById,
 } from "@/lib/barber/portal-password";
 import {
   PORTAL_STAFF_ISSUE_RL,
-  portalAccountUrl,
-  portalUserLabel,
+  isPortalLinkHash,
+  portalLinkUrl,
 } from "@/lib/barber/portal-password-core";
-import { barberPublicOrigin, sendBarberPortalAccess } from "@/lib/barber/whatsapp";
+import { barberPublicOrigin, sendBarberPortalLink } from "@/lib/barber/whatsapp";
 import { origenPublicoDe } from "@/lib/url-publica";
 import { respuestaSiVerComo } from "@/lib/barber/ver-como";
 import { gateBarberClients, serverError } from "../../_helpers";
@@ -30,11 +30,13 @@ export const dynamic = "force-dynamic";
  *
  * GET  → ¿se puede (SQL pegado y portal abierto)? ¿ya tiene contraseña?
  *        (En «ver como barbería» se lee, pero el POST se bloquea.)
- * POST → genera una TEMPORAL, guarda SOLO su hash con «debe cambiarla» (lo
- *        que saca a sus sesiones abiertas) y la manda por WhatsApp. Si no
- *        salió, devuelve usuario + temporal + liga UNA vez, para que la
- *        barbería se los mande a mano. La temporal no se guarda en claro en
- *        ningún lado: ni base, ni log, ni barber_messages.
+ * POST → emite una LIGA de un solo uso (7 días, solo en esta barbería) para
+ *        que el cliente ponga su contraseña y la manda por WhatsApp (1-dic:
+ *        Meta no deja mandar una clave). Guarda SOLO el hash de su secreto, lo
+ *        que saca a sus sesiones abiertas y apaga la contraseña de antes. Si
+ *        no salió, devuelve la liga UNA vez, para que la barbería la copie y
+ *        se la mande. El token no se guarda en claro en ningún lado: ni base,
+ *        ni log, ni barber_messages.
  */
 
 const NO_STORE = { "Cache-Control": "no-store, max-age=0" } as const;
@@ -48,13 +50,17 @@ export async function GET(_req: Request, props: { params: Promise<{ id: string }
     if (!client) return NextResponse.json({ error: "No encontrado" }, { status: 404 });
     const ready = portalAbierto() && (await portalPasswordReady());
     if (!ready) {
-      return NextResponse.json({ disponible: false, tieneContrasena: false, debeCambiarla: false, bloqueado: !!client.blockedAt });
+      return NextResponse.json({ disponible: false, tieneContrasena: false, debeCambiarla: false, ligaPendiente: false, bloqueado: !!client.blockedAt });
     }
     const row = await readPortalPasswordById(gate.ctx.barbershopId, client.id);
+    // Una liga sin abrir no es una contraseña.
+    const ligaPendiente = isPortalLinkHash(row?.hash);
+    const tieneContrasena = !!row?.hash && !ligaPendiente;
     return NextResponse.json({
       disponible: true,
-      tieneContrasena: !!row?.hash,
-      debeCambiarla: !!row?.hash && !!row?.mustChange,
+      tieneContrasena,
+      debeCambiarla: tieneContrasena && !!row?.mustChange,
+      ligaPendiente,
       bloqueado: !!client.blockedAt,
     });
   } catch (e) {
@@ -107,34 +113,34 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
       );
     }
 
-    const issued = await issuePortalTempPassword({
+    const issued = await issuePortalLink({
       barbershopId: ctx.barbershopId,
       clientId: client.id,
       byUserId: ctx.barberUserId,
     });
-    if (!issued.ok || !issued.password || !issued.phone) {
+    if (!issued.ok || !issued.token || !issued.phone) {
       return issued.reason === "blocked"
         ? NextResponse.json({ error: "El cliente está bloqueado.", code: "BLOCKED" }, { status: 409, headers: NO_STORE })
         : NextResponse.json({ error: "No encontrado" }, { status: 404, headers: NO_STORE });
     }
 
     const origin = barberPublicOrigin() ?? origenPublicoDe(req, req.url);
-    const url = portalAccountUrl(origin, ctx.barbershop.slug);
+    const url = portalLinkUrl(origin, ctx.barbershop.slug, issued.token);
     const accion = issued.hadPassword ? "restablecida" : "creada";
 
-    const sent = await sendBarberPortalAccess({
+    const sent = await sendBarberPortalLink({
       barbershopId: ctx.barbershopId,
       phone: issued.phone,
       clientName: issued.name ?? client.name,
       shopName: ctx.barbershop.name,
-      password: issued.password,
       url,
+      token: issued.token,
     });
 
     // Rastro de la acción (barber no tiene bitácora): quién, a quién, qué y
-    // si salió. NUNCA la temporal.
+    // si salió. NUNCA la liga.
     console.info(
-      `[barber/portal-acceso] cuenta ${accion} · barbería ${ctx.barbershopId} · cliente ${client.id} · por ${ctx.barberUserId} · whatsapp ${sent.ok ? "enviado" : `no (${sent.motivo})`}`,
+      `[barber/portal-acceso] liga de cuenta ${accion} · barbería ${ctx.barbershopId} · cliente ${client.id} · por ${ctx.barberUserId} · whatsapp ${sent.ok ? "enviado" : `no (${sent.motivo})`}`,
     );
 
     if (sent.ok) {
@@ -147,7 +153,7 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
         enviado: false,
         motivo: sent.motivo,
         // UNA vez: no se vuelve a poder ver. La ficha la enseña con «Copiar».
-        credenciales: { usuario: portalUserLabel(issued.phone), contrasena: issued.password, liga: url },
+        liga: url,
       },
       { headers: NO_STORE },
     );

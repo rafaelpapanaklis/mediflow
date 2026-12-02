@@ -8,12 +8,13 @@ import {
   mergeStoredStatuses,
   optionalKindsWanted,
   orderShopsForCron,
+  portalCodeTemplateApproved,
   readStoredStatuses,
   renderBarberTemplateAlerts,
   BARBER_WA_AUTO_THROTTLE_MS,
   type BarberTemplateAlert,
 } from "../wa-plantillas-auto-core";
-import { BARBER_WA_TEMPLATES } from "../whatsapp-core";
+import { BARBER_WA_RETIRED_TEMPLATES, BARBER_WA_TEMPLATES } from "../whatsapp-core";
 import { getBarberT } from "@/i18n/dictionaries/barber";
 
 const renderBarberTemplateAlertsForTest = (locale: string, alerts: BarberTemplateAlert[]) =>
@@ -116,6 +117,37 @@ test("aviso: uno por plantilla con estado malo; nada con aprobadas, en revisión
   assert.equal(byName.dc_barber_codigo_acceso.id, "dc_barber_codigo_acceso:REJECTED");
   assert.equal(byName.dc_barber_codigo_acceso.reason, "INVALID_FORMAT");
   assert.ok(!byName.otra_que_no_es_nuestra, "solo las del catálogo");
+});
+
+test("ws6-t2 (1-dic): la RETIRADA rechazada en Meta no avisa, aunque alguien la vuelva a pasar en el catálogo", () => {
+  const statuses = {
+    dc_barber_acceso_cuenta: { status: "REJECTED", reason: "INCORRECT_CATEGORY" },
+    dc_barber_cuenta_liga: { status: "REJECTED", reason: "INCORRECT_CATEGORY" },
+  };
+  const alerts = barberTemplateAlerts({
+    catalog: [...BARBER_WA_TEMPLATES, ...BARBER_WA_RETIRED_TEMPLATES],
+    statuses,
+    dismissed: {},
+  });
+  // Contraprueba: la nueva, con el MISMO rechazo, sí avisa.
+  assert.deepEqual(alerts.map((a) => a.name), ["dc_barber_cuenta_liga"]);
+});
+
+test("ws6-t2 (1-dic): el código solo se promete con su plantilla APROBADA y sin un «no existe» pendiente", () => {
+  const C = "dc_barber_codigo_acceso";
+  const con = (status: string) => portalCodeTemplateApproved({ statuses: { [C]: { status } }, missing: {} });
+  assert.equal(con("APPROVED"), true);
+  for (const s of ["PENDING", "REJECTED", "PAUSED", "DISABLED", "MISSING", ""]) assert.equal(con(s), false, s);
+  assert.equal(portalCodeTemplateApproved({ statuses: {}, missing: {} }), false, "sin nada guardado no se promete");
+  assert.equal(
+    portalCodeTemplateApproved({ statuses: { [C]: { status: "APPROVED" } }, missing: { [C]: "2026-12-01T00:00:00Z" } }),
+    false,
+    "Meta dijo #132001",
+  );
+  assert.equal(
+    portalCodeTemplateApproved({ statuses: { [C]: { status: "APPROVED" } }, missing: { otra: "x" } }),
+    true,
+  );
 });
 
 test("aviso cerrado: no vuelve con el MISMO estado, sí con otro", () => {

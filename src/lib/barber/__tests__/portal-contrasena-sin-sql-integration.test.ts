@@ -17,6 +17,7 @@ import { BARBER_PORTAL_COOKIE, getPortalSession, packPortalSession } from "../cl
 import { olvidarSondaPortalPassword, portalPasswordReady } from "../portal-password";
 import { POST as loginPOST } from "@/app/api/barber/portal/[slug]/login/route";
 import { POST as registroPOST } from "@/app/api/barber/portal/[slug]/registro/route";
+import { POST as ligaPOST } from "@/app/api/barber/portal/[slug]/liga/route";
 import { GET as dataGET } from "@/app/api/barber/portal/[slug]/data/route";
 
 let sinColumnas = false;
@@ -105,5 +106,11 @@ test("sin columnas: login y registro con contraseña contestan «apagado» sin t
   );
   assert.equal(((await reg.json()) as any).code, "PASSWORD_OFF");
   assert.equal(await prisma.barberClient.count({ where: { barbershopId: T.id, phone } }), 0);
+  // ws6-t2 (1-dic): la liga tampoco (no hay dónde guardarla).
+  for (const body of [{ token: "a.b.c.d" }, { token: "a.b.c.d", password: "12345678", confirm: "12345678" }]) {
+    const liga = await ligaPOST(req(`http://x/api/barber/portal/${slug}/liga`, body), ctx);
+    assert.equal(liga.status, 404);
+    assert.equal(((await liga.json()) as any).code, "PASSWORD_OFF");
+  }
   assert.deepEqual(tocaron, [], "ninguna consulta a las columnas que no existen");
 });

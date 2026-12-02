@@ -4,6 +4,7 @@
 //   npx tsx --tsconfig tsconfig.test.json --test src/components/barber/portal/__tests__/portal-login.test.tsx
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PortalLogin } from "../portal-login";
 import { PortalCambiarContrasena } from "../portal-cambiar-contrasena";
@@ -28,12 +29,17 @@ test("con contraseñas: teléfono + contraseña, «Crear mi cuenta», «olvidé�
   assert.match(html, /Entrar con un código por WhatsApp/);
 });
 
-test("con contraseñas y SIN WhatsApp: no ofrece código ni «olvidé» por código; dice que la barbería la restablece", () => {
+test("con contraseñas y SIN código que llegue: no ofrece código; «olvidé» manda a pedirle una liga a la barbería", () => {
   const html = pintar({ passwordEnabled: true, codeEnabled: false });
-  assert.doesNotMatch(html, /data-portal-link="olvide"/);
+  assert.match(html, /data-portal-link="olvide"/);
   assert.doesNotMatch(html, /data-portal-link="codigo"/);
   assert.match(html, /data-portal-link="crear"/);
-  assert.match(html, /pídele a la barbería que te la restablezca/);
+  // La pantalla de «olvidé» sin código (el clic se prueba en navegador): su texto, en los dos idiomas.
+  const es = JSON.parse(readFileSync("src/i18n/dictionaries/barber/reserva.es.json", "utf8"));
+  const en = JSON.parse(readFileSync("src/i18n/dictionaries/barber/reserva.en.json", "utf8"));
+  assert.match(es.portalCuenta.olvide.sinCodigo, /^Pídele a tu barbería que te mande una liga para entrar\./);
+  assert.match(en.portalCuenta.olvide.sinCodigo, /^Ask your barbershop to send you a link/);
+  assert.doesNotMatch(es.portalCuenta.login.muchosSinCodigo, /código/);
 });
 
 test("sin el SQL (contraseñas apagadas): la pantalla de siempre, solo código", () => {

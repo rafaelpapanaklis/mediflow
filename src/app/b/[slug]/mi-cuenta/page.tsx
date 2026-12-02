@@ -13,7 +13,8 @@ import { getBarberT } from "@/i18n/dictionaries/barber";
 import { PortalClient } from "@/components/barber/portal/portal-client";
 import { PortalLogin } from "@/components/barber/portal/portal-login";
 import { barberCaptchaSiteKey } from "@/lib/barber/captcha";
-import { barberiaPuedeMandarCodigoPortal } from "@/lib/barber/whatsapp";
+import { barberiaPuedeMandarCodigoPortal, barberiaTieneCodigoPortalAprobado } from "@/lib/barber/whatsapp";
+import { Head, Shell, SinPortal } from "./_piezas";
 import "@/app/barber/barber-theme.css";
 import "@/components/barber/booking/barber-public.css";
 
@@ -100,7 +101,11 @@ export default async function BarberPortalPage(props: PageProps) {
   // no hay portal todavía y se manda a reservar. Quien ya tiene sesión,
   // entra. La regla es la del envío del código (barberiaPuedeMandarCodigoPortal,
   // r1 de ws6-t4). Con contraseñas se entra aunque no haya WhatsApp.
-  const puedeMandarCodigo = data ? true : await barberiaPuedeMandarCodigoPortal(shop.id);
+  // Y con WhatsApp pero sin la plantilla del código aprobada por Meta (ws6-t2,
+  // 1-dic) tampoco llegaría: la pantalla manda a pedirle una liga a la barbería.
+  const puedeMandarCodigo = data
+    ? true
+    : (await barberiaPuedeMandarCodigoPortal(shop.id)) && (await barberiaTieneCodigoPortalAprobado(shop.id));
   const puedeEntrar = data ? true : passwordOn || puedeMandarCodigo;
 
   return (
@@ -132,49 +137,5 @@ export default async function BarberPortalPage(props: PageProps) {
         </>
       )}
     </Shell>
-  );
-}
-
-function SinPortal({ slug, locale }: { slug: string; locale: string | null | undefined }) {
-  const t = getBarberT(locale ?? "es");
-  return (
-    <div className="dcb-card" style={{ marginTop: 16, textAlign: "center" }}>
-      <h1 className="dcb-title" style={{ marginTop: 0 }}>{t("barber.reserva.portal.sinPortal.title")}</h1>
-      <p className="dcb-sub">{t("barber.reserva.portal.sinPortal.sub")}</p>
-      <a className="dcb-btn dcb-btn--primary" href={`/b/${slug}/reservar`}>
-        {t("barber.reserva.portal.sinPortal.reservar")}
-      </a>
-    </div>
-  );
-}
-
-function Head({ shop }: { shop: NonNullable<Awaited<ReturnType<typeof resolvePortalShop>>> }) {
-  return (
-    <header className="dcb-head">
-      {shop.logoUrl ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img className="dcb-head__logo" src={shop.logoUrl} alt="" />
-      ) : (
-        <span className="dcb-head__logo dcb-head__logo--fallback" aria-hidden="true">
-          {shop.name.charAt(0).toUpperCase()}
-        </span>
-      )}
-      <div>
-        <h2 className="dcb-head__name">{shop.name}</h2>
-        {shop.branchName || shop.city ? (
-          <p className="dcb-head__meta">{[shop.branchName, shop.city].filter(Boolean).join(" · ")}</p>
-        ) : null}
-      </div>
-    </header>
-  );
-}
-
-function Shell({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="barber-shell">
-      <div className="dcb-public">
-        <div className="dcb-shell">{children}</div>
-      </div>
-    </div>
   );
 }

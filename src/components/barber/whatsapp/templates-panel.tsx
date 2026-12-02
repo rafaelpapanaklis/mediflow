@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AlertTriangle, RefreshCw } from "lucide-react";
+import { AlertTriangle, Info, RefreshCw } from "lucide-react";
 import { apiCall, Banner, Btn, Chip, ErrorText, useSaving } from "../team/admin-ui";
 import type { BarberWaKind } from "@/lib/barber/whatsapp-core";
 import { useWaT } from "./ui";
@@ -11,6 +11,7 @@ import {
   barberTemplateRejectionKey,
   barberTemplateUsable,
   explainBarberTemplateFailure,
+  isBarberTemplateAccountLimit,
   type BarberTemplateFailure,
 } from "@/lib/barber/wa-plantillas-core";
 
@@ -19,6 +20,8 @@ interface ShownFailure {
   kind: BarberWaKind;
   key: string;
   raw: string;
+  /** Meta no la habilita todavía en esa cuenta: se dice, pero no es un fallo. */
+  limit: boolean;
 }
 import s from "./whatsapp.module.css";
 
@@ -76,27 +79,33 @@ export function TemplatesPanel({
       const next: Record<string, ShownFailure> = {};
       for (const f of result.failed) {
         const ex = explainBarberTemplateFailure(f);
-        next[f.name] = { kind: f.kind, key: `templates.failure.${ex.key}`, raw: ex.raw || f.error };
+        next[f.name] = { kind: f.kind, key: `templates.failure.${ex.key}`, raw: ex.raw || f.error, limit: isBarberTemplateAccountLimit(ex.key) };
       }
       setFailures(next);
+      const failed = result.failed.filter((f) => !next[f.name].limit);
       if (!result.ok && result.reason) {
         setNote(result.reason);
-      } else if (result.failed.length > 0) {
+      } else if (failed.length > 0) {
         setNote(
           t("templates.failed", {
-            names: result.failed.map((f) => t(`templates.kind.${f.kind}`)).join(", "),
+            names: failed.map((f) => t(`templates.kind.${f.kind}`)).join(", "),
           }),
         );
       } else {
         setNote(
           result.created.length > 0
             ? t("templates.created", { count: result.created.length })
-            : t("templates.noneNeeded"),
+            : result.failed.length > 0
+              ? t("templates.restUpToDate")
+              : t("templates.noneNeeded"),
         );
       }
       onChanged();
     });
   }
+
+  const bad = Object.entries(failures).filter(([, f]) => !f.limit);
+  const limited = Object.entries(failures).filter(([, f]) => f.limit);
 
   return (
     <div className={s.cards}>
@@ -134,9 +143,12 @@ export function TemplatesPanel({
                 {/* No se pudo dar de alta: por qué, entendible, y lo que dijo Meta en pequeño. */}
                 {failures[row.name] && (row.status === "MISSING" || !barberTemplateUsable(row)) ? (
                   <>
-                    <p className={s.tplReason} role="alert">
-                      {t(failures[row.name].key)}
-                    </p>
+                    {/* Si Meta no la habilita en la cuenta, se explica abajo, junto al botón. */}
+                    {failures[row.name].limit ? null : (
+                      <p className={s.tplReason} role="alert">
+                        {t(failures[row.name].key)}
+                      </p>
+                    )}
                     {failures[row.name].raw ? (
                       <p className={s.tplMeta} style={{ margin: "2px 0 0", overflowWrap: "anywhere" }}>
                         {t("templates.failure.metaSaid")}: {failures[row.name].raw}
@@ -188,15 +200,15 @@ export function TemplatesPanel({
                 <RefreshCw size={15} />
                 {saving ? t("templates.provisioning") : t("templates.provision")}
               </Btn>
-              {note && Object.keys(failures).length === 0 ? <span className={s.tplMeta}>{note}</span> : null}
+              {note && bad.length === 0 ? <span className={s.tplMeta}>{note}</span> : null}
             </div>
             {/* El aviso queda JUNTO al botón, a la vista, con el motivo de cada una. */}
-            {Object.keys(failures).length > 0 ? (
+            {bad.length > 0 ? (
               <Banner tone="danger" icon={<AlertTriangle size={16} />}>
                 <div>
                   <strong>{note}</strong>
                   <ul style={{ margin: "6px 0 0", paddingInlineStart: 18 }}>
-                    {Object.entries(failures).map(([name, f]) => (
+                    {bad.map(([name, f]) => (
                       <li key={name}>
                         {t(`templates.kind.${f.kind}`)}: {t(f.key)}
                       </li>
@@ -205,6 +217,12 @@ export function TemplatesPanel({
                 </div>
               </Banner>
             ) : null}
+            {/* Las que Meta no habilita en esta cuenta: aparte y sin rojo. */}
+            {limited.map(([name, f]) => (
+              <Banner key={name} icon={<Info size={16} />}>
+                <strong>{t(`templates.kind.${f.kind}`)}:</strong> {t(f.key)}
+              </Banner>
+            ))}
           </>
         ) : null}
 

@@ -14,7 +14,7 @@
    nadie se enteró hasta que un cliente no pudo entrar.
    ═══════════════════════════════════════════════════════════════════════ */
 
-import type { BarberWaKind, BarberWaTemplate } from "@/lib/barber/whatsapp-core";
+import { barberWaTemplate, isBarberWaTemplateRetired, type BarberWaKind, type BarberWaTemplate } from "@/lib/barber/whatsapp-core";
 import { barberTemplateRejectionKey } from "@/lib/barber/wa-plantillas-core";
 
 /**
@@ -113,6 +113,22 @@ export function orderShopsForCron<T extends { id: string; lastRunAt: Date | null
   });
 }
 
+/**
+ * ¿Le llegaría al cliente el código de acceso a «Mi cuenta» (plantilla
+ * AUTHENTICATION)? Solo con la plantilla APROBADA en lo último que dijo Meta, y
+ * sin un #132001 («no existe») pendiente de atender. Sin nada guardado no se
+ * promete un código: Meta no deja crear esa plantilla en muchas cuentas
+ * (wa-plantillas-core.ts → authLocked).
+ */
+export function portalCodeTemplateApproved(estado: {
+  statuses: StoredTemplateStatuses;
+  missing: Record<string, string>;
+}): boolean {
+  const name = barberWaTemplate("portalCode").name;
+  if (estado.missing[name]) return false;
+  return String(estado.statuses[name]?.status ?? "").toUpperCase() === "APPROVED";
+}
+
 /* ───────────────────────────── el aviso ─────────────────────────────── */
 
 /** El último estado visto de cada plantilla (por nombre), tal como se guarda. */
@@ -152,6 +168,9 @@ export function barberTemplateAlerts(args: {
 }): BarberTemplateAlert[] {
   const out: BarberTemplateAlert[] = [];
   for (const tpl of args.catalog) {
+    // Superada por otra (ws6-t2, 1-dic): aunque Meta la tenga rechazada en esa
+    // cuenta, ya no la usa nada y no hay qué hacer con ella.
+    if (isBarberWaTemplateRetired(tpl.name)) continue;
     const seen = args.statuses[tpl.name];
     if (!seen) continue;
     const status = String(seen.status ?? "").toUpperCase();

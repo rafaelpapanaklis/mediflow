@@ -24,6 +24,8 @@ const leer = (rel: string) => fs.readFileSync(path.join(RAIZ, rel), "utf8");
 
 // ── Dobles por ruta resuelta (sin flags): «Mi cuenta» y la 404 ──────────
 let waConectado = false;
+/** ws6-t2 (1-dic): ¿Meta aprobó la plantilla del código? */
+let codigoAprobado = true;
 /** ws6-t2: ¿ya se pegó el SQL de la contraseña de «Mi cuenta»? */
 let contrasenasListas = false;
 const SHOP = { id: "s1", name: "Barbería Uno", slug: "uno", phone: null, address: null, city: "CDMX", state: null, timezone: "America/Mexico_City", locale: "es", logoUrl: null, branchName: null };
@@ -44,7 +46,7 @@ const dobles = new Map<string, unknown>([
     readPortalPasswordById: async () => null,
   }],
   [path.join(SRC, "components/barber/portal/portal-cambiar-contrasena.tsx"), { __esModule: true, PortalCambiarContrasena: () => "CAMBIAR-CONTRASENA" }],
-  [path.join(SRC, "lib/barber/whatsapp.ts"), { __esModule: true, barberiaPuedeMandarCodigoPortal: async () => waConectado }],
+  [path.join(SRC, "lib/barber/whatsapp.ts"), { __esModule: true, barberiaPuedeMandarCodigoPortal: async () => waConectado, barberiaTieneCodigoPortalAprobado: async () => codigoAprobado }],
   [path.join(SRC, "components/barber/portal/portal-login.tsx"), {
     __esModule: true,
     PortalLogin: (p: { passwordEnabled?: boolean; codeEnabled?: boolean }) =>
@@ -145,6 +147,21 @@ test("m6: con WhatsApp conectado sigue la entrada por código (control)", async 
   const html = await pintarMiCuenta();
   assert.ok(html.includes("LOGIN-POR-WHATSAPP"));
   assert.ok(!html.includes("todavía no tiene portal"));
+});
+
+test("ws6-t2 (1-dic): con WhatsApp pero sin el código aprobado por Meta no se promete un código", async () => {
+  waConectado = true;
+  codigoAprobado = false;
+  try {
+    assert.ok((await pintarMiCuenta()).includes("todavía no tiene portal"), "sin contraseñas: como sin WhatsApp");
+    contrasenasListas = true;
+    assert.ok((await pintarMiCuenta()).includes("LOGIN-CON-CONTRASENA codigo=no"));
+    codigoAprobado = true;
+    assert.ok((await pintarMiCuenta()).includes("LOGIN-CON-CONTRASENA codigo=si"), "contraprueba");
+  } finally {
+    codigoAprobado = true;
+    contrasenasListas = false;
+  }
 });
 
 test("ws6-t2: con las contraseñas listas se entra aunque no haya WhatsApp (sin «olvidé» por código)", async () => {

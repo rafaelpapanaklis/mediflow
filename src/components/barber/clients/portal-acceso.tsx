@@ -7,17 +7,20 @@ import { Field, Modal, clientStyles as s, type BarberT } from "./ui";
 /* ═══════════════════════════════════════════════════════════════════════
    «Crear cuenta en Mi cuenta» / «Restablecer contraseña» (ws6-t2, 29-nov).
 
-   Desde la ficha, con el permiso de editar clientes. El servidor genera una
-   contraseña TEMPORAL, guarda solo su hash y la manda por WhatsApp. Si el
-   WhatsApp no salió, la respuesta trae usuario + temporal + liga UNA sola
-   vez: se enseñan aquí con «Copiar» para que la barbería se los mande ella.
-   Al cerrar el diálogo se pierden (no viven en ningún otro lado).
+   Desde la ficha, con el permiso de editar clientes. El servidor emite una
+   LIGA de un solo uso (7 días) para que el cliente ponga su contraseña, guarda
+   solo el hash de su secreto y la manda por WhatsApp (1-dic: Meta no deja
+   mandar una clave). Si el WhatsApp no salió, la respuesta trae la liga UNA
+   sola vez: se enseña aquí con «Copiar» para que la barbería se la mande
+   ella. Al cerrar el diálogo se pierde (no vive en ningún otro lado).
    ═══════════════════════════════════════════════════════════════════════ */
 
 export interface PortalAccesoEstado {
   disponible: boolean;
   tieneContrasena: boolean;
   debeCambiarla: boolean;
+  /** Ya se le mandó una liga y todavía no la usa. */
+  ligaPendiente?: boolean;
   bloqueado: boolean;
 }
 
@@ -43,12 +46,6 @@ export function usePortalAcceso(clientId: string, enabled: boolean) {
   return { estado, refresh };
 }
 
-interface Credenciales {
-  usuario: string;
-  contrasena: string;
-  liga: string;
-}
-
 /**
  * Una sola forma con todo opcional: con `strict: false` TypeScript no estrecha
  * una unión por `enviado`.
@@ -56,7 +53,7 @@ interface Credenciales {
 interface Resultado {
   enviado: boolean;
   motivo?: string;
-  credenciales?: Credenciales;
+  liga?: string;
 }
 
 export function PortalAccesoModal({
@@ -83,7 +80,7 @@ export function PortalAccesoModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [resultado, setResultado] = useState<Resultado | null>(null);
-  const [copiado, setCopiado] = useState<"ok" | "fallo" | null>(null);
+  const [copiado, setCopiado] = useState<"liga" | "mensaje" | "fallo" | null>(null);
   // Fijo desde que se abre: al terminar, la ficha refresca y `reset` cambia.
   const [modoReset] = useState(reset);
 
@@ -102,14 +99,14 @@ export function PortalAccesoModal({
         setError(known ? t(`portalAcceso.errores.${code}`) : t("portalAcceso.errores.generico"));
         return;
       }
-      if (!data.enviado && !data.credenciales) {
+      if (!data.enviado && typeof data.liga !== "string") {
         setError(t("portalAcceso.errores.generico"));
         return;
       }
       setResultado(
         data.enviado
           ? { enviado: true }
-          : { enviado: false, motivo: String(data.motivo ?? "error"), credenciales: data.credenciales as Credenciales },
+          : { enviado: false, motivo: String(data.motivo ?? "error"), liga: String(data.liga) },
       );
       onDone();
     } catch {
@@ -119,19 +116,17 @@ export function PortalAccesoModal({
     }
   };
 
-  const mensaje = (c: Credenciales) =>
+  const mensaje = (liga: string) =>
     t("portalAcceso.mensaje", {
       name: clientName.trim().split(/\s+/)[0] || clientName,
       shop: shopName,
-      user: c.usuario,
-      password: c.contrasena,
-      link: c.liga,
+      link: liga,
     });
 
-  const copiar = async (c: Credenciales) => {
+  const copiar = async (que: "liga" | "mensaje", liga: string) => {
     try {
-      await navigator.clipboard.writeText(mensaje(c));
-      setCopiado("ok");
+      await navigator.clipboard.writeText(que === "liga" ? liga : mensaje(liga));
+      setCopiado(que);
     } catch {
       setCopiado("fallo");
     }
@@ -141,15 +136,16 @@ export function PortalAccesoModal({
     ? t("portalAcceso.titleRestablecer", { name: clientName })
     : t("portalAcceso.titleCrear", { name: clientName });
 
-  // Con la temporal a la vista, cerrar sin copiarla la pierde para siempre
-  // (ya no sirve la de antes): se pregunta. Mientras manda, no se cierra.
+  // Con la liga a la vista, cerrar sin copiarla la pierde para siempre (y la
+  // contraseña de antes ya no sirve): se pregunta. Mientras manda, no se cierra.
   const cerrarConDatos = () => {
-    if (copiado === "ok" || window.confirm(t("portalAcceso.confirmarCerrar"))) onClose();
+    if (copiado === "liga" || copiado === "mensaje" || window.confirm(t("portalAcceso.confirmarCerrar"))) onClose();
   };
 
   // ── Paso 2: lo que pasó ───────────────────────────────────────────────
   if (resultado) {
-    const conDatos = !resultado.enviado && !!resultado.credenciales;
+    const conDatos = !resultado.enviado && !!resultado.liga;
+    const liga = resultado.liga ?? "";
     return (
       <Modal
         title={title}
@@ -161,7 +157,7 @@ export function PortalAccesoModal({
           </button>
         }
       >
-        {resultado.enviado || !resultado.credenciales ? (
+        {!conDatos ? (
           <p className={s.sectionSub} role="status" data-portal-acceso="enviado">
             {t("portalAcceso.enviado", { phone: phoneLabel })}
           </p>
@@ -171,25 +167,16 @@ export function PortalAccesoModal({
               {t("portalAcceso.noEnviado", { motivo: t(`portalAcceso.motivos.${resultado.motivo}`) })}
             </p>
             <p className={s.sectionSub}>{t("portalAcceso.mandaTu")}</p>
-            <Field label={t("portalAcceso.usuario")} htmlFor="pa-usuario">
-              <input id="pa-usuario" className={s.input} readOnly value={resultado.credenciales.usuario} />
-            </Field>
-            <Field label={t("portalAcceso.contrasena")} htmlFor="pa-contrasena">
-              <input
-                id="pa-contrasena"
-                className={s.input}
-                readOnly
-                value={resultado.credenciales.contrasena}
-                style={{ fontFamily: "var(--font-mono, ui-monospace, monospace)", letterSpacing: "0.08em" }}
-              />
-            </Field>
             <Field label={t("portalAcceso.liga")} htmlFor="pa-liga">
-              <input id="pa-liga" className={s.input} readOnly value={resultado.credenciales.liga} />
+              <input id="pa-liga" className={s.input} readOnly value={liga} onFocus={(e) => e.currentTarget.select()} />
             </Field>
             <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-              <button type="button" className={s.btn} onClick={() => void copiar(resultado.credenciales)} data-accion="copiar-acceso">
+              <button type="button" className={s.btn} onClick={() => void copiar("liga", liga)} data-accion="copiar-liga">
                 <Copy size={14} aria-hidden="true" />
-                {copiado === "ok" ? t("portalAcceso.copiado") : t("portalAcceso.copiar")}
+                {copiado === "liga" ? t("portalAcceso.copiado") : t("portalAcceso.copiarLiga")}
+              </button>
+              <button type="button" className={`${s.btn} ${s.btnGhost}`} onClick={() => void copiar("mensaje", liga)} data-accion="copiar-acceso">
+                {copiado === "mensaje" ? t("portalAcceso.copiado") : t("portalAcceso.copiar")}
               </button>
               {copiado === "fallo" ? <span className={s.errorText}>{t("portalAcceso.copiarFallo")}</span> : null}
             </div>

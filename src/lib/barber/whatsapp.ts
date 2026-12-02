@@ -100,8 +100,8 @@ import {
   type BarberTemplateFailure,
   type MetaTemplateRow,
 } from "@/lib/barber/wa-plantillas-core";
-import { BARBER_WA_PLATFORM_SCOPE } from "@/lib/barber/wa-plantillas-auto-core";
-import { markPlantillasMissing, recordPlantillasStatuses } from "@/lib/barber/wa-plantillas-estado";
+import { BARBER_WA_PLATFORM_SCOPE, portalCodeTemplateApproved } from "@/lib/barber/wa-plantillas-auto-core";
+import { markPlantillasMissing, plantillasEstadoReady, readPlantillasEstado, recordPlantillasStatuses } from "@/lib/barber/wa-plantillas-estado";
 import {
   BARBER_WA_ARCHIVE_MARK,
   BARBER_WA_CLAIM_LOST_MESSAGE,
@@ -2775,6 +2775,24 @@ export async function barberiaPuedeMandarCodigoPortal(barbershopId: string): Pro
   }
 }
 
+/**
+ * ¿Y le va a LLEGAR? El código solo sale con su plantilla AUTHENTICATION
+ * aprobada, y Meta no la habilita en todas las cuentas (Fénix, 1-dic-2026).
+ * Se mira lo último que dijo Meta de la WABA con la que manda esta barbería
+ * (sin llamarle). Sin la tabla del estado (SQL sin pegar) no hay con qué
+ * saberlo: como antes, sí. Ante un error, no: no se promete un código.
+ */
+export async function barberiaTieneCodigoPortalAprobado(barbershopId: string): Promise<boolean> {
+  try {
+    const shop = await loadShop(barbershopId);
+    if (!shop) return false;
+    if (!(await plantillasEstadoReady())) return true;
+    return portalCodeTemplateApproved(await readPlantillasEstado(barberWaTemplateScope(shop)));
+  } catch {
+    return false;
+  }
+}
+
 export async function sendBarberPortalCode(args: {
   barbershopId: string;
   phone: string;
@@ -5002,25 +5020,46 @@ export async function disconnectBarberWa(barbershopId: string): Promise<void> {
 /* ─────────────── acceso a «Mi cuenta» con contraseña (ws6-t2) ─────────────── */
 
 /**
- * Lo que devuelve sendBarberPortalAccess. Las dos formas declaran los dos
- * campos (con `strict: false`, TypeScript no estrecha por `ok`).
+ * Lo que devuelven sendBarberPortalLink y sendBarberPortalAccess. Las dos
+ * formas declaran los dos campos (con `strict: false`, TypeScript no estrecha
+ * por `ok`).
  */
 export interface BarberPortalAccessSendResult {
   ok: boolean;
-  /** null si salió. Si no, por qué (la ficha lo enseña y enseña los datos). */
+  /** null si salió. Si no, por qué (la ficha lo enseña y deja copiar la liga). */
   motivo: import("@/lib/barber/portal-password-core").PortalAccessWaMotivo | null;
 }
 
 /**
- * Usuario + clave TEMPORAL de «Mi cuenta» por WhatsApp (plantilla UTILITY
- * dc_barber_acceso_cuenta). Gemela de sendBarberPortalCode: mismas
- * credenciales (resolveSenderCredentials), mismo cupo (getBarberWaQuota /
- * consumeQuota), sale EN EL MOMENTO (la barbería espera la respuesta en la
- * ficha) y deja fila en barber_messages con un cuerpo NEUTRO: la clave no se
- * guarda ahí, ni en errorMessage, ni en un log.
- *
- * Nunca lanza: devuelve { ok: false, motivo } para que la ficha diga por qué
- * no salió y enseñe los datos una sola vez, para mandarlos a mano.
+ * La LIGA de un solo uso a «Mi cuenta» por WhatsApp (plantilla UTILITY
+ * dc_barber_cuenta_liga). Ver enviarAccesoPortal: el token de la liga no se
+ * guarda en ningún lado.
+ */
+export async function sendBarberPortalLink(args: {
+  barbershopId: string;
+  phone: string;
+  clientName: string;
+  shopName: string;
+  /** La liga completa, con su token. */
+  url: string;
+  /** El token suelto, para borrarlo de cualquier error de Meta. */
+  token: string;
+}): Promise<BarberPortalAccessSendResult> {
+  const core = await import("@/lib/barber/portal-password-core");
+  return enviarAccesoPortal({
+    barbershopId: args.barbershopId,
+    phone: args.phone,
+    kind: "portalLink",
+    params: core.portalLinkWaParams({ clientName: args.clientName, shopName: args.shopName, url: args.url }),
+    body: "Liga para entrar a «Mi cuenta» (la liga no se guarda por seguridad).",
+    secret: args.token,
+  });
+}
+
+/**
+ * RETIRADO el 1-dic-2026: Meta rechaza la plantilla con usuario + clave
+ * (dc_barber_acceso_cuenta, INCORRECT_CATEGORY). Ya no lo llama nadie: la
+ * ficha manda una liga (sendBarberPortalLink).
  */
 export async function sendBarberPortalAccess(args: {
   barbershopId: string;
@@ -5029,6 +5068,42 @@ export async function sendBarberPortalAccess(args: {
   shopName: string;
   password: string;
   url: string;
+}): Promise<BarberPortalAccessSendResult> {
+  const core = await import("@/lib/barber/portal-password-core");
+  return enviarAccesoPortal({
+    barbershopId: args.barbershopId,
+    phone: args.phone,
+    kind: "portalAccess",
+    params: core.portalAccessWaParams({
+      clientName: args.clientName,
+      shopName: args.shopName,
+      phone: args.phone,
+      password: args.password,
+      url: args.url,
+    }),
+    body: "Acceso a «Mi cuenta»: usuario y clave temporal (la clave no se guarda por seguridad).",
+    secret: args.password,
+  });
+}
+
+/**
+ * El envío de un acceso a «Mi cuenta». Gemelo de sendBarberPortalCode: mismas
+ * credenciales (resolveSenderCredentials), mismo cupo (getBarberWaQuota /
+ * consumeQuota), sale EN EL MOMENTO (la barbería espera la respuesta en la
+ * ficha) y deja fila en barber_messages con un cuerpo NEUTRO: el secreto no
+ * se guarda ahí, ni en errorMessage, ni en un log.
+ *
+ * Nunca lanza: devuelve { ok: false, motivo } para que la ficha diga por qué
+ * no salió y lo enseñe una sola vez, para mandarlo a mano.
+ */
+async function enviarAccesoPortal(args: {
+  barbershopId: string;
+  phone: string;
+  kind: "portalLink" | "portalAccess";
+  params: string[];
+  /** Cuerpo neutro de la fila: NUNCA lleva el secreto. */
+  body: string;
+  secret: string;
 }): Promise<BarberPortalAccessSendResult> {
   const core = await import("@/lib/barber/portal-password-core");
   const phone = barberWaPhone(args.phone);
@@ -5050,14 +5125,7 @@ export async function sendBarberPortalAccess(args: {
     return { ok: false, motivo: "error" };
   }
 
-  const tpl = barberWaTemplate("portalAccess");
-  const params = core.portalAccessWaParams({
-    clientName: args.clientName,
-    shopName: args.shopName,
-    phone: args.phone,
-    password: args.password,
-    url: args.url,
-  });
+  const tpl = barberWaTemplate(args.kind);
 
   let rowId: string | null = null;
   try {
@@ -5066,8 +5134,8 @@ export async function sendBarberPortalAccess(args: {
         barbershopId: shop.id,
         direction: "OUTBOUND",
         phone,
-        // La clave NO se guarda: la fila solo deja rastro del envío.
-        body: "Acceso a «Mi cuenta»: usuario y clave temporal (la clave no se guarda por seguridad).",
+        // El secreto NO se guarda: la fila solo deja rastro del envío.
+        body: args.body,
         templateName: tpl.name,
         status: "PENDING",
         // Nace RECLAMADA: sale aquí mismo y el drenado no la puede tomar.
@@ -5081,7 +5149,7 @@ export async function sendBarberPortalAccess(args: {
   }
 
   try {
-    const { wamid } = await sendTemplate(creds, phone, tpl, params);
+    const { wamid } = await sendTemplate(creds, phone, tpl, args.params);
     await prisma.barberMessage
       .update({ where: { id: rowId }, data: { status: "SENT", waMessageId: wamid, errorMessage: null } })
       .catch(() => {});
@@ -5093,7 +5161,7 @@ export async function sendBarberPortalAccess(args: {
     await prisma.barberMessage
       .update({
         where: { id: rowId },
-        data: { status: "FAILED", errorMessage: core.scrubPortalSecret(raw, args.password).slice(0, 500) },
+        data: { status: "FAILED", errorMessage: core.scrubPortalSecret(raw, args.secret).slice(0, 500) },
       })
       .catch(() => {});
     // ws6-t5: #132001 = la plantilla no está en la WABA. Se anota para la

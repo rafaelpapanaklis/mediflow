@@ -1,6 +1,6 @@
-import { randomInt } from "crypto";
+import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from "crypto";
 import { formatBarberPhone } from "@/lib/barber/phone-format";
-import { PORTAL_SESSION_DAYS } from "@/lib/barber/portal-core";
+import { PORTAL_SESSION_DAYS, portalSecretOrThrow, portalVerifySecrets } from "@/lib/barber/portal-core";
 import { cleanBarberClientName } from "@/lib/barber/booking-core";
 
 /* ═══════════════════════════════════════════════════════════════════════
@@ -59,6 +59,10 @@ export const PORTAL_STAFF_ISSUE_RL = { limit: 5, windowSec: 3600 } as const;
  * a cambiarla. Pasado eso ya no entra: la barbería la restablece otra vez.
  */
 export const PORTAL_TEMP_PASSWORD_DAYS = 7;
+/** Abrir la liga de la barbería y poner la contraseña con ella, por IP. */
+export const PORTAL_LINK_RL_IP = { limit: 30, windowSec: 600 } as const;
+/** Días que sirve la LIGA de un solo uso que manda la barbería (1-dic). */
+export const PORTAL_LINK_DAYS = 7;
 /** Intentos de «Cambiar mi contraseña» por cliente (la actual no se adivina a ráfagas). */
 export const PORTAL_CHANGE_RL_CLIENT = { limit: 8, windowSec: 900 } as const;
 
@@ -81,7 +85,7 @@ export const PORTAL_PASSWORD_SET_BY_CLIENT = "cliente";
 export const PORTAL_LOGIN_INVALID_MESSAGE =
   "Teléfono o contraseña incorrectos. Si aún no tienes contraseña, toca «Crear mi cuenta».";
 export const PORTAL_REGISTER_EXISTS_MESSAGE =
-  "Ya tienes cuenta. Entra con tu contraseña o pide a la barbería que te la restablezca.";
+  "Ya tienes cuenta. Entra con tu contraseña o pide a la barbería que te mande una liga para entrar.";
 /** Bloqueado (o cualquier otra negativa que no se explica): neutro. */
 export const PORTAL_REGISTER_NEUTRAL_MESSAGE =
   "No pudimos crear tu cuenta. Escríbele a la barbería.";
@@ -149,6 +153,112 @@ export function portalSessionIssuedAtMs(expiresAt: Date): number {
 export function portalSessionPredatesPassword(expiresAt: Date, passwordSetAtMs: number | null | undefined): boolean {
   if (passwordSetAtMs == null || !Number.isFinite(passwordSetAtMs)) return false;
   return portalSessionIssuedAtMs(expiresAt) < passwordSetAtMs;
+}
+
+// ── La LIGA de un solo uso (ws6-t2, 1-dic) ──────────────────────────────
+//
+// Meta rechazó la plantilla con usuario + clave (INCORRECT_CATEGORY: una
+// credencial solo puede ir en AUTHENTICATION, que no admite texto propio).
+// Ahora «Crear cuenta» y «Restablecer» mandan una LIGA: el cliente la abre y
+// pone su contraseña.
+//
+// El token = <cliente>.<vence>.<secreto>.<firma>:
+//   · la firma (HMAC con la llave del portal) cubre también la BARBERÍA, que
+//     no viaja en el token: la de una no cuadra en otra;
+//   · el secreto son 192 bits al azar; en la base solo queda su hash, en
+//     portalPasswordHash con «debe cambiarla», en el lugar de la clave
+//     temporal de antes (por eso no hace falta SQL nuevo);
+//   · todo en hexadecimal: WhatsApp no corta la liga ni lee «_» como formato;
+//   · un solo uso: al poner la contraseña ese hash se reemplaza. Mandar otra
+//     liga también lo reemplaza: solo vale la última.
+
+/** Marca de «esto no es una contraseña: es el hash del secreto de una liga». */
+const PORTAL_LINK_HASH_PREFIX = "liga1:";
+
+/** ¿Lo guardado en portalPasswordHash es una liga pendiente (no una contraseña)? */
+export function isPortalLinkHash(hash: string | null | undefined): boolean {
+  return typeof hash === "string" && hash.startsWith(PORTAL_LINK_HASH_PREFIX);
+}
+
+export function generatePortalLinkSecret(): string {
+  return randomBytes(24).toString("hex");
+}
+
+/**
+ * Lo único que se guarda. SHA-256 y no bcrypt: el secreto es de 192 bits al
+ * azar (no se adivina por fuerza bruta) y abrir la liga no debe costar CPU.
+ */
+export function hashPortalLinkSecret(secret: string): string {
+  return PORTAL_LINK_HASH_PREFIX + createHash("sha256").update(secret).digest("hex");
+}
+
+/** ¿El secreto corresponde a lo guardado? Comparación en tiempo constante. */
+export function portalLinkSecretMatches(secret: string, stored: string | null | undefined): boolean {
+  if (!secret || !isPortalLinkHash(stored)) return false;
+  const a = Buffer.from(hashPortalLinkSecret(secret));
+  const b = Buffer.from(stored as string);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+function portalLinkMac(key: string, barbershopId: string, clientId: string, exp: string, secret: string): string {
+  return createHmac("sha256", key)
+    .update(`liga1|${barbershopId}|${clientId}|${exp}|${secret}`)
+    .digest("hex")
+    .slice(0, 40);
+}
+
+/** Arma el token (sin llave del portal, lanza: nadie firma con algo inventado). */
+export function packPortalLink(args: { barbershopId: string; clientId: string; secret: string; expiresAt: Date }): string {
+  const exp = args.expiresAt.getTime().toString(36);
+  const mac = portalLinkMac(portalSecretOrThrow(), args.barbershopId, args.clientId, exp, args.secret);
+  return `${args.clientId}.${exp}.${args.secret}.${mac}`;
+}
+
+/**
+ * Lee el token PARA ESTA BARBERÍA. null ante cualquier duda: forma rara,
+ * firma que no cuadra (o de otra barbería), vencido o portal sin llave. Que
+ * siga sin usarse lo decide la base (portal-password.ts).
+ */
+export function readPortalLink(
+  token: unknown,
+  barbershopId: string,
+  nowMs: number = Date.now(),
+): { clientId: string; secret: string } | null {
+  if (typeof token !== "string" || token.length > 300 || !barbershopId) return null;
+  const parts = token.split(".");
+  if (parts.length !== 4) return null;
+  const [clientId, exp, secret, mac] = parts;
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(clientId)) return null;
+  if (!/^[0-9a-z]{6,12}$/.test(exp)) return null;
+  if (!/^[0-9a-f]{48}$/.test(secret)) return null;
+  if (!/^[0-9a-f]{40}$/.test(mac)) return null;
+  const given = Buffer.from(mac);
+  let ok = false;
+  for (const key of portalVerifySecrets()) {
+    const expected = Buffer.from(portalLinkMac(key, barbershopId, clientId, exp, secret));
+    if (expected.length === given.length && timingSafeEqual(expected, given)) ok = true;
+  }
+  if (!ok) return null;
+  const expiresAtMs = parseInt(exp, 36);
+  if (!Number.isFinite(expiresAtMs) || expiresAtMs <= nowMs) return null;
+  return { clientId, secret };
+}
+
+/**
+ * La liga completa. El token va DESPUÉS del «#»: el navegador no lo manda al
+ * servidor, así que no queda en registros de visitas, en el Referer ni en la
+ * vista previa de WhatsApp (que abre la dirección sin gastarla).
+ */
+export function portalLinkUrl(origin: string, slug: string, token: string): string {
+  return `${portalAccountUrl(origin, slug)}/entrar#${token}`;
+}
+
+/**
+ * Las 3 variables de dc_barber_cuenta_liga, EN ORDEN (Meta sustituye por
+ * posición): cliente, barbería, liga.
+ */
+export function portalLinkWaParams(args: { clientName: string; shopName: string; url: string }): string[] {
+  return [portalGreetingName(args.clientName), args.shopName, args.url];
 }
 
 // ── Lo que se le manda (o se le enseña a la barbería) ──────────────────

@@ -90,10 +90,12 @@
       "waitlistOffer": "Lista de espera: se liberó un lugar",
       "autoReview": "Automático: pide tu reseña en Google",
       "autoRebook": "Automático: «Ya te toca» con botón Reservar",
-      "portalAccess": "Acceso a «Mi cuenta» (usuario y clave temporal)"
+      "portalAccess": "Acceso a «Mi cuenta» (usuario y clave temporal)",
+      "portalLink": "Liga para entrar a «Mi cuenta»"
     },
     "created": "Se dieron de alta {count}. Meta las revisa y suelen aprobarse en minutos.",
     "noneNeeded": "No falta ninguna.",
+    "restUpToDate": "Las demás plantillas están al día.",
     "failed": "No se pudieron dar de alta: {names}",
     "failure": {
       "token": "La conexión con Meta venció. Vuelve a conectar tu WhatsApp y después da de alta las plantillas.",
@@ -101,6 +103,7 @@
       "rateLimit": "Meta pidió esperar: hubo demasiados intentos seguidos. Vuelve a intentarlo en unos minutos.",
       "deleting": "Meta todavía está borrando una plantilla anterior con ese nombre. Puede tardar varias semanas; avísanos y la damos de alta con otro nombre.",
       "authNotAccepted": "Meta no aceptó la plantilla de código de acceso para tu cuenta. Abajo va lo que dijo Meta; mándanos una captura y lo revisamos.",
+      "authLocked": "Meta todavía no habilita los códigos de acceso en tu cuenta de WhatsApp. No es tu conexión: no hace falta reconectar, y las demás plantillas funcionan igual. Meta los habilita por cuenta, cuando el negocio está verificado y el número ya tiene historial de mensajes; lo volvemos a pedir solos. Mientras, tus clientes entran a «Mi cuenta» con su contraseña y, si la olvidan, les mandas una liga desde su ficha.",
       "invalid": "Meta dice que a la plantilla le falta o le sobra un dato. Mándanos una captura de este aviso y lo corregimos.",
       "network": "Meta no respondió a tiempo. Vuelve a intentarlo en un momento.",
       "other": "Meta no aceptó esta plantilla. Abajo va lo que dijo Meta.",
@@ -219,6 +222,7 @@
       "reminder": "Mientras tanto, si la de botones también falla, tus clientes no reciben el recordatorio de su visita.",
       "reminderButtons": "Mientras tanto, el recordatorio sale con la plantilla de texto (sin botones de Confirmar, Cambiar y Cancelar).",
       "portalCode": "Mientras tanto, tus clientes no reciben el código para entrar a «Mi cuenta».",
+      "portalLink": "Mientras tanto, no sale por WhatsApp la liga para entrar a «Mi cuenta»: puedes copiarla desde la ficha del cliente y mandarla tú.",
       "walkinTurn": "Mientras tanto, a quien espera en la fila no le llega el aviso de «ya casi es tu turno» si no te escribió en las últimas 24 horas.",
       "bookingConfirmed": "Mientras tanto, tus clientes no reciben la confirmación de su reserva si no te escribieron en las últimas 24 horas.",
       "birthday": "Mientras tanto, no salen las felicitaciones de cumpleaños.",

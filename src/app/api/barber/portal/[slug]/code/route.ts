@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { persistentRateLimit } from "@/lib/failban";
 import { portalLoginPhone } from "@/lib/barber/telefono-wa";
 import { checkBarberCaptcha } from "@/lib/barber/captcha";
+import { barberiaPuedeMandarCodigoPortal, barberiaTieneCodigoPortalAprobado } from "@/lib/barber/whatsapp";
 import { BARBER_CAPTCHA_ACTIONS } from "@/lib/barber/captcha-core";
 import {
   PORTAL_CLOSED_MESSAGE,
@@ -53,6 +54,16 @@ export async function POST(req: NextRequest, props: { params: Promise<{ slug: st
       return NextResponse.json(
         { error: "Revisa tu WhatsApp: 10 dígitos si es de México, o elige tu país." },
         { status: 400 },
+      );
+    }
+
+    // Con WhatsApp pero sin la plantilla del código aprobada por Meta, el
+    // código no llegaría: no se promete (ws6-t2, 1-dic). Es de la barbería,
+    // igual para todo teléfono: no dice quién está registrado.
+    if ((await barberiaPuedeMandarCodigoPortal(shop.id)) && !(await barberiaTieneCodigoPortalAprobado(shop.id))) {
+      return NextResponse.json(
+        { error: "Pídele a tu barbería que te mande una liga para entrar.", code: "CODE_OFF" },
+        { status: 409 },
       );
     }
 

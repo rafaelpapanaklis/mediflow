@@ -19,6 +19,7 @@ import {
   decideBarberTemplateNameTaken,
   isBarberTemplateNameTaken,
   pickBarberTemplateRow,
+  isBarberTemplateAccountLimit,
 } from "../wa-plantillas-core";
 
 test("«NONE», vacío o nulo: no se enseña nada, esté como esté la plantilla", () => {
@@ -104,6 +105,15 @@ test("cada causa con su texto", () => {
   assert.equal(k({ code: 190 }, "AUTHENTICATION"), "token", "el token vencido manda aunque sea la de código");
   assert.equal(k({ code: 200, message: "Permissions error" }), "permission");
   assert.equal(k({ code: 10 }), "permission");
+  // Sin permiso SOLO en la de código: es la cuenta de Meta, no la conexión (Fénix, 1-dic).
+  assert.equal(k({ code: 10, error_subcode: 2388185 }, "AUTHENTICATION"), "authLocked");
+  assert.equal(k({ code: 10 }, "AUTHENTICATION"), "authLocked");
+  assert.equal(k({ code: 200 }, "AUTHENTICATION"), "authLocked");
+  assert.equal(k({ code: 100, error_subcode: 2388185 }, "AUTHENTICATION"), "authLocked");
+  assert.equal(k({ code: 10, error_subcode: 2388185 }), "permission", "en las demás sí es permiso");
+  assert.equal(isBarberTemplateAccountLimit("authLocked"), true);
+  assert.equal(isBarberTemplateAccountLimit("permission"), false);
+  assert.equal(isBarberTemplateAccountLimit("authNotAccepted"), false);
   assert.equal(k({ code: 80008 }), "rateLimit");
   assert.equal(k({ code: 4 }), "rateLimit");
   assert.equal(k({ code: 100, error_user_msg: "New English content can't be added while the existing English content is being deleted. Try again in 4 weeks." }), "deleting");
@@ -115,10 +125,15 @@ test("cada causa con su texto", () => {
 test("cada causa tiene su texto es/en, y la pantalla ya no enseña solo los nombres", () => {
   const es = JSON.parse(readFileSync("src/i18n/dictionaries/barber/whatsapp.es.json", "utf8"));
   const en = JSON.parse(readFileSync("src/i18n/dictionaries/barber/whatsapp.en.json", "utf8"));
-  for (const key of ["token", "permission", "rateLimit", "deleting", "authNotAccepted", "invalid", "network", "other", "metaSaid"]) {
+  for (const key of ["token", "permission", "rateLimit", "deleting", "authNotAccepted", "authLocked", "invalid", "network", "other", "metaSaid"]) {
     assert.ok(es.templates.failure[key], "es " + key);
     assert.ok(en.templates.failure[key], "en " + key);
   }
+  // El de la cuenta de Meta no manda a reconectar ni a «aceptar permisos».
+  assert.match(es.templates.failure.authLocked, /no hace falta reconectar/);
+  assert.match(es.templates.failure.authLocked, /las demás plantillas funcionan igual/);
+  assert.doesNotMatch(es.templates.failure.authLocked, /acepta todos los permisos|vuelve a conectar/i);
+  assert.doesNotMatch(en.templates.failure.authLocked, /accept all|reconnect and/i);
   const panel = readFileSync("src/components/barber/whatsapp/templates-panel.tsx", "utf8");
   assert.match(panel, /explainBarberTemplateFailure\(f\)/);
   assert.match(panel, /templates\.failure\.metaSaid/);

@@ -583,7 +583,11 @@ export function BarberClientDetailScreen({
                         data-accion="portal-acceso"
                       >
                         <KeyRound size={15} aria-hidden="true" />{" "}
-                        {portalAcceso.estado.tieneContrasena ? t("portalAcceso.restablecer") : t("portalAcceso.crear")}
+                        {portalAcceso.estado.tieneContrasena
+                          ? t("portalAcceso.restablecer")
+                          : portalAcceso.estado.ligaPendiente
+                            ? t("portalAcceso.otraLiga")
+                            : t("portalAcceso.crear")}
                       </button>
                     ) : null}
                     {canEdit ? (

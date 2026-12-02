@@ -9,7 +9,7 @@ import {
   provisionBarberTemplatesWith,
   type BarberProvisionResult,
 } from "@/lib/barber/whatsapp";
-import { explainBarberTemplateFailure } from "@/lib/barber/wa-plantillas-core";
+import { explainBarberTemplateFailure, isBarberTemplateAccountLimit, type BarberTemplateFailureKey } from "@/lib/barber/wa-plantillas-core";
 import {
   BARBER_WA_AUTO_CRON_BUDGET_MS,
   BARBER_WA_AUTO_CRON_MAX_SHOPS,
@@ -61,23 +61,43 @@ export interface AutoRunSummary {
   ok?: boolean;
   reason?: string | null;
   created: string[];
-  failed: Array<{ name: string; key: string }>;
+  /** Con lo que dijo Meta (código, subcódigo, texto): queda en lastResult. */
+  failed: AutoRunFailure[];
+  /**
+   * Las que Meta todavía no habilita en esa cuenta (código de acceso). No son
+   * fallidas: ni cuentan en el cron ni se arreglan reconectando.
+   */
+  limited: AutoRunFailure[];
   partial?: boolean;
+}
+
+export interface AutoRunFailure {
+  name: string;
+  key: BarberTemplateFailureKey;
+  code: number | null;
+  subcode: number | null;
+  /** Lo que dijo Meta (sale solo de sus campos de error: nunca el token). */
+  meta: string;
 }
 
 /** Sin llamar a Meta. */
 function skippedRun(scope: string, skipped: NonNullable<AutoRunSummary["skipped"]>): AutoRunSummary {
-  return { scope, ran: false, skipped, created: [], failed: [] };
+  return { scope, ran: false, skipped, created: [], failed: [], limited: [] };
 }
 
 function summarize(scope: string, r: BarberProvisionResult): AutoRunSummary {
+  const all = r.failed.map((f): AutoRunFailure => {
+    const ex = explainBarberTemplateFailure(f);
+    return { name: f.name, key: ex.key, code: f.code ?? null, subcode: f.subcode ?? null, meta: (ex.raw || f.error).slice(0, 400) };
+  });
   return {
     scope,
     ran: true,
     ok: r.ok,
     reason: r.reason ?? null,
     created: r.created,
-    failed: r.failed.map((f) => ({ name: f.name, key: explainBarberTemplateFailure(f).key })),
+    failed: all.filter((f) => !isBarberTemplateAccountLimit(f.key)),
+    limited: all.filter((f) => isBarberTemplateAccountLimit(f.key)),
     ...(r.partial ? { partial: true } : {}),
   };
 }
@@ -153,7 +173,7 @@ export async function runBarberTemplateAutoForShop(
     return summary;
   } catch (e) {
     console.error(`[barber/wa-plantillas] pasada de ${barbershopId} falló:`, (e as Error)?.message ?? e);
-    return { scope: barbershopId, ran: true, ok: false, reason: "error", created: [], failed: [] };
+    return { scope: barbershopId, ran: true, ok: false, reason: "error", created: [], failed: [], limited: [] };
   }
 }
 
@@ -186,7 +206,7 @@ export async function runBarberTemplateAutoForPlatform(
     return summary;
   } catch (e) {
     console.error("[barber/wa-plantillas] pasada de la plataforma falló:", (e as Error)?.message ?? e);
-    return { scope, ran: true, ok: false, reason: "error", created: [], failed: [] };
+    return { scope, ran: true, ok: false, reason: "error", created: [], failed: [], limited: [] };
   }
 }
 

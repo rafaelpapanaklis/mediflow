@@ -91,10 +91,12 @@
       "waitlistOffer": "Waitlist: a spot opened up",
       "autoReview": "Automatic: ask for your Google review",
       "autoRebook": "Automatic: \"Time for your cut\" with a Book button",
-      "portalAccess": "“My account” access (username and temporary password)"
+      "portalAccess": "“My account” access (username and temporary password)",
+      "portalLink": "Link to enter “My account”"
     },
     "created": "{count} registered. Meta reviews them, usually within minutes.",
     "noneNeeded": "None missing.",
+    "restUpToDate": "The other templates are up to date.",
     "failed": "Could not register: {names}",
     "failure": {
       "token": "Your Meta connection expired. Reconnect your WhatsApp and then create the templates.",
@@ -102,6 +104,7 @@
       "rateLimit": "Meta asked us to wait: too many attempts in a row. Try again in a few minutes.",
       "deleting": "Meta is still deleting an older template with that name. It can take several weeks; let us know and we’ll create it under another name.",
       "authNotAccepted": "Meta didn’t accept the access-code template for your account. Meta’s message is below; send us a screenshot and we’ll look into it.",
+      "authLocked": "Meta hasn’t enabled access codes for your WhatsApp account yet. It’s not your connection: there’s no need to reconnect, and the other templates work the same. Meta enables them per account, once the business is verified and the number has some messaging history; we’ll keep requesting it for you. Meanwhile, your clients sign in to “My account” with their password and, if they forget it, you send them a link from their profile.",
       "invalid": "Meta says the template is missing a field or has an extra one. Send us a screenshot of this notice and we’ll fix it.",
       "network": "Meta didn’t respond in time. Try again in a moment.",
       "other": "Meta didn’t accept this template. Meta’s message is below.",
@@ -220,6 +223,7 @@
       "reminder": "Until it's fixed, if the buttons version also fails, your clients won't get their visit reminder.",
       "reminderButtons": "Until it's fixed, reminders go out with the text template (no Confirm, Change and Cancel buttons).",
       "portalCode": "Until it's fixed, your clients won't get the code to sign in to \"My account\".",
+      "portalLink": "Until it's fixed, the link to enter \"My account\" isn't sent on WhatsApp: you can copy it from the client's profile and send it yourself.",
       "walkinTurn": "Until it's fixed, people waiting in line won't get the \"you're almost up\" message unless they wrote to you in the last 24 hours.",
       "bookingConfirmed": "Until it's fixed, your clients won't get their booking confirmation unless they wrote to you in the last 24 hours.",
       "birthday": "Until it's fixed, birthday messages won't go out.",

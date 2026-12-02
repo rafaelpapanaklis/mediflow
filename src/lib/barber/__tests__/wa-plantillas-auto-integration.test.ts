@@ -23,7 +23,7 @@ import {
 } from "./_wa-arnes";
 import { test, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { listBarberTemplates, sendBarberPortalAccess, sendBarberPortalCode } from "../whatsapp";
+import { listBarberTemplates, sendBarberPortalLink, sendBarberPortalCode } from "../whatsapp";
 import {
   loadBarberTemplateAlerts,
   runBarberTemplateAutoCron,
@@ -245,7 +245,7 @@ test("#132001 al mandar el código: se anota, la siguiente pasada la da de alta 
 // ws6-t6 (unión push12): el acceso a «Mi cuenta» (ws6-t2) anota el #132001
 // igual que el código: la siguiente pasada la da de alta y la desanota.
 test("#132001 al mandar el acceso a «Mi cuenta»: se anota, sin reintento ni alta propia, y la pasada la desanota", { skip }, async () => {
-  const ACCESO = "dc_barber_acceso_cuenta";
+  const ACCESO = "dc_barber_cuenta_liga";
   assert.ok(NO_OPCIONALES.includes(ACCESO), "el acceso es de utilidad, no opcional");
   const t = await nueva();
   wabaCon(t, NO_OPCIONALES.filter((n) => n !== ACCESO));
@@ -258,13 +258,13 @@ test("#132001 al mandar el acceso a «Mi cuenta»: se anota, sin reintento ni al
       : null,
   );
 
-  const r = await sendBarberPortalAccess({
+  const r = await sendBarberPortalLink({
     barbershopId: t.id,
     phone: telefono(),
     clientName: "Cliente Prueba",
     shopName: "Barbería Prueba",
-    password: "zz9zz9zz",
-    url: "https://example.test/b/x/mi-cuenta",
+    url: "https://example.test/b/x/mi-cuenta/entrar#zz9zz9zz",
+    token: "zz9zz9zz",
   });
   assert.equal(r.ok, false);
   assert.equal(r.motivo, "plantilla");
@@ -294,16 +294,69 @@ test("acceso a «Mi cuenta» con otro error de Meta: no se anota", { skip }, asy
       ? { status: 400, json: { error: { message: "(#131026) Message undeliverable", code: 131026 } } }
       : null,
   );
-  const r = await sendBarberPortalAccess({
+  const r = await sendBarberPortalLink({
     barbershopId: t.id,
     phone: telefono(),
     clientName: "Cliente Prueba",
     shopName: "Barbería Prueba",
-    password: "zz9zz9zz",
-    url: "https://example.test/b/x/mi-cuenta",
+    url: "https://example.test/b/x/mi-cuenta/entrar#zz9zz9zz",
+    token: "zz9zz9zz",
   });
   assert.equal(r.ok, false);
   assert.deepEqual((await readPlantillasEstado(t.id)).missing, {});
+});
+
+// ws6-t2 (1-dic, Fénix): Meta no habilita AUTHENTICATION en la cuenta, pero
+// con el mismo token las demás sí se crean.
+test("código sin habilitar en la cuenta de Meta: no cuenta como fallida, las demás se crean y queda lo que dijo Meta", { skip }, async () => {
+  const t = await nueva();
+  wabaCon(t, []);
+  const error = { message: "Application does not have permission for this action", code: 10, error_subcode: 2388185 };
+  onGraph((call) => {
+    if (call.method === "GET" && call.url.includes("/message_templates")) return { status: 200, json: { data: [] } };
+    if (call.method === "POST" && call.url.endsWith("/message_templates")) {
+      return call.body?.category === "AUTHENTICATION" ? { status: 400, json: { error } } : { status: 200, json: { id: "1", status: "PENDING" } };
+    }
+    return null;
+  });
+  const r = await runBarberTemplateAutoForShop(t.id, { source: "screen" });
+  assert.equal(r.ran, true);
+  assert.deepEqual(r.failed, []);
+  assert.deepEqual(r.limited.map((f) => [f.name, f.key, f.code, f.subcode]), [[CODIGO, "authLocked", 10, 2388185]]);
+  assert.deepEqual(new Set(r.created), new Set(NO_OPCIONALES.filter((n) => n !== CODIGO)), "no frena a las demás");
+  const [fila] = await prisma.$queryRaw<Array<{ lastResult: any }>>`SELECT "lastResult" FROM "barber_wa_plantillas_estado" WHERE "scope" = ${t.id}`;
+  assert.match(JSON.stringify(fila.lastResult), /2388185/, "se puede diagnosticar después");
+
+  // Contraprueba: sin permiso en UNA de utilidad sí es un fallo de los de reconectar.
+  const t2 = await nueva();
+  onGraph((call) => {
+    if (call.method === "GET" && call.url.includes("/message_templates")) return { status: 200, json: { data: [] } };
+    if (call.method === "POST" && call.url.endsWith("/message_templates")) {
+      return call.body?.name === "dc_barber_cuenta_liga" ? { status: 400, json: { error } } : { status: 200, json: { id: "1", status: "PENDING" } };
+    }
+    return null;
+  });
+  const r2 = await runBarberTemplateAutoForShop(t2.id, { source: "screen" });
+  assert.deepEqual(r2.failed.map((f) => [f.name, f.key]), [["dc_barber_cuenta_liga", "permission"]]);
+  assert.deepEqual(r2.limited, []);
+});
+
+test("ws6-t2 (1-dic): la de usuario + clave rechazada en Meta ya no avisa ni se vuelve a pedir", { skip }, async () => {
+  const t = await nueva();
+  wabaCon(t, NO_OPCIONALES);
+  wabas.get(t.wabaId)!.set("dc_barber_acceso_cuenta", { status: "REJECTED", reason: "INCORRECT_CATEGORY" });
+  await listBarberTemplates(t.id);
+  // Como Fénix: el rechazo ya estaba guardado de una pasada anterior.
+  await prisma.$executeRaw`
+    UPDATE "barber_wa_plantillas_estado"
+    SET "statuses" = "statuses" || '{"dc_barber_acceso_cuenta":{"status":"REJECTED","reason":"INCORRECT_CATEGORY"}}'::jsonb
+    WHERE "scope" = ${t.id}`;
+  assert.equal((await readPlantillasEstado(t.id)).statuses.dc_barber_acceso_cuenta?.status, "REJECTED", "sembrado");
+  assert.deepEqual((await loadBarberTemplateAlerts(t.id)).alerts, []);
+  wabas.get(t.wabaId)!.delete("dc_barber_acceso_cuenta");
+  await envejecer(t);
+  await runBarberTemplateAutoForShop(t.id, { source: "screen" });
+  assert.deepEqual(altas(t.wabaId), []);
 });
 
 test("aviso: rechazada → se ve con qué deja de funcionar; cerrada no vuelve; otro estado sí", { skip }, async () => {

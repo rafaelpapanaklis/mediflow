@@ -83,12 +83,20 @@ before(async () => {
     return arnes(url, init);
   }) as typeof fetch;
   T = await crearTienda();
+  // ws6-t2 (1-dic): el código solo se ofrece con su plantilla aprobada por Meta.
+  // Sin la tabla del estado (SQL sin pegar) no se pregunta: se sigue como antes.
+  await prisma
+    .$executeRaw`INSERT INTO "barber_wa_plantillas_estado" ("scope", "statuses") VALUES (${T.id}, '{"dc_barber_codigo_acceso":{"status":"APPROVED"}}'::jsonb)`
+    .catch(() => undefined);
 });
 
 after(async () => {
   llaves(false);
   restaurarFetch();
-  if (BASE_LOCAL) await borrarTodo();
+  if (BASE_LOCAL) {
+    await prisma.$executeRaw`DELETE FROM "barber_wa_plantillas_estado" WHERE "scope" = ${T?.id ?? ""}`.catch(() => undefined);
+    await borrarTodo();
+  }
 });
 
 beforeEach(() => {

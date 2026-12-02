@@ -272,7 +272,9 @@ export type BarberWaKind =
    */
   | "requestExpired"
   /** Acceso a «Mi cuenta»: usuario + clave temporal (ws6-t2, 29-nov). */
-  | "portalAccess";
+  | "portalAccess"
+  /** Liga de un solo uso para entrar a «Mi cuenta» (ws6-t2, 1-dic). */
+  | "portalLink";
 
 export interface BarberWaTemplate {
   kind: BarberWaKind;
@@ -533,6 +535,61 @@ export const BARBER_WA_TEMPLATES: readonly BarberWaTemplate[] = [
     urlButton: { text: "Reservar", path: "/b/{{1}}", sample: "barberia-el-corte/reservar" },
   },
   {
+    // LIGA A «MI CUENTA» (ws6-t2, 1-dic). «Crear cuenta en Mi cuenta» y
+    // «Restablecer contraseña» de la ficha mandan una liga de un solo uso
+    // (vence en 7 días) para que el cliente ponga su contraseña. Reemplaza a
+    // dc_barber_acceso_cuenta (usuario + clave), que Meta rechaza con
+    // INCORRECT_CATEGORY. Por eso aquí NO hay ninguna palabra de credencial
+    // (clave, contraseña, código, usuario): con ellas Meta la vuelve a leer
+    // como AUTHENTICATION. Nombre NUEVO: Meta bloquea semanas el de una
+    // rechazada. Va ANTES del aviso al dueño, que sigue al final.
+    // El token NUNCA queda en barber_messages (sendBarberPortalLink).
+    // Variables, en este orden (portalLinkWaParams, portal-password-core.ts):
+    // cliente, barbería y liga.
+    kind: "portalLink",
+    name: "dc_barber_cuenta_liga",
+    category: "UTILITY",
+    lang: BARBER_WA_LANG,
+    body:
+      "Hola {{1}}, en {{2}} activaron tu cuenta para que veas y manejes tus citas.\n\n" +
+      "Entra aquí para terminar: {{3}}\n\n" +
+      "La liga es solo para ti y sirve durante 7 días.",
+    variables: ["cliente", "barbería", "liga a Mi cuenta"],
+    sample: ["Luis", "Barbería El Corte", "https://dalecontrol.com/b/barberia-el-corte/mi-cuenta/entrar#abc123"],
+    optional: false,
+  },
+  {
+    // AVISO AL DUEÑO (no al cliente): «entró un pedido a tu tienda». Sale del
+    // número de la barbería al WhatsApp que el dueño escribió en
+    // Configuración → Notificaciones, y SOLO si encendió ese interruptor (nace
+    // apagado: fuera de la ventana de 24 h Meta cobra cada plantilla).
+    // Va al final a propósito: el orden del catálogo es el de la pantalla.
+    // Tres variables, en este orden (ownerOrderWaParams, pedido-avisos-core.ts):
+    // folio, total y forma de pago. Se da de alta con las demás de utilidad.
+    kind: "ownerOrder",
+    name: "dc_barber_pedido_nuevo_dueno",
+    category: "UTILITY",
+    lang: BARBER_WA_LANG,
+    body:
+      "🛍️ Pedido nuevo en tu tienda.\n\n" +
+      "Folio: {{1}}\nTotal: {{2}}\nPago: {{3}}\n\n" +
+      "Revísalo en tu panel, en Productos → Pedidos.",
+    variables: ["folio", "total", "forma de pago"],
+    sample: ["K7M2Q", "$349.50", "Pagado en línea"],
+    optional: false,
+  },
+] as const;
+
+/**
+ * Plantillas RETIRADAS: ya no se dan de alta, ni se listan en la pantalla, ni
+ * avisan (una barbería puede tenerlas rechazadas en su WABA: está superado,
+ * las cubre `supersededBy`). Quedan aquí para que los mensajes ya mandados y
+ * quien las busque por nombre sigan encontrándolas.
+ */
+export const BARBER_WA_RETIRED_TEMPLATES: readonly (BarberWaTemplate & { supersededBy: BarberWaKind })[] = [
+  {
+    // RETIRADA el 1-dic-2026: Meta la rechazó (INCORRECT_CATEGORY). La
+    // reemplaza dc_barber_cuenta_liga (portalLink).
     // ACCESO A «MI CUENTA» (ws6-t2, 29-nov). La barbería toca «Crear cuenta
     // en Mi cuenta» o «Restablecer contraseña» en la ficha del cliente y le
     // llega su usuario (el teléfono) y una clave TEMPORAL que cambia al
@@ -563,31 +620,18 @@ export const BARBER_WA_TEMPLATES: readonly BarberWaTemplate[] = [
       "https://dalecontrol.com/b/barberia-el-corte/mi-cuenta",
     ],
     optional: false,
-  },
-  {
-    // AVISO AL DUEÑO (no al cliente): «entró un pedido a tu tienda». Sale del
-    // número de la barbería al WhatsApp que el dueño escribió en
-    // Configuración → Notificaciones, y SOLO si encendió ese interruptor (nace
-    // apagado: fuera de la ventana de 24 h Meta cobra cada plantilla).
-    // Va al final a propósito: el orden del catálogo es el de la pantalla.
-    // Tres variables, en este orden (ownerOrderWaParams, pedido-avisos-core.ts):
-    // folio, total y forma de pago. Se da de alta con las demás de utilidad.
-    kind: "ownerOrder",
-    name: "dc_barber_pedido_nuevo_dueno",
-    category: "UTILITY",
-    lang: BARBER_WA_LANG,
-    body:
-      "🛍️ Pedido nuevo en tu tienda.\n\n" +
-      "Folio: {{1}}\nTotal: {{2}}\nPago: {{3}}\n\n" +
-      "Revísalo en tu panel, en Productos → Pedidos.",
-    variables: ["folio", "total", "forma de pago"],
-    sample: ["K7M2Q", "$349.50", "Pagado en línea"],
-    optional: false,
+    supersededBy: "portalLink",
   },
 ] as const;
 
+/** ¿Esa plantilla ya está superada por otra? (no se avisa de ella ni se pide) */
+export function isBarberWaTemplateRetired(name: string): boolean {
+  return BARBER_WA_RETIRED_TEMPLATES.some((t) => t.name === name);
+}
+
 export function barberWaTemplate(kind: BarberWaKind): BarberWaTemplate {
-  const found = BARBER_WA_TEMPLATES.find((t) => t.kind === kind);
+  const found =
+    BARBER_WA_TEMPLATES.find((t) => t.kind === kind) ?? BARBER_WA_RETIRED_TEMPLATES.find((t) => t.kind === kind);
   // El catálogo es una constante del módulo: si esto faltara sería un bug de
   // programación, no un dato de la barbería.
   if (!found) throw new Error(`Plantilla barber desconocida: ${kind}`);
@@ -595,7 +639,9 @@ export function barberWaTemplate(kind: BarberWaKind): BarberWaTemplate {
 }
 
 export function barberWaTemplateByName(name: string): BarberWaTemplate | null {
-  return BARBER_WA_TEMPLATES.find((t) => t.name === name) ?? null;
+  return (
+    BARBER_WA_TEMPLATES.find((t) => t.name === name) ?? BARBER_WA_RETIRED_TEMPLATES.find((t) => t.name === name) ?? null
+  );
 }
 
 /** Cuántos {{n}} distintos tiene un cuerpo (para validar contra `sample`). */

@@ -6,9 +6,16 @@ import type { PortalSession } from "@/lib/barber/portal-core";
 import {
   PORTAL_PASSWORD_BCRYPT_ROUNDS,
   PORTAL_PASSWORD_SET_BY_CLIENT,
+  PORTAL_LINK_DAYS,
+  generatePortalLinkSecret,
   generatePortalTempPassword,
+  hashPortalLinkSecret,
+  isPortalLinkHash,
+  packPortalLink,
+  portalLinkSecretMatches,
   portalSessionPredatesPassword,
   portalTempPasswordExpired,
+  readPortalLink,
 } from "@/lib/barber/portal-password-core";
 
 /* ═══════════════════════════════════════════════════════════════════════
@@ -185,8 +192,10 @@ export async function readPortalPasswordById(barbershopId: string, clientId: str
 /**
  * Guarda el hash y la hora del cambio (y enciende el portal del cliente).
  * Nunca sobre un bloqueado. `onlyIfNone`: solo si todavía no tenía
- * contraseña (el autorregistro: dos altas a la vez no se pisan). Devuelve
- * cuántas filas cambió (0 o 1).
+ * contraseña (el autorregistro: dos altas a la vez no se pisan).
+ * `onlyIfHash`: solo si lo guardado sigue siendo EXACTAMENTE eso (la liga de
+ * un solo uso: dos envíos a la vez, gana uno). Devuelve cuántas filas cambió
+ * (0 o 1).
  */
 async function writePassword(args: {
   barbershopId: string;
@@ -196,6 +205,7 @@ async function writePassword(args: {
   setBy: string;
   at: Date;
   onlyIfNone?: boolean;
+  onlyIfHash?: string;
 }): Promise<number> {
   if (!args.barbershopId || !args.clientId) return 0;
   const iso = args.at.toISOString();
@@ -210,7 +220,10 @@ async function writePassword(args: {
     WHERE id = ${args.clientId}
       AND "barbershopId" = ${args.barbershopId}
       AND "blockedAt" IS NULL
-      ${args.onlyIfNone ? Prisma.sql`AND "portalPasswordHash" IS NULL` : Prisma.empty}`;
+      ${args.onlyIfNone ? Prisma.sql`AND "portalPasswordHash" IS NULL` : Prisma.empty}
+      ${args.onlyIfHash !== undefined
+        ? Prisma.sql`AND "portalPasswordHash" = ${args.onlyIfHash} AND "portalEnabled" = true`
+        : Prisma.empty}`;
 }
 
 async function markLogin(barbershopId: string, clientId: string): Promise<void> {
@@ -285,6 +298,9 @@ export async function loginWithPortalPassword(args: {
     row.portalEnabled &&
     !row.blockedAt &&
     row.hash !== null &&
+    // Una liga pendiente no es una contraseña: nadie entra tecleando su secreto
+    // (y cuesta lo mismo que «no existe»: se compara con el hash de relleno).
+    !isPortalLinkHash(row.hash) &&
     // La temporal de la barbería vence si nunca se cambió (PORTAL_TEMP_PASSWORD_DAYS).
     !portalTempPasswordExpired(row.mustChange, row.setAtMs);
   const match = await bcrypt.compare(password, usable ? (row!.hash as string) : DUMMY_HASH);
@@ -447,7 +463,123 @@ export async function setPortalPasswordAfterCode(args: {
   return changed > 0 ? at : null;
 }
 
-// ── Desde la ficha: crear la cuenta o restablecerla ─────────────────────
+// ── Desde la ficha: la LIGA para entrar (ws6-t2, 1-dic) ─────────────────
+
+export interface PortalLinkIssueResult {
+  ok: boolean;
+  reason?: PortalStaffIssueFailure;
+  /** El token EN CLARO: solo vive en esta respuesta; se guarda su hash. */
+  token?: string;
+  /** Ya tenía una contraseña (una liga pendiente no cuenta). */
+  hadPassword?: boolean;
+  phone?: string;
+  name?: string;
+}
+
+/**
+ * Emite la liga de un solo uso. Guarda SOLO el hash de su secreto donde iba
+ * el de la clave temporal, con «debe cambiarla»: la contraseña que tuviera
+ * deja de servir y se cierran sus sesiones (igual que «Restablecer» hasta
+ * hoy), y cualquier liga anterior deja de valer. El alcance (rol Barbero:
+ * solo sus clientes) lo comprueba la ruta antes con findBarberClient.
+ */
+export async function issuePortalLink(args: {
+  barbershopId: string;
+  clientId: string;
+  byUserId: string;
+  now?: Date;
+}): Promise<PortalLinkIssueResult> {
+  const row = await readPortalPasswordById(args.barbershopId, args.clientId);
+  if (!row) return { ok: false, reason: "not_found" };
+  if (row.blockedAt) return { ok: false, reason: "blocked" };
+  const at = args.now ?? new Date();
+  const secret = generatePortalLinkSecret();
+  // Se firma ANTES de escribir: sin llave del portal lanza y no toca nada.
+  const token = packPortalLink({
+    barbershopId: args.barbershopId,
+    clientId: row.id,
+    secret,
+    expiresAt: new Date(at.getTime() + PORTAL_LINK_DAYS * 86_400_000),
+  });
+  const changed = await writePassword({
+    barbershopId: args.barbershopId,
+    clientId: row.id,
+    hash: hashPortalLinkSecret(secret),
+    mustChange: true,
+    setBy: args.byUserId || "panel",
+    at,
+  });
+  if (changed === 0) return { ok: false, reason: "blocked" };
+  return {
+    ok: true,
+    token,
+    hadPassword: row.hash !== null && !isPortalLinkHash(row.hash),
+    phone: row.phone,
+    name: row.name,
+  };
+}
+
+/**
+ * El cliente al que pertenece una liga VIVA de esta barbería, o null para
+ * todo lo demás (otra barbería, vencida, usada, reemplazada, bloqueado, portal
+ * apagado): quien la abre no aprende por qué. No la gasta.
+ */
+export async function findPortalLinkClient(args: {
+  barbershopId: string;
+  token: unknown;
+  now?: Date;
+}): Promise<PortalPasswordRow | null> {
+  const nowMs = (args.now ?? new Date()).getTime();
+  const link = readPortalLink(args.token, args.barbershopId, nowMs);
+  if (!link) return null;
+  const row = await readPortalPasswordById(args.barbershopId, link.clientId);
+  if (!row || row.blockedAt || !row.portalEnabled || !row.mustChange) return null;
+  if (!portalLinkSecretMatches(link.secret, row.hash)) return null;
+  // Doble llave del vencimiento: además de la fecha firmada, la de la base.
+  if (portalTempPasswordExpired(true, row.setAtMs, nowMs)) return null;
+  return row;
+}
+
+export interface PortalLinkRedeemResult {
+  ok: boolean;
+  clientId?: string;
+  name?: string;
+  /** Hora de firma de la sesión = `setAt` guardado (ver PortalRegisterResult). */
+  issuedAt?: Date;
+}
+
+/**
+ * Gasta la liga: pone la contraseña del cliente. Atómico —el UPDATE exige que
+ * lo guardado siga siendo el hash de ESTA liga—, así que dos envíos a la vez
+ * o una liga reemplazada a media petición no la usan dos veces.
+ */
+export async function redeemPortalLink(args: {
+  barbershopId: string;
+  token: unknown;
+  password: string;
+  now?: Date;
+}): Promise<PortalLinkRedeemResult> {
+  const row = await findPortalLinkClient(args);
+  if (!row || !row.hash) return { ok: false };
+  const hash = await bcrypt.hash(args.password, PORTAL_PASSWORD_BCRYPT_ROUNDS);
+  const at = args.now ?? new Date();
+  const changed = await writePassword({
+    barbershopId: args.barbershopId,
+    clientId: row.id,
+    hash,
+    mustChange: false,
+    setBy: PORTAL_PASSWORD_SET_BY_CLIENT,
+    at,
+    onlyIfHash: row.hash,
+  });
+  if (changed === 0) return { ok: false };
+  await markLogin(args.barbershopId, row.id);
+  return { ok: true, clientId: row.id, name: row.name, issuedAt: at };
+}
+
+// ── La clave temporal (hasta el 1-dic; ya no se manda) ──────────────────
+// Meta no deja mandarla (ver la liga, arriba). Se conserva: las temporales ya
+// emitidas siguen entrando hasta que venzan.
 
 export type PortalStaffIssueFailure = "not_found" | "blocked";
 

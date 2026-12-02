@@ -99,11 +99,29 @@ export type BarberTemplateFailureKey =
   | "rateLimit"
   | "deleting"
   | "authNotAccepted"
+  | "authLocked"
   | "nameHidden"
   | "notUsable"
   | "invalid"
   | "network"
   | "other";
+
+/**
+ * «This WhatsApp Business account does not have permission to create message
+ * template» (code 10): Meta no le ha habilitado a esa CUENTA las plantillas de
+ * AUTHENTICATION. No es el token ni los permisos de la app: con el mismo token
+ * las de UTILITY sí se crean (Fénix, 1-dic-2026).
+ */
+export const BARBER_WA_AUTH_LOCKED_SUBCODE = 2388185;
+
+/**
+ * ¿Es un límite de la cuenta de Meta y no un fallo nuestro? Se dice, pero no
+ * cuenta como fallida: ni frena a las demás plantillas ni se arregla
+ * reconectando.
+ */
+export function isBarberTemplateAccountLimit(key: BarberTemplateFailureKey): boolean {
+  return key === "authLocked";
+}
 
 /**
  * Qué decirle a la barbería (llave bajo barber.whatsapp.templates.failure.*)
@@ -130,7 +148,15 @@ export function explainBarberTemplateFailure(f: BarberTemplateFailure): {
   }
   if (f.code === 190) return { key: "token", raw };
   if (f.code === 10 || f.code === 200 || f.code === 294 || (f.code !== null && f.code !== undefined && f.code >= 200 && f.code <= 299)) {
-    return { key: "permission", raw };
+    // Sin permiso SOLO para la de código de acceso = Meta no ha habilitado esa
+    // categoría en la cuenta. Mandar a reconectar no arregla nada. (Si de
+    // verdad faltara el permiso, la lista de Meta tampoco se podría leer y las
+    // otras plantillas saldrían con «permission».)
+    const auth = String(f.category ?? "").toUpperCase() === "AUTHENTICATION";
+    return { key: auth ? "authLocked" : "permission", raw };
+  }
+  if (f.subcode === BARBER_WA_AUTH_LOCKED_SUBCODE && String(f.category ?? "").toUpperCase() === "AUTHENTICATION") {
+    return { key: "authLocked", raw };
   }
   if (f.code === 4 || f.code === 17 || f.code === 32 || f.code === 613 || f.code === 80008 || f.code === 130429) {
     return { key: "rateLimit", raw };

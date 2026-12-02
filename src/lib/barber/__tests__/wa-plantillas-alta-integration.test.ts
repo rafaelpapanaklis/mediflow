@@ -69,7 +69,8 @@ test("Meta rechaza la de AUTENTICACIÓN: las de utilidad entran y la pantalla re
   // cada rama contaba solo la suya; pedidos-aviso no había tocado esta prueba.
   // ws6-t5 · m7: hoy son 8 (+ tarjeta de regalo y lista de espera); se cuentan del catálogo.
   assert.equal(r.created.length, UTILES.length, JSON.stringify(r.created));
-  // ws6-t2: 9 (+ «Acceso a Mi cuenta», dc_barber_acceso_cuenta).
+  // ws6-t2: 9 (+ «Liga para entrar a Mi cuenta», dc_barber_cuenta_liga; la de clave está retirada).
+  assert.ok(r.created.includes("dc_barber_cuenta_liga") && !r.created.includes("dc_barber_acceso_cuenta"));
   assert.equal(UTILES.length, 9);
   assert.equal(r.failed.length, 1);
   const f = r.failed[0];
