@@ -37,13 +37,7 @@
     "SPEI": "Transfer",
     "STRIPE": "Online"
   },
-  "noSession": {
-    "title": "No shift is open",
-    "body": "Charging needs an open register shift, so the ticket goes into the day's cash count.",
-    "open": "Open shift",
-    "goCaja": "Go to Register",
-    "noPermission": "Ask whoever opens the register to open the shift."
-  },
+  "goCaja": "Go to Register",
   "drafts": {
     "title": "To be charged",
     "hint": "Notes saved without charging. They don't count in the cash count or income until charged.",

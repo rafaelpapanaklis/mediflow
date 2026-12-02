@@ -162,7 +162,7 @@ test("dos pestañas cierran A LA VEZ: una gana; la otra recibe 409 SESSION_CLOSE
   assert.equal((await errorOf(closeCashSession(ctx, { countedAmount: 1 }))).code, "NO_OPEN_SESSION");
 });
 
-test("un COBRO que llega mientras se cierra tampoco se cuela: o entra antes del corte o se rechaza (sin turno)", { skip: skipDb }, async (t) => {
+test("un COBRO que llega mientras se cierra tampoco se cuela: o entra antes del corte o va a un turno automático nuevo", { skip: skipDb }, async (t) => {
   if (skip) return t.skip(skip);
   const ctx = await shop();
   const corte = (await prisma.barberService.create({ data: { barbershopId: ctx.barbershopId, name: "Corte", durationMin: 30, price: 150 } })).id;
@@ -178,9 +178,11 @@ test("un COBRO que llega mientras se cierra tampoco se cuela: o entra antes del 
     ]);
     assert.equal(cierre.status, "fulfilled");
     const closed = (cierre as PromiseFulfilledResult<Awaited<ReturnType<typeof closeCashSession>>>).value;
-    if (cobro.status === "rejected") {
-      assert.equal((cobro.reason as BarberCajaError).code, "NO_OPEN_SESSION");
+    assert.equal(cobro.status, "fulfilled", "cobrar nunca pide abrir caja");
+    const venta = (cobro as PromiseFulfilledResult<Awaited<ReturnType<typeof createSale>>>).value;
+    if (venta.cashSessionId !== closed.session.id) {
       assert.equal(closed.session.expectedAmount, 100);
+      assert.equal((await getCashState(c)).open?.session.auto, true);
     } else {
       assert.equal(closed.session.expectedAmount, 250, "el cobro entró antes del corte y está en el esperado");
     }

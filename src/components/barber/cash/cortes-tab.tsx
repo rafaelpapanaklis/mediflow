@@ -79,8 +79,8 @@ export function CortesTab({ dict, tz, locale, currentPeriod }: { dict: Dictionar
                 const kind = diff === null ? null : differenceKind(diff);
                 return (
                   <tr key={r.id} data-corte-fila={r.id}>
-                    <td data-label={t("caja.colOpened")}>{fmtDateTime(r.openedAt, tz)} · {r.openedByName}</td>
-                    <td data-label={t("caja.colClosed")}>{r.closedAt ? `${fmtDateTime(r.closedAt, tz)} · ${r.closedByName ?? "—"}` : <BadgeNew tone="info">{t("tabs.stillOpen")}</BadgeNew>}</td>
+                    <td data-label={t("caja.colOpened")}>{fmtDateTime(r.openedAt, tz)} · {r.openedByName}{r.auto ? <> <BadgeNew tone="info">{t("status.auto")}</BadgeNew></> : null}</td>
+                    <td data-label={t("caja.colClosed")}>{r.closedAt ? `${fmtDateTime(r.closedAt, tz)} · ${r.autoClosed ? t("status.autoClosed") : r.closedByName ?? "—"}` : <BadgeNew tone="info">{t("tabs.stillOpen")}</BadgeNew>}</td>
                     <td className="bcaja-num" data-label={t("caja.colExpected")}>{fmtMoney(r.expectedAmount ?? r.resumen.expectedCash)}</td>
                     <td className="bcaja-num" data-label={t("caja.colCounted")}>{r.countedAmount === null ? "—" : fmtMoney(r.countedAmount)}</td>
                     <td data-label={t("caja.colDifference")}>

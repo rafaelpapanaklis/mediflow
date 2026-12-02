@@ -46,7 +46,7 @@
     "title": "Caja",
     "subtitle": "Turno, tickets y corte con arqueo.",
     "noSessionTitle": "No hay un turno abierto",
-    "noSessionBody": "Abre un turno con tu fondo inicial para empezar a cobrar.",
+    "noSessionBody": "Puedes cobrar sin abrirla. Ábrela si quieres llevar tu fondo y tu corte.",
     "openSession": "Abrir turno",
     "closeSession": "Cerrar turno",
     "newTicket": "Nuevo ticket",
@@ -104,7 +104,6 @@
     "colDifference": "Diferencia",
     "colTickets": "Tickets",
     "colWho": "Abrió / cerró",
-    "needsSession": "Abre un turno para poder cobrar.",
     "noCashManage": "Tu rol puede ver la caja pero no cobrar ni hacer cortes.",
     "pendingDeposit": "anticipo pagado {amount}",
     "cancelMembershipBody": "Este ticket es la venta o renovación de una membresía. Al cancelarlo, la membresía se cancela (o vuelve a como estaba antes de renovar) y el ticket deja de contar en el corte. Esta acción no se puede deshacer.",
@@ -239,7 +238,6 @@
     "printTicket": "Imprimir ticket",
     "newTicket": "Otro ticket",
     "done": "Listo",
-    "errorNoSession": "Abre un turno antes de cobrar.",
     "errorStock": "Ya no hay stock suficiente de un producto. Ajusta la cantidad.",
     "depositNotice": "Esta cita tiene un anticipo pagado de {amount}. Se descuenta solo del total.",
     "depositApplied": "Anticipo pagado",
@@ -587,9 +585,7 @@
     "stExpired": "Vencido",
     "delivered": "Pedido {folio} entregado",
     "chargeTitle": "Entregar y cobrar · {folio}",
-    "openSession": "Abrir turno",
     "goCaja": "Ir a Caja",
-    "noSession": "Para entregar y cobrar necesitas un turno de caja abierto.",
     "deliverPaidTitle": "Entregar pedido {folio}",
     "deliverPaidConfirm": "Entregar",
     "deliverPaidBody": "Este pedido ya se pagó en línea ({total}). No se cobra otra vez: la venta queda en Caja como «Pago en línea» (no entra al efectivo del turno) y las existencias bajan.",
@@ -614,7 +610,11 @@
     "staleClose": "Cerrarla ahora",
     "actions": "Qué hacer en caja",
     "charge": "Cobrar",
-    "needsOpen": "Abre la caja primero"
+    "needsOpen": "Abre la caja primero",
+    "auto": "abierto solo al cobrar",
+    "setFloat": "Poner fondo",
+    "autoClosed": "se cerró solo, sin contar",
+    "autoClosedBody": "Este turno se abrió solo al cobrar y se cerró solo al cambiar de día. Nadie contó el efectivo."
   },
   "cards": {
     "expected": "Debe haber en caja",
@@ -823,7 +823,9 @@
       "tips": "Propinas",
       "tickets": "Tickets",
       "expensesAll": "Gastos (todos los medios)",
-      "notes": "Notas"
+      "notes": "Notas",
+      "auto": "abierto solo al cobrar",
+      "autoClosed": "Se cerró solo, sin contar"
     },
     "gastos": {
       "date": "Fecha",

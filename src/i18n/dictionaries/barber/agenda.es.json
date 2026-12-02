@@ -354,11 +354,7 @@
   },
   "charge": {
     "title": "Cobrar la visita de {client}",
-    "loading": "Abriendo la caja…",
-    "later": "Cobrar después",
-    "openSession": "Abrir turno",
-    "noSessionTitle": "No hay un turno de caja abierto",
-    "noSessionBody": "El dinero de hoy entra a un turno, y ahorita no hay ninguno abierto. Ábrelo con el fondo inicial y seguimos con el cobro.",
+    "loading": "Preparando el cobro…",
     "notPendingTitle": "Esta visita no está en las citas por cobrar",
     "notPendingBody": "La caja solo lista las visitas terminadas de los últimos días y sin ticket. Si esta es más vieja, cóbrala desde la pantalla de Caja.",
     "goToCash": "Ir a Caja",

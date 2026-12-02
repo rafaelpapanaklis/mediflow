@@ -47,7 +47,7 @@ export function corteWhatsappText(
   const lines: string[] = [];
   lines.push(`*${t("corte.title")} · ${opts.shopName}*`);
   lines.push(`${t("corte.opened")}: ${fmtDateTime(s.session.openedAt, tz)} (${s.session.openedByName})`);
-  if (s.session.closedAt) lines.push(`${t("corte.closed")}: ${fmtDateTime(s.session.closedAt, tz)} (${s.session.closedByName ?? "—"})`);
+  if (s.session.closedAt) lines.push(`${t("corte.closed")}: ${fmtDateTime(s.session.closedAt, tz)} (${s.session.autoClosed ? t("status.autoClosed") : s.session.closedByName ?? "—"})`);
   lines.push("");
   lines.push(`${t("caja.openingAmount")}: ${fmtMoney(e.opening)}`);
   lines.push(`+ ${t("session.cashCharged")}: ${fmtMoney(e.cashCharged)}`);

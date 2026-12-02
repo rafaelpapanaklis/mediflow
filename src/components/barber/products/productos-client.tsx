@@ -38,7 +38,6 @@ export interface TiendaPanelProps {
   shopName: string;
   /** Ver + cobrar: «Listo», «Entregar y cobrar», «Cancelar». */
   canHandleOrders: boolean;
-  canOpenSession: boolean;
   timezone: string;
   initialTab: "catalog" | "orders";
   /** La sección «Tienda» está apagada en Mi web: la tienda no sale en la página. */
@@ -236,7 +235,6 @@ export function ProductosClient({
             locale={locale}
             ready={tienda.ordersReady}
             canHandle={tienda.canHandleOrders}
-            canOpenSession={tienda.canOpenSession}
             timezone={tienda.timezone}
             shopName={tienda.shopName}
             onCount={onOrdersCount}

@@ -83,6 +83,7 @@ export function CortePrint({
         <div className="bcaja-print__row"><span>{t("corte.opened")}</span><span>{fmtDateTime(s.openedAt, tz)}</span></div>
         <div className="bcaja-print__row"><span>{t("corte.openedByLabel")}</span><span>{s.openedByName}</span></div>
         {s.closedAt && <div className="bcaja-print__row"><span>{t("corte.closed")}</span><span>{fmtDateTime(s.closedAt, tz)}</span></div>}
+        {s.autoClosed && <div className="bcaja-print__row"><span>{t("corte.closedByLabel")}</span><span>{t("status.autoClosed")}</span></div>}
         {s.closedByName && <div className="bcaja-print__row"><span>{t("corte.closedByLabel")}</span><span>{s.closedByName}</span></div>}
 
         <hr className="bcaja-print__rule" />

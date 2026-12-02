@@ -46,7 +46,7 @@
     "title": "Cash register",
     "subtitle": "Shift, tickets and closing count.",
     "noSessionTitle": "No shift is open",
-    "noSessionBody": "Open a shift with your starting cash to begin charging.",
+    "noSessionBody": "You can charge without opening it. Open it if you want to track your float and close.",
     "openSession": "Open shift",
     "closeSession": "Close shift",
     "newTicket": "New ticket",
@@ -104,7 +104,6 @@
     "colDifference": "Difference",
     "colTickets": "Tickets",
     "colWho": "Opened / closed",
-    "needsSession": "Open a shift to charge.",
     "noCashManage": "Your role can view the register but can't charge or close shifts.",
     "pendingDeposit": "deposit paid {amount}",
     "cancelMembershipBody": "This ticket is a membership sale or renewal. Cancelling it cancels the membership (or puts it back as it was before the renewal) and the ticket stops counting in the cash count. This cannot be undone.",
@@ -239,7 +238,6 @@
     "printTicket": "Print ticket",
     "newTicket": "Another ticket",
     "done": "Done",
-    "errorNoSession": "Open a shift before charging.",
     "errorStock": "Not enough stock for a product. Adjust the quantity.",
     "depositNotice": "This appointment has a paid deposit of {amount}. It is taken off the total automatically.",
     "depositApplied": "Deposit paid",
@@ -587,9 +585,7 @@
     "stExpired": "Expired",
     "delivered": "Order {folio} handed over",
     "chargeTitle": "Hand over and charge · {folio}",
-    "openSession": "Open shift",
     "goCaja": "Go to Register",
-    "noSession": "You need an open register shift to hand over and charge.",
     "deliverPaidTitle": "Hand over order {folio}",
     "deliverPaidConfirm": "Hand over",
     "deliverPaidBody": "This order was already paid online ({total}). It isn't charged again: the sale is recorded in the Register as “Online payment” (not counted in the shift's cash) and stock goes down.",
@@ -614,7 +610,11 @@
     "staleClose": "Close it now",
     "actions": "Register actions",
     "charge": "Charge",
-    "needsOpen": "Open the register first"
+    "needsOpen": "Open the register first",
+    "auto": "opened by itself when charging",
+    "setFloat": "Set float",
+    "autoClosed": "closed by itself, not counted",
+    "autoClosedBody": "This shift opened by itself when charging and closed by itself when the day changed. Nobody counted the cash."
   },
   "cards": {
     "expected": "Should be in the drawer",
@@ -823,7 +823,9 @@
       "tips": "Tips",
       "tickets": "Tickets",
       "expensesAll": "Expenses (all methods)",
-      "notes": "Notes"
+      "notes": "Notes",
+      "auto": "opened by itself when charging",
+      "autoClosed": "Closed by itself, not counted"
     },
     "gastos": {
       "date": "Date",

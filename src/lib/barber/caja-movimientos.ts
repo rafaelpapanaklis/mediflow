@@ -160,7 +160,7 @@ export async function createCashMovement(
 
   const result = await prisma.$transaction(
     async (tx) => {
-      const session = await lockOpenSessionShared(tx, barbershopId);
+      const session = await lockOpenSessionShared(tx, barbershopId, now);
       if (!session && CASH_ONLY_TYPES.includes(type)) {
         throw new BarberCajaError(409, "NO_OPEN_SESSION", "No hay caja abierta: ábrela para sacar o meter efectivo.");
       }

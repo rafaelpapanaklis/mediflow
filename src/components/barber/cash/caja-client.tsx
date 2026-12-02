@@ -22,6 +22,7 @@ import type { CashMovementRow } from "@/lib/barber/cash-movements";
 import { isLinkedCommissionMovement, type CashMovementType } from "@/lib/barber/caja-movimientos-core";
 import { totalDeLaCita } from "@/lib/barber/cita-total";
 import { CardNew } from "@/components/ui/design-system/card-new";
+import { BadgeNew } from "@/components/ui/design-system/badge-new";
 import { KpiCard } from "@/components/ui/design-system/kpi-card";
 import { useBarberT } from "./use-barber-t";
 import { fmtDateTime, fmtMoney, fmtSigned, fmtTime, PAYMENT_METHOD_KEYS } from "./money";
@@ -122,6 +123,7 @@ export function CajaClient({
   const now = new Date();
   const todayKey = dayKeyInTz(now.toISOString(), tz);
   const stale = open ? isStaleSession(open.session.openedAt, now, tz) : false;
+  const auto = open?.session.auto === true;
   const resumen = open?.resumen ?? null;
   const currentPeriod = todayKey.slice(0, 7);
   const tabs: Array<"hoy" | "cortes" | "gastos" | "regalo" | "cupones"> = ready ? ["hoy", "cortes", "gastos"] : ["hoy", "cortes"];
@@ -150,8 +152,14 @@ export function CajaClient({
         </div>
         <div className="bcaja-head__actions">
           {canManage && !open && (
-            <button type="button" className="btn-new barber-btn-primary" onClick={() => setModal({ kind: "open" })} data-abrir-caja>
+            <button type="button" className="btn-new btn-new--secondary" onClick={() => setModal({ kind: "open" })} data-abrir-caja>
               <Unlock size={15} /> {t("status.open")}
+            </button>
+          )}
+          {canManage && auto && (
+            // Turno abierto solo al cobrar: quien lleva su caja le pone su fondo.
+            <button type="button" className="btn-new btn-new--secondary" onClick={() => setModal({ kind: "open" })} data-poner-fondo>
+              <Unlock size={15} /> {t("status.setFloat")}
             </button>
           )}
           {canManage && open && (
@@ -172,6 +180,7 @@ export function CajaClient({
                 ? t("status.openSinceDate", { date: fmtDateTime(open.session.openedAt, tz) })
                 : t("status.openSince", { time: fmtTime(open.session.openedAt, tz) })}
             </span>
+            {auto && <BadgeNew tone="info"><span data-turno-auto>{t("status.auto")}</span></BadgeNew>}
             <span className="bcaja-session__meta">{t("status.openedBy", { name: open.session.openedByName })}</span>
             <span className="bcaja-session__meta">{t("status.float", { amount: fmtMoney(open.session.openingAmount) })}</span>
           </>
@@ -235,9 +244,9 @@ export function CajaClient({
       {tab === "hoy" && (
         <div role="tabpanel" id="bcaja-panel-hoy" aria-labelledby="bcaja-tab-hoy" style={{ display: "flex", flexDirection: "column", gap: "inherit" }}>
       {/* Botones del día */}
-      {(canManage && open) || moveButtons.some((b) => b.show) ? (
+      {canManage || moveButtons.some((b) => b.show) ? (
         <div className="bcaja-actions" role="group" aria-label={t("status.actions")}>
-          {canManage && open && (
+          {canManage && (
             <button type="button" className="btn-new barber-btn-primary bcaja-action" onClick={() => setModal({ kind: "ticket", appointment: null })} data-accion="cobrar">
               <PlusCircle size={16} /> {t("status.charge")}
             </button>
@@ -308,7 +317,7 @@ export function CajaClient({
       {/* Citas por cobrar | Lista del día */}
       {/* Una columna: la lista del día es lo principal y necesita todo el ancho. */}
       <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-        <CardNew id="citas-por-cobrar" title={t("caja.pendingTitle")} sub={open ? undefined : t("caja.needsSession")}>
+        <CardNew id="citas-por-cobrar" title={t("caja.pendingTitle")}>
           {checkout.pendingAppointments.length === 0 ? (
             <p className="bcaja-hint" style={{ margin: 0 }}>{t("caja.pendingEmpty")}</p>
           ) : (
@@ -341,7 +350,6 @@ export function CajaClient({
                         <button
                           type="button"
                           className="btn-new btn-new--sm barber-btn-primary"
-                          disabled={!open}
                           onClick={() => setModal({ kind: "ticket", appointment: a })}
                         >
                           {t("caja.charge")}
@@ -402,7 +410,6 @@ export function CajaClient({
           cobrosDict={cobrosDict}
           locale={locale}
           timezone={tz}
-          canOpenSession={canManage}
           draft={chargeDraft}
           onDraftSaved={refresh}
           onClose={() => {

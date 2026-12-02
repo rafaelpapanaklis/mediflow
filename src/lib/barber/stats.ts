@@ -47,6 +47,7 @@ import {
 } from "@/lib/barber-auth";
 import { resolveBranchScope } from "@/lib/barber/branches";
 import { expectedCashFor, resolveBarberFeatures } from "@/lib/barber/cash";
+import { autoDeOtroDiaSql } from "@/lib/barber/turno-auto";
 import { cambioPct, getDineroPeriodo, type DineroPeriodo } from "@/lib/barber/caja-dinero";
 import { RESUMEN_INCOME_METHODS } from "@/lib/barber/caja-resumen";
 import { cargarFotos } from "@/lib/barber/barberos-eliminados";
@@ -769,6 +770,8 @@ export async function getInicioSummary(ctx: BarberContext, opts: InicioOptions =
             WHERE s."cashSessionId" = cs."id" AND s."barbershopId" = cs."barbershopId" AND ${liveSale("s")}
           ) sa ON TRUE
           WHERE cs."barbershopId" = ${cashShopId} AND cs."closedAt" IS NULL
+            -- El automático de otro día ya no es el turno de hoy (turno-auto.ts).
+            AND NOT ${autoDeOtroDiaSql(cashShopId, now, "cs")}
           ORDER BY cs."openedAt" DESC
           LIMIT 1
         `

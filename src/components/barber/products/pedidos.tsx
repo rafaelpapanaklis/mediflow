@@ -18,9 +18,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import toast from "react-hot-toast";
-import { CheckCircle2, MessageCircle, PackageCheck, RefreshCw, Wallet, XCircle } from "lucide-react";
+import { CheckCircle2, MessageCircle, PackageCheck, RefreshCw, XCircle } from "lucide-react";
 import type { Dictionary } from "@/i18n/t";
-import type { CashState, CheckoutContext, ClientLookup } from "@/lib/barber/cash";
+import type { CheckoutContext, ClientLookup } from "@/lib/barber/cash";
 import type { ProductOrderList, ProductOrderRow } from "@/lib/barber/tienda";
 import { ChatClienteLink } from "../wa-chat";
 import { formatBarberPhone } from "@/lib/barber/phone-format";
@@ -28,7 +28,6 @@ import { BadgeNew } from "@/components/ui/design-system/badge-new";
 import { CardNew } from "@/components/ui/design-system/card-new";
 import { BarberModal } from "@/components/barber/cash/modal";
 import { TicketModal } from "@/components/barber/cash/ticket-modal";
-import { OpenSessionModal } from "@/components/barber/cash/session-modals";
 import { useBarberT } from "@/components/barber/cash/use-barber-t";
 import { fmtDateTime, fmtMoney } from "@/components/barber/cash/money";
 
@@ -46,7 +45,6 @@ export function PedidosTab({
   locale,
   ready,
   canHandle,
-  canOpenSession,
   timezone,
   shopName,
   onCount,
@@ -57,7 +55,6 @@ export function PedidosTab({
   /** La tabla de pedidos existe (sql/barber_tienda.sql). */
   ready: boolean;
   canHandle: boolean;
-  canOpenSession: boolean;
   timezone: string;
   shopName: string;
   onCount: (n: number) => void;
@@ -231,7 +228,7 @@ export function PedidosTab({
       )}
 
       {dialog.kind === "charge" ? (
-        <OrderChargeBridge dict={dict} locale={locale} timezone={timezone} order={dialog.order} canOpenSession={canOpenSession} onClose={() => setDialog({ kind: "none" })} onCharged={afterAction} />
+        <OrderChargeBridge dict={dict} locale={locale} timezone={timezone} order={dialog.order} onClose={() => setDialog({ kind: "none" })} onCharged={afterAction} />
       ) : null}
       {dialog.kind === "deliverPaid" ? <DeliverPaidModal dict={dict} order={dialog.order} onClose={() => setDialog({ kind: "none" })} onDone={afterAction} /> : null}
       {dialog.kind === "cancel" ? <CancelOrderModal dict={dict} order={dialog.order} onClose={() => setDialog({ kind: "none" })} onDone={afterAction} /> : null}
@@ -259,7 +256,6 @@ function OrderChargeBridge({
   locale,
   timezone,
   order,
-  canOpenSession,
   onClose,
   onCharged,
 }: {
@@ -267,36 +263,29 @@ function OrderChargeBridge({
   locale: string;
   timezone: string;
   order: ProductOrderRow;
-  canOpenSession: boolean;
   onClose: () => void;
   onCharged: () => void;
 }) {
   const t = useBarberT(dict);
-  const [phase, setPhase] = useState<"loading" | "error" | "noSession" | "ticket">("loading");
+  const [phase, setPhase] = useState<"loading" | "error" | "ticket">("loading");
   const [error, setError] = useState<string | null>(null);
   const [checkout, setCheckout] = useState<CheckoutContext | null>(null);
   const [client, setClient] = useState<ClientLookup | null>(null);
-  const [opening, setOpening] = useState(false);
 
   const load = useCallback(async () => {
     setPhase("loading");
     try {
       const qs = order.clientId ? `?clientId=${encodeURIComponent(order.clientId)}` : "";
-      const [cashRes, ctxRes] = await Promise.all([
-        fetch("/api/barber/cash-sessions/current", { cache: "no-store" }),
-        fetch(`/api/barber/sales/checkout-context${qs}`, { cache: "no-store" }),
-      ]);
-      if (!cashRes.ok || !ctxRes.ok) {
-        const bad = cashRes.ok ? ctxRes : cashRes;
-        setError(((await bad.json().catch(() => ({}))) as { error?: string }).error ?? null);
+      const ctxRes = await fetch(`/api/barber/sales/checkout-context${qs}`, { cache: "no-store" });
+      if (!ctxRes.ok) {
+        setError(((await ctxRes.json().catch(() => ({}))) as { error?: string }).error ?? null);
         setPhase("error");
         return;
       }
-      const cash = (await cashRes.json()) as CashState;
       const ctx = (await ctxRes.json()) as CheckoutContext & { client?: ClientLookup | null };
       setCheckout(ctx);
       setClient(ctx.client ?? null);
-      setPhase(cash.open ? "ticket" : "noSession");
+      setPhase("ticket");
     } catch {
       setPhase("error");
     }
@@ -324,9 +313,6 @@ function OrderChargeBridge({
       />
     );
   }
-  if (opening) {
-    return <OpenSessionModal dict={dict} onClose={() => setOpening(false)} onDone={() => { setOpening(false); void load(); }} />;
-  }
   const title = t("pedidos.chargeTitle", { folio: order.folio });
   return (
     <BarberModal
@@ -335,19 +321,13 @@ function OrderChargeBridge({
       onClose={onClose}
       closeLabel={t("common.close")}
       footer={
-        phase === "noSession" && canOpenSession ? (
-          <button type="button" className="btn-new barber-btn-primary" onClick={() => setOpening(true)} data-accion="abrir-turno">
-            <Wallet size={14} /> {t("pedidos.openSession")}
-          </button>
-        ) : phase !== "loading" ? (
+        phase !== "loading" ? (
           <Link href="/barber/caja" className="btn-new barber-btn-primary">{t("pedidos.goCaja")}</Link>
         ) : undefined
       }
     >
       {phase === "loading" ? (
         <p className="bcaja-hint" style={{ margin: 0 }}>{t("common.loading")}</p>
-      ) : phase === "noSession" ? (
-        <p className="bcaja-hint" style={{ margin: 0 }}>{t("pedidos.noSession")}</p>
       ) : (
         <div className="bcaja-alert bcaja-alert--danger" role="alert">{error ?? t("common.error")}</div>
       )}
@@ -367,7 +347,7 @@ function DeliverPaidModal({ dict, order, onClose, onDone }: { dict: Dictionary; 
       const res = await fetch(`/api/barber/product-orders/${order.id}/deliver`, { method: "POST" });
       const data = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
       if (!res.ok) {
-        setError(data.code === "NO_OPEN_SESSION" ? t("ticket.errorNoSession") : data.error ?? t("common.error"));
+        setError(data.error ?? t("common.error"));
         return;
       }
       toast.success(t("pedidos.delivered", { folio: order.folio }));

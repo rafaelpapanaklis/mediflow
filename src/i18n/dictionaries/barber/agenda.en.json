@@ -354,11 +354,7 @@
   },
   "charge": {
     "title": "Charge {client}'s visit",
-    "loading": "Opening the register…",
-    "later": "Charge later",
-    "openSession": "Open a shift",
-    "noSessionTitle": "There's no open register shift",
-    "noSessionBody": "Today's money goes into a shift, and there isn't one open right now. Open it with the starting cash and we'll go on with the charge.",
+    "loading": "Getting the charge ready…",
     "notPendingTitle": "This visit isn't in the list of visits to charge",
     "notPendingBody": "The register only lists completed visits from the last few days with no receipt yet. If this one is older, charge it from the Register screen.",
     "goToCash": "Go to Register",

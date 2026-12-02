@@ -51,7 +51,7 @@ export default async function Page(props: { searchParams: Promise<{ period?: str
   // Caja completa (ws6-t1): «sale de la caja en efectivo» al marcar pagado.
   const canPay = canMarkCommissionsPaid(permUser);
   const movementsReady = canPay && (await cashMovementsReady(prisma));
-  const sessionOpen = movementsReady ? Boolean(await getOpenCashSession(ctx.barbershopId)) : false;
+  const sessionOpen = movementsReady ? Boolean(await getOpenCashSession(ctx.barbershopId, tz)) : false;
   const cashOut = movementsReady && hasBarberPermission(permUser, "cash.withdraw") ? { sessionOpen } : null;
   // N3: renta de silla a favor del dueño → «entra a la caja en efectivo».
   const cashIn = movementsReady && hasBarberPermission(permUser, "cash.expenses") ? { sessionOpen } : null;

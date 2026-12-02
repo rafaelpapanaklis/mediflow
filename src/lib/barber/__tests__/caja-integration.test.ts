@@ -169,11 +169,12 @@ after(async () => {
 
 // ── Turno ───────────────────────────────────────────────────────────────
 
-test("no se cobra sin turno abierto", { skip }, async () => {
-  await assert.rejects(
-    createSale(A.ctx, { items: [{ kind: "service", id: corteA }], paymentMethod: "CASH" }, FEATURES_AVANZADO),
-    codeIs("NO_OPEN_SESSION"),
-  );
+// Cobrar sin turno ya no se rechaza: abre uno automático (2-dic-2026, Rafael).
+// Se prueba en cobro-sin-turno-integration.test.ts; aquí, que deshacerlo todo
+// (un cobro inválido) no deja turno y las siguientes pruebas parten de cero.
+test("un cobro inválido sin turno no deja un turno abierto", { skip }, async () => {
+  await assert.rejects(createSale(A.ctx, { items: [{ kind: "service", id: "no-existe" }], paymentMethod: "CASH" }, FEATURES_AVANZADO));
+  assert.equal((await getCashState(A.ctx)).open, null);
 });
 
 test("abrir turno registra fondo y quién; no se puede abrir dos", { skip }, async () => {
@@ -423,10 +424,6 @@ test("cerrar turno: esperado = fondo + efectivo (sin cancelados), diferencia, qu
   assert.ok(closed.session.closedAt);
 
   await assert.rejects(closeCashSession(A.ctx, { countedAmount: 0 }), codeIs("NO_OPEN_SESSION"));
-  await assert.rejects(
-    createSale(A.ctx, { items: [{ kind: "service", id: corteA }], paymentMethod: "CASH" }, FEATURES_AVANZADO),
-    codeIs("NO_OPEN_SESSION"),
-  );
   // Un ticket del turno cerrado ya no se cancela: turno nuevo con nota.
   await assert.rejects(cancelSale(A.ctx, saleSalary, { reason: "tarde" }), codeIs("SESSION_CLOSED"));
   const after = await getCashState(A.ctx);

@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 const CSV_KEYS: Array<keyof CortesCsvLabels> = [
   "opened", "closed", "openedBy", "closedBy", "opening", "cashCharged", "cashIn", "cashExpenses", "withdrawals",
   "cashPayouts", "cashRefunds", "expected", "counted", "difference", "leftForNext", "income", "card", "transfer",
-  "online", "tips", "tickets", "expensesAll", "notes",
+  "online", "tips", "tickets", "expensesAll", "notes", "auto", "autoClosed",
 ];
 
 // GET /api/barber/cash-sessions/cortes?period=YYYY-MM[&format=csv] → los

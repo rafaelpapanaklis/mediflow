@@ -37,13 +37,7 @@
     "SPEI": "Transferencia",
     "STRIPE": "En línea"
   },
-  "noSession": {
-    "title": "No hay turno abierto",
-    "body": "Para cobrar hace falta un turno de caja abierto: así el ticket entra al corte del día.",
-    "open": "Abrir turno",
-    "goCaja": "Ir a Caja",
-    "noPermission": "Pide a quien abre la caja que abra el turno."
-  },
+  "goCaja": "Ir a Caja",
   "drafts": {
     "title": "Por cobrar",
     "hint": "Notas guardadas sin cobrar. No entran al corte ni a ingresos hasta que se cobran.",

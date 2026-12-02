@@ -1592,7 +1592,7 @@ export async function markCommissionsPaid(
       // para pagar en efectivo, no se marca nada.
       let movementId: string | null = null;
       if (cashOut && money(row.totalToPay).gt(ZERO)) {
-        const session = await lockOpenSessionShared(tx, barbershopId);
+        const session = await lockOpenSessionShared(tx, barbershopId, now);
         if (!session && cashOut.method === "CASH") {
           throw new BarberCajaError(409, "NO_OPEN_SESSION", "No hay caja abierta: ábrela para pagar en efectivo desde la caja, o quita «sale de la caja».");
         }
@@ -1646,7 +1646,7 @@ export async function markCommissionsPaid(
       // Saldo a favor del dueño (renta de silla, o adelantos mayores que lo
       // ganado): lo que el barbero entrega ENTRA al cajón, ligado a este pago.
       if (cashIn && money(row.totalToPay).lt(ZERO)) {
-        const session = await lockOpenSessionShared(tx, barbershopId);
+        const session = await lockOpenSessionShared(tx, barbershopId, now);
         if (!session) {
           throw new BarberCajaError(409, "NO_OPEN_SESSION", "No hay caja abierta: ábrela para que el efectivo entre a la caja, o quita «entra a la caja».");
         }

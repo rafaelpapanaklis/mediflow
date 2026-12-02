@@ -1008,7 +1008,6 @@ export function BarberClientDetailScreen({
           cobrosDict={cobrosDict}
           locale={locale}
           timezone={timezone}
-          canOpenSession={canCharge}
           draft={chargeDraft}
           onDraftSaved={() => setSalesReload((n) => n + 1)}
           onClose={() => {

@@ -250,9 +250,11 @@ export function CloseSessionModal({
         <div className="bcaja-form" data-corte-hecho>
           {byOther && (
             <div className="bcaja-alert bcaja-alert--info" role="status" data-corte-ya-hecho>
-              {t("corte.alreadyClosed", { name: closed.session.closedByName ?? "—", time: fmtDateTime(closed.session.closedAt, tz) })}
+              {closed.session.autoClosed ? t("status.autoClosedBody") : t("corte.alreadyClosed", { name: closed.session.closedByName ?? "—", time: fmtDateTime(closed.session.closedAt, tz) })}
             </div>
           )}
+          {/* Cerrado solo: nadie contó, no hay diferencia que enseñar. */}
+          {!closed.session.autoClosed && (
           <div className={`bcaja-alert ${kind === "ok" ? "bcaja-alert--success" : kind === "over" ? "bcaja-alert--info" : "bcaja-alert--danger"}`}>
             {t("session.closedBody", {
               expected: fmtMoney(closed.session.expectedAmount ?? 0),
@@ -261,6 +263,7 @@ export function CloseSessionModal({
             })}{" "}
             <strong className={`bcaja-diff bcaja-diff--${kind}`}>{corteDiffLabel(t, diff)}</strong>
           </div>
+          )}
           <CloseExpectedBreakdown view={closeExpectedView(closed)} t={t} />
           {closed.session.leftForNext !== null && closed.session.leftForNext !== undefined && (
             <p className="bcaja-hint" style={{ margin: 0 }} data-fondo-dejado>

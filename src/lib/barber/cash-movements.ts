@@ -15,6 +15,8 @@ import { Prisma } from "@prisma/client";
 import type { BarberPayoutKind, CashMovementMethod, CashMovementType } from "@/lib/barber/caja-movimientos-core";
 import { isSchemaBehindError } from "@/lib/barber/db-errors";
 import { cargarFotos, duenoSql } from "@/lib/barber/barberos-eliminados";
+import { AUTO_CLOSED_NOTE } from "@/lib/barber/turno-auto-core";
+import { lockVigenteShared } from "@/lib/barber/turno-auto";
 
 /** Lo mínimo que se pide de prisma o de una transacción. */
 export type MovementsDb = {
@@ -277,17 +279,12 @@ export async function loadSessionExtras(db: MovementsDb, barbershopId: string, s
  * El turno ABIERTO de la barbería, bloqueado FOR SHARE dentro de la
  * transacción: dos gastos a la vez entran los dos, pero el cierre (que toma
  * FOR UPDATE) espera a que terminen y un gasto que llega después del cierre
- * ya no encuentra turno abierto. null = no hay caja abierta.
+ * ya no encuentra turno abierto. null = no hay caja abierta. Un turno
+ * AUTOMÁTICO de otro día no cuenta (turno-auto.ts): el dinero de hoy no entra
+ * al corte de ayer.
  */
-export async function lockOpenSessionShared(db: MovementsDb, barbershopId: string): Promise<{ id: string } | null> {
-  if (!barbershopId) return null;
-  const rows = await db.$queryRaw<Array<{ id: string }>>`
-    SELECT "id" FROM "barber_cash_sessions"
-    WHERE "barbershopId" = ${barbershopId} AND "closedAt" IS NULL
-    ORDER BY "openedAt" DESC LIMIT 1
-    FOR SHARE
-  `;
-  return rows[0] ?? null;
+export async function lockOpenSessionShared(db: MovementsDb, barbershopId: string, now: Date = new Date()): Promise<{ id: string } | null> {
+  return lockVigenteShared(db, barbershopId, now);
 }
 
 /** ¿Este turno de ESTA barbería sigue abierto? (FOR SHARE: el cierre espera). */
@@ -448,12 +445,17 @@ export async function unsettleAdvancesOfDeletedBarber(
   `;
 }
 
-/** El fondo que se dejó en el ÚLTIMO corte de la barbería (para sugerirlo al abrir). */
+/**
+ * El fondo que se dejó en el ÚLTIMO corte de la barbería (para sugerirlo al
+ * abrir). Un turno que el sistema cerró solo no es un corte: nadie contó ni
+ * dejó fondo, así que no borra el del último corte de verdad.
+ */
 export async function lastLeftForNext(db: MovementsDb, barbershopId: string): Promise<number | null> {
   if (!barbershopId) return null;
   const rows = await db.$queryRaw<Array<{ leftForNext: Prisma.Decimal | string | number | null }>>`
     SELECT "leftForNext" FROM "barber_cash_sessions"
     WHERE "barbershopId" = ${barbershopId} AND "closedAt" IS NOT NULL
+      AND NOT ("countedAmount" IS NULL AND COALESCE("notes", '') LIKE ${`%${AUTO_CLOSED_NOTE}%`})
     ORDER BY "closedAt" DESC LIMIT 1
   `;
   const v = rows[0]?.leftForNext;

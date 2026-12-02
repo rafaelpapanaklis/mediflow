@@ -383,8 +383,7 @@ export function TicketModal({
       });
       const data = (await res.json().catch(() => ({}))) as ChargedSale & { error?: string; code?: string };
       if (!res.ok) {
-        if (data.code === "NO_OPEN_SESSION") setError(t("ticket.errorNoSession"));
-        else if (data.code === "OUT_OF_STOCK") setError(`${t("ticket.errorStock")} ${data.error ?? ""}`.trim());
+        if (data.code === "OUT_OF_STOCK") setError(`${t("ticket.errorStock")} ${data.error ?? ""}`.trim());
         else setError(data.error ?? t("common.error"));
         return;
       }

@@ -81,7 +81,7 @@ export function SessionDetailModal({
           <div className="bcaja-hint" style={{ margin: 0 }}>
             {t("corte.whoLine", {
               opened: data.session.openedByName,
-              closed: data.session.closedByName ?? "—",
+              closed: data.session.autoClosed ? t("status.autoClosed") : data.session.closedByName ?? "—",
               when: fmtDateTime(data.session.closedAt, tz),
             })}
           </div>

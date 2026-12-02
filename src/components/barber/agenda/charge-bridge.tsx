@@ -9,24 +9,23 @@
 // imprimible) y su matemática ya está verificada en producción. Este
 // archivo solo lo MONTA desde la agenda:
 //
-//   1. pide el estado del turno y el contexto de cobro (los mismos dos
-//      endpoints que alimenta la pantalla de caja),
-//   2. si no hay turno abierto, lo dice y ofrece abrirlo con el MISMO
-//      modal de apertura de caja (nada de fallar en silencio),
-//   3. busca esta visita en `pendingAppointments` —la lista canónica de
+//   1. pide el contexto de cobro (el mismo endpoint que alimenta la caja),
+//   2. busca esta visita en `pendingAppointments` —la lista canónica de
 //      "citas por cobrar" que arma getCheckoutContext()— y se la pasa al
 //      TicketModal tal cual.
+//
+// NUNCA pide abrir caja ni fondo (Rafael, 2-dic-2026): si no hay turno, el
+// servidor abre uno solo al cobrar (src/lib/barber/turno-auto.ts).
 //
 // Cero reglas de negocio propias: si algo cambia en src/lib/barber/cash.ts,
 // cambia aquí solo. Lo único que este puente sabe es en qué orden preguntar.
 // ═══════════════════════════════════════════════════════════════════════
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Lock, Wallet } from "lucide-react";
+import { Lock } from "lucide-react";
 import type { Dictionary } from "@/i18n/t";
-import type { CashState, CheckoutContext, PendingAppointment, SaleRow } from "@/lib/barber/cash";
+import type { CheckoutContext, PendingAppointment, SaleRow } from "@/lib/barber/cash";
 import { TicketModal } from "@/components/barber/cash/ticket-modal";
-import { OpenSessionModal } from "@/components/barber/cash/session-modals";
 import { Modal, agendaCss as css } from "./agenda-ui";
 
 export interface ChargeBridgeProps {
@@ -44,7 +43,7 @@ export interface ChargeBridgeProps {
   onCharged: (sale: SaleRow) => void;
 }
 
-type Phase = "loading" | "blocked" | "noSession" | "notPending" | "ticket";
+type Phase = "loading" | "blocked" | "notPending" | "ticket";
 
 export function ChargeBridge(props: ChargeBridgeProps) {
   const { t, appointmentId } = props;
@@ -52,33 +51,22 @@ export function ChargeBridge(props: ChargeBridgeProps) {
   const [error, setError] = useState<string | null>(null);
   const [checkout, setCheckout] = useState<CheckoutContext | null>(null);
   const [pending, setPending] = useState<PendingAppointment | null>(null);
-  const [openingSession, setOpeningSession] = useState(false);
 
   const load = useCallback(async () => {
     setPhase("loading");
     setError(null);
     try {
-      const [cashRes, ctxRes] = await Promise.all([
-        fetch("/api/barber/cash-sessions/current"),
-        fetch("/api/barber/sales/checkout-context"),
-      ]);
+      const ctxRes = await fetch("/api/barber/sales/checkout-context");
 
-      if (!cashRes.ok || !ctxRes.ok) {
-        const bad = cashRes.ok ? ctxRes : cashRes;
-        const body = (await bad.json().catch(() => ({}))) as { error?: string };
+      if (!ctxRes.ok) {
+        const body = (await ctxRes.json().catch(() => ({}))) as { error?: string };
         setError(body.error ?? t("barber.agenda.charge.errorLoad"));
         setPhase("blocked");
         return;
       }
 
-      const cash = (await cashRes.json()) as CashState;
       const ctx = (await ctxRes.json()) as CheckoutContext;
       setCheckout(ctx);
-
-      if (!cash.open) {
-        setPhase("noSession");
-        return;
-      }
       // La lista de "por cobrar" la arma getCheckoutContext(): solo visitas
       // TERMINADAS, de la ventana de la caja y sin ticket vivo. Si esta no
       // está ahí, el puente lo dice en vez de inventar un ticket a medias.
@@ -110,56 +98,12 @@ export function ChargeBridge(props: ChargeBridgeProps) {
     );
   }
 
-  if (openingSession) {
-    return (
-      <OpenSessionModal
-        dict={props.cajaDict}
-        onClose={() => setOpeningSession(false)}
-        onDone={() => {
-          setOpeningSession(false);
-          void load();
-        }}
-      />
-    );
-  }
-
   const title = t("barber.agenda.charge.title", { client: props.clientLabel });
 
   if (phase === "loading") {
     return (
       <Modal title={title} onClose={props.onClose} closeLabel={t("barber.agenda.actions.close")}>
         <p className={css.hint}>{t("barber.agenda.charge.loading")}</p>
-      </Modal>
-    );
-  }
-
-  if (phase === "noSession") {
-    return (
-      <Modal
-        title={title}
-        onClose={props.onClose}
-        closeLabel={t("barber.agenda.actions.close")}
-        footer={
-          <>
-            <button type="button" className={css.btn} onClick={props.onClose}>
-              {t("barber.agenda.charge.later")}
-            </button>
-            <button
-              type="button"
-              className={`${css.btn} ${css.btnPrimary}`}
-              onClick={() => setOpeningSession(true)}
-            >
-              <Wallet size={14} /> {t("barber.agenda.charge.openSession")}
-            </button>
-          </>
-        }
-      >
-        <div className={css.noticeBox}>
-          <strong style={{ display: "block", marginBottom: 4, color: "var(--text-1)" }}>
-            {t("barber.agenda.charge.noSessionTitle")}
-          </strong>
-          {t("barber.agenda.charge.noSessionBody")}
-        </div>
       </Modal>
     );
   }

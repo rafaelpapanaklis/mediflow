@@ -72,6 +72,9 @@ export interface CortesCsvLabels {
   tickets: string;
   expensesAll: string;
   notes: string;
+  /** Turno abierto solo al cobrar / cerrado solo al cambiar de día (no son columnas). */
+  auto: string;
+  autoClosed: string;
 }
 
 /** Una fila por corte. Esperado/contado de un corte cerrado son los CONGELADOS al cerrar. */
@@ -84,8 +87,8 @@ export function cortesCsv(rows: CorteRow[], L: CortesCsvLabels, tz: string): str
     out.push([
       csvDateTime(r.openedAt, tz),
       csvDateTime(r.closedAt, tz),
-      r.openedByName,
-      r.closedByName ?? "",
+      r.auto ? `${r.openedByName} (${L.auto})` : r.openedByName,
+      r.autoClosed ? L.autoClosed : r.closedByName ?? "",
       e.opening,
       e.cashCharged,
       e.cashIn,

@@ -80,7 +80,6 @@ export default async function Page(props: { searchParams: Promise<{ period?: str
         siteUrl: SITE_URL,
         shopName: ctx.barbershop.branchName ? `${ctx.barbershop.name} · ${ctx.barbershop.branchName}` : ctx.barbershop.name,
         canHandleOrders: canHandleOrders(ctx),
-        canOpenSession: hasBarberPermission(permUser, "cash.manage"),
         timezone: tz,
         initialTab: searchParams.tab === "pedidos" ? "orders" : "catalog",
         webSectionOff,
