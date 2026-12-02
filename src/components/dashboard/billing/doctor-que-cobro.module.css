@@ -1,0 +1,37 @@
+/* «Doctor que cobró» (ws1-t11) — tamaños para el dedo (m1 de la QA en vivo de t10, 1-dic-2026).
+ *
+ * En pantallas táctiles (pointer: coarse) o chicas (≤ 768 px), «Cambiar», «Guardar», «Cancelar» y los dos
+ * selectores tienen un área de toque de al menos 44 px de alto. El TEXTO no crece: los botones siguen
+ * viéndose como enlaces, solo su caja es más alta. En escritorio con ratón nada cambia.
+ *
+ * Las ventanas del panel viven en portales fuera de <main>, así que la regla global de globals.css
+ * (`main :where(button, select)` → 36 px con pointer: coarse) no les llega: por eso va aquí.
+ * `min-height` gana al `height: 38px` de los campos del rediseño sin tocar su especificidad.
+ */
+
+@media (pointer: coarse), (max-width: 768px) {
+  .toque {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  .campo {
+    min-height: 44px;
+  }
+}
+
+/* Un nombre largo no rompe la fila: se corta con «…» y el nombre completo va en `title`. */
+.nombre {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Selectores: el doctor elegido con «…» si no cabe (el nombre completo va en `title`). */
+.selectNombre {
+  text-overflow: ellipsis;
+}

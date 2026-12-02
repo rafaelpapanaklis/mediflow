@@ -25,6 +25,9 @@ import { esMetodoRegistroAnticipo } from "@/lib/anticipos/core";
 import { revalidatePath } from "next/cache";
 import { revalidateAfter } from "@/lib/cache/revalidate";
 import { montoParaTexto } from "@/lib/movimientos-paciente/textos";
+import { guardarDoctorDePagos, resolverDoctorDelCobro } from "@/lib/dinero/doctor-que-cobro-db";
+import { textoDoctorEnMovimiento } from "@/lib/dinero/doctor-que-cobro";
+import type { Prisma } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
 
@@ -58,14 +61,26 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
   const fecha = typeof body?.paidAt === "string" ? new Date(body.paidAt) : null;
   const paidAt = fecha && !isNaN(fecha.getTime()) ? fecha : null;
 
-  const r = await registrarAnticipoRecibido({ clinicId: ctx.clinicId, invoiceId: params.id, userId: ctx.userId, monto, method, reference, notes, paidAt });
+  // ws1-t11 «Doctor que cobró»: lo que enseñó el selector; sin él, la regla de Caja (cita de la factura →
+  // factura → cita de hoy → nadie). Ajeno → 400.
+  const doctorR = await resolverDoctorDelCobro({
+    clinicId: ctx.clinicId, pedido: body?.doctorCobroId, invoiceId: params.id,
+    timezone: (ctx.clinic?.timezone as string | null | undefined) ?? null,
+  });
+  if ("error" in doctorR) return NextResponse.json({ error: doctorR.error }, { status: doctorR.status });
+  const doctorCobro = doctorR.doctor;
+
+  const alRegistrarPagos = doctorCobro
+    ? (tx: Prisma.TransactionClient, paymentIds: string[]) => guardarDoctorDePagos(tx, { clinicId: ctx.clinicId, paymentIds, doctor: doctorCobro })
+    : undefined;
+  const r = await registrarAnticipoRecibido({ clinicId: ctx.clinicId, invoiceId: params.id, userId: ctx.userId, monto, method, reference, notes, alRegistrarPagos, paidAt });
   if (!r.ok || !r.registrado) {
     const status = r.error === "no_encontrada" ? 404 : r.error === "referencia_requerida" || r.error === "metodo_invalido" ? 400 : 409;
     return NextResponse.json({ error: r.motivo ?? r.error ?? "No se pudo registrar el anticipo.", code: r.error }, { status });
   }
 
   await logMutation({
-      texto: `Registró un anticipo de ${montoParaTexto(r.registrado.amount)}`,
+      texto: `Registró un anticipo de ${montoParaTexto(r.registrado.amount)}${textoDoctorEnMovimiento(doctorCobro?.nombre)}`,
     req,
     clinicId: ctx.clinicId,
     userId: ctx.userId,
@@ -80,6 +95,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
         reference: reference ?? null,
         citaConfirmada: r.registrado.citaConfirmada,
         anomalia: r.registrado.anomalia,
+        ...(doctorCobro ? { doctorCobro: doctorCobro.nombre ?? "Sin asignar", doctorCobroId: doctorCobro.doctorId } : {}),
       },
     },
   });

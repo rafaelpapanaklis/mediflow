@@ -42,6 +42,8 @@ import {
 
 import { leerPagadorDelCuerpo, textoPagadorEnMovimiento } from "@/lib/invoices/pagadores";
 import { guardarPagadorDePagos, pagadorParaCobro } from "@/lib/invoices/pagadores-db";
+import { guardarDoctorDePagos, resolverDoctorDelCobro } from "@/lib/dinero/doctor-que-cobro-db";
+import { textoDoctorEnMovimiento } from "@/lib/dinero/doctor-que-cobro";
 
 export const dynamic = "force-dynamic";
 
@@ -61,7 +63,7 @@ async function contexto(req: NextRequest, invoiceId: string, permiso: "billing.v
     const oculto = await assertPatientVisible(inv.patientId, { userId: ctx.userId, role: ctx.role, clinicId: ctx.clinicId });
     if (oculto) return { error: oculto };
   }
-  return { ctx: { clinicId: ctx.clinicId as string, userId: ctx.userId as string }, inv };
+  return { ctx: { clinicId: ctx.clinicId as string, userId: ctx.userId as string, timezone: (ctx.clinic?.timezone as string | null | undefined) ?? null }, inv };
 }
 
 export async function GET(req: NextRequest, props: { params: Promise<{ id: string }> }) {
@@ -81,6 +83,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
   const c = await contexto(req, params.id, "billing.charge");
   if ("error" in c) return c.error;
   const { clinicId, userId } = c.ctx;
+  const zonaDeLaClinica = c.ctx.timezone;
   const body = await req.json().catch(() => ({}));
 
   // ── «Usar saldo a favor» ────────────────────────────────────────────────
@@ -148,6 +151,11 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
     const pagadorR = await pagadorParaCobro({ clinicId, patientId: caso.patientId, guardianId: quien.guardianId });
     if ("error" in pagadorR) return NextResponse.json({ error: pagadorR.error }, { status: pagadorR.status });
     const pagador = pagadorR.pagador;
+    // ws1-t11 «Doctor que cobró» (el mismo para el pago y su adelanto). Sin mandarlo: la regla de Caja para
+    // ESTA factura (cita → factura → cita de hoy → nadie). Ajeno o basura → 400.
+    const doctorR = await resolverDoctorDelCobro({ clinicId, pedido: body?.doctorCobroId, invoiceId: params.id, timezone: zonaDeLaClinica });
+    if ("error" in doctorR) return NextResponse.json({ error: doctorR.error }, { status: doctorR.status });
+    const doctorCobro = doctorR.doctor;
     const otras = (await facturasPorCobrarDelCaso(clinicId, caso)).filter((f) => f.invoiceId !== params.id);
     let avisoDeCaja: string | null = null;
     if (method === CASH_METHOD) {
@@ -169,7 +177,12 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
         reference: typeof reference === "string" && reference.trim() ? reference.trim() : null,
         notes: typeof notes === "string" && notes.trim() ? notes.trim() : null,
         avisoDeCaja,
-        alRegistrarPagos: pagador ? (tx, paymentIds) => guardarPagadorDePagos(tx, { clinicId, paymentIds, pagador, userId }) : undefined,
+        alRegistrarPagos: pagador || doctorCobro
+          ? async (tx, paymentIds) => {
+              if (pagador) await guardarPagadorDePagos(tx, { clinicId, paymentIds, pagador, userId });
+              await guardarDoctorDePagos(tx, { clinicId, paymentIds, doctor: doctorCobro });
+            }
+          : undefined,
       });
     } catch (e) {
       if (faltaSql(e)) {
@@ -186,8 +199,8 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
           f.invoiceId === params.id
             ? `Registró un pago de ${montoParaTexto(amount)} en la factura ${f.invoiceNumber}` +
               (r.reparto.excedente > 0 ? ` (${montoParaTexto(r.reparto.excedente)} de adelanto)` : "") +
-              textoPagadorEnMovimiento(pagador)
-            : `Abonó ${montoParaTexto(f.monto)} de adelanto a la factura ${f.invoiceNumber}${textoPagadorEnMovimiento(pagador)}`,
+              textoPagadorEnMovimiento(pagador) + textoDoctorEnMovimiento(doctorCobro?.nombre)
+            : `Abonó ${montoParaTexto(f.monto)} de adelanto a la factura ${f.invoiceNumber}${textoPagadorEnMovimiento(pagador)}${textoDoctorEnMovimiento(doctorCobro?.nombre)}`,
         req,
         clinicId,
         userId,
@@ -196,7 +209,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
         action: "update",
         before: f.antes,
         // rev1 (hallazgo 7): quién pagó, también en el after (como el cobro normal y abonar).
-        after: { ...f.despues, payment: { amount: f.monto, method, ...(pagador ? { pagadoPor: pagador.nombre, pagadorId: pagador.guardianId } : {}) }, ...(avisoDeCaja ? { cashWarning: avisoDeCaja } : {}) },
+        after: { ...f.despues, payment: { amount: f.monto, method, ...(pagador ? { pagadoPor: pagador.nombre, pagadorId: pagador.guardianId } : {}), ...(doctorCobro ? { doctorCobro: doctorCobro.nombre ?? "Sin asignar", doctorCobroId: doctorCobro.doctorId } : {}) }, ...(avisoDeCaja ? { cashWarning: avisoDeCaja } : {}) },
       });
     }
     if (r.aFavor > 0) {

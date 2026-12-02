@@ -27,6 +27,8 @@ import { leerCondicionesDeFacturas } from "@/lib/invoices/condiciones-pago-db";
 import { DEFAULT_INVOICE_TZ, parseInvoiceDueDate } from "@/lib/invoices/due-date";
 import { leerPagadorDelCuerpo, textoPagadorEnMovimiento } from "@/lib/invoices/pagadores";
 import { guardarPagadorDePagos, pagadorParaCobro } from "@/lib/invoices/pagadores-db";
+import { guardarDoctorDePagos, resolverDoctorDelCobro } from "@/lib/dinero/doctor-que-cobro-db";
+import { textoDoctorEnMovimiento } from "@/lib/dinero/doctor-que-cobro";
 
 // Contexto vía el helper CENTRAL: misma resolución cookie→clínica que la
 // copia local que había aquí, pero aplicando el gate de plan vencido
@@ -114,7 +116,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
     const denied = await assertPatientVisible(pre.patientId, { userId: ctx.userId, role: ctx.role, clinicId });
     if (denied) return denied;
   }
-  const { amount: rawAmount, method, reference, notes, paidAt, confirmarCobroAutomatico, pagadorId } = await req.json();
+  const { amount: rawAmount, method, reference, notes, paidAt, confirmarCobroAutomatico, pagadorId, doctorCobroId } = await req.json();
   // «Paga otra persona» (ws1-t10): quién paga ESTE cobro. Sin elegir (o sin el SQL
   // pegado) = el paciente, como siempre. Una persona que no es de este paciente no se cobra.
   const quien = leerPagadorDelCuerpo(pagadorId);
@@ -124,6 +126,12 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
   const pagadorR = await pagadorParaCobro({ clinicId, patientId: pre?.patientId ?? null, guardianId: quien.guardianId });
   if ("error" in pagadorR) return NextResponse.json({ error: pagadorR.error }, { status: pagadorR.status });
   const pagador = pagadorR.pagador;
+  // ws1-t11 «Doctor que cobró»: lo que enseñó el selector; sin él, la regla de Caja (cita de la factura →
+  // factura → cita de hoy → nadie). Uno que no es de la lista (otra clínica, inactivo, no recibe citas,
+  // basura) → 400. Sin el SQL pegado, nada.
+  const doctorR = await resolverDoctorDelCobro({ clinicId, pedido: doctorCobroId, invoiceId: params.id, timezone: ctx.timezone });
+  if ("error" in doctorR) return NextResponse.json({ error: doctorR.error }, { status: doctorR.status });
+  const doctorCobro = doctorR.doctor;
   // Un pago de Mercado Pago lo registra SOLO el webhook, con la referencia del
   // pago de MP (lib/factura-mp): tecleado a mano aquí, el webhook lo sumaría otra
   // vez al acreditarse. Mismo candado en mark-paid.
@@ -195,6 +203,8 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
     const pago = await tx.payment.create({ data: { invoiceId: params.id, amount, method, reference, notes: cashWarning ? `${notes ? notes + " · " : ""}⚠️ ${cashWarning}` : notes, ...(validPaidAt ? { paidAt: validPaidAt } : {}) }, select: { id: true } });
     // ws1-t10: quién pagó, en la MISMA transacción (sin pagador no escribe nada).
     await guardarPagadorDePagos(tx, { clinicId, paymentIds: [pago?.id], pagador, userId: ctx.userId });
+    // ws1-t11: qué doctor cobró, en la MISMA transacción.
+    await guardarDoctorDePagos(tx, { clinicId, paymentIds: [pago?.id], doctor: doctorCobro });
     await tx.invoice.updateMany({ where: { id: params.id, clinicId }, data: { paid: newPaid, balance: Math.max(0, newBalance), status: newStatus as any, paidAt: newStatus === "PAID" ? (validPaidAt ?? new Date()) : undefined, paymentMethod: method } });
     return { invoice, newPaid, newBalance, newStatus };
   });
@@ -207,7 +217,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
 
   await logMutation({
     patientId: invoice.patientId,
-    texto: `Registró un pago de ${montoParaTexto(amount)} en la factura ${invoice.invoiceNumber}${textoPagadorEnMovimiento(pagador)}`,
+    texto: `Registró un pago de ${montoParaTexto(amount)} en la factura ${invoice.invoiceNumber}${textoPagadorEnMovimiento(pagador)}${textoDoctorEnMovimiento(doctorCobro?.nombre)}`,
     req,
     clinicId,
     userId: ctx.userId,
@@ -215,7 +225,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
     entityId: params.id,
     action: "update",
     before: { paid: invoice.paid, balance: invoice.balance, status: invoice.status },
-    after: { paid: newPaid, balance: Math.max(0, newBalance), status: newStatus, payment: { amount, method, ...(pagador ? { pagadoPor: pagador.nombre, pagadorId: pagador.guardianId } : {}) }, ...(cashWarning ? { cashWarning } : {}) },
+    after: { paid: newPaid, balance: Math.max(0, newBalance), status: newStatus, payment: { amount, method, ...(pagador ? { pagadoPor: pagador.nombre, pagadorId: pagador.guardianId } : {}), ...(doctorCobro ? { doctorCobro: doctorCobro.nombre ?? "Sin asignar", doctorCobroId: doctorCobro.doctorId } : {}) }, ...(cashWarning ? { cashWarning } : {}) },
   });
 
   // Mercado Pago (ws1-t1): el saldo cambió por aquí; los links pendientes piden

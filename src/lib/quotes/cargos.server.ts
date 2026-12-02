@@ -212,6 +212,12 @@ export interface PagoDelAbono {
   paidAt?: Date;
   /** «Efectivo sin caja abierta» (lo calcula la ruta). */
   avisoDeCaja?: string | null;
+  /**
+   * ws1-t11 «Doctor que cobró»: lo guarda en el pago del abono, en la MISMA transacción. Recibe la factura que
+   * recibe el abono (su doctor alimenta el doctor por defecto). Devuelve lo que se añade a la frase de
+   * Movimientos (« · cobró …») o nada.
+   */
+  alRegistrarPago?: (tx: Tx, paymentId: string, factura: { id: string; doctorId: string | null }) => Promise<string | void>;
 }
 
 /**
@@ -254,7 +260,7 @@ export async function cargarDesdePresupuesto(args: {
     : false;
   const doctor = doctorDeLaFactura(q.createdById ?? null, creadorEsDoctor);
 
-  type Hecho = { row: any | null; plan: PlanDeCargo; abono: ResultadoCargo["abono"]; abonoRow: any | null };
+  type Hecho = { row: any | null; plan: PlanDeCargo; abono: ResultadoCargo["abono"]; abonoRow: any | null; textoDoctorDelAbono?: string };
   let resultado: Hecho;
   try {
     resultado = await withInvoiceNumberRetry(() =>
@@ -343,17 +349,18 @@ export async function cargarDesdePresupuesto(args: {
         // El abono de hoy: PAGO a la factura de su concepto (creada a precio completo si no existía).
         let abono: ResultadoCargo["abono"] = null;
         let abonoRow: any | null = null;
+        let textoDoctorDelAbono = "";
         const ab = plan.plan.abono;
         if (ab && args.pago) {
-          let destino: { id: string; invoiceNumber: string; total: number; paid: number; status: string } | null;
+          let destino: { id: string; invoiceNumber: string; total: number; paid: number; status: string; doctorId?: string | null } | null;
           if (ab.linea) {
             const nueva = await crearFactura([ab.linea]);
-            destino = { id: nueva.id, invoiceNumber: nueva.invoiceNumber, total: nueva.total, paid: 0, status: "PENDING" };
+            destino = { id: nueva.id, invoiceNumber: nueva.invoiceNumber, total: nueva.total, paid: 0, status: "PENDING", doctorId: nueva.doctorId ?? null };
           } else {
             await tx.$queryRaw`SELECT id FROM invoices WHERE id = ${ab.invoiceId} AND "clinicId" = ${clinicId} FOR UPDATE`;
             destino = await tx.invoice.findFirst({
               where: { id: ab.invoiceId!, clinicId, patientId: q.patientId },
-              select: { id: true, invoiceNumber: true, total: true, paid: true, status: true },
+              select: { id: true, invoiceNumber: true, total: true, paid: true, status: true, doctorId: true },
             });
             if (!destino || !["PENDING", "PARTIAL", "OVERDUE"].includes(destino.status)) {
               throw new PresupuestoError(`La factura de «${ab.nombre}» ya no recibe pagos`);
@@ -364,7 +371,7 @@ export async function cargarDesdePresupuesto(args: {
             throw new PresupuestoError(`El abono pasa de lo que debe la factura ${destino.invoiceNumber} (${falta.toFixed(2)})`);
           }
           const notas = [`Abono del presupuesto ${q.folio} a «${ab.nombre}»`, args.pago.avisoDeCaja ? `⚠️ ${args.pago.avisoDeCaja}` : null].filter(Boolean).join(" · ");
-          await tx.payment.create({
+          const pagoDelAbono = await tx.payment.create({
             data: {
               invoiceId: destino.id,
               amount: ab.monto,
@@ -373,7 +380,11 @@ export async function cargarDesdePresupuesto(args: {
               notes: notas,
               ...(args.pago.paidAt ? { paidAt: args.pago.paidAt } : {}),
             },
+            select: { id: true },
           });
+          if (args.pago.alRegistrarPago && pagoDelAbono?.id) {
+            textoDoctorDelAbono = (await args.pago.alRegistrarPago(tx, pagoDelAbono.id, { id: destino.id, doctorId: destino.doctorId ?? null })) || "";
+          }
           const paid = round2(destino.paid + ab.monto);
           const saldo = round2(destino.total - paid);
           const status = saldo <= 0 ? "PAID" : "PARTIAL";
@@ -385,7 +396,7 @@ export async function cargarDesdePresupuesto(args: {
           abonoRow = await tx.invoice.findFirst({ where: { id: destino.id, clinicId }, include: { payments: true } });
         }
 
-        return { row: creada ? { ...creada, payments: [] } : null, plan: plan.plan, abono, abonoRow };
+        return { row: creada ? { ...creada, payments: [] } : null, plan: plan.plan, abono, abonoRow, textoDoctorDelAbono };
       }),
     );
   } catch (e) {
@@ -409,7 +420,7 @@ export async function cargarDesdePresupuesto(args: {
   const conceptos = resultado.plan.lineas.map((l) => l.name);
   const que = [
     conceptos.length ? conceptos.join(", ") : "",
-    resultado.abono ? `abono de ${dinero(resultado.abono.monto)} a «${resultado.plan.abono!.nombre}» (factura ${resultado.abono.invoiceNumber})` : "",
+    resultado.abono ? `abono de ${dinero(resultado.abono.monto)} a «${resultado.plan.abono!.nombre}» (factura ${resultado.abono.invoiceNumber}${resultado.textoDoctorDelAbono ?? ""})` : "",
   ].filter(Boolean).join(" y ");
   await logAudit({
     clinicId,
@@ -417,7 +428,7 @@ export async function cargarDesdePresupuesto(args: {
     patientId: q.patientId,
     texto: row
       ? `Cargó ${dinero(resultado.plan.total)} del presupuesto ${q.folio} (${que}) en la factura ${row.invoiceNumber}; quedan ${dinero(resultado.plan.quedaPorCargar)} por cargar`
-      : `Abonó ${dinero(resultado.abono!.monto)} del presupuesto ${q.folio} a «${resultado.plan.abono!.nombre}» (factura ${resultado.abono!.invoiceNumber}); quedan ${dinero(resultado.plan.quedaPorCargar)} por cargar`,
+      : `Abonó ${dinero(resultado.abono!.monto)} del presupuesto ${q.folio} a «${resultado.plan.abono!.nombre}» (factura ${resultado.abono!.invoiceNumber}${resultado.textoDoctorDelAbono ?? ""}); quedan ${dinero(resultado.plan.quedaPorCargar)} por cargar`,
     entityType: "invoice",
     entityId: principal.id,
     action: "create",

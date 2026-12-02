@@ -18,6 +18,7 @@
 // y factura-mp/servicio.server.ts): así los tests lo cargan con tsx/node:test
 // sin arrastrar el stub de Next para ese paquete.
 import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@prisma/client";
 import { createPreference, expirePreference } from "@/lib/mercadopago";
 import type { CreatePreferenceOptions, CreatePreferenceResult } from "@/lib/mercadopago";
 import { credencialDeCobro, plataformaAnticipos, urlBaseApp, type CredencialDeCobro } from "./cuenta.server";
@@ -827,6 +828,8 @@ export async function registrarAnticipoRecibido(
     notes?: string;
     /** N-09 (segunda auditoría): el día en que de verdad llegó el dinero (por defecto, ahora). */
     paidAt?: Date | null;
+    /** ws1-t11 «Doctor que cobró»: lo guarda en el pago, en la MISMA transacción (lo arma la ruta). */
+    alRegistrarPagos?: (tx: Prisma.TransactionClient, paymentIds: string[]) => Promise<void>;
   },
   over?: Partial<DepsAnticipoPanel>,
 ): Promise<ResultadoRegistrarAnticipo> {
@@ -849,6 +852,8 @@ async function registrarAnticipoRecibidoImpl(
     notes?: string;
     /** N-09 (segunda auditoría): el día en que de verdad llegó el dinero (por defecto, ahora). */
     paidAt?: Date | null;
+    /** ws1-t11 «Doctor que cobró»: lo guarda en el pago, en la MISMA transacción (lo arma la ruta). */
+    alRegistrarPagos?: (tx: Prisma.TransactionClient, paymentIds: string[]) => Promise<void>;
   },
   over?: Partial<DepsAnticipoPanel>,
 ): Promise<ResultadoRegistrarAnticipo> {
@@ -893,6 +898,7 @@ async function registrarAnticipoRecibidoImpl(
       data: { invoiceId, amount: monto, method: args.method, reference, notes, paidAt: fechaDelPago },
       select: { id: true },
     });
+    if (args.alRegistrarPagos && pago?.id) await args.alRegistrarPagos(tx as Prisma.TransactionClient, [pago.id]);
     const nuevoPagado = redondear2(fresca.paid + monto);
     const nuevoSaldo = redondear2(Math.max(0, fresca.total - nuevoPagado));
     const saldada = nuevoSaldo <= 0;

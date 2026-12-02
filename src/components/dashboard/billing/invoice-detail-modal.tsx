@@ -53,6 +53,8 @@ import { usePagosConCfdi } from "@/components/dashboard/plan-de-pagos/use-pagos-
 import { PaymentCfdiButton } from "./payment-cfdi-button";
 // ws1-t10 «Paga otra persona»: quién paga cada cobro.
 import { LineaPagoDe, SelectorQuienPaga, usePagadoresDeFactura } from "./paga-otra-persona";
+// ws1-t11 «Doctor que cobró»: el selector del cobro y «Cobró: …» (con «Cambiar») en cada pago. Solo interno.
+import { LineaCobro, SelectorDoctorQueCobro, useDoctorQueCobro } from "./doctor-que-cobro";
 import { guardarFiscalesEnPersona, nombreYParentesco, responsableDesdePagador } from "@/lib/invoices/pagadores";
 // QA de Rafael #2: «credit_card», «CASH»… con su nombre de siempre.
 import { metodoCanonico } from "@/lib/dinero/metodo-pago";
@@ -377,6 +379,7 @@ export function InvoiceDetailModal({ open, invoice: invoiceProp, patientName, on
   // ws1-t10 («Paga otra persona»): quién pagó cada cobro y a quién se puede elegir al cobrar.
   // Sin el SQL no trae nada y la ficha es la de siempre.
   const pagadores = usePagadoresDeFactura(invoice?.id, open, invoice?.payments?.length ?? 0);
+  const doctorCobro = useDoctorQueCobro({ invoiceId: invoice?.id ?? null, activo: open, version: `${invoice?.payments?.length ?? 0}:${invoice?.paid ?? 0}` });
   // El CFDI de la factura completa, precargado con quien pagó TODO (si no fue el paciente).
   const pagadorUnico = pagadores.deLaFactura.tipo === "persona" ? responsableDesdePagador(pagadores.deLaFactura.pagador, pagadores.personas) : null;
   const [fiscalPagadorId, setFiscalPagadorId] = useState<string | null>(null);
@@ -405,6 +408,7 @@ export function InvoiceDetailModal({ open, invoice: invoiceProp, patientName, on
     montoSugerido,
     // QA de Rafael #1: la factura que recibió el abono también se pinta al instante.
     alAbonarA: (id) => subirFacturaFresca(id),
+    cuerpoDoctor: doctorCobro.cuerpo,
   });
   // «Abonar a otra factura»: las demás facturas del paciente con saldo. Sin ninguna, no hay botón.
   const [abonarAbierto, setAbonarAbierto] = useState(false);
@@ -834,7 +838,8 @@ export function InvoiceDetailModal({ open, invoice: invoiceProp, patientName, on
 
   // La llamada al servidor de «Marcar pagada»: la MISMA con y sin interruptor.
   function ejecutarMarkPaid() {
-    return callApi("/mark-paid", "POST", {}, t("clinical.invoiceDetail.markPaidSuccess"));
+    // ws1-t11: el «Doctor que cobró» elegido en el cobro de este detalle (sin tocar, el servidor pone el defecto).
+    return callApi("/mark-paid", "POST", { ...doctorCobro.cuerpo() }, t("clinical.invoiceDetail.markPaidSuccess"));
   }
 
   async function handleMarkPaid(sinAviso?: unknown) {
@@ -1265,6 +1270,9 @@ export function InvoiceDetailModal({ open, invoice: invoiceProp, patientName, on
                             {isRefund ? "−" : ""}{fmtMXNdec(p.amount)}
                           </div>
                         </div>
+                        {/* ws1-t11: qué doctor cobró este pago (solo interno) y, a quien puede, «Cambiar». A lo ancho
+                            de la fila (no en la columna del texto): el selector de «Cambiar» necesita su sitio. */}
+                        {!isRefund && <LineaCobro doctor={doctorCobro} invoiceId={invoice.id} paymentId={p.id} />}
                         {admiteCfdiPorPago && (
                           <PaymentCfdiButton
                             paymentId={p.id}
@@ -1310,6 +1318,8 @@ export function InvoiceDetailModal({ open, invoice: invoiceProp, patientName, on
                   <>
                     {/* ws1-t10: «¿Quién paga?» — por defecto el paciente; sin el SQL no se pinta. */}
                     <SelectorQuienPaga datos={pagadores} valor={cobro.pagadorId} alCambiar={cobro.setPagadorId} bloqueado={busy || cobro.saving} />
+                    {/* ws1-t11: «Doctor que cobró» (por defecto el de la factura; solo interno). */}
+                    <SelectorDoctorQueCobro doctor={doctorCobro} bloqueado={busy || cobro.saving} />
                     <DestinoDelAbono invoiceId={invoice.id} total={invoice.total} pagado={invoice.paid} importe={cobro.isOverpay ? (cobro.adelanto ? invoice.balance : 0) : cobro.amountNum || 0} activo={open} condiciones={condicionesPago} />
                     {/* ws1-t4: solo en un caso de ortodoncia (fuera, no pinta nada). */}
                     <SaldoOrtoEnCobro

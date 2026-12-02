@@ -33,6 +33,9 @@ import { AvisoCajaCerrada, AvisoCajaDeOtraPersona } from "@/components/dashboard
 import { abonoAlPlan } from "@/lib/invoices/cobrar-hoy";
 import type { ModoCobroHoy, PlanConCuenta } from "@/lib/treatments/sin-doble-cobro";
 import h from "./cobrar-hoy.module.css";
+// ws1-t11 «Doctor que cobró» (solo interno; sin el SQL no se pinta).
+import { SelectorDoctorQueCobro, useDoctorQueCobro } from "@/components/dashboard/billing/doctor-que-cobro";
+import { notaDelSelectorDeAbono } from "@/lib/dinero/doctor-que-cobro";
 
 export interface AbonoAlPlanProps {
   titulo: string;
@@ -47,6 +50,8 @@ export interface AbonoAlPlanProps {
   onListo?: (nota: { id: string; invoiceNumber: string }) => void;
   /** «¿Qué se cobra hoy?» (abono al plan u otra cosa): lo pinta la hoja, arriba del cuerpo. */
   selector?: React.ReactNode;
+  /** ws1-t11: el paciente, para proponer el «Doctor que cobró» cuando el plan aún no tiene nota. */
+  patientId?: string;
 }
 
 const LLAVE_FALTA = {
@@ -55,7 +60,7 @@ const LLAVE_FALTA = {
   pago_mayor: "planTratamiento.cobro.faltaAbonoMayor",
 } as const;
 
-export function AbonoAlPlan({ titulo, plan: planInicial, modo: modoInicial, puedeCobrar, puedeEnviarComprobante, releer, ocupado, onClose, onListo, selector }: AbonoAlPlanProps) {
+export function AbonoAlPlan({ titulo, plan: planInicial, modo: modoInicial, puedeCobrar, puedeEnviarComprobante, releer, ocupado, onClose, onListo, selector, patientId }: AbonoAlPlanProps) {
   const t = useT();
   const locale = useLocale();
   const hoy = useHoyDeLaClinica();
@@ -81,6 +86,13 @@ export function AbonoAlPlan({ titulo, plan: planInicial, modo: modoInicial, pued
   // Al crear la nota del plan, lo que va a deber es lo que falta por facturar.
   const debeAntes = modo === "nota_del_plan" ? plan.porFacturar : plan.saldo;
   const vista = modo === "abono" ? abonoAlPlan(notas, pago) : null;
+  // ws1-t11 (arreglos 1, m3): el «Doctor que cobró» se propone con la nota que DE VERDAD recibe el dinero (la
+  // primera del reparto; sin monto aún, la primera abierta). Si el abono se reparte entre varias notas no se
+  // pinta selector: cada pago se apunta con la regla de su nota (servidor) y la pantalla lo dice.
+  const { invoiceId: notaQueRecibe, variasNotas } = modo === "abono"
+    ? notaDelSelectorDeAbono(vista?.reparto ?? [], abonoAlPlan(notas, 0.01).reparto[0]?.invoiceId ?? null)
+    : { invoiceId: null, variasNotas: false };
+  const doctorCobro = useDoctorQueCobro({ invoiceId: notaQueRecibe, patientId: notaQueRecibe ? null : patientId ?? null });
   const pagoNum = Number(String(pago).replace(",", "."));
   const pagoValido = pago === "" ? 0 : Number.isFinite(pagoNum) && pagoNum >= 0 ? Math.round(pagoNum * 100) / 100 : NaN;
   const falta =
@@ -105,6 +117,7 @@ export function AbonoAlPlan({ titulo, plan: planInicial, modo: modoInicial, pued
           method: metodo,
           paidAt: paidAtInstant(hoy, undefined, hoy)?.toISOString(),
           reference: referencia.trim() || undefined,
+          ...doctorCobro.cuerpo(),
         }),
       });
     } catch (e) {
@@ -349,6 +362,9 @@ export function AbonoAlPlan({ titulo, plan: planInicial, modo: modoInicial, pued
               <input className={c.input} value={referencia} onChange={(e) => setReferencia(e.target.value)} disabled={guardando} required={metodo === "transfer"} aria-required={metodo === "transfer"} />
             </label>
           )}
+          {/* ws1-t11: «Doctor que cobró» (por defecto el de la factura; solo interno). */}
+          {pagoHoy > 0 && !variasNotas && <SelectorDoctorQueCobro doctor={doctorCobro} bloqueado={guardando} clases={{ campo: c.campo, rotulo: c.campoRotulo, input: c.input, ayuda: c.ayuda }} />}
+          {pagoHoy > 0 && variasNotas && doctorCobro.datos?.activo && <p className={c.ayuda} data-doctor-que-cobro-cada-nota>{textosDinero(locale).doctorQueCobro.cadaNota}</p>}
           {puedeEnviarComprobante && pagoHoy > 0 && freno.whatsappConectado === false && (
             <p className={c.ayuda}>{textosDinero(locale).cobro.sinWhatsapp}</p>
           )}

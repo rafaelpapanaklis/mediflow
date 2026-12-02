@@ -434,7 +434,7 @@ function FilaVenta({ r, multiDay, p, descuento }: { r: Fila; multiDay: boolean; 
       <td className={`${s.tablaImporte} ${reembolso ? s.tablaImporteNegativo : ""}`}>{p.signedAmount(r)}</td>
       {/* C-17: el descuento COMPLETO de la factura, una vez (no el prorrateo). */}
       <td className={`${s.tablaDescuento} ${descuento > 0 ? s.tablaDescuentoActivo : ""}`}>{descuento > 0 ? `−${fmtMXNdec(descuento)}` : "—"}</td>
-      <td className={s.tablaTexto}>{r.doctorName}</td>
+      <td className={s.tablaTexto}><span className={s.tablaNombre} title={r.doctorName && r.doctorName !== "—" ? r.doctorName : undefined}>{r.doctorName}</span></td>
     </tr>
   );
 }

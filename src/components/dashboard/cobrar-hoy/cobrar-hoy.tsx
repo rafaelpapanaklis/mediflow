@@ -36,6 +36,8 @@ import { useFrenoCajaCerrada } from "@/components/dashboard/billing/aviso-caja-c
 import { AvisoCajaCerrada, AvisoCajaDeOtraPersona } from "@/components/dashboard/billing/aviso-caja-cerrada.component";
 import { AvisoPresupuestoPorCargar } from "./aviso-presupuesto-por-cargar";
 import { AbonoAlPlan } from "./abono-al-plan";
+// ws1-t11 «Doctor que cobró» (solo interno; sin el SQL no se pinta).
+import { SelectorDoctorQueCobro, useDoctorQueCobro } from "@/components/dashboard/billing/doctor-que-cobro";
 import { conceptosQueYaSonDelPlan, modoInicialCobroHoy, type ModoCobroHoy, type PlanConCuenta } from "@/lib/treatments/sin-doble-cobro";
 import {
   conceptoDeLaCita,
@@ -127,6 +129,9 @@ function CuerpoCobrarHoy({
   const [doctorTocado, setDoctorTocado] = useState(false);
   const doctorTocadoRef = useRef(false);
   const [origenDoctor, setOrigenDoctor] = useState<string | null>(null);
+  // ws1-t11: el doctor que COBRA el pago de hoy, con la regla de Caja para la factura que se va a crear:
+  // su cita (si se cobra desde una) → su doctor (el selector «Doctor» de arriba) → la cita de hoy → nadie.
+  const doctorCobro = useDoctorQueCobro({ patientId, facturaDoctorId: doctorId || null, citaId: cita?.id ?? null });
   useEffect(() => {
     let vivo = true;
     fetch("/api/agenda/doctors")
@@ -296,6 +301,7 @@ function CuerpoCobrarHoy({
             method: metodo,
             paidAt: paidAtInstant(hoy, undefined, hoy)?.toISOString(),
             reference: referencia.trim() || undefined,
+            ...doctorCobro.cuerpo(),
           }),
         });
         if (!res.ok) {
@@ -387,6 +393,7 @@ function CuerpoCobrarHoy({
         onClose={onClose}
         onListo={onListo}
         selector={selector}
+        patientId={patientId}
       />
     );
   }
@@ -613,6 +620,8 @@ function CuerpoCobrarHoy({
               <input className={c.input} value={referencia} onChange={(e) => setReferencia(e.target.value)} disabled={guardando} required={metodo === "transfer"} aria-required={metodo === "transfer"} />
             </label>
           )}
+          {/* ws1-t11: «Doctor que cobró» (por defecto el de la factura; solo interno). */}
+          {pagoEfectivo > 0 && <SelectorDoctorQueCobro doctor={doctorCobro} bloqueado={guardando} clases={{ campo: c.campo, rotulo: c.campoRotulo, input: c.input, ayuda: c.ayuda }} />}
           {/* N-06 (segunda auditoría): sin WhatsApp conectado no se ofrece mandarlo; se dice. */}
           {puedeEnviarComprobante && pagoEfectivo > 0 && freno.whatsappConectado === false && (
             <p className={c.ayuda}>{textosDinero(locale).cobro.sinWhatsapp}</p>
