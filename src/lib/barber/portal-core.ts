@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "crypto";
 import { canTransition } from "@/lib/barber/types";
 import type { BarberAppointmentStatus } from "@/lib/barber/types";
+import { barberCanChangeInTime } from "@/lib/barber/cancelar-horas-core";
 
 /* ═══════════════════════════════════════════════════════════════════════
    DaleControl BARBER — núcleo PURO del portal del cliente.
@@ -30,12 +31,6 @@ export const PORTAL_SESSION_DAYS = 14;
  * constante se reemplaza por ese valor y este es el único punto a tocar.
  */
 export const BARBER_LOYALTY_GOAL = 10;
-/**
- * Hasta cuántas horas antes puede el cliente cancelar solo. Misma nota que
- * arriba: es la política por defecto hasta que la barbería pueda fijar la
- * suya.
- */
-export const BARBER_CANCEL_WINDOW_HOURS = 2;
 
 /** Copy ÚNICO de "pedí un código". Idéntico exista o no el cliente. */
 export const PORTAL_CODE_SENT_MESSAGE =
@@ -242,17 +237,23 @@ export function portalCookieOptions(expiresAt: Date) {
 
 /**
  * ¿La cita todavía se puede cancelar desde el portal? Dos condiciones: que
- * la máquina de estados del vertical permita la transición y que falte más
- * que la ventana de cortesía. Un cambio de última hora se habla con la
- * barbería, no se hace solo.
+ * la máquina de estados del vertical permita la transición y que falten MÁS
+ * de `hours` horas — las que eligió la barbería en Configuración (0 = basta
+ * con que no haya empezado). La regla es la de cancelar-horas-core.ts, la
+ * misma que usa el bot. Un cambio de última hora se habla con la barbería.
+ *
+ * `hours` es OBLIGATORIO a propósito: antes era una constante fija de 2 h y
+ * un llamador que se olvidara de pasarla aplicaría una regla que la
+ * barbería no eligió.
  */
 export function canClientCancel(
   status: BarberAppointmentStatus,
   startAt: Date,
-  now: Date = new Date(),
+  now: Date,
+  hours: number,
 ): boolean {
   if (!canTransition(status, "CANCELLED")) return false;
-  return startAt.getTime() - now.getTime() > BARBER_CANCEL_WINDOW_HOURS * 3_600_000;
+  return barberCanChangeInTime(startAt, now, hours);
 }
 
 // ── «Quiero cambiar mi hora»: la nota en la cita ────────────────────────

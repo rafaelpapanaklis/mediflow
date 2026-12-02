@@ -42,6 +42,7 @@ import { ingestBarberInbound } from "../whatsapp";
 import { listBarberBotPauses, saveBarberBotSettings } from "../bot";
 import { addIsoDays, barberTodayISO, barberTzLocalToUtc } from "../booking-core";
 import { dayRowTitle, decodeId } from "../bot-motor-core";
+import { saveBarberCancelHours } from "../cancelar-horas";
 
 let P: Tienda;
 const MANANA = addIsoDays(barberTodayISO(TZ), 1);
@@ -142,6 +143,20 @@ async function config(extra: Record<string, unknown>) {
 }
 
 const sinModelo = () => assert.equal(modelRequests.length, 0, "no debía llamar al modelo (es gratis)");
+
+/**
+ * Corre `fn` con la barbería en N horas mínimas para cancelar o cambiar
+ * (ws6-t3; el defecto es 0) y la deja otra vez en 0 pase lo que pase.
+ */
+async function conHorasParaCancelar(shopId: string, horas: number, fn: () => Promise<void>): Promise<void> {
+  const r = await saveBarberCancelHours(shopId, horas);
+  assert.ok(r.ok, `no se pudo poner ${horas} h (¿falta sql/barber_cancelar_horas.sql en la base de pruebas?)`);
+  try {
+    await fn();
+  } finally {
+    await saveBarberCancelHours(shopId, 0);
+  }
+}
 
 /* ── Agendar ────────────────────────────────────────────────────────── */
 
@@ -342,15 +357,17 @@ test("cancelar «No, déjala»: la cita sigue", { skip }, async () => {
   assert.equal((await prisma.barberAppointment.findUnique({ where: { id: cita.id } }))?.status, "CONFIRMED");
 });
 
-test("🔴 a menos de 2 horas no se cancela por el bot: se manda el teléfono de la barbería", { skip }, async () => {
-  const tel = telefono();
-  const cli = await crearCliente(P, tel);
-  const cita = await crearCita(P, { phone: tel, enMinutos: 60, clientId: cli.id, status: "CONFIRMED" });
-  const s = await escribe(tel, "quiero cancelar mi cita");
-  assert.match(s.texto, /menos de 2 horas/);
-  assert.match(s.texto, /55 1234 5678/);
-  assert.equal((await prisma.barberAppointment.findUnique({ where: { id: cita.id } }))?.status, "CONFIRMED");
-  sinModelo();
+test("🔴 con 2 h configuradas, a menos de 2 horas no se cancela por el bot: se manda el teléfono de la barbería", { skip }, async () => {
+  await conHorasParaCancelar(P.id, 2, async () => {
+    const tel = telefono();
+    const cli = await crearCliente(P, tel);
+    const cita = await crearCita(P, { phone: tel, enMinutos: 60, clientId: cli.id, status: "CONFIRMED" });
+    const s = await escribe(tel, "quiero cancelar mi cita");
+    assert.match(s.texto, /menos de 2 horas/);
+    assert.match(s.texto, /55 1234 5678/);
+    assert.equal((await prisma.barberAppointment.findUnique({ where: { id: cita.id } }))?.status, "CONFIRMED");
+    sinModelo();
+  });
 });
 
 test("sin citas: «cancelar» dice la verdad y ofrece agendar", { skip }, async () => {
@@ -403,14 +420,16 @@ test("reagendar: días y horas reales; la cita se mueve (o queda solicitud) sin 
   sinModelo();
 });
 
-test("🔴 reagendar a menos de 2 horas: teléfono de la barbería y la cita no se mueve", { skip }, async () => {
-  const tel = telefono();
-  const cli = await crearCliente(P, tel);
-  const cita = await crearCita(P, { phone: tel, enMinutos: 45, clientId: cli.id, status: "CONFIRMED" });
-  const antes = cita.startAt.getTime();
-  const s = await escribe(tel, "quiero reagendar");
-  assert.match(s.texto, /menos de 2 horas/);
-  assert.equal((await prisma.barberAppointment.findUnique({ where: { id: cita.id } }))?.startAt.getTime(), antes);
+test("🔴 con 2 h configuradas, reagendar a menos de 2 horas: teléfono de la barbería y la cita no se mueve", { skip }, async () => {
+  await conHorasParaCancelar(P.id, 2, async () => {
+    const tel = telefono();
+    const cli = await crearCliente(P, tel);
+    const cita = await crearCita(P, { phone: tel, enMinutos: 45, clientId: cli.id, status: "CONFIRMED" });
+    const antes = cita.startAt.getTime();
+    const s = await escribe(tel, "quiero reagendar");
+    assert.match(s.texto, /menos de 2 horas/);
+    assert.equal((await prisma.barberAppointment.findUnique({ where: { id: cita.id } }))?.startAt.getTime(), antes);
+  });
 });
 
 test("«mis citas» las lista con su estado", { skip }, async () => {

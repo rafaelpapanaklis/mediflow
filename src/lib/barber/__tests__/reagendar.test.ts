@@ -26,33 +26,34 @@ import {
   rescheduleTargetError,
   shortWhen,
 } from "../reagendar-core";
-import { BARBER_CANCEL_WINDOW_HOURS, canClientCancel } from "../portal-core";
+import { canClientCancel } from "../portal-core";
 import { barberTzLocalToUtc, computeFreeBarbersForDay, type AvailabilityData } from "../booking-core";
 import { isBarberUnacceptedRequest } from "../whatsapp-core";
 
 const TZ = "America/Mexico_City";
 const H = 3_600_000;
 
-// ── La regla de las 2 h ─────────────────────────────────────────────────
+// ── La regla de las horas (las de la barbería; aquí 2) ──────────────────
 
-test("se puede cambiar hasta 2 h antes, igual que cancelar", () => {
-  assert.equal(BARBER_CANCEL_WINDOW_HOURS, 2);
+test("con 2 h: se puede cambiar hasta 2 h antes, igual que cancelar", () => {
   const now = new Date("2026-11-20T15:00:00Z");
   const en3h = new Date(now.getTime() + 3 * H);
   const en2h = new Date(now.getTime() + 2 * H);
   const en1h = new Date(now.getTime() + 1 * H);
   for (const [cuando, esperado] of [[en3h, true], [en2h, false], [en1h, false]] as const) {
-    assert.equal(canClientReschedule("CONFIRMED", cuando, now), esperado);
-    assert.equal(canClientReschedule("CONFIRMED", cuando, now), canClientCancel("CONFIRMED", cuando, now));
+    assert.equal(canClientReschedule("CONFIRMED", cuando, now, 2), esperado);
+    assert.equal(canClientReschedule("CONFIRMED", cuando, now, 2), canClientCancel("CONFIRMED", cuando, now, 2));
   }
-  assert.equal(canClientReschedule("PENDING", en3h, now), true);
+  assert.equal(canClientReschedule("PENDING", en3h, now, 2), true);
+  // Con 0 (el defecto): también a 1 h.
+  assert.equal(canClientReschedule("CONFIRMED", en1h, now, 0), true);
 });
 
 test("solo citas vivas: ni en silla, ni terminada, ni cancelada, ni no-llegó", () => {
   const now = new Date("2026-11-20T15:00:00Z");
   const luego = new Date(now.getTime() + 24 * H);
   for (const s of ["IN_PROGRESS", "DONE", "CANCELLED", "NO_SHOW"] as const) {
-    assert.equal(canClientReschedule(s, luego, now), false, s);
+    assert.equal(canClientReschedule(s, luego, now, 0), false, s);
   }
 });
 

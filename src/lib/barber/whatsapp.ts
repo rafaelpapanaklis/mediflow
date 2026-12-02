@@ -161,6 +161,7 @@ import {
   type BarberWaThreadDTO,
 } from "@/lib/barber/whatsapp-core";
 import { sincronizarCitaGoogleEnSegundoPlano } from "@/lib/barber/google-calendar";
+import { readBarberCancelHours } from "@/lib/barber/cancelar-horas";
 
 /* ═══════════════════════════════════════════════════════════════════════
    DaleControl BARBER — WhatsApp (SERVIDOR).
@@ -4128,13 +4129,17 @@ async function applyReminderAction(
   const when = formatWhen(appt.startAt, shop.timezone, shop.locale);
   const current = appt.status as BarberAppointmentStatus;
 
-  // 🔴 CANCELAR O MOVER EXIGE 2 HORAS DE ANTICIPACIÓN, igual que en «mi
-  // cuenta». Dentro de esas dos horas la barbería ya no alcanza a llenar el
-  // hueco: no se toca nada y se le da el teléfono para que llame. Confirmar
-  // sí se puede hasta el último minuto.
-  if (action !== "confirm" && action !== "keep" && barberTooLateToChange(appt.startAt)) {
-    await replyInline(shop, creds, phone, barberLateChangeReply(shop.phone));
-    return true;
+  // 🔴 CANCELAR O MOVER EXIGE LAS HORAS QUE ELIGIÓ LA BARBERÍA (ws6-t3,
+  // Configuración; 0 por defecto = siempre, si no ha empezado), igual que en
+  // «mi cuenta» y en el bot. Dentro de ese margen no se toca nada y se le da
+  // el teléfono para que llame. Confirmar sí se puede hasta el último minuto.
+  if (action !== "confirm" && action !== "keep") {
+    const now = new Date();
+    const cancelHours = await readBarberCancelHours(shop.id);
+    if (barberTooLateToChange(appt.startAt, now, cancelHours)) {
+      await replyInline(shop, creds, phone, barberLateChangeReply(shop.phone, cancelHours, appt.startAt, now));
+      return true;
+    }
   }
 
   if (action === "confirm") {

@@ -58,7 +58,7 @@
     "subMover": "Your booking moves as soon as you confirm, and your current time opens up.",
     "subSolicitud": "The barbershop approves changes by hand: your booking stays at its time until they accept the new one.",
     "sinDias": "No openings with your barber in the coming days. Please message the barbershop.",
-    "tarde": "It's too late to change it online (less than 2 hours left). Please message the barbershop.",
+    "tarde": "It's too late to change it online. Please message the barbershop.",
     "mover": "Change to this time",
     "pedir": "Request this time",
     "guardando": "Saving…",

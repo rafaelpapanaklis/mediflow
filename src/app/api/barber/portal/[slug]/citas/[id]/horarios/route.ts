@@ -12,7 +12,7 @@ import { getRescheduleOptions } from "@/lib/barber/reagendar";
  *
  * Misma duración y mismo barbero de la cita; la propia cita no cuenta como
  * ocupada. Pertenencia: clientId de la cookie + barbería del slug dentro del
- * WHERE. Dentro de las 2 h ya no se ofrece nada (`tooLate`).
+ * WHERE. Dentro de las horas mínimas de la barbería ya no se ofrece nada (`tooLate`).
  */
 
 export const dynamic = "force-dynamic";

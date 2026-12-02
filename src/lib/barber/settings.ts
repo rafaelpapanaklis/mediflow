@@ -52,6 +52,8 @@ import {
 import type { BarberBookingPolicy } from "@/lib/barber/booking";
 import { getOrderNoticeSettings, type OrderNoticeSettingsView } from "@/lib/barber/pedido-avisos";
 import { readStarsCardSetting } from "@/lib/barber/tarjeta-cobro-ajuste";
+import { readBarberCancelHoursSetting } from "@/lib/barber/cancelar-horas";
+import { BARBER_CANCEL_HOURS_MAX, BARBER_CANCEL_HOURS_MIN } from "@/lib/barber/cancelar-horas-core";
 
 // ── Límites ─────────────────────────────────────────────────────────────
 export const SHOP_NAME_MAX = 120;
@@ -124,6 +126,12 @@ export interface BarberSettingsView {
    * persisted=false: falta sql/barber_tarjeta_cobro.sql (vale "free" y no se puede cambiar).
    */
   starsCard: { mode: "free" | "always" | "off"; persisted: boolean };
+  /**
+   * Horas mínimas para que el cliente cancele o cambie su cita por WhatsApp o
+   * «Mi cuenta» (ws6-t3, 1-dic). 0 = siempre (si no ha empezado).
+   * persisted=false: falta sql/barber_cancelar_horas.sql (vale 0 y no se puede cambiar).
+   */
+  cancelHours: { hours: number; persisted: boolean; min: number; max: number };
   loyalty: {
     enabled: boolean;
     threshold: number;
@@ -276,6 +284,8 @@ export async function getBarberSettings(ctx: BarberContext): Promise<BarberSetti
     getOrderNoticeSettings(ctx),
     readStarsCardSetting(ctx.barbershopId),
   ]);
+  // Fuera del Promise.all: ya lleva seis consultas y el pooler se satura con siete.
+  const cancelHours = await readBarberCancelHoursSetting(ctx.barbershopId);
   const { slug, ...rest } = profile;
   return {
     profile: rest,
@@ -304,6 +314,7 @@ export async function getBarberSettings(ctx: BarberContext): Promise<BarberSetti
     booking,
     orderNotices,
     starsCard,
+    cancelHours: { ...cancelHours, min: BARBER_CANCEL_HOURS_MIN, max: BARBER_CANCEL_HOURS_MAX },
     timezones: BARBER_TIMEZONES.includes(profile.timezone)
       ? BARBER_TIMEZONES
       : [profile.timezone, ...BARBER_TIMEZONES],

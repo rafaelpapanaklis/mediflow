@@ -8,6 +8,7 @@ import {
   Award,
   CalendarCheck,
   Check,
+  Clock,
   Copy,
   ExternalLink,
   Image as ImageIcon,
@@ -63,6 +64,7 @@ const SQL_FILES = {
   campaigns: "sql/barber_campanas.sql",
   booking: "sql/barber_settings.sql",
   starsCard: "sql/barber_tarjeta_cobro.sql",
+  cancelHours: "sql/barber_cancelar_horas.sql",
 } as const;
 
 export function ConfiguracionScreen({
@@ -116,6 +118,13 @@ export function ConfiguracionScreen({
           value={settings.booking}
           inPlan={publicBookingInPlan}
           onSaved={(booking) => setSettings((v) => ({ ...v, booking }))}
+        />
+        {/* Junto a la política de reserva: las dos deciden qué puede hacer
+            solo el cliente (ws6-t3, 1-dic). */}
+        <CancelHoursCard
+          t={t}
+          value={settings.cancelHours}
+          onSaved={(cancelHours) => setSettings((v) => ({ ...v, cancelHours }))}
         />
         <SlugCard
           t={t}
@@ -900,6 +909,83 @@ function StarsCardAfterChargeCard({
 }
 
 // ── Reservas en línea ──────────────────────────────────────────────────
+
+// ── Horas mínimas para que el cliente cancele o cambie (ws6-t3) ─────────
+
+function CancelHoursCard({
+  t,
+  value,
+  onSaved,
+}: {
+  t: T;
+  value: BarberSettingsView["cancelHours"];
+  onSaved: (v: BarberSettingsView["cancelHours"]) => void;
+}) {
+  const [hours, setHours] = useState(String(value.hours));
+  const { saving, error, run } = useSaving();
+  const n = Number(hours);
+  const ok = hours.trim() !== "" && Number.isInteger(n) && n >= value.min && n <= value.max;
+  const canSave = value.persisted && ok && n !== value.hours && !saving;
+
+  async function save() {
+    const done = await run(async () => {
+      const r = await apiCall<{ value: BarberSettingsView["cancelHours"] }>("/api/barber/settings", {
+        method: "PATCH",
+        json: { section: "cancelHours", hours: n },
+      });
+      onSaved(r.value);
+    });
+    if (done) toast.success(t("configuracion.cancelHours.saved"));
+  }
+
+  return (
+    <Card
+      id="horas-para-cancelar"
+      icon={<Clock size={18} />}
+      title={t("configuracion.cancelHours.title")}
+      sub={t("configuracion.cancelHours.sub")}
+      foot={
+        <>
+          <ErrorText>{error}</ErrorText>
+          <Btn variant="primary" onClick={save} disabled={!canSave}>
+            {saving ? t("common.saving") : t("common.save")}
+          </Btn>
+        </>
+      }
+    >
+      {!value.persisted ? <SqlPending t={t} file={SQL_FILES.cancelHours} /> : null}
+      <Field
+        label={t("configuracion.cancelHours.label")}
+        hint={ok ? t("configuracion.cancelHours.hint") : t("configuracion.cancelHours.bad", { min: value.min, max: value.max })}
+      >
+        {(id) => (
+          <div className={s.numRow}>
+            <input
+              id={id}
+              className={s.numInput}
+              type="number"
+              inputMode="numeric"
+              min={value.min}
+              max={value.max}
+              step={1}
+              value={hours}
+              disabled={!value.persisted}
+              onChange={(e) => setHours(e.target.value)}
+            />
+            <span className={s.numUnit}>{t("configuracion.cancelHours.unit")}</span>
+          </div>
+        )}
+      </Field>
+      <p className={s.hint}>
+        {ok
+          ? n === 0
+            ? t("configuracion.cancelHours.nowZero")
+            : t("configuracion.cancelHours.nowN", { count: n })
+          : null}
+      </p>
+    </Card>
+  );
+}
 
 function BookingCard({
   t,

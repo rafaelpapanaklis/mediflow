@@ -80,6 +80,7 @@ import {
 } from "../bot-core";
 import { addIsoDays, barberTodayISO } from "../booking-core";
 import { dayRowTitle, decodeId } from "../bot-motor-core";
+import { saveBarberCancelHours } from "../cancelar-horas";
 
 let P: Tienda;
 const MANANA = addIsoDays(barberTodayISO(TZ), 1);
@@ -589,39 +590,45 @@ test("🔴 G1 — lo que dice una nota de voz NUNCA decide sobre el recordatorio
   }
 });
 
-test("🔴 el bot tampoco cancela ni mueve a menos de 2 horas: contesta con el teléfono de la barbería", { skip }, async () => {
-  const aviso = /menos de 2 horas.*55 1234 5678/s;
-  const estado = async (id: string) =>
-    (await prisma.barberAppointment.findUniqueOrThrow({ where: { id } })).status;
+test("🔴 con 2 h configuradas, el bot tampoco cancela ni mueve a menos de 2 horas: contesta con el teléfono de la barbería", { skip }, async () => {
+  const r = await saveBarberCancelHours(P.id, 2);
+  assert.ok(r.ok, "falta sql/barber_cancelar_horas.sql en la base de pruebas");
+  try {
+    const aviso = /menos de 2 horas.*55 1234 5678/s;
+    const estado = async (id: string) =>
+      (await prisma.barberAppointment.findUniqueOrThrow({ where: { id } })).status;
 
-  // Cancelar una visita que empieza en 90 minutos.
-  const p1 = telefono();
-  const c1 = await crearCita(P, { phone: p1, enMinutos: 90 });
-  await escribe(P, p1, "cancela mi cita de al rato");
-  assert.equal(await estado(c1.id), "PENDING", "la cita sigue en pie");
-  assert.match(ultimo().texto, aviso);
-  assert.equal(modelRequests.length, 0, "el aviso lo da el motor: sin IA");
+    // Cancelar una visita que empieza en 90 minutos.
+    const p1 = telefono();
+    const c1 = await crearCita(P, { phone: p1, enMinutos: 90 });
+    await escribe(P, p1, "cancela mi cita de al rato");
+    assert.equal(await estado(c1.id), "PENDING", "la cita sigue en pie");
+    assert.match(ultimo().texto, aviso);
+    assert.equal(modelRequests.length, 0, "el aviso lo da el motor: sin IA");
 
-  // Moverla, igual.
-  limpiar();
-  const p2 = telefono();
-  const c2 = await crearCita(P, { phone: p2, enMinutos: 100 });
-  const antes = (await prisma.barberAppointment.findUniqueOrThrow({ where: { id: c2.id } })).startAt;
-  await escribe(P, p2, "necesito cambiar mi cita");
-  const despues = (await prisma.barberAppointment.findUniqueOrThrow({ where: { id: c2.id } })).startAt;
-  assert.equal(despues.getTime(), antes.getTime(), "no se movió");
-  assert.match(ultimo().texto, aviso);
+    // Moverla, igual.
+    limpiar();
+    const p2 = telefono();
+    const c2 = await crearCita(P, { phone: p2, enMinutos: 100 });
+    const antes = (await prisma.barberAppointment.findUniqueOrThrow({ where: { id: c2.id } })).startAt;
+    await escribe(P, p2, "necesito cambiar mi cita");
+    const despues = (await prisma.barberAppointment.findUniqueOrThrow({ where: { id: c2.id } })).startAt;
+    assert.equal(despues.getTime(), antes.getTime(), "no se movió");
+    assert.match(ultimo().texto, aviso);
 
-  // Con más de 2 horas, cancelar funciona como siempre.
-  limpiar();
-  const p3 = telefono();
-  const cli3 = await crearCliente(P, p3);
-  const c3 = await crearCita(P, { phone: p3, enMinutos: 5 * 60, clientId: cli3.id });
-  let s = await dice(P, p3, "cancela mi cita");
-  assert.match(s.texto, /¿Cancelo tu cita/);
-  s = await toca(P, p3, "Sí, cancelar");
-  assert.match(s.texto, /quedó cancelada/);
-  assert.equal(await estado(c3.id), "CANCELLED");
+    // Con más de 2 horas, cancelar funciona como siempre.
+    limpiar();
+    const p3 = telefono();
+    const cli3 = await crearCliente(P, p3);
+    const c3 = await crearCita(P, { phone: p3, enMinutos: 5 * 60, clientId: cli3.id });
+    let s = await dice(P, p3, "cancela mi cita");
+    assert.match(s.texto, /¿Cancelo tu cita/);
+    s = await toca(P, p3, "Sí, cancelar");
+    assert.match(s.texto, /quedó cancelada/);
+    assert.equal(await estado(c3.id), "CANCELLED");
+  } finally {
+    await saveBarberCancelHours(P.id, 0);
+  }
 });
 
 test("audio demasiado largo o que no se pudo escuchar: se le pide que lo escriba", { skip }, async () => {

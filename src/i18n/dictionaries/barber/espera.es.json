@@ -58,7 +58,7 @@
     "subMover": "Tu cita se mueve en cuanto confirmes, y tu horario de ahora queda libre.",
     "subSolicitud": "La barbería aprueba los cambios a mano: tu cita sigue a su hora hasta que acepte el nuevo horario.",
     "sinDias": "No hay lugar con tu barbero en los próximos días. Escríbele a la barbería, porfa.",
-    "tarde": "Ya es muy tarde para cambiarla en línea (faltan menos de 2 horas). Escríbele a la barbería, porfa.",
+    "tarde": "Ya es muy tarde para cambiarla en línea. Escríbele a la barbería, porfa.",
     "mover": "Cambiar a este horario",
     "pedir": "Pedir este horario",
     "guardando": "Guardando…",

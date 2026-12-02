@@ -57,6 +57,7 @@ import {
 } from "../whatsapp-core";
 import { BARBER_WALKIN_NOTIFY_TEMPLATE, isInvalidatedReminder, walkInNotifyBody } from "../agenda";
 import { resolveBookingRequest } from "../booking";
+import { saveBarberCancelHours } from "../cancelar-horas";
 
 const REMINDER = barberWaTemplate("reminder").name;
 const REMINDER_BOTONES = barberWaTemplate("reminderButtons").name;
@@ -648,39 +649,45 @@ test("🔴 G1 — un botón con la visita de OTRO teléfono, o ya vencida, no ha
   assert.equal(await estadoDe(ajena.id), "PENDING");
 });
 
-test("🔴 cancelar o mover a menos de 2 horas: no se toca nada y se le da el teléfono de la barbería", { skip }, async () => {
-  const aviso = /Para cambios de última hora llama a la barbería: 55 1234 5678\./;
+test("🔴 con 2 h configuradas, cancelar o mover a menos de 2 horas: no se toca nada y se le da el teléfono de la barbería", { skip }, async () => {
+  const r = await saveBarberCancelHours(A.id, 2);
+  assert.ok(r.ok, "falta sql/barber_cancelar_horas.sql en la base de pruebas");
+  try {
+    const aviso = /Para cambios de última hora llama a la barbería: 55 1234 5678\./;
 
-  // Visita en 90 minutos, recién recordada.
-  const p1 = telefono();
-  const c1 = await visitaRecordada(A, p1, 90);
-  let m = entrante(A, p1, "CANCELAR");
-  await ingestBarberInbound(m.value, m.msg);
-  assert.equal(await estadoDe(c1.id), "PENDING");
-  assert.match(ultimoTexto(), aviso);
-  assert.ok(!/¿Cancelo tu visita/.test(ultimoTexto()), "ni siquiera se le pregunta");
+    // Visita en 90 minutos, recién recordada.
+    const p1 = telefono();
+    const c1 = await visitaRecordada(A, p1, 90);
+    let m = entrante(A, p1, "CANCELAR");
+    await ingestBarberInbound(m.value, m.msg);
+    assert.equal(await estadoDe(c1.id), "PENDING");
+    assert.match(ultimoTexto(), aviso);
+    assert.ok(!/¿Cancelo tu visita/.test(ultimoTexto()), "ni siquiera se le pregunta");
 
-  // Por botón, y aunque intente saltarse la pregunta.
-  for (const id of [`rec.cancelar:${c1.id}`, `rec.si-cancelar:${c1.id}`, `rec.reagendar:${c1.id}`]) {
-    limpiar();
-    const t = entranteToque(A, p1, { id, title: "x" });
+    // Por botón, y aunque intente saltarse la pregunta.
+    for (const id of [`rec.cancelar:${c1.id}`, `rec.si-cancelar:${c1.id}`, `rec.reagendar:${c1.id}`]) {
+      limpiar();
+      const t = entranteToque(A, p1, { id, title: "x" });
+      await ingestBarberInbound(t.value, t.msg);
+      assert.equal(await estadoDe(c1.id), "PENDING", id);
+      assert.match(ultimoTexto(), aviso, id);
+    }
+
+    // Confirmar sí se puede hasta el último minuto.
+    const t = entranteToque(A, p1, { id: `rec.confirmar:${c1.id}`, title: "✅ Confirmar" });
     await ingestBarberInbound(t.value, t.msg);
-    assert.equal(await estadoDe(c1.id), "PENDING", id);
-    assert.match(ultimoTexto(), aviso, id);
+    assert.equal(await estadoDe(c1.id), "CONFIRMED");
+
+    // Con más de 2 horas, cancelar sigue su camino normal (pregunta).
+    const p2 = telefono();
+    const c2 = await visitaRecordada(A, p2, 150);
+    m = entrante(A, p2, "cancelar");
+    await ingestBarberInbound(m.value, m.msg);
+    assert.match(ultimoTexto(), /^¿Cancelo tu visita/);
+    assert.equal(await estadoDe(c2.id), "PENDING");
+  } finally {
+    await saveBarberCancelHours(A.id, 0);
   }
-
-  // Confirmar sí se puede hasta el último minuto.
-  const t = entranteToque(A, p1, { id: `rec.confirmar:${c1.id}`, title: "✅ Confirmar" });
-  await ingestBarberInbound(t.value, t.msg);
-  assert.equal(await estadoDe(c1.id), "CONFIRMED");
-
-  // Con más de 2 horas, cancelar sigue su camino normal (pregunta).
-  const p2 = telefono();
-  const c2 = await visitaRecordada(A, p2, 150);
-  m = entrante(A, p2, "cancelar");
-  await ingestBarberInbound(m.value, m.msg);
-  assert.match(ultimoTexto(), /^¿Cancelo tu visita/);
-  assert.equal(await estadoDe(c2.id), "PENDING");
 });
 
 test("🔴 la palabra exacta solo cuenta si el recordatorio fue lo último que dijimos", { skip }, async () => {
