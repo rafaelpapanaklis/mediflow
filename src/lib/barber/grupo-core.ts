@@ -38,6 +38,22 @@ export interface GrupoPedido {
   modo: ModoGrupo;
   /** Nombres de los acompañantes (sin quien reserva): 1 a 3. */
   companions: string[];
+  /**
+   * Servicios PROPIOS de cada acompañante (mismo orden que `companions`). Solo
+   * el bot de WhatsApp los manda (ws6-t2, «cada quien su servicio»); ausente o
+   * null en una posición = lleva los mismos que quien reserva. La página de
+   * reservas nunca los manda: allí todos llevan lo mismo, como siempre.
+   */
+  servicios?: (string[] | null)[];
+}
+
+/** Ids de servicio de un acompañante: 1 a 6, sin repetir, con forma de id. */
+function leerServiciosPropios(raw: unknown): string[] | null | "bad" {
+  if (raw === null || raw === undefined) return null;
+  if (!Array.isArray(raw)) return "bad";
+  const ids = Array.from(new Set(raw.filter((x): x is string => typeof x === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(x))));
+  if (ids.length !== raw.length || ids.length > 6) return "bad";
+  return ids.length > 0 ? ids : null;
 }
 
 /**
@@ -54,7 +70,21 @@ export function leerGrupo(raw: unknown, opts: { web: boolean }): GrupoPedido | n
   if (r.companions.length === 0) return null;
   if (r.companions.length > GRUPO_MAX_PERSONAS - 1) return "bad";
   const out: string[] = [];
-  for (const c of r.companions) {
+  const servicios: (string[] | null)[] = [];
+  let conServicios = false;
+  for (const item of r.companions) {
+    // El bot (no la web) puede mandar `{ name, serviceIds }`: cada quien su servicio.
+    let c: unknown = item;
+    if (!opts.web && item && typeof item === "object" && !Array.isArray(item)) {
+      const o = item as Record<string, unknown>;
+      const propios = leerServiciosPropios(o.serviceIds);
+      if (propios === "bad") return "bad";
+      if (propios) conServicios = true;
+      servicios.push(propios);
+      c = o.name;
+    } else {
+      servicios.push(null);
+    }
     // Misma regla del nombre que quien reserva: viaja dentro de la agenda y
     // de los mensajes de la barbería, no puede ser una liga ni un teléfono.
     const name = opts.web
@@ -65,7 +95,51 @@ export function leerGrupo(raw: unknown, opts: { web: boolean }): GrupoPedido | n
     if (!name) return "bad";
     out.push(name);
   }
-  return { modo: r.mode, companions: out };
+  return conServicios ? { modo: r.mode, companions: out, servicios } : { modo: r.mode, companions: out };
+}
+
+/** Lo que tarda UNA persona del grupo: lo del catálogo y, con algunos barberos, lo suyo propio. */
+export interface DuracionPersona {
+  durationMin: number;
+  durationByBarber?: ReadonlyMap<string, number> | null;
+}
+
+/**
+ * Grupo donde cada quien lleva SU servicio (el bot, ws6-t2): qué hay que
+ * buscar libre para que quepan TODAS las personas.
+ *
+ *   · «juntos»: el reparto de barberos se decide dentro del candado, así que a
+ *     cada barbero se le pide el caso más largo (el MÁXIMO de las personas).
+ *     Conservador: un horario ofrecido siempre alcanza para cualquier reparto.
+ *   · «seguidas»: el mismo barbero, una tras otra → la SUMA (con los minutos
+ *     propios de cada barbero en cada servicio).
+ *
+ * Con todos iguales da lo mismo que el grupo de siempre (juntos: la duración
+ * de uno; seguidas: duracionesSeguidas, N veces la de uno).
+ */
+export function duracionesDelGrupo(
+  personas: readonly DuracionPersona[],
+  modo: ModoGrupo,
+): { durationMin: number; durationByBarber: Map<string, number> } {
+  const barberos = new Set<string>();
+  for (const p of personas) for (const b of Array.from(p.durationByBarber?.keys() ?? [])) barberos.add(b);
+  const junta = (xs: number[]) => (modo === "juntos" ? Math.max(0, ...xs) : xs.reduce((a, x) => a + x, 0));
+  const map = new Map<string, number>();
+  for (const b of Array.from(barberos)) {
+    map.set(b, junta(personas.map((p) => p.durationByBarber?.get(b) ?? p.durationMin)));
+  }
+  return { durationMin: junta(personas.map((p) => p.durationMin)), durationByBarber: map };
+}
+
+/** «seguidas» con duraciones DISTINTAS por persona: inicio y fin de cada una, una tras otra. */
+export function horariosEnFila(startAt: Date, minutos: readonly number[]): { startAt: Date; endAt: Date }[] {
+  const out: { startAt: Date; endAt: Date }[] = [];
+  let t = startAt.getTime();
+  for (const m of minutos) {
+    out.push({ startAt: new Date(t), endAt: new Date(t + m * 60_000) });
+    t += m * 60_000;
+  }
+  return out;
 }
 
 /**
