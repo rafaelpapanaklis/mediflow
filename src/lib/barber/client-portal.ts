@@ -12,8 +12,8 @@ import { loadStarsView, type StarsView } from "@/lib/barber/stars-core";
 import { pickCurrentPeriod } from "@/lib/barber/memberships-core";
 import { canClientReschedule } from "@/lib/barber/reagendar-core";
 import { resolveBookingPolicy } from "@/lib/barber/booking";
+import { readBarberCancelHours } from "@/lib/barber/cancelar-horas";
 import {
-  BARBER_CANCEL_WINDOW_HOURS,
   BARBER_PORTAL_COOKIE,
   PORTAL_CODE_MAX_ATTEMPTS,
   appendRescheduleRequest,
@@ -362,7 +362,8 @@ export interface PortalAppointmentDTO {
   canCancel: boolean;
   /**
    * ¿Puede elegir otro horario desde aquí? La MISMA regla que cancelar
-   * (ws6-t4): viva y a más de 2 h.
+   * (ws6-t4): viva y a más de las horas mínimas de la barbería (0 por
+   * defecto = basta con que no haya empezado; ws6-t3).
    */
   canReschedule: boolean;
   /** Cambio pedido y por aprobar por la barbería (política manual): el horario nuevo. */
@@ -455,6 +456,10 @@ export async function loadPortalData(args: {
     },
   });
   if (!client || !client.portalEnabled || client.blockedAt) return null;
+
+  // Horas mínimas para cancelar o cambiar (ws6-t3): las de ESTA barbería,
+  // las mismas que aplica el bot. Sin el SQL vale 0.
+  const cancelHours = await readBarberCancelHours(barbershopId);
 
   // LEALTAD FRESCA: los sellos se recuentan ahora (la columna es una caché
   // que antes solo refrescaba el panel) y la meta es la que configuró la
@@ -549,8 +554,8 @@ export async function loadPortalData(args: {
         barberName,
         services,
         total,
-        canCancel: canClientCancel(a.status as BarberAppointmentStatus, a.startAt, now),
-        canReschedule: canClientReschedule(a.status as BarberAppointmentStatus, a.startAt, now),
+        canCancel: canClientCancel(a.status as BarberAppointmentStatus, a.startAt, now, cancelHours),
+        canReschedule: canClientReschedule(a.status as BarberAppointmentStatus, a.startAt, now, cancelHours),
         pendingReschedule: null,
         deposit:
           a.depositAmount !== null && a.depositStatus !== null
@@ -644,7 +649,7 @@ export async function loadPortalData(args: {
     })),
     gallery,
     policy: {
-      cancelWindowHours: BARBER_CANCEL_WINDOW_HOURS,
+      cancelWindowHours: cancelHours,
       rescheduleNeedsApproval: (await resolveBookingPolicy(barbershopId)) === "manual",
     },
     stars,
@@ -752,7 +757,10 @@ export async function cancelPortalAppointment(args: {
 
   const status = appointment.status as BarberAppointmentStatus;
   if (!canTransition(status, "CANCELLED")) return { ok: false, code: "badStatus" };
-  if (!canClientCancel(status, appointment.startAt, now)) return { ok: false, code: "tooLate" };
+  // Las horas de ESTA barbería (Configuración; 0 = basta con que no haya
+  // empezado). El bot cancela por aquí mismo: los dos dan lo mismo.
+  const cancelHours = await readBarberCancelHours(args.barbershopId);
+  if (!canClientCancel(status, appointment.startAt, now, cancelHours)) return { ok: false, code: "tooLate" };
 
   const res = await prisma.barberAppointment.updateMany({
     where: {

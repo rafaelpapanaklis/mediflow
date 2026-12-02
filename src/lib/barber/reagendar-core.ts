@@ -13,7 +13,8 @@ import {
    (ws6-t4, 17-nov-2026). La capa con base es ./reagendar.ts.
 
    Decisión de Rafael (17-nov): el cliente elige otro horario y la cita se
-   MUEVE de verdad, con la misma regla que cancelar (hasta 2 h antes). Si la
+   MUEVE de verdad, con la misma regla que cancelar (las horas que elija la
+   barbería en Configuración; 0 por defecto, ws6-t3 1-dic). Si la
    barbería aprueba sus citas a mano, el cambio queda como SOLICITUD: la cita
    sigue en su hora hasta que la barbería lo acepte. Aviso en el panel, nada
    de WhatsApp al dueño.
@@ -34,12 +35,13 @@ export function rescheduleModeFor(policy: "auto" | "manual"): RescheduleMode {
 
 /**
  * ¿Puede el cliente cambiar SOLO esta cita? La MISMA regla que cancelar:
- * viva (pendiente o confirmada) y a más de 2 h. Dentro de las 2 h, se habla
- * con la barbería.
+ * viva (pendiente o confirmada) y a más de `hours` horas (las de la
+ * barbería; 0 = basta con que no haya empezado). Dentro del margen, se
+ * habla con la barbería.
  */
-export function canClientReschedule(status: BarberAppointmentStatus, startAt: Date, now: Date = new Date()): boolean {
+export function canClientReschedule(status: BarberAppointmentStatus, startAt: Date, now: Date, hours: number): boolean {
   if (status !== "PENDING" && status !== "CONFIRMED") return false;
-  return canClientCancel(status, startAt, now);
+  return canClientCancel(status, startAt, now, hours);
 }
 
 export type RescheduleTargetError = "badRequest" | "pastDate" | "tooFar" | "same";

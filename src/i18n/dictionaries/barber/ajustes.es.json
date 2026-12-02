@@ -205,6 +205,20 @@
       "cooldownBad": "Escribe un número entero de {min} a {max} días.",
       "saved": "Guardado"
     },
+    "cancelHours": {
+      "title": "Horas para cancelar o cambiar",
+      "sub": "Horas mínimas para que el cliente cancele o cambie su cita por WhatsApp o Mi cuenta. 0 = siempre puede.",
+      "label": "Horas mínimas de anticipación",
+      "unit": "horas",
+      "hint": "Con 2: una cita de las 4:00 se puede cancelar hasta la 1:59; desde las 2:00 ya no. Dentro de ese margen le damos tu teléfono para que te llame.",
+      "bad": "Escribe un número entero de {min} a {max} horas.",
+      "nowZero": "Ahora: el cliente puede cancelar o cambiar hasta que empiece la cita.",
+      "nowN": {
+        "one": "Ahora: solo si falta más de 1 hora para la cita.",
+        "other": "Ahora: solo si faltan más de {count} horas para la cita."
+      },
+      "saved": "Guardado"
+    },
     "starsCard": {
       "title": "Tarjeta de estrellas por WhatsApp",
       "sub": "Que el cliente tenga su tarjeta a la mano sin pedirla.",

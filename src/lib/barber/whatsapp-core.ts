@@ -648,28 +648,15 @@ export function checkBarberWaTemplate(tpl: BarberWaTemplate): string | null {
 
 // ── Cambios de última hora ──────────────────────────────────────────────
 
-/**
- * Con cuánta anticipación se puede cancelar o mover una visita por
- * WhatsApp (palabra, botón o bot). La MISMA regla que «mi cuenta»
- * (BARBER_CANCEL_WINDOW_HOURS en portal-core.ts; no se importa de allí
- * porque aquel módulo usa `crypto` de Node y éste lo carga el navegador —
- * una prueba vigila que los dos números sigan iguales).
+/*
+ * Con cuánta anticipación se puede cancelar o mover una visita por WhatsApp
+ * (palabra, botón o bot): las horas que eligió CADA barbería en
+ * Configuración (0 por defecto = siempre, si no ha empezado). La regla vive
+ * en cancelar-horas-core.ts y es la MISMA función que usa «Mi cuenta»; aquí
+ * solo se re-exporta para que los que ya la importaban de este módulo sigan
+ * igual. Antes era la constante fija BARBER_WA_CHANGE_NOTICE_HOURS = 2.
  */
-export const BARBER_WA_CHANGE_NOTICE_HOURS = 2;
-
-/** ¿Ya es demasiado tarde para cancelar o mover esta visita por WhatsApp? */
-export function barberTooLateToChange(startAt: Date, now: Date = new Date()): boolean {
-  return startAt.getTime() - now.getTime() < BARBER_WA_CHANGE_NOTICE_HOURS * 60 * 60 * 1000;
-}
-
-/** Lo que se le contesta dentro de esas horas, con el teléfono de la barbería. */
-export function barberLateChangeReply(shopPhone: string | null | undefined): string {
-  const phone = String(shopPhone ?? "").trim();
-  return (
-    `⏰ Faltan menos de ${BARBER_WA_CHANGE_NOTICE_HOURS} horas para tu visita. ` +
-    `Para cambios de última hora llama a la barbería${phone ? `: ${phone}` : ""}.`
-  );
-}
+export { barberTooLateToChange, barberLateChangeReply } from "@/lib/barber/cancelar-horas-core";
 
 // ── Parámetros de una plantilla ─────────────────────────────────────────
 

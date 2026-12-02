@@ -11,6 +11,12 @@ import {
 import { saveOrderNoticeSettings } from "@/lib/barber/pedido-avisos";
 import { gateSettings, readJson, revalidateShopWeb } from "./_gate";
 import { saveStarsCardSetting } from "@/lib/barber/tarjeta-cobro-ajuste";
+import { CANCEL_HOURS_SQL_FILE, saveBarberCancelHours } from "@/lib/barber/cancelar-horas";
+import {
+  BARBER_CANCEL_HOURS_MAX,
+  BARBER_CANCEL_HOURS_MIN,
+  isBarberCancelHours,
+} from "@/lib/barber/cancelar-horas-core";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +40,7 @@ const SQL_POR_SECCION: Record<string, string> = {
   booking: "sql/barber_settings.sql",
   orderNotices: "sql/barber_pedidos_avisos.sql",
   starsCard: "sql/barber_tarjeta_cobro.sql",
+  cancelHours: CANCEL_HOURS_SQL_FILE,
 };
 
 /**
@@ -47,6 +54,7 @@ const SQL_POR_SECCION: Record<string, string> = {
  *   section = "booking"    → { policy: "auto" | "manual" }
  *   section = "orderNotices" → { email, whatsapp, phone } (avisos de pedidos de la tienda al dueño)
  *   section = "starsCard"  → { mode: "free" | "always" | "off" } (la tarjeta de estrellas tras cobrar)
+ *   section = "cancelHours" → { hours: 0–72 } (horas mínimas para que el cliente cancele o cambie)
  *
  * Cada sección se guarda sola: un número fuera de rango en fidelidad no
  * impide guardar el teléfono. Si el SQL de la sección no está aplicado se
@@ -85,6 +93,33 @@ export async function PATCH(req: Request) {
         );
       }
       return NextResponse.json({ value: r.value });
+    }
+
+    if (section === "cancelHours") {
+      // Mismo candado que el resto de Configuración (gateSettings: settings.edit)
+      // y el barbershopId de la SESIÓN, nunca del cuerpo.
+      if (!isBarberCancelHours(body.hours)) {
+        return NextResponse.json(
+          { error: `Escribe un número entero de ${BARBER_CANCEL_HOURS_MIN} a ${BARBER_CANCEL_HOURS_MAX} horas.` },
+          { status: 400 },
+        );
+      }
+      const r = await saveBarberCancelHours(ctx.barbershopId, body.hours);
+      const value = { ...r.value, min: BARBER_CANCEL_HOURS_MIN, max: BARBER_CANCEL_HOURS_MAX };
+      if (!r.ok) {
+        const pendiente = r.reason === "sql_pendiente";
+        return NextResponse.json(
+          {
+            error: pendiente
+              ? `Este ajuste todavía no se puede guardar: falta aplicar ${SQL_POR_SECCION.cancelHours} en la base de datos.`
+              : "No se pudo guardar el ajuste. Inténtalo otra vez.",
+            sqlPendiente: pendiente,
+            value,
+          },
+          { status: pendiente ? 409 : 500 },
+        );
+      }
+      return NextResponse.json({ value });
     }
 
     let result:

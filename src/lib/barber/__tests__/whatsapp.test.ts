@@ -68,7 +68,6 @@ import {
   BARBER_REMINDER_TEMPLATE_BUTTONS,
   BARBER_REQUEST_SOURCES,
   BARBER_WA_CANCEL_ASK,
-  BARBER_WA_CHANGE_NOTICE_HOURS,
   barberCancelAskButtons,
   barberLateChangeReply,
   barberReminderButtons,
@@ -82,7 +81,6 @@ import {
   BARBER_WA_TURN_PREFIX,
   type BarberWaAttachment,
 } from "@/lib/barber/whatsapp-core";
-import { BARBER_CANCEL_WINDOW_HOURS } from "@/lib/barber/portal-core";
 import {
   isInvalidatedReminder,
   BARBER_REMINDER_INVALIDATED_MARK,
@@ -462,16 +460,19 @@ test("la plantilla del recordatorio con botones: tres, sin emojis, mismas variab
   assert.ok(con(["A", "B", "C", "D"]), "más de tres");
 });
 
-test("🔴 cancelar o mover exige 2 horas de anticipación — la misma regla que «mi cuenta»", () => {
-  assert.equal(BARBER_WA_CHANGE_NOTICE_HOURS, BARBER_CANCEL_WINDOW_HOURS, "un solo número para los dos caminos");
+test("🔴 cancelar o mover exige las horas de la barbería — la misma regla que «mi cuenta»", () => {
   const now = new Date("2026-11-17T15:00:00.000Z");
   const en = (min: number) => new Date(now.getTime() + min * 60_000);
-  assert.equal(barberTooLateToChange(en(121), now), false);
-  assert.equal(barberTooLateToChange(en(120), now), false);
-  assert.equal(barberTooLateToChange(en(119), now), true);
-  assert.equal(barberTooLateToChange(en(-10), now), true);
-  assert.match(barberLateChangeReply("55 1234 5678"), /Para cambios de última hora llama a la barbería: 55 1234 5678\./);
-  assert.match(barberLateChangeReply(null), /llama a la barbería\.$/);
+  // Con 2 (ws6-t3): faltan MÁS de 2 h. Justo 2 h ya es tarde (una cita de las 4:00, hasta la 1:59).
+  assert.equal(barberTooLateToChange(en(121), now, 2), false);
+  assert.equal(barberTooLateToChange(en(120), now, 2), true);
+  assert.equal(barberTooLateToChange(en(119), now, 2), true);
+  assert.equal(barberTooLateToChange(en(-10), now, 2), true);
+  // Con 0 (el defecto): solo cuando ya empezó.
+  assert.equal(barberTooLateToChange(en(5), now, 0), false);
+  assert.equal(barberTooLateToChange(en(0), now, 0), true);
+  assert.match(barberLateChangeReply("55 1234 5678", 2, en(60), now), /Faltan menos de 2 horas.*llama a la barbería: 55 1234 5678\./);
+  assert.match(barberLateChangeReply(null, 2, en(60), now), /llama a la barbería\.$/);
 });
 
 test("una solicitud sin aceptar es la reserva PENDIENTE de la web o del bot (lo que lista Solicitudes)", () => {

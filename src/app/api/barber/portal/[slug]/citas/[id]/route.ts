@@ -46,7 +46,7 @@ const RESCHEDULE_ERROR_UI: Record<PortalRescheduleErrorCode, { status: number; m
   badStatus: ERROR_UI.badStatus,
   tooLate: {
     status: 409,
-    message: "Ya es muy tarde para cambiarla en línea (faltan menos de 2 horas). Escríbele a la barbería, porfa.",
+    message: "Ya es muy tarde para cambiarla en línea. Escríbele a la barbería, porfa.",
   },
   taken: { status: 409, message: "Alguien acaba de tomar ese horario. Elige otro, porfa." },
   badRequest: { status: 400, message: "Elige un día y una hora de la lista." },

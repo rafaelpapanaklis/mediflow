@@ -18,6 +18,7 @@ import {
 import { isBarberOverlapError, pendingReminderInvalidationWhere, reminderInvalidationData } from "@/lib/barber/agenda";
 import { requestPortalReschedule } from "@/lib/barber/client-portal";
 import { sincronizarCitaGoogleEnSegundoPlano } from "@/lib/barber/google-calendar";
+import { readBarberCancelHours } from "@/lib/barber/cancelar-horas";
 import type { BarberAppointmentStatus } from "@/lib/barber/types";
 import { isBarberUnacceptedRequest } from "@/lib/barber/whatsapp-core";
 import {
@@ -47,7 +48,8 @@ export * from "@/lib/barber/reagendar-core";
      cita sigue en su hora hasta que la barbería la acepte en Solicitudes; al
      aceptar se mueve con las mismas reglas (si el hueco ya se ocupó, se le
      dice al panel). Sin el SQL, se anota en la cita como hoy.
-   · Regla de tiempo: la misma que cancelar (hasta 2 h antes).
+   · Regla de tiempo: la misma que cancelar (las horas de la barbería,
+     0 por defecto; ws6-t3 1-dic).
    · Nada de WhatsApp al dueño: el aviso es el panel (Solicitudes y el
      «Solicitudes por atender» de Inicio).
 
@@ -138,7 +140,9 @@ export async function getRescheduleOptions(args: {
   const now = args.now ?? new Date();
   const appt = await ownAppointment({ barbershopId: args.shop.id, clientId: args.clientId, appointmentId: args.appointmentId });
   if (!appt) return { ok: false, code: "notFound" };
-  if (!canClientReschedule(appt.status, appt.startAt, now)) return { ok: false, code: "tooLate" };
+  if (!canClientReschedule(appt.status, appt.startAt, now, await readBarberCancelHours(args.shop.id))) {
+    return { ok: false, code: "tooLate" };
+  }
   const durationMin = durationOf(appt);
   const todayISO = barberTodayISO(args.shop.timezone, now);
   if (args.mode === "dias") {
@@ -292,7 +296,9 @@ export async function rescheduleFromPortal(args: {
   const appt = await ownAppointment({ barbershopId: shop.id, clientId: args.clientId, appointmentId: args.appointmentId });
   if (!appt) return { ok: false, code: "notFound" };
   if (appt.status !== "PENDING" && appt.status !== "CONFIRMED") return { ok: false, code: "badStatus" };
-  if (!canClientReschedule(appt.status, appt.startAt, now)) return { ok: false, code: "tooLate" };
+  if (!canClientReschedule(appt.status, appt.startAt, now, await readBarberCancelHours(shop.id))) {
+    return { ok: false, code: "tooLate" };
+  }
 
   const targetError = rescheduleTargetError({
     dateISO: args.dateISO,

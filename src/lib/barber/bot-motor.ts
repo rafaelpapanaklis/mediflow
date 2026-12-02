@@ -38,6 +38,7 @@ import { getRescheduleOptions, rescheduleFromPortal } from "@/lib/barber/reagend
 import { cancelPortalAppointment } from "@/lib/barber/client-portal";
 import { joinWaitlist, readWaitlistSetting, waitlistReady } from "@/lib/barber/lista-espera";
 import { barberLateChangeReply, barberTooLateToChange } from "@/lib/barber/whatsapp-core";
+import { readBarberCancelHours } from "@/lib/barber/cancelar-horas";
 import { pendingReminderInvalidationWhere, reminderInvalidationData } from "@/lib/barber/agenda";
 import { sincronizarCitaGoogleEnSegundoPlano } from "@/lib/barber/google-calendar";
 import { botPublicBase } from "@/lib/barber/bot-productos-core";
@@ -90,8 +91,9 @@ import {
    cita la decide createPublicBooking / rescheduleFromPortal /
    cancelPortalAppointment — las MISMAS reglas que la reserva pública y «Mi
    cuenta»: candado por barbería y día, tope de citas abiertas, cliente
-   bloqueado, política automática o manual, precio por barbero, 2 horas para
-   mover o cancelar, acompañantes de grupo y Google Calendar.
+   bloqueado, política automática o manual, precio por barbero, las horas
+   mínimas para mover o cancelar (Configuración, 0 por defecto),
+   acompañantes de grupo y Google Calendar.
 
    Sin estado en la base: lo elegido viaja en el id de cada opción (ver
    bot-motor-core.ts). Un toque viejo nunca agenda algo inválido: cada paso
@@ -158,6 +160,8 @@ interface Env extends MotorInput {
   effects: MotorEffects;
   /** Turnos y bloqueos ya leídos en este turno (por día; "" = sin día). */
   agendaDia?: Map<string, Promise<TurnosDelDia>>;
+  /** Horas mínimas para cancelar o cambiar, leídas una vez por turno (ws6-t3). */
+  cancelHours?: Promise<number>;
 }
 
 interface TurnosDelDia {
@@ -1269,8 +1273,22 @@ async function pickAppointment(env: Env, kind: "rs" | "cn"): Promise<MotorOutput
   return out(env, "elegir-cita", kind === "rs" ? "¿Cuál cita quieres cambiar?" : "¿Cuál cita quieres cancelar?", choices);
 }
 
-function lateReply(env: Env): MotorOutput {
-  return out(env, "tarde", barberLateChangeReply(env.shop.phone));
+/**
+ * Horas mínimas para cancelar o cambiar de ESTA barbería (Configuración,
+ * ws6-t3; 0 = siempre, si no ha empezado). Se leen UNA vez por turno y son
+ * las mismas que aplica «Mi cuenta» (cancelPortalAppointment / reagendar).
+ */
+function cancelHoursOf(env: Env): Promise<number> {
+  env.cancelHours ??= readBarberCancelHours(env.shop.id);
+  return env.cancelHours;
+}
+
+async function tooLate(env: Env, appt: { startAt: Date }): Promise<boolean> {
+  return barberTooLateToChange(appt.startAt, env.now, await cancelHoursOf(env));
+}
+
+async function lateReply(env: Env, appt: { startAt: Date }): Promise<MotorOutput> {
+  return out(env, "tarde", barberLateChangeReply(env.shop.phone, await cancelHoursOf(env), appt.startAt, env.now));
 }
 
 async function rescheduleDays(env: Env, ctx: MotorCtx): Promise<MotorOutput> {
@@ -1278,7 +1296,7 @@ async function rescheduleDays(env: Env, ctx: MotorCtx): Promise<MotorOutput> {
   if (!appt || (appt.status !== "PENDING" && appt.status !== "CONFIRMED")) {
     return out(env, "sin-citas", "Esa cita ya no se puede mover desde aquí.", mainMenu(env));
   }
-  if (barberTooLateToChange(appt.startAt, env.now)) return lateReply(env);
+  if (await tooLate(env, appt)) return await lateReply(env, appt);
   if (!appt.clientId) return handoff(env, "Cita sin ficha de cliente: no se puede mover por el bot", MOTOR_TEXT.handoffAuto);
 
   const r = await getRescheduleOptions({
@@ -1288,7 +1306,7 @@ async function rescheduleDays(env: Env, ctx: MotorCtx): Promise<MotorOutput> {
     mode: "dias",
     now: env.now,
   });
-  if (r.ok === false) return r.code === "tooLate" ? lateReply(env) : out(env, "sin-citas", "Esa cita ya no se puede mover desde aquí.", mainMenu(env));
+  if (r.ok === false) return r.code === "tooLate" ? await lateReply(env, appt) : out(env, "sin-citas", "Esa cita ya no se puede mover desde aquí.", mainMenu(env));
   const days = r.days ?? [];
   if (days.length === 0) return handoff(env, "No hay días con lugar para mover la cita", MOTOR_TEXT.noDays);
   const { page, more, next } = paginate(days, ctx.o);
@@ -1304,7 +1322,7 @@ async function rescheduleDays(env: Env, ctx: MotorCtx): Promise<MotorOutput> {
 async function rescheduleHours(env: Env, ctx: MotorCtx): Promise<MotorOutput> {
   const appt = await ownAppt(env, ctx.c);
   if (!appt || !ctx.d) return out(env, "sin-citas", "Esa cita ya no se puede mover desde aquí.", mainMenu(env));
-  if (barberTooLateToChange(appt.startAt, env.now)) return lateReply(env);
+  if (await tooLate(env, appt)) return await lateReply(env, appt);
   if (!appt.clientId) return handoff(env, "Cita sin ficha de cliente: no se puede mover por el bot", MOTOR_TEXT.handoffAuto);
   const r = await getRescheduleOptions({
     shop: { id: env.shop.id, timezone: env.shop.timezone },
@@ -1314,7 +1332,7 @@ async function rescheduleHours(env: Env, ctx: MotorCtx): Promise<MotorOutput> {
     dateISO: ctx.d,
     now: env.now,
   });
-  if (r.ok === false) return r.code === "tooLate" ? lateReply(env) : await rescheduleDays(env, { ...ctx, d: null });
+  if (r.ok === false) return r.code === "tooLate" ? await lateReply(env, appt) : await rescheduleDays(env, { ...ctx, d: null });
   const times = (r.slots ?? []).map((s) => s.time);
   if (times.length === 0) {
     return await rescheduleDays(env, { ...ctx, d: null, o: 0 });
@@ -1340,7 +1358,7 @@ async function rescheduleHours(env: Env, ctx: MotorCtx): Promise<MotorOutput> {
 async function doReschedule(env: Env, ctx: MotorCtx): Promise<MotorOutput> {
   const appt = await ownAppt(env, ctx.c);
   if (!appt || !ctx.d || !ctx.t) return out(env, "sin-citas", "Esa cita ya no se puede mover desde aquí.", mainMenu(env));
-  if (barberTooLateToChange(appt.startAt, env.now)) return lateReply(env);
+  if (await tooLate(env, appt)) return await lateReply(env, appt);
   if (!appt.clientId) return handoff(env, "Cita sin ficha de cliente: no se puede mover por el bot", MOTOR_TEXT.handoffAuto);
 
   const r = await rescheduleFromPortal({
@@ -1370,7 +1388,7 @@ async function doReschedule(env: Env, ctx: MotorCtx): Promise<MotorOutput> {
     case "taken":
       return await rescheduleHours(env, { ...ctx, t: null, o: 0 });
     case "tooLate":
-      return lateReply(env);
+      return await lateReply(env, appt);
     case "pastDate":
     case "tooFar":
     case "same":
@@ -1386,7 +1404,7 @@ async function confirmCancel(env: Env, ctx: MotorCtx): Promise<MotorOutput> {
   if (!appt || (appt.status !== "PENDING" && appt.status !== "CONFIRMED")) {
     return out(env, "sin-citas", "Esa cita ya no se puede cancelar desde aquí.", mainMenu(env));
   }
-  if (barberTooLateToChange(appt.startAt, env.now)) return lateReply(env);
+  if (await tooLate(env, appt)) return await lateReply(env, appt);
   return out(env, "cancelar-confirmar", `¿Cancelo tu cita del ${apptWhen(env, appt)}${appt.services.length ? ` (${appt.services.join(" + ")})` : ""}?`, [
     { id: encodeId("cy", { c: appt.id }), title: "✅ Sí, cancelar" },
     { id: encodeId("cx"), title: "↩️ No, déjala" },
@@ -1396,7 +1414,7 @@ async function confirmCancel(env: Env, ctx: MotorCtx): Promise<MotorOutput> {
 async function doCancel(env: Env, ctx: MotorCtx): Promise<MotorOutput> {
   const appt = await ownAppt(env, ctx.c);
   if (!appt) return out(env, "sin-citas", "No encontré esa cita a nombre de este teléfono.", mainMenu(env));
-  if (barberTooLateToChange(appt.startAt, env.now)) return lateReply(env);
+  if (await tooLate(env, appt)) return await lateReply(env, appt);
   if (!appt.clientId) {
     // Cita del panel sin ficha: se cancela por la pertenencia del TELÉFONO (ya comprobada en ownAppt).
     const done = await cancelWithoutClient(env, appt);
@@ -1420,7 +1438,7 @@ async function doCancel(env: Env, ctx: MotorCtx): Promise<MotorOutput> {
     env.effects.summary.push(text);
     return out(env, "cancelada", text, env.settings.abilities.agendar ? [bookChoice()] : []);
   }
-  if (r.code === "tooLate") return lateReply(env);
+  if (r.code === "tooLate") return await lateReply(env, appt);
   return out(env, "sin-citas", "Esa cita ya no se puede cancelar desde aquí. Si quieres, te paso con alguien.", mainMenu(env));
 }
 

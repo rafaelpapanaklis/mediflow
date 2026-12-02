@@ -205,6 +205,20 @@
       "cooldownBad": "Enter a whole number from {min} to {max} days.",
       "saved": "Saved"
     },
+    "cancelHours": {
+      "title": "Hours to cancel or change",
+      "sub": "Minimum hours for a client to cancel or change their appointment by WhatsApp or My account. 0 = always allowed.",
+      "label": "Minimum notice in hours",
+      "unit": "hours",
+      "hint": "With 2: a 4:00 appointment can be cancelled until 1:59; from 2:00 on it can't. Inside that window we give them your phone number to call you.",
+      "bad": "Enter a whole number from {min} to {max} hours.",
+      "nowZero": "Now: the client can cancel or change until the appointment starts.",
+      "nowN": {
+        "one": "Now: only if the appointment is more than 1 hour away.",
+        "other": "Now: only if the appointment is more than {count} hours away."
+      },
+      "saved": "Saved"
+    },
     "starsCard": {
       "title": "Star card on WhatsApp",
       "sub": "So clients have their card at hand without asking for it.",

@@ -14,7 +14,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  BARBER_CANCEL_WINDOW_HOURS,
   BARBER_PORTAL_COOKIE,
   PORTAL_CODE_MAX_ATTEMPTS,
   PORTAL_CODE_TTL_MIN,
@@ -139,32 +138,32 @@ test("el cliente cancela solo con margen suficiente", () => {
   const ahora = new Date("2026-08-24T12:00:00Z");
   const dentroDe = (h: number) => new Date(ahora.getTime() + h * 3_600_000);
 
-  assert.equal(canClientCancel("CONFIRMED", dentroDe(24), ahora), true);
-  assert.equal(canClientCancel("PENDING", dentroDe(24), ahora), true);
-  assert.equal(
-    canClientCancel("CONFIRMED", dentroDe(BARBER_CANCEL_WINDOW_HOURS), ahora),
-    false,
-    "justo en el límite todavía NO",
-  );
-  assert.equal(canClientCancel("CONFIRMED", dentroDe(1), ahora), false);
-  assert.equal(canClientCancel("CONFIRMED", dentroDe(-1), ahora), false, "ya pasó");
+  // Con las horas que eligió la barbería (ws6-t3): aquí 2.
+  assert.equal(canClientCancel("CONFIRMED", dentroDe(24), ahora, 2), true);
+  assert.equal(canClientCancel("PENDING", dentroDe(24), ahora, 2), true);
+  assert.equal(canClientCancel("CONFIRMED", dentroDe(2), ahora, 2), false, "justo en el límite todavía NO");
+  assert.equal(canClientCancel("CONFIRMED", dentroDe(1), ahora, 2), false);
+  assert.equal(canClientCancel("CONFIRMED", dentroDe(-1), ahora, 2), false, "ya pasó");
+  // Con 0 (el defecto): basta con que no haya empezado.
+  assert.equal(canClientCancel("CONFIRMED", dentroDe(1), ahora, 0), true);
+  assert.equal(canClientCancel("CONFIRMED", dentroDe(0), ahora, 0), false, "empieza ya: tarde");
+  assert.equal(canClientCancel("CONFIRMED", dentroDe(-1), ahora, 0), false, "ya pasó");
 });
 
 test("una cita terminada no se cancela desde el portal", () => {
   const ahora = new Date("2026-08-24T12:00:00Z");
   const manana = new Date(ahora.getTime() + 86_400_000);
   for (const estado of ["DONE", "CANCELLED", "NO_SHOW"] as const) {
-    assert.equal(canClientCancel(estado, manana, ahora), false, estado);
+    assert.equal(canClientCancel(estado, manana, ahora, 0), false, estado);
   }
   // IN_PROGRESS sí es una transición válida a CANCELLED, pero una cita en
   // curso ya empezó: la ventana la frena igual.
-  assert.equal(canClientCancel("IN_PROGRESS", new Date(ahora.getTime() - 600_000), ahora), false);
+  assert.equal(canClientCancel("IN_PROGRESS", new Date(ahora.getTime() - 600_000), ahora, 0), false);
 });
 
 test("los topes del código de acceso son los que dice el contrato", () => {
   assert.equal(PORTAL_CODE_TTL_MIN, 10, "caducidad corta");
   assert.equal(PORTAL_CODE_MAX_ATTEMPTS, 5, "tope de intentos contra un código");
-  assert.ok(BARBER_CANCEL_WINDOW_HOURS > 0);
 });
 
 /* ═══════════════ «Quiero cambiar mi hora» no se come las notas (M10) ═══════════════ */
