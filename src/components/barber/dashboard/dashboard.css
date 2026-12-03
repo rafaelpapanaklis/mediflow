@@ -103,6 +103,11 @@
   font-family: inherit;
 }
 .barber-shell .bdash-select:focus-visible { outline: none; box-shadow: var(--ring); border-color: var(--caramel-500); }
+/* «Cobrar en <sede>»: el nombre puede tener 60 letras; se corta con «…» (entero en el title). */
+.barber-shell .bdash-head__actions { min-width: 0; max-width: 100%; }
+.barber-shell .bdash-cobrar { min-width: 0; max-width: 100%; }
+.barber-shell .bdash-cobrar > svg { flex-shrink: 0; }
+.barber-shell .bdash-cobrar__txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .barber-shell .bdash-btn-icon { display: inline-flex; align-items: center; gap: 6px; }
 /* Un <a> con clase de botón no lleva subrayado (globals lo pone a todo enlace). */
 .barber-shell .bdash-page a.btn-new { text-decoration: none; }

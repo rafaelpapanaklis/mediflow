@@ -70,7 +70,8 @@ test("abre el MISMO ticket que Caja → Cobrar: TicketModal sin cita ni cliente,
   const acciones = leer("src/components/barber/dashboard/inicio-acciones.tsx");
   assert.match(acciones, /import\("@\/components\/barber\/clients\/client-charge-bridge"\)/);
   assert.match(acciones, /clientId=\{null\}/);
-  assert.match(acciones, /onCharged=\{refresh\}/, "al cobrar, Inicio se refresca");
+  assert.match(acciones, /onCharged=\{\(\) => cobrado\(open\)\}/);
+  assert.match(acciones, /function cobrado[\s\S]{0,220}\n    refresh\(\);\n  \}/, "al cobrar, Inicio se refresca");
   assert.doesNotMatch(acciones, /router\.push|href=/, "sin navegar a Caja");
   assert.doesNotMatch(acciones, /onDraftSaved/, "como en Caja: sin «Guardar sin cobrar»");
   const puente = leer("src/components/barber/clients/client-charge-bridge.tsx");
@@ -79,4 +80,32 @@ test("abre el MISMO ticket que Caja → Cobrar: TicketModal sin cita ni cliente,
   const caja = leer("src/components/barber/cash/caja-client.tsx");
   assert.match(caja, /import \{ TicketModal \} from "\.\/ticket-modal"/);
   assert.match(caja, /kind: "ticket", appointment: null/);
+});
+
+test("R3: cerrar o un error también refrescan, y un cobro que termina con la ventana cerrada avisa con el texto de Caja", () => {
+  const a = leer("src/components/barber/dashboard/inicio-acciones.tsx");
+  assert.match(a, /function cerrar\(\) \{\n    mostrar\(0\);\n    refreshWhenOnline\(\);/);
+  assert.match(a, /onClose=\{cerrar\}/);
+  assert.match(a, /if \(openRef\.current !== n && cobro\) toast\.success\(makeBarberT\(cobro\.cajaDict\)\("ticket\.success"\)\);/);
+  assert.match(a, /if \(hay && !hubo\) refreshWhenOnline\(\);/);
+  // El observador depende del error que pinta el ticket dentro de su diálogo.
+  assert.match(leer("src/components/barber/cash/ticket-modal.tsx"), /\{error && <div className="bcaja-alert bcaja-alert--danger" role="alert">/);
+  for (const l of ["es", "en"] as const) assert.ok(!getBarberT(l)("barber.caja.ticket.success").startsWith("barber."));
+});
+
+test("R2: el nombre de la sede se corta con «…» y va entero en el title", async () => {
+  const { InicioAcciones } = await import("../inicio-acciones");
+  const d = getBarberDict("es").barber as Dictionary;
+  const charge = `Cobrar en ${"Barbería ".repeat(7).slice(0, 60)}`;
+  const html = renderToStaticMarkup(
+    <InicioAcciones
+      cobro={{ cajaDict: d.caja as Dictionary, starsDict: {}, cobrosDict: {}, locale: "es", timezone: "America/Mexico_City" }}
+      labels={{ charge, opening: "…", chargeError: "x", refresh: "Actualizar", refreshing: "…" }}
+    />,
+  );
+  assert.ok(html.includes(`title="${charge}"`));
+  assert.ok(html.includes(`<span class="bdash-cobrar__txt">${charge}</span>`));
+  const css = leer("src/components/barber/dashboard/dashboard.css");
+  assert.match(css, /\.bdash-cobrar \{ min-width: 0; max-width: 100%; \}/);
+  assert.match(css, /\.bdash-cobrar__txt \{[^}]*overflow: hidden; text-overflow: ellipsis; white-space: nowrap; \}/);
 });

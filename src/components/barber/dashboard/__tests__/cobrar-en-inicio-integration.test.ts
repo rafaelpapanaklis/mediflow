@@ -59,7 +59,7 @@ async function inicio(ctx: BarberContext): Promise<string> {
   const { renderToStaticMarkup } = await import("react-dom/server");
   return renderToStaticMarkup((await Page()) as ReactElement);
 }
-const boton = (html: string) => html.match(/<button[^>]*data-accion="cobrar-inicio"[^>]*>(?:<svg.*?<\/svg>)?([^<]*)<\/button>/)?.[1] ?? null;
+const boton = (html: string) => html.match(/<button[^>]*data-accion="cobrar-inicio"[^>]*>(?:<svg.*?<\/svg>)?(?:<span[^>]*>)?([^<]*)<\/span><\/button>/)?.[1] ?? null;
 
 before(async () => {
   if (!HAS_DB) return;
