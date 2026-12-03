@@ -1,18 +1,24 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useTransition } from "react";
 import { RefreshCw } from "lucide-react";
 
-/** Vuelve a pedir el resumen al servidor (router.refresh: sin perder scroll). */
-export function RefreshButton({ label, busyLabel }: { label: string; busyLabel: string }) {
-  const router = useRouter();
-  const [pending, start] = useTransition();
+/** Vuelve a pedir el resumen al servidor (router.refresh en InicioAcciones: sin perder scroll). */
+export function RefreshButton({
+  label,
+  busyLabel,
+  pending,
+  onRefresh,
+}: {
+  label: string;
+  busyLabel: string;
+  pending: boolean;
+  onRefresh: () => void;
+}) {
   return (
     <button
       type="button"
       className="btn-new btn-new--secondary btn-new--sm bdash-btn-icon"
-      onClick={() => start(() => router.refresh())}
+      onClick={onRefresh}
       disabled={pending}
       aria-live="polite"
     >

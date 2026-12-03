@@ -255,6 +255,18 @@ export function hasBarberPermission(
 }
 
 /**
+ * ¿Le sale «Cobrar» a esta persona? Lo mismo que en Caja: el plan trae caja,
+ * entra a Caja («Ver caja») y puede cobrar («Cobrar y hacer cortes»). El
+ * servidor lo vuelve a exigir al cargar el ticket y al cobrar. Puro.
+ */
+export function canChargeAtRegister(
+  user: { role: BarberRole; permissionsOverride?: string[] | null },
+  features: Record<string, boolean>,
+): boolean {
+  return features.cash === true && hasBarberPermission(user, "cash.view") && hasBarberPermission(user, "cash.manage");
+}
+
+/**
  * ¿Puede marcar comisiones (y sueldos) como PAGADOS? commissions.manage, y
  * NUNCA con rol Barbero aunque se lo hayan dado a mano (D2, 16-nov): sería
  * marcarse a sí mismo —o a un compañero— como pagado. Lo usan el servidor

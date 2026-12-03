@@ -1,16 +1,20 @@
 export const dynamic = "force-dynamic";
 
+import "@/components/barber/cash/money.css";
 import "@/components/barber/dashboard/dashboard.css";
 import { redirect } from "next/navigation";
 import { getBarberContext } from "@/lib/barber-auth";
 import { requireBarberPaidAccess } from "@/lib/barber/paid-access";
+import { canChargeAtRegister } from "@/lib/barber/permissions";
+import { DEFAULT_BARBER_TZ } from "@/lib/barber/zona-core";
 import { getBarberPlan } from "@/lib/barber/plans";
-import { listBranchOptions, readBranchCookie } from "@/lib/barber/branches";
+import { branchLabel, listBranchOptions, readBranchCookie } from "@/lib/barber/branches";
 import { getInicioSummary } from "@/lib/barber/stats";
 import { prisma } from "@/lib/prisma";
 import { normalizarConfigBarberWeb } from "@/lib/barber/landing";
 import { loadOrdersNotice } from "@/lib/barber/tienda-avisos";
-import { getBarberT } from "@/i18n/dictionaries/barber";
+import { getBarberDict, getBarberT } from "@/i18n/dictionaries/barber";
+import type { Dictionary } from "@/i18n/t";
 import { InicioView } from "@/components/barber/dashboard/inicio-view";
 
 /**
@@ -55,6 +59,20 @@ export default async function Page() {
   // el numerito del menú. Nunca lanza; null = no hay o esta sesión no los ve.
   const shopOrders = await loadOrdersNotice(ctx, plan.features);
 
+  // «Cobrar»: el ticket de Caja, aquí mismo (3-dic). Cobra en la sede que se
+  // OPERA (ctx.barbershopId), la misma que abre Caja.
+  const dict = getBarberDict(ctx.barbershop.locale).barber as Dictionary;
+  const cobro = canChargeAtRegister({ role: ctx.role, permissionsOverride: ctx.user.permissionsOverride }, plan.features)
+    ? {
+        cajaDict: dict.caja as Dictionary,
+        starsDict: (dict.estrellas ?? {}) as Dictionary,
+        cobrosDict: (dict.cobros ?? {}) as Dictionary,
+        locale: ctx.barbershop.locale === "en" ? "en" : "es",
+        timezone: ctx.barbershop.timezone || DEFAULT_BARBER_TZ,
+        sede: branchLabel(ctx.barbershop),
+      }
+    : null;
+
   return (
     <InicioView
       summary={{ ...summary, setup: { ...summary.setup, hasWeb: webOnline } }}
@@ -64,6 +82,7 @@ export default async function Page() {
       branches={branches.map((b) => ({ id: b.id, label: b.label }))}
       slug={ctx.barbershop.slug}
       shopOrders={shopOrders}
+      cobro={cobro}
     />
   );
 }

@@ -29,14 +29,14 @@ import { PedidosCard } from "./pedidos-card";
 import { PlantillasAvisos } from "@/components/barber/whatsapp/plantillas-avisos";
 import { VendidoHoyCard } from "./vendido-hoy-card";
 import { fmtInt, fmtLongDay, fmtMoney, fmtPctSigned, fmtTime, weekdayOfKey } from "./format";
-import { RefreshButton } from "./refresh-button";
+import { InicioAcciones, type InicioCobro } from "./inicio-acciones";
 import { IrASede } from "./ir-a-sede";
 import type { BranchOption } from "./branch-select";
 
 /**
  * /barber/inicio — resumen del día. Componente de SERVIDOR: pinta lo que ya
  * decidió getInicioSummary (permisos, plan y alcance por rol se resolvieron
- * allá). Las únicas islas de cliente son el botón de actualizar y el
+ * allá). Las islas de cliente son los botones de cobrar y actualizar y el
  * selector de sede.
  */
 export function InicioView({
@@ -47,7 +47,10 @@ export function InicioView({
   branches,
   slug,
   shopOrders = null,
+  cobro = null,
 }: {
+  /** «Cobrar»: lo que necesita el ticket de Caja (null = esta sesión no cobra). Lo decide la página. */
+  cobro?: (InicioCobro & { sede: string }) | null;
   /**
    * Pedidos de la tienda por atender en la sede que se opera (null = no hay,
    * o esta sesión no los ve: sin products.view, sin productos en el plan o sin
@@ -170,7 +173,17 @@ export function InicioView({
         </div>
         <div className="bdash-head__actions">
           {/* La sede (y «Toda la cadena») se elige en la barra de arriba: un solo selector. */}
-          <RefreshButton label={k("refresh")} busyLabel={k("refreshing")} />
+          <InicioAcciones
+            cobro={cobro}
+            labels={{
+              // En «Toda la cadena» se cobra en la sede propia, como en Caja: se dice cuál.
+              charge: cobro && s.scope.consolidated ? k("chargeIn", { sede: cobro.sede }) : k("charge"),
+              opening: k("chargeOpening"),
+              chargeError: k("chargeError"),
+              refresh: k("refresh"),
+              refreshing: k("refreshing"),
+            }}
+          />
           {s.can.reports && (
             <Link href="/barber/reportes" className="btn-new btn-new--sm barber-btn-primary bdash-btn-icon">
               <BarChart3 size={14} aria-hidden /> {k("reports.cta")}

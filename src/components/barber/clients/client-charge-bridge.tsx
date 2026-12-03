@@ -1,7 +1,8 @@
 "use client";
 
 // ═══════════════════════════════════════════════════════════════════════
-// PUENTE ficha del cliente → caja («Nuevo cobro»).
+// PUENTE ficha del cliente → caja («Nuevo cobro») e Inicio → caja («Cobrar»,
+// sin cliente puesto: clientId null, el mismo ticket vacío de Caja → Cobrar).
 //
 // Igual que el de la agenda (agenda/charge-bridge.tsx): el cobro NO se
 // reimplementa. Se monta el MISMO TicketModal de /barber/caja con el cliente
@@ -26,6 +27,9 @@ import { Modal, clientStyles as s } from "./ui";
 
 type Phase = "loading" | "error" | "ticket";
 
+const checkoutUrl = (clientId: string | null) =>
+  `/api/barber/sales/checkout-context${clientId ? `?clientId=${encodeURIComponent(clientId)}` : ""}`;
+
 export function ClientChargeBridge({
   clientId,
   clientName,
@@ -39,7 +43,8 @@ export function ClientChargeBridge({
   onClose,
   onCharged,
 }: {
-  clientId: string;
+  /** null = ticket vacío, como Caja → «Cobrar» (el cliente es opcional). */
+  clientId: string | null;
   clientName: string;
   /** Sub-árbol barber.caja (lo hablan los modales de dinero). */
   cajaDict: Dictionary;
@@ -66,7 +71,7 @@ export function ClientChargeBridge({
     setPhase("loading");
     setError(null);
     try {
-      const ctxRes = await fetch(`/api/barber/sales/checkout-context?clientId=${encodeURIComponent(clientId)}`, { cache: "no-store" });
+      const ctxRes = await fetch(checkoutUrl(clientId), { cache: "no-store" });
       if (!ctxRes.ok) {
         const body = (await ctxRes.json().catch(() => ({}))) as { error?: string };
         setError(body.error ?? null);
@@ -86,6 +91,20 @@ export function ClientChargeBridge({
     void load();
   }, [load]);
 
+  // Al cobrar, el catálogo se vuelve a pedir (existencias, bonos): «Otro
+  // ticket» sale al día, como en Caja, que recarga sus datos. Si falla, se
+  // queda el que había: createSale revisa todo otra vez.
+  const charged = useCallback(
+    (sale: SaleRow) => {
+      onCharged(sale);
+      if (clientId) return;
+      void fetch(checkoutUrl(null), { cache: "no-store" })
+        .then(async (r) => (r.ok ? setCheckout((await r.json()) as CheckoutContext) : undefined))
+        .catch(() => undefined);
+    },
+    [clientId, onCharged],
+  );
+
   if (phase === "ticket" && checkout) {
     return (
       <TicketModal
@@ -99,12 +118,12 @@ export function ClientChargeBridge({
         onDraftSaved={onDraftSaved}
         tz={timezone}
         onClose={onClose}
-        onCharged={onCharged}
+        onCharged={charged}
       />
     );
   }
 
-  const title = `${t("newCharge")} · ${clientName}`;
+  const title = clientName ? `${t("newCharge")} · ${clientName}` : t("newCharge");
 
   if (phase === "loading") {
     return (
