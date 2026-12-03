@@ -12,6 +12,9 @@ import {
   type BarberSaleKind,
 } from "@/lib/barber/memberships-core";
 import { clientsViewScope, scopeUserFromCtx } from "@/lib/barber/own-visits";
+import { CORRECTION_DAYS, puedeCorregirCerrados, turnoCorregible } from "@/lib/barber/correccion-core";
+import { isAutoSession } from "@/lib/barber/turno-auto-core";
+import { DEFAULT_BARBER_TZ, startOfDayInTz } from "@/lib/barber/zona-core";
 import { originalSummaryOf } from "@/lib/barber/stars-core";
 import type { BarberPaymentMethod } from "@/lib/barber/types";
 import { CANCELLED_MARK } from "@/lib/barber/commissions";
@@ -83,9 +86,15 @@ export interface ClientSaleRow {
   shortId: string;
   /**
    * Su turno de caja sigue abierto: solo entonces Caja deja cambiar el método
-   * o cancelar (el servidor lo vuelve a revisar). Sin turno → false.
+   * o cancelar (el servidor lo vuelve a revisar). Sin turno → false. Un
+   * automático de otro día cuenta como cerrado.
    */
   sessionOpen: boolean;
+  /**
+   * Su turno se cerró solo hace ≤ 7 días y quien mira es el dueño: lo puede
+   * corregir, con motivo (correccion-core.ts).
+   */
+  correctable: boolean;
   /** Entró a un turno de caja (los cobros en línea pueden no tenerlo). */
   hasSession: boolean;
 }
@@ -135,7 +144,7 @@ const saleSelect = {
   total: true,
   paymentMethod: true,
   cashSessionId: true,
-  cashSession: { select: { closedAt: true } },
+  cashSession: { select: { closedAt: true, openedAt: true, notes: true, countedAmount: true } },
   barber: { select: { name: true, nickname: true } },
   soldBy: { select: { firstName: true, lastName: true } },
   items: {
@@ -169,7 +178,26 @@ export function cancelledTotalOf(notes: string | null | undefined): number | nul
   return m ? Number(m[1]) : null;
 }
 
-export function toClientSaleRow(s: SaleRowRaw): ClientSaleRow {
+/** Quién mira, para saber qué puede tocar. Sin esto, nada se puede corregir. */
+export interface ClientSaleViewer {
+  tz: string;
+  now: Date;
+  puedeCorregir: boolean;
+}
+
+function turnoDelTicket(s: SaleRowRaw, v: ClientSaleViewer | undefined): Pick<ClientSaleRow, "sessionOpen" | "correctable"> {
+  const turno = s.cashSessionId ? s.cashSession : null;
+  if (!turno) return { sessionOpen: false, correctable: false };
+  if (turno.closedAt === null) {
+    const deOtroDia = v !== undefined && isAutoSession(turno.notes) && turno.openedAt.getTime() < startOfDayInTz(v.now, v.tz).getTime();
+    // El de otro día se cierra solo en cuanto el dueño lo corrija (si aún está en sus días).
+    const enPlazo = deOtroDia && v.now.getTime() - turno.openedAt.getTime() <= CORRECTION_DAYS * 86_400_000;
+    return { sessionOpen: !deOtroDia, correctable: enPlazo && v.puedeCorregir };
+  }
+  return { sessionOpen: false, correctable: v?.puedeCorregir === true && turnoCorregible(turno, v.now) === "si" };
+}
+
+export function toClientSaleRow(s: SaleRowRaw, viewer?: ClientSaleViewer): ClientSaleRow {
   const cancelled = isSaleCancelled(s);
   const lines: ClientSaleLine[] = s.items.map((it) => {
     const unitPrice = toNum(it.unitPrice);
@@ -200,7 +228,7 @@ export function toClientSaleRow(s: SaleRowRaw): ClientSaleRow {
       return { cancelledBy: info?.by ?? null, cancelReason: info?.reason ?? null };
     })(),
     shortId: ticketShortId(s.id),
-    sessionOpen: Boolean(s.cashSessionId && s.cashSession && !s.cashSession.closedAt),
+    ...turnoDelTicket(s, viewer),
     hasSession: Boolean(s.cashSessionId),
   };
 }
@@ -242,6 +270,11 @@ export async function listClientSales(
     ],
   };
 
+  const viewer: ClientSaleViewer = {
+    tz: ctx.barbershop.timezone || DEFAULT_BARBER_TZ,
+    now: new Date(),
+    puedeCorregir: puedeCorregirCerrados({ role: ctx.role, verComo: ctx.verComo }),
+  };
   const [all, count, rows, spent, visits] = await Promise.all([
     prisma.barberSale.count({ where }),
     prisma.barberSale.count({ where: listed }),
@@ -259,7 +292,7 @@ export async function listClientSales(
   return {
     allowed: true,
     scope: scopeKind,
-    rows: rows.map(toClientSaleRow),
+    rows: rows.map((r) => toClientSaleRow(r, viewer)),
     page,
     pageSize: CLIENT_SALES_PAGE_SIZE,
     count,

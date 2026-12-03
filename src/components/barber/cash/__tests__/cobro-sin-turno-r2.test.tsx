@@ -48,7 +48,7 @@ test("M1: cortar un turno que se abrió solo pregunta por el fondo del último c
   assert.match(texto(es), /Poner \$1,000\.00 de fondo/);
   assert.match(es, /data-poner-fondo-al-cortar/);
   assert.match(texto(cerrar("en", { suggested: 1000, uncounted: null })), /The last close left \$1,000\.00 in the drawer.*Set a float of \$1,000\.00/);
-  const suma = texto(cerrar("es", { suggested: 1300, uncounted: { amount: 300, sessions: 2 } }));
+  const suma = texto(cerrar("es", { suggested: 1300, uncounted: { amount: 300, sessions: 2 }, left: 1000 }));
   assert.match(suma, /dejó \$1,000\.00 en el cajón, quedaron \$300\.00 en efectivo sin contar .*¿Pones \$1,300\.00 de fondo antes de cortar\?/);
 });
 
@@ -100,7 +100,7 @@ test("m5: «Poner fondo» tiene título, explicación y botón propios y dice qu
 
 test("m5: la propuesta explica de dónde sale cuando suma efectivo sin contar", () => {
   const html = texto(
-    renderToStaticMarkup(<OpenSessionModal dict={cajaDict("es")} suggested={1300} uncounted={{ amount: 300, sessions: 1 }} onClose={noop} onDone={noop} />),
+    renderToStaticMarkup(<OpenSessionModal dict={cajaDict("es")} suggested={1300} uncounted={{ amount: 300, sessions: 1 }} left={1000} onClose={noop} onDone={noop} />),
   );
   assert.match(html, /Son \$1,000\.00 del último corte y \$300\.00 en efectivo sin contar .*: \$1,300\.00/);
 });

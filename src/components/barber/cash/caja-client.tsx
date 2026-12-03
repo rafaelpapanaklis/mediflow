@@ -234,12 +234,12 @@ export function CajaClient({
 
       {tab === "cortes" && (
         <div role="tabpanel" id="bcaja-panel-cortes" aria-labelledby="bcaja-tab-cortes">
-          <CortesTab dict={dict} tz={tz} locale={locale} currentPeriod={currentPeriod} />
+          <CortesTab dict={dict} tz={tz} locale={locale} currentPeriod={currentPeriod} onChanged={refresh} />
         </div>
       )}
       {tab === "regalo" && regaloDict && (
         <div role="tabpanel" id="bcaja-panel-regalo" aria-labelledby="bcaja-tab-regalo">
-          <RegaloTab dict={regaloDict} cajaDict={dict} tz={tz} hasOpenSession={Boolean(open)} canCharge={canManage} onChanged={refresh} />
+          <RegaloTab dict={regaloDict} cajaDict={dict} tz={tz} hasOpenSession={Boolean(open)} opensAlone={canManage && state.chargeOpens !== false} canCharge={canManage} onChanged={refresh} />
         </div>
       )}
       {tab === "cupones" && regaloDict && (
@@ -450,6 +450,7 @@ export function CajaClient({
           dict={dict}
           suggested={state.suggestedOpening ?? null}
           uncounted={state.uncounted ?? null}
+          left={state.lastLeft ?? null}
           adopt={auto && open ? { tickets: open.session.ticketCount } : null}
           onClose={closeModal}
           onDone={() => {
@@ -469,7 +470,7 @@ export function CajaClient({
           shopName={shopName}
           categoryLabel={(c) => categoryLabel(t, c)}
           canTakeOut={can.withdraw}
-          fondo={{ suggested: state.suggestedOpening ?? null, uncounted: state.uncounted ?? null }}
+          fondo={{ suggested: state.suggestedOpening ?? null, uncounted: state.uncounted ?? null, left: state.lastLeft ?? null }}
           onFloatSet={refresh}
           onClose={closeModal}
           onDone={() => {

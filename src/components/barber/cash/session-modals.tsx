@@ -31,12 +31,27 @@ export interface FondoDelCorte {
   suggested: number | null;
   /** Efectivo de turnos que se cerraron solos desde el último corte, sin contar. */
   uncounted: { amount: number; sessions: number } | null;
+  /** El fondo del último corte SOLO. Lo manda el servidor: restarlo aquí fallaba si la suma se recortó a $0. */
+  left?: number | null;
 }
 
 /** El fondo del último corte solo (sin lo no contado). */
 function leftOf(f: FondoDelCorte): number {
-  return fromCents(toCents(f.suggested ?? 0) - toCents(f.uncounted?.amount ?? 0));
+  return f.left ?? f.suggested ?? 0;
 }
+
+/** "Sum" = quedó efectivo sin contar · "Less" = salió más de lo que entró · "None" = salió más de lo que había (queda en $0). */
+function variante(f: FondoDelCorte): "" | "Sum" | "Less" | "None" {
+  if (!f.uncounted) return "";
+  if (f.uncounted.amount >= 0) return "Sum";
+  return toCents(leftOf(f)) + toCents(f.uncounted.amount) < 0 ? "None" : "Less";
+}
+
+const textos = (f: FondoDelCorte) => ({
+  left: fmtMoney(leftOf(f)),
+  uncounted: fmtMoney(Math.abs(f.uncounted?.amount ?? 0)),
+  suggested: fmtMoney(f.suggested ?? 0),
+});
 
 async function postJson<T>(url: string, body: unknown): Promise<PostResult<T>> {
   try {
@@ -53,6 +68,7 @@ export function OpenSessionModal({
   dict,
   suggested = null,
   uncounted = null,
+  left = null,
   adopt = null,
   onClose,
   onDone,
@@ -62,6 +78,8 @@ export function OpenSessionModal({
   suggested?: number | null;
   /** Efectivo de turnos que se cerraron solos desde el último corte. */
   uncounted?: FondoDelCorte["uncounted"];
+  /** El fondo del último corte solo, sin lo no contado. */
+  left?: number | null;
   /** «Poner fondo» a un turno que se abrió solo al cobrar: no abre otro, conserva sus tickets. */
   adopt?: { tickets: number } | null;
   onClose: () => void;
@@ -77,6 +95,7 @@ export function OpenSessionModal({
   // y queda anotado en el corte (lo escribe el servidor).
   const diffCents = suggested !== null && suggested !== undefined && amount !== null ? toCents(amount) - toCents(suggested) : 0;
   const [confirming, setConfirming] = useState(false);
+  const fondo: FondoDelCorte = { suggested, uncounted, left };
 
   async function submit() {
     if (amount === null || busy) return;
@@ -130,19 +149,13 @@ export function OpenSessionModal({
           {amountText.trim() === "" && <div className="bcaja-hint">{t("session.openingRequired")}</div>}
           {suggested !== null && suggested !== undefined && (
             <div className="bcaja-hint" data-fondo-sugerido>
-              {uncounted
-                ? t("session.openingSuggestedSum", {
-                    left: fmtMoney(leftOf({ suggested, uncounted })),
-                    uncounted: fmtMoney(uncounted.amount),
-                    amount: fmtMoney(suggested),
-                  })
-                : t("session.openingSuggested", { amount: fmtMoney(suggested) })}
+              {t(`session.openingSuggested${variante(fondo)}`, { ...textos(fondo), amount: fmtMoney(suggested) })}
             </div>
           )}
           {amountText.trim() !== "" && amount === null && <div className="bcaja-hint" role="alert" style={{ color: "var(--danger)" }}>{t("session.amountInvalid")}</div>}
           {confirming && diffCents !== 0 && suggested !== null && amount !== null && (
             <div className={`bcaja-alert ${diffCents < 0 ? "bcaja-alert--danger" : "bcaja-alert--warning"}`} role="alert" style={{ marginTop: 8 }} data-fondo-distinto>
-              {t(`session.${diffCents < 0 ? "openDiffShort" : "openDiffOver"}${uncounted ? "Sum" : ""}`, {
+              {t(`session.${diffCents < 0 ? "openDiffShort" : "openDiffOver"}${!uncounted ? "" : uncounted.amount < 0 ? "Less" : "Sum"}`, {
                 left: fmtMoney(suggested),
                 amount: fmtMoney(amount),
                 diff: fmtMoney(Math.abs(fromCents(diffCents))),
@@ -286,7 +299,7 @@ export function CloseSessionModal({
       if (r.code === "OPENING_DIFFERS") {
         // La pantalla no lo sabía (cargó antes): se pregunta con lo que dice el servidor.
         const d = (r.details ?? {}) as Partial<FondoDelCorte>;
-        if (typeof d.suggested === "number") setFondoServidor({ suggested: d.suggested, uncounted: d.uncounted ?? null });
+        if (typeof d.suggested === "number") setFondoServidor({ suggested: d.suggested, uncounted: d.uncounted ?? null, left: d.left ?? null });
         else setError(r.error);
         setSkipFloat(false);
         return;
@@ -377,12 +390,7 @@ export function CloseSessionModal({
         {faltaCents !== 0 && fondo && fondo.suggested !== null && (
           <div className="bcaja-alert bcaja-alert--warning" role="alert" data-cortar-sin-fondo style={{ display: "grid", gap: 8, justifyItems: "start" }}>
             <span>
-              {t(fondo.uncounted ? "session.closeFloatAskSum" : "session.closeFloatAsk", {
-                left: fmtMoney(leftOf(fondo)),
-                uncounted: fmtMoney(fondo.uncounted?.amount ?? 0),
-                opening: fmtMoney(summary.session.openingAmount),
-                suggested: fmtMoney(fondo.suggested),
-              })}
+              {t(`session.closeFloatAsk${variante(fondo)}`, { ...textos(fondo), opening: fmtMoney(summary.session.openingAmount) })}
             </span>
             <button type="button" className="btn-new btn-new--sm barber-btn-primary" onClick={putFloat} disabled={busy} data-poner-fondo-al-cortar>
               {t("session.closeFloatPut", { amount: fmtMoney(fondo.suggested) })}
@@ -539,7 +547,18 @@ export function CloseSessionModal({
 /** Lo que usan los dos diálogos de un ticket: Caja pasa su SaleRow y la ficha del cliente (Pagos) la suya. */
 export type SaleForModal = Pick<SaleRow, "id" | "itemsSummary" | "total" | "paymentMethod" | "kind"> & { giftCardPaid?: number };
 
-export function CancelSaleModal({ dict, sale, onClose, onDone }: { dict: Dictionary; sale: SaleForModal; onClose: () => void; onDone: () => void }) {
+/** Corrección de un turno que se cerró solo (solo el dueño): qué va a pasar, antes de confirmar. */
+function CorrectionNote({ t }: { t: TCaja }) {
+  return (
+    <div className="bcaja-alert bcaja-alert--info" role="note" data-correccion>
+      {t("caja.correctionNote")}
+    </div>
+  );
+}
+
+type TCaja = ReturnType<typeof useBarberT>;
+
+export function CancelSaleModal({ dict, sale, correction = false, onClose, onDone }: { dict: Dictionary; sale: SaleForModal; correction?: boolean; onClose: () => void; onDone: () => void }) {
   const t = useBarberT(dict);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -589,6 +608,7 @@ export function CancelSaleModal({ dict, sale, onClose, onDone }: { dict: Diction
                   : t("caja.cancelTicketBody")}
           {sale.kind === "sale" && (sale.giftCardPaid ?? 0) > 0 ? <div style={{ marginTop: 6 }}>{t("regalo.cancelUsesBody")}</div> : null}
         </div>
+        {correction && <CorrectionNote t={t} />}
         {error && <div className="bcaja-alert bcaja-alert--danger" role="alert">{error}</div>}
         <div className="field-new">
           <label className="field-new__label">{t("common.reason")}</label>
@@ -601,21 +621,24 @@ export function CancelSaleModal({ dict, sale, onClose, onDone }: { dict: Diction
 
 /**
  * «Cambiar método de pago» de un ticket ya cobrado (lógica L2, ronda 2): se
- * marcó Efectivo y era Tarjeta. Solo con el turno abierto (Caja solo enseña
- * este botón en los tickets del turno vivo); el servidor lo vuelve a revisar
- * y deja la bitácora. El corte por método se recalcula solo.
+ * marcó Efectivo y era Tarjeta. Con el turno abierto (Caja solo enseña este
+ * botón en los tickets del turno vivo) o, con motivo, corrigiendo un turno que
+ * se cerró solo (`correction`); el servidor lo vuelve a revisar y deja la
+ * bitácora. El corte por método se recalcula solo.
  */
-export function ChangeMethodModal({ dict, sale, onClose, onDone }: { dict: Dictionary; sale: SaleForModal; onClose: () => void; onDone: (method: BarberPaymentMethod) => void }) {
+export function ChangeMethodModal({ dict, sale, correction = false, onClose, onDone }: { dict: Dictionary; sale: SaleForModal; correction?: boolean; onClose: () => void; onDone: (method: BarberPaymentMethod) => void }) {
   const t = useBarberT(dict);
   const [method, setMethod] = useState<BarberPaymentMethod | null>(null);
+  const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const ready = method !== null && (!correction || reason.trim() !== "");
 
   async function submit() {
-    if (!method || busy) return;
+    if (!method || !ready || busy) return;
     setBusy(true);
     setError(null);
-    const r = await postJson(`/api/barber/sales/${sale.id}/payment-method`, { paymentMethod: method });
+    const r = await postJson(`/api/barber/sales/${sale.id}/payment-method`, { paymentMethod: method, ...(correction ? { reason: reason.trim() } : {}) });
     setBusy(false);
     if (!r.ok) {
       setError(r.error === "network" || !r.error ? t("common.error") : r.error);
@@ -633,7 +656,7 @@ export function ChangeMethodModal({ dict, sale, onClose, onDone }: { dict: Dicti
       footer={
         <>
           <button type="button" className="btn-new btn-new--ghost" onClick={onClose} disabled={busy}>{t("common.back")}</button>
-          <button type="button" className="btn-new barber-btn-primary" onClick={submit} disabled={!method || busy}>
+          <button type="button" className="btn-new barber-btn-primary" onClick={submit} disabled={!ready || busy}>
             {busy ? t("common.saving") : method ? t("caja.changeMethodConfirm", { method: t(PAYMENT_METHOD_KEYS[method]) }) : t("caja.changeMethod")}
           </button>
         </>
@@ -654,7 +677,17 @@ export function ChangeMethodModal({ dict, sale, onClose, onDone }: { dict: Dicti
             ))}
           </div>
         </div>
-        <p className="bcaja-hint" style={{ margin: 0 }}>{t("caja.changeMethodBody")}</p>
+        {correction ? (
+          <>
+            <div className="field-new">
+              <label className="field-new__label" htmlFor="bcaja-metodo-motivo">{t("common.reason")}</label>
+              <input id="bcaja-metodo-motivo" className="input-new" value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t("caja.correctionReasonPlaceholder")} maxLength={300} data-motivo-correccion />
+            </div>
+            <CorrectionNote t={t} />
+          </>
+        ) : (
+          <p className="bcaja-hint" style={{ margin: 0 }}>{t("caja.changeMethodBody")}</p>
+        )}
         {error && <div className="bcaja-alert bcaja-alert--danger" role="alert">{error}</div>}
       </div>
     </BarberModal>

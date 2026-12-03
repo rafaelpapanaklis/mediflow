@@ -3,8 +3,8 @@
 //
 // El MISMO registro de Membresías → Anticipos («mark-paid» de
 // /api/barber/deposits/actions → markDepositPaidManually), solo que desde la
-// cita: exige turno abierto, crea su ticket «Anticipo recibido» en el corte
-// del día con su método, y deja el anticipo PAGADO en la cita (que el cobro
+// cita: crea su ticket «Anticipo recibido» en el corte del día (sin turno, se
+// abre uno solo) con su método, y deja el anticipo PAGADO en la cita (que el cobro
 // descuenta solo). Todo en una transacción con la cita bloqueada.
 //
 //   GET                            → { status, amount, totalOfServices, canRegister }
@@ -18,6 +18,7 @@ import { prisma } from "@/lib/prisma";
 import { hasBarberPermission } from "@/lib/barber/permissions";
 import { barberPlanHasFeature } from "@/lib/barber/plan-shared";
 import { isSaleCancelled, toNum } from "@/lib/barber/commissions";
+import { puedeAbrirTurnoAlCobrar } from "@/lib/barber/cash";
 import { BarberPaymentsError, markDepositPaidManually } from "@/lib/barber/payments";
 import { isCounterPaymentMethod } from "@/lib/barber/payments-core";
 import { jsonError, openAgendaGate, readJson } from "../../_server";
@@ -85,6 +86,7 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
       amount: (body.amount as string | number) ?? 0,
       paymentMethod: body.paymentMethod,
       soldByUserId: o.ctx.barberUserId,
+      puedeAbrirTurno: puedeAbrirTurnoAlCobrar(o.ctx),
     });
     return NextResponse.json({ ok: true, ...out, status: "PAID" }, { status: 201 });
   } catch (e) {

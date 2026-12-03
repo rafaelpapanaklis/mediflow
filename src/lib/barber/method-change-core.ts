@@ -2,8 +2,9 @@
 // «Cambiar método de pago» de un ticket ya cobrado (lógica L2, ronda 2,
 // decisión del gerente sobre D2). Parte PURA: reglas y bitácora.
 //
-//   · Solo mientras el turno del ticket siga ABIERTO. Después del corte, lo
-//     único que hay es cancelar (como siempre): el corte ya se contó.
+//   · Solo mientras el turno del ticket siga ABIERTO: el corte ya se contó.
+//     Excepción (2-dic-2026): un turno automático que se cerró solo lo corrige
+//     el dueño, 7 días y con motivo (correccion-core.ts).
 //   · Solo entre los métodos del mostrador (Efectivo, Tarjeta, SPEI). Un cobro
 //     en línea (STRIPE) no se toca, ni se puede «convertir» en uno.
 //   · Bitácora (quién, cuándo, de qué a qué): una línea interna al FINAL de
@@ -26,13 +27,15 @@ export interface MethodChange {
   by: string;
   from: BarberPaymentMethod;
   to: BarberPaymentMethod;
+  /** Motivo: obligatorio al corregir un turno que se cerró solo. */
+  why?: string;
 }
 
 const ALL: readonly string[] = ["CASH", "CARD", "SPEI", "STRIPE"];
 
 export function buildMethodChangeLine(c: MethodChange): string {
   // Orden de llaves fijo: la línea se lee igual en cualquier lado.
-  return `${METHOD_CHANGE_PREFIX}${JSON.stringify({ at: c.at, by: c.by, from: c.from, to: c.to })}`;
+  return `${METHOD_CHANGE_PREFIX}${JSON.stringify({ at: c.at, by: c.by, from: c.from, to: c.to, ...(c.why ? { why: c.why } : {}) })}`;
 }
 
 /** Cambios de método del ticket, en el orden en que se hicieron. */
@@ -44,7 +47,7 @@ export function parseMethodChanges(notes: string | null | undefined): MethodChan
     try {
       const raw = JSON.parse(line.slice(METHOD_CHANGE_PREFIX.length)) as Record<string, unknown>;
       if (typeof raw.at === "string" && typeof raw.by === "string" && ALL.includes(String(raw.from)) && ALL.includes(String(raw.to))) {
-        out.push({ at: raw.at, by: raw.by, from: raw.from as BarberPaymentMethod, to: raw.to as BarberPaymentMethod });
+        out.push({ at: raw.at, by: raw.by, from: raw.from as BarberPaymentMethod, to: raw.to as BarberPaymentMethod, ...(typeof raw.why === "string" && raw.why ? { why: raw.why } : {}) });
       }
     } catch {
       /* línea dañada: se ignora */

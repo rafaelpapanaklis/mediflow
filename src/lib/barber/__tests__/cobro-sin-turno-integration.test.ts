@@ -187,8 +187,8 @@ test("AYER: el automático de ayer no recibe cobros de hoy; se cierra solo sin i
   assert.equal(resumen.session.autoClosed, true);
   assert.equal(resumen.session.difference, null);
   assert.equal(resumen.session.notes, null);
-  // Como cualquier turno cerrado: su ticket ya no se cancela.
-  await assert.rejects(cancelSale(t.ctx, deAyer.id, { reason: "x" }), conCodigo("SESSION_CLOSED"));
+  // Su ticket ya no se cancela… salvo el dueño (vuelta 3, cobro-sin-turno-r3-integration).
+  await assert.rejects(cancelSale(await usuario(t, "RECEPTION"), deAyer.id, { reason: "x" }), conCodigo("SESSION_CLOSED"));
 });
 
 test("AYER sin cobros hoy: entrar a Caja cierra el automático viejo y no lo enseña; tampoco entran gastos de hoy", { skip }, async (tc) => {
@@ -486,7 +486,7 @@ test("r2 m2: el efectivo de un turno que se cerró solo se avisa en Caja, se pro
   await assert.rejects(openCashSession(b.ctx, { openingAmount: 1000 }), (e: unknown) => {
     assert.ok(e instanceof BarberCajaError && e.code === "OPENING_DIFFERS");
     assert.match(e.message, /se dejaron \$1000\.00 de fondo, más \$300\.00 en efectivo sin contar de 1 turno que se cerró solo \(suman \$1300\.00\) y vas a abrir con \$1000\.00/);
-    assert.deepEqual(e.details, { suggested: 1300, difference: -300, uncounted: { amount: 300, sessions: 1 } });
+    assert.deepEqual(e.details, { suggested: 1300, difference: -300, uncounted: { amount: 300, sessions: 1 }, left: 1000 });
     return true;
   });
   await openCashSession(b.ctx, { openingAmount: 1000, confirmDifference: true });

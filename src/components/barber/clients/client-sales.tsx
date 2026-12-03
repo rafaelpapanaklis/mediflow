@@ -313,6 +313,7 @@ export function ClientSales({
         <ChangeMethodModal
           dict={cajaDict}
           sale={toModalSale(modal.row, t)}
+          correction={!modal.row.sessionOpen}
           onClose={() => setModal(null)}
           onDone={(m) => {
             setModal(null);
@@ -326,6 +327,7 @@ export function ClientSales({
         <CancelSaleModal
           dict={cajaDict}
           sale={toModalSale(modal.row, t)}
+          correction={!modal.row.sessionOpen}
           onClose={() => setModal(null)}
           onDone={() => {
             setModal(null);
@@ -403,14 +405,18 @@ function TicketRow({
   const total = cancelled && row.cancelledTotal !== null ? row.cancelledTotal : row.total;
   const detailId = `ticket-${row.id}`;
 
-  // Cambiar método / cancelar: como en Caja, solo con el turno abierto.
+  // Cambiar método / cancelar: como en Caja, solo con el turno abierto (o el
+  // dueño corrigiendo, con motivo, uno que se cerró solo: row.correctable).
+  const editable = row.sessionOpen || row.correctable;
   const why = row.sessionOpen
     ? null
-    : row.hasSession
-      ? t("ficha.actions.closedHint")
-      : t("ficha.actions.noSessionHint");
-  const canChangeMethod = canManage && !cancelled && row.sessionOpen && row.paymentMethod !== "STRIPE";
-  const canCancel = canManage && !cancelled && row.sessionOpen;
+    : row.correctable
+      ? t("ficha.actions.correctHint")
+      : row.hasSession
+        ? t("ficha.actions.closedHint")
+        : t("ficha.actions.noSessionHint");
+  const canChangeMethod = canManage && !cancelled && editable && row.paymentMethod !== "STRIPE";
+  const canCancel = canManage && !cancelled && editable;
 
   return (
     <li className={`${s.ticket} ${open ? s.ticketOpen : ""}`} data-ticket={row.id}>

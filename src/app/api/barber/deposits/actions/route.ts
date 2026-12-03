@@ -8,6 +8,7 @@ import {
   refundDeposit,
   type DepositListFilter,
 } from "@/lib/barber/payments";
+import { puedeAbrirTurnoAlCobrar } from "@/lib/barber/cash";
 import { barberApiError, readJson, requireBarberApi } from "../../memberships/_guard";
 
 export const dynamic = "force-dynamic";
@@ -47,8 +48,8 @@ export async function GET(req: Request) {
  * en el turno de hoy con su método (`paymentMethod`, por defecto el mismo con
  * que se cobró); si el cobro fue con tarjeta en línea, reembolsa en Stripe.
  * `forfeit` lo retiene. `mark-paid` registra
- * un anticipo cobrado en mostrador: exige turno abierto y método de pago
- * (CASH | SPEI | CARD) y deja su ticket en el corte. Las tres dejan registro.
+ * un anticipo cobrado en mostrador: exige método de pago (CASH | SPEI | CARD)
+ * y deja su ticket en el corte; sin turno, se abre uno solo. Devolver, nunca. Las tres dejan registro.
  */
 export async function POST(req: Request) {
   const g = await requireBarberApi({ permission: "cash.manage", feature: "deposits" });
@@ -105,6 +106,7 @@ export async function POST(req: Request) {
         amount: (body.amount as string | number) ?? 0,
         paymentMethod: body.paymentMethod,
         soldByUserId: g.ctx.barberUserId,
+        puedeAbrirTurno: puedeAbrirTurnoAlCobrar(g.ctx),
       });
       return NextResponse.json({ ok: true, ...out });
     }

@@ -515,11 +515,18 @@ test("5 · anticipo desde la cita: mismo registro que Anticipos (turno, ticket a
   assert.equal((await post({ amount: 500, paymentMethod: "CASH" }, otra.id)).status, 400, "no más que el total de la cita");
   assert.equal((await post({ amount: 50, paymentMethod: "BITCOIN" }, otra.id)).status, 400);
 
-  // Sin turno abierto (otra barbería con su propia sesión cerrada): lo dice.
-  session = B.ctx;
+  // Sin turno abierto (otra barbería): «Ver como» no abre uno y lo dice; quien
+  // cobra en Caja sí cobra, con un turno automático en SU barbería (ws6-t2).
   const deB = await appt(B, await newClient(B, "SinTurno"), "CONFIRMED", 2 * DAY);
+  const turnosDeB = () => prisma.barberCashSession.count({ where: { barbershopId: B.ctx.barbershopId } });
+  const antesDeB = await turnosDeB();
+  session = { ...B.ctx, verComo: { adminId: "qa" } } as unknown as BarberContext;
   const sinTurno = await post({ amount: 50, paymentMethod: "CASH" }, deB.id);
   assert.equal(sinTurno.status, 409, await sinTurno.clone().text());
+  assert.equal(await turnosDeB(), antesDeB, "y no abrió nada");
+  session = B.ctx;
+  assert.equal((await post({ amount: 50, paymentMethod: "CASH" }, deB.id)).status, 201);
+  assert.equal(await turnosDeB(), antesDeB + 1, "un turno automático");
   assert.equal((await post({ amount: 50, paymentMethod: "CASH" }, cita.id)).status, 404, "cita de otra barbería");
 
   session = await staff(A, "BARBER", A.barberId);

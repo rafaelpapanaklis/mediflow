@@ -98,6 +98,7 @@
       "changeMethod": "Change method",
       "cancel": "Cancel ticket",
       "closedHint": "This ticket's shift is already closed: the method can't be changed or the ticket cancelled from here.",
+      "correctHint": "This ticket's shift closed by itself: as the owner you can correct it for 7 days, with a reason. It's recorded in the close.",
       "noSessionHint": "This ticket isn't in any cash shift: it can't be changed or cancelled from here.",
       "onlineHint": "Paid online: the method can't be changed.",
       "changed": "Method changed to {method}.",

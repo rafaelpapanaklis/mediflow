@@ -7,6 +7,7 @@ import {
   createCounterTicketTx,
   findLiveDepositTicketTx,
   lockAppointmentTx,
+  turnoDeMostradorTx,
 } from "@/lib/barber/cash";
 import { BarberCajaError, isSaleCancelled } from "@/lib/barber/commissions";
 import {
@@ -528,19 +529,21 @@ function resolveBaseUrl(): string {
 
 /** Mensaje único de «sin turno no se registra dinero» para los anticipos. */
 export const DEPOSIT_NEEDS_SESSION_MESSAGE =
-  "Abre un turno en Caja antes de registrar el anticipo: así entra al corte con su método de pago.";
+  "No hay un turno abierto en Caja y desde tu usuario no se abre solo. Pide a quien cobra en Caja que la abra o que registre el anticipo: así entra al corte con su método de pago.";
 
 export interface CounterDepositResult {
   /** Ticket del turno en el que quedó el dinero. */
   saleId: string;
   amount: number;
   paymentMethod: string;
+  /** Hoy ya se hizo un corte (a esta hora) y este cobro quedó en un turno nuevo. null = no. */
+  newSessionAfterCut: string | null;
 }
 
 /**
  * Anticipo cobrado EN MOSTRADOR (efectivo, transferencia o tarjeta de
- * mostrador). No pasa por Stripe, pero SÍ pasa por la caja: exige un turno
- * abierto y crea un ticket «Anticipo recibido · …» con su método de pago,
+ * mostrador). No pasa por Stripe, pero SÍ pasa por la caja: entra al turno
+ * abierto (o al que se abre solo, si quien cobra puede) y crea un ticket «Anticipo recibido · …» con su método de pago,
  * así que el dinero entra al corte el día que se recibe. Todo en una sola
  * transacción con la cita bloqueada: o queda el anticipo PAGADO con su
  * ticket, o no queda nada.
@@ -560,6 +563,8 @@ export async function markDepositPaidManually(args: {
   paymentMethod: unknown;
   /** Quién lo cobró (BarberUser.id): es el «cobró» del ticket. */
   soldByUserId: string;
+  /** Sin turno, este cobro abre uno solo (puedeAbrirTurnoAlCobrar). Por omisión, no. */
+  puedeAbrirTurno?: boolean;
   now?: Date;
 }): Promise<CounterDepositResult> {
   const shopId = requireShop(args.barbershopId);
@@ -575,6 +580,7 @@ export async function markDepositPaidManually(args: {
   try {
     return await prisma.$transaction(
       async (tx) => {
+        const turno = await turnoDeMostradorTx(tx, { barbershopId: shopId, userId: args.soldByUserId, now, puedeAbrir: args.puedeAbrirTurno === true });
         if (!(await lockAppointmentTx(tx, shopId, args.appointmentId))) {
           throw new BarberPaymentsError("APPOINTMENT_NOT_FOUND", "No encontramos esa cita.", 404);
         }
@@ -635,6 +641,7 @@ export async function markDepositPaidManually(args: {
           paymentMethod: args.paymentMethod,
           tag: { k: "deposit", appt: appt.id },
           now,
+          turno,
           noSessionMessage: DEPOSIT_NEEDS_SESSION_MESSAGE,
         });
 
@@ -647,6 +654,7 @@ export async function markDepositPaidManually(args: {
           saleId: ticket.id,
           amount: centsToNumber(cents),
           paymentMethod: String(args.paymentMethod),
+          newSessionAfterCut: turno?.trasCorte?.toISOString() ?? null,
         };
       },
       { maxWait: 5000, timeout: 15000 },
@@ -1046,6 +1054,7 @@ export async function refundDeposit(args: {
           paymentMethod: refundMethod,
           tag: { k: "refund", appt: appt.id },
           now,
+          // Sin `turno`: devolver nunca abre la caja sola.
           noSessionMessage: REFUND_NEEDS_SESSION_MESSAGE,
         });
 

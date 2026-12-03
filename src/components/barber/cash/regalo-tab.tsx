@@ -42,7 +42,7 @@ function dayLabel(day: string): string {
 
 /**
  * Pestaña «Tarjetas de regalo» de Caja (ws6-t1 regalo): lista, vender
- * (ticket de mostrador en el turno abierto), ver una tarjeta con su historia,
+ * (ticket de mostrador; sin turno se abre uno solo), ver una tarjeta con su historia,
  * imprimir/mandar por WhatsApp (liga wa.me) y los montos fijos.
  */
 export function RegaloTab({
@@ -50,6 +50,7 @@ export function RegaloTab({
   cajaDict,
   tz,
   hasOpenSession,
+  opensAlone,
   canCharge,
   onChanged,
 }: {
@@ -59,6 +60,8 @@ export function RegaloTab({
   cajaDict: Dictionary;
   tz: string;
   hasOpenSession: boolean;
+  /** Sin turno, cobrar abre uno solo (false en «Ver como»). */
+  opensAlone: boolean;
   /** cash.manage: sin él no se cobra (la venta crea un ticket). */
   canCharge: boolean;
   onChanged: () => void;
@@ -167,7 +170,7 @@ export function RegaloTab({
           t={t}
           tc={tc}
           settings={data.settings}
-          hasOpenSession={hasOpenSession}
+          canSellNow={hasOpenSession || opensAlone}
           onClose={() => setSelling(false)}
           onSold={(out) => {
             setSelling(false);
@@ -201,14 +204,14 @@ function SellModal({
   t,
   tc,
   settings,
-  hasOpenSession,
+  canSellNow,
   onClose,
   onSold,
 }: {
   t: TF;
   tc: TF;
   settings: GiftCardSettings;
-  hasOpenSession: boolean;
+  canSellNow: boolean;
   onClose: () => void;
   onSold: (out: { card: GiftCardRow; saleId: string; waHref: string }) => void;
 }) {
@@ -225,7 +228,7 @@ function SellModal({
   const usingCustom = preset === null;
   const cents = usingCustom ? giftAmountCents(custom) : Math.round((preset ?? 0) * 100);
   const amountInvalid = cents === null || cents <= 0;
-  const canSubmit = hasOpenSession && !amountInvalid && !busy;
+  const canSubmit = canSellNow && !amountInvalid && !busy;
 
   async function submit() {
     if (!canSubmit || cents === null) return;
@@ -273,7 +276,7 @@ function SellModal({
       }
     >
       <div className="bcaja-form" data-regalo="vender">
-        {!hasOpenSession && <div className="bcaja-alert bcaja-alert--warning" role="status">{t("sellModal.noSession")}</div>}
+        {!canSellNow && <div className="bcaja-alert bcaja-alert--warning" role="status">{t("sellModal.noSession")}</div>}
         <div className="field-new">
           <label className="field-new__label">{t("sellModal.amount")}</label>
           {settings.presets.length > 0 && (

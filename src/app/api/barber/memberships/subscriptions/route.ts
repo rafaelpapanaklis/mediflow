@@ -7,6 +7,7 @@ import {
   setClientMembershipStatus,
   type MembershipListFilter,
 } from "@/lib/barber/memberships";
+import { puedeAbrirTurnoAlCobrar } from "@/lib/barber/cash";
 import { cancelMembershipSubscription } from "@/lib/barber/payments";
 import type { BarberPaymentMethod } from "@/lib/barber/types";
 import { assertBarberPermission } from "@/lib/barber-auth";
@@ -42,8 +43,8 @@ export async function GET(req: Request) {
 
 /**
  * Vender una membresía cobrada en efectivo, SPEI o tarjeta de mostrador.
- * Exige turno abierto: la venta crea su ticket en el corte (409
- * NO_OPEN_SESSION si no lo hay). Devuelve la membresía y el id del ticket.
+ * La venta crea su ticket en el turno abierto; sin turno se abre uno solo si
+ * quien vende también cobra en Caja (si no, 409 NO_OPEN_SESSION). Devuelve la membresía y el id del ticket.
  */
 export async function POST(req: Request) {
   const g = await requireBarberApi({ permission: "memberships.sell", feature: "memberships" });
@@ -69,8 +70,9 @@ export async function POST(req: Request) {
       membershipId,
       paymentMethod: method,
       soldByUserId: g.ctx.barberUserId,
+      puedeAbrirTurno: puedeAbrirTurnoAlCobrar(g.ctx),
     });
-    return NextResponse.json({ membership: created, saleId: created.saleId }, { status: 201 });
+    return NextResponse.json({ membership: created, saleId: created.saleId, newSessionAfterCut: created.newSessionAfterCut }, { status: 201 });
   } catch (err) {
     return barberApiError(err);
   }
@@ -78,7 +80,7 @@ export async function POST(req: Request) {
 
 /**
  * Renovar, pausar, reactivar o cancelar una membresía vendida. `renew` exige
- * método de pago y turno abierto (crea su ticket, igual que la venta).
+ * método de pago (crea su ticket, igual que la venta).
  * `cancel` solo corta la membresía: NO devuelve dinero ni toca el corte —
  * para deshacer un cobro se cancela su ticket en Caja.
  */
@@ -104,8 +106,9 @@ export async function PATCH(req: Request) {
         clientMembershipId: id,
         paymentMethod: body.paymentMethod as BarberPaymentMethod,
         soldByUserId: g.ctx.barberUserId,
+        puedeAbrirTurno: puedeAbrirTurnoAlCobrar(g.ctx),
       });
-      return NextResponse.json({ membership, saleId: membership.saleId });
+      return NextResponse.json({ membership, saleId: membership.saleId, newSessionAfterCut: membership.newSessionAfterCut });
     }
 
     // Pausar, reactivar y cancelar NO son vender: siguen siendo de quien

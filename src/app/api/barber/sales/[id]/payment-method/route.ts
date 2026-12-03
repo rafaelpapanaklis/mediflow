@@ -4,9 +4,10 @@ import { assertBarberFeature, changeSalePaymentMethod, moneyErrorResponse } from
 
 export const dynamic = "force-dynamic";
 
-// POST /api/barber/sales/[id]/payment-method { paymentMethod } → corrige el
+// POST /api/barber/sales/[id]/payment-method { paymentMethod, reason? } → corrige el
 // método de un ticket ya cobrado (Efectivo / Tarjeta / SPEI) mientras su
-// turno siga abierto, con bitácora. Después del corte solo se cancela.
+// turno siga abierto, con bitácora. Un turno que se cerró solo lo corrige el
+// dueño, 7 días y con motivo.
 // cash.manage.
 export async function POST(req: NextRequest, props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
@@ -15,7 +16,7 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
   try {
     await assertBarberFeature(ctx, "cash");
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-    const sale = await changeSalePaymentMethod(ctx, params.id, { paymentMethod: body.paymentMethod });
+    const sale = await changeSalePaymentMethod(ctx, params.id, { paymentMethod: body.paymentMethod, reason: body.reason });
     return NextResponse.json(sale);
   } catch (e) {
     return moneyErrorResponse(e);

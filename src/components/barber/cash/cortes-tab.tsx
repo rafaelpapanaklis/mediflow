@@ -17,16 +17,17 @@ import { SessionDetailModal } from "./session-detail";
  * esperado, contado y diferencia. Abrir uno = todo su detalle y reimprimir.
  * Exportar CSV del mes (lo arma el servidor con las mismas cifras).
  */
-export function CortesTab({ dict, tz, locale, currentPeriod }: { dict: Dictionary; tz: string; locale: string; currentPeriod: string }) {
+export function CortesTab({ dict, tz, locale, currentPeriod, onChanged }: { dict: Dictionary; tz: string; locale: string; currentPeriod: string; onChanged?: () => void }) {
   const t = useBarberT(dict);
   const [period, setPeriod] = useState(currentPeriod);
   const [rows, setRows] = useState<CorteRow[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [detail, setDetail] = useState<CorteRow | null>(null);
+  const [tick, setTick] = useState(0);
 
+  useEffect(() => setRows(null), [period]);
   useEffect(() => {
     let alive = true;
-    setRows(null);
     setFailed(false);
     fetch(`/api/barber/cash-sessions/cortes?period=${encodeURIComponent(period)}`, { cache: "no-store" })
       .then(async (res) => {
@@ -40,7 +41,7 @@ export function CortesTab({ dict, tz, locale, currentPeriod }: { dict: Dictionar
     return () => {
       alive = false;
     };
-  }, [period]);
+  }, [period, tick]);
 
   return (
     <>
@@ -80,7 +81,7 @@ export function CortesTab({ dict, tz, locale, currentPeriod }: { dict: Dictionar
                 return (
                   <tr key={r.id} data-corte-fila={r.id}>
                     <td data-label={t("caja.colOpened")}>{fmtDateTime(r.openedAt, tz)} · {r.openedByName}{r.auto ? <> <BadgeNew tone="info">{t("status.auto")}</BadgeNew></> : null}</td>
-                    <td data-label={t("caja.colClosed")}>{r.closedAt ? `${fmtDateTime(r.closedAt, tz)} · ${r.autoClosed ? t("status.autoClosed") : r.closedByName ?? "—"}` : <BadgeNew tone="info">{t("tabs.stillOpen")}</BadgeNew>}</td>
+                    <td data-label={t("caja.colClosed")}>{r.closedAt ? `${fmtDateTime(r.closedAt, tz)} · ${r.autoClosed ? t("status.autoClosed") : r.closedByName ?? "—"}` : <BadgeNew tone="info">{t("tabs.stillOpen")}</BadgeNew>}{/* Un turno cerrado solo no lleva nota de nadie: si la tiene, es una corrección. */}{r.autoClosed && r.notes ? <> <BadgeNew tone="warning">{t("tabs.corrected")}</BadgeNew></> : null}</td>
                     <td className="bcaja-num" data-label={t("caja.colExpected")}>{fmtMoney(r.expectedAmount ?? r.resumen.expectedCash)}</td>
                     <td className="bcaja-num" data-label={t("caja.colCounted")}>{r.countedAmount === null ? "—" : fmtMoney(r.countedAmount)}</td>
                     <td data-label={t("caja.colDifference")}>
@@ -106,7 +107,7 @@ export function CortesTab({ dict, tz, locale, currentPeriod }: { dict: Dictionar
         </div>
       )}
     </div>
-      {detail && <SessionDetailModal dict={dict} row={detail} tz={tz} onClose={() => setDetail(null)} />}
+      {detail && <SessionDetailModal dict={dict} row={detail} tz={tz} onClose={() => setDetail(null)} onChanged={() => { setTick((x) => x + 1); onChanged?.(); }} />}
     </>
   );
 }

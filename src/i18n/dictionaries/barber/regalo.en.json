@@ -39,7 +39,7 @@
     "expiresHint": "Leave it empty so it never expires.",
     "notRevenue": "The money goes into this shift's register, but it doesn't count as a sale until the card is used.",
     "submit": "Charge {amount}",
-    "noSession": "Open a register shift to sell the card.",
+    "noSession": "There is no open shift and it doesn't open by itself from here. Ask whoever charges at the register to open it.",
     "cancel": "Cancel"
   },
   "done": {

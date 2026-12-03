@@ -5,7 +5,7 @@ import type {
   BarberClientMembershipStatus,
   BarberPaymentMethod,
 } from "@/lib/barber/types";
-import { createCounterTicketTx } from "@/lib/barber/cash";
+import { createCounterTicketTx, turnoDeMostradorTx } from "@/lib/barber/cash";
 import { BarberCajaError } from "@/lib/barber/commissions";
 import {
   BARBER_MEMBERSHIP_STRIPE_GRACE_DAYS,
@@ -476,7 +476,7 @@ export async function getMembershipStats(barbershopId: string): Promise<Membersh
 
 /** Mensaje único de «sin turno no se registra dinero» para las membresías. */
 export const MEMBERSHIP_NEEDS_SESSION_MESSAGE =
-  "Abre un turno en Caja antes de registrar el cobro de la membresía: así entra al corte con su método de pago.";
+  "No hay un turno abierto en Caja y desde tu usuario no se abre solo. Pide a quien cobra en Caja que la abra o que haga este cobro: así entra al corte con su método de pago.";
 
 /** La caja habla con BarberCajaError; las APIs de esta ola, con el nuestro. */
 function asMembershipError(err: unknown): unknown {
@@ -488,6 +488,8 @@ function asMembershipError(err: unknown): unknown {
 export type MembershipSaleResult = BarberClientMembershipView & {
   /** Ticket del turno en el que quedó el dinero. */
   saleId: string;
+  /** Hoy ya se hizo un corte (a esta hora) y este cobro quedó en un turno nuevo. null = no. */
+  newSessionAfterCut: string | null;
 };
 
 /**
@@ -496,10 +498,11 @@ export type MembershipSaleResult = BarberClientMembershipView & {
  * membresías — la barbería registra el pago y el sistema calcula la vigencia
  * y avisa cuándo toca renovar.
  *
- * EL DINERO PASA POR LA CAJA: exige un turno abierto y, en la MISMA
+ * EL DINERO PASA POR LA CAJA: entra al turno abierto y, en la MISMA
  * transacción que crea la membresía, crea un ticket «Venta de membresía · …»
  * por el precio del plan con su método de pago. Así aparece en el corte, en
- * Inicio y en Reportes. Sin turno no se vende (409 NO_OPEN_SESSION) y no
+ * Inicio y en Reportes. Sin turno se abre uno solo si quien vende
+ * también cobra en Caja; si no, 409 NO_OPEN_SESSION y no
  * queda nada a medias. El ticket NO lleva barbero: la venta de una membresía
  * no genera comisión. Cancelar ese ticket en Caja cancela la membresía.
  *
@@ -513,6 +516,8 @@ export async function sellMembership(args: {
   paymentMethod: BarberPaymentMethod;
   /** Quién cobra (BarberUser.id): es el «cobró» del ticket. */
   soldByUserId: string;
+  /** Sin turno, este cobro abre uno solo (puedeAbrirTurnoAlCobrar). Por omisión, no. */
+  puedeAbrirTurno?: boolean;
   startAt?: Date;
   now?: Date;
 }): Promise<MembershipSaleResult> {
@@ -532,6 +537,7 @@ export async function sellMembership(args: {
   try {
     return await prisma.$transaction(
       async (tx) => {
+        const turno = await turnoDeMostradorTx(tx, { barbershopId: shopId, userId: args.soldByUserId, now, puedeAbrir: args.puedeAbrirTurno === true });
         // Dos clics a la vez sobre el mismo cliente se ponen en fila: el
         // segundo ya ve la membresía del primero y no cobra dos veces.
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`dcb:memsell:${shopId}:${args.clientId}`}))`;
@@ -594,10 +600,11 @@ export async function sellMembership(args: {
           paymentMethod: args.paymentMethod,
           tag: { k: "membership", op: "sell", cm: created.id, end: endAt.toISOString() },
           now,
+          turno,
           noSessionMessage: MEMBERSHIP_NEEDS_SESSION_MESSAGE,
         });
 
-        return { ...toClientMembershipView(created, now), saleId: ticket.id };
+        return { ...toClientMembershipView(created, now), saleId: ticket.id, newSessionAfterCut: turno?.trasCorte?.toISOString() ?? null };
       },
       { maxWait: 5000, timeout: 15000 },
     );
@@ -614,7 +621,7 @@ export async function sellMembership(args: {
  *    Cancelar ese ticket cancela solo ese periodo (si no se usó).
  *  · Si ya venció: la misma fila arranca hoy con el cupo en cero.
  *
- * Igual que la venta: exige turno abierto y deja un ticket «Renovación de
+ * Igual que la venta: entra al turno abierto (o al que se abre solo) y deja un ticket «Renovación de
  * membresía · …» por el precio ACTUAL del plan. El ticket guarda cómo estaba
  * la membresía antes de renovar; cancelarlo en Caja la deja exactamente así.
  */
@@ -624,6 +631,8 @@ export async function renewClientMembership(args: {
   /** CASH | SPEI | CARD: cómo pagó la renovación. */
   paymentMethod: BarberPaymentMethod;
   soldByUserId: string;
+  /** Sin turno, este cobro abre uno solo (puedeAbrirTurnoAlCobrar). Por omisión, no. */
+  puedeAbrirTurno?: boolean;
   now?: Date;
 }): Promise<MembershipSaleResult> {
   const shopId = requireShop(args.barbershopId);
@@ -642,6 +651,7 @@ export async function renewClientMembership(args: {
   try {
     return await prisma.$transaction(
       async (tx) => {
+        const turno = await turnoDeMostradorTx(tx, { barbershopId: shopId, userId: args.soldByUserId, now, puedeAbrir: args.puedeAbrirTurno === true });
         // Candado de fila: dos renovaciones a la vez no encadenan dos periodos
         // con un solo cobro a la vista.
         await tx.$queryRaw`
@@ -706,9 +716,10 @@ export async function renewClientMembership(args: {
             paymentMethod: args.paymentMethod,
             tag: { k: "membership", op: "extend", cm: created.id, end: endAt.toISOString() },
             now,
+            turno,
             noSessionMessage: MEMBERSHIP_NEEDS_SESSION_MESSAGE,
           });
-          return { ...toClientMembershipView(created, now), saleId: ticket.id };
+          return { ...toClientMembershipView(created, now), saleId: ticket.id, newSessionAfterCut: turno?.trasCorte?.toISOString() ?? null };
         }
 
         // Ya vencida: no hay periodo vigente que cuidar; la misma fila vuelve a
@@ -749,10 +760,11 @@ export async function renewClientMembership(args: {
             },
           },
           now,
+          turno,
           noSessionMessage: MEMBERSHIP_NEEDS_SESSION_MESSAGE,
         });
 
-        return { ...toClientMembershipView(updated, now), saleId: ticket.id };
+        return { ...toClientMembershipView(updated, now), saleId: ticket.id, newSessionAfterCut: turno?.trasCorte?.toISOString() ?? null };
       },
       { maxWait: 5000, timeout: 15000 },
     );

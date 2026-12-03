@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Printer } from "lucide-react";
 import type { Dictionary } from "@/i18n/t";
-import type { CashSessionRow, CashSessionSummary } from "@/lib/barber/cash";
+import type { CashSessionRow, CashSessionSummary, SaleRow } from "@/lib/barber/cash";
 import type { BarberPaymentMethod } from "@/lib/barber/types";
 import { differenceKind } from "@/lib/barber/caja-movimientos-core";
 import { BarberModal } from "./modal";
@@ -13,28 +13,36 @@ import { closeExpectedView } from "./close-expected";
 import { CloseExpectedBreakdown } from "./close-expected-breakdown";
 import { corteDiffCents, corteDiffLabel } from "./corte-core";
 import { DayList } from "./day-list";
+import { CancelSaleModal, ChangeMethodModal } from "./session-modals";
 
 /**
  * Un corte YA CERRADO con TODO su detalle (lógica L2 + caja completa): «el
  * cliente dice que ayer le cobraron de más», «¿quién sacó los $1,000?» o
  * «reimprime el corte del sábado». Lee GET /api/barber/cash-sessions/[id]
  * (cash.view): esperado desglosado, contado y diferencia, y la lista del día
- * (tickets y movimientos) sin acciones: un turno cerrado no se toca.
+ * (tickets y movimientos) sin acciones: un turno cerrado no se toca. Excepción:
+ * uno que se cerró SOLO, en sus 7 días, y quien mira es el dueño (canCorrect lo
+ * dice el servidor): puede cancelar un ticket o cambiarle el método, con motivo.
  */
 export function SessionDetailModal({
   dict,
   row,
   tz,
   onClose,
+  onChanged,
 }: {
   dict: Dictionary;
   row: Pick<CashSessionRow, "id" | "openedAt">;
   tz: string;
   onClose: () => void;
+  /** Se corrigió un ticket: el esperado de este turno cambió. */
+  onChanged?: () => void;
 }) {
   const t = useBarberT(dict);
   const [data, setData] = useState<CashSessionSummary | null>(null);
   const [failed, setFailed] = useState(false);
+  const [tick, setTick] = useState(0);
+  const [fix, setFix] = useState<{ kind: "cancel" | "method"; sale: SaleRow } | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -50,7 +58,20 @@ export function SessionDetailModal({
     return () => {
       alive = false;
     };
-  }, [row.id]);
+  }, [row.id, tick]);
+
+  const canCorrect = data?.canCorrect === true;
+  function corrected() {
+    setFix(null);
+    setTick((x) => x + 1);
+    onChanged?.();
+  }
+
+  // Uno a la vez: el diálogo de corregir toma el lugar del detalle y regresa a él.
+  if (fix) {
+    const props = { dict, sale: fix.sale, correction: true, onClose: () => setFix(null), onDone: corrected };
+    return fix.kind === "cancel" ? <CancelSaleModal {...props} /> : <ChangeMethodModal {...props} />;
+  }
 
   const methodLabel = (m: BarberPaymentMethod) => t(PAYMENT_METHOD_KEYS[m]);
   const diff = data ? corteDiffCents(data) : null;
@@ -71,7 +92,7 @@ export function SessionDetailModal({
         </>
       }
     >
-      <p className="bcaja-hint" style={{ margin: "0 0 10px" }}>{t("caja.historyDetailClosed")}</p>
+      <p className="bcaja-hint" style={{ margin: "0 0 10px" }}>{t(canCorrect ? "caja.historyDetailCorrect" : "caja.historyDetailClosed")}</p>
       {failed ? (
         <div className="bcaja-alert bcaja-alert--danger" role="alert">{t("common.error")}</div>
       ) : !data ? (
@@ -106,12 +127,12 @@ export function SessionDetailModal({
               </span>
             ))}
           </div>
-          {data.session.notes && <p className="bcaja-hint" style={{ margin: 0, whiteSpace: "pre-wrap" }}>{data.session.notes}</p>}
+          {data.session.notes && <p className="bcaja-hint" style={{ margin: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }} data-nota-corte>{data.session.notes}</p>}
           {data.sales.length === 0 && (data.movements ?? []).length === 0 ? (
             <p className="bcaja-hint" style={{ margin: 0 }}>{t("caja.historyDetailEmpty")}</p>
           ) : (
             <div className="card" style={{ padding: 0, overflow: "hidden" }}>
-              <DayList dict={dict} sales={data.sales} movements={data.movements ?? []} tz={tz} readOnly />
+              <DayList dict={dict} sales={data.sales} movements={data.movements ?? []} tz={tz} readOnly={!canCorrect} canManage={canCorrect} onCancelSale={(s) => setFix({ kind: "cancel", sale: s })} onChangeMethod={(s) => setFix({ kind: "method", sale: s })} />
             </div>
           )}
         </div>

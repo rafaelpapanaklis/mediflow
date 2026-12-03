@@ -118,7 +118,7 @@
       "body": "{client} · {plan}. The new period is chained to the current one, so no days are lost.",
       "howPaid": "How did they pay?",
       "confirm": "Record payment and renew",
-      "cashHint": "A {amount} ticket is recorded in the open shift in Cash. You cannot renew without an open shift."
+      "cashHint": "A {amount} ticket is recorded in Cash. If there is no open shift, one opens by itself when you charge."
     },
     "sellModal": {
       "title": "Sell a membership",
@@ -136,7 +136,7 @@
       "onlineHint": "Stripe secure checkout opens. The membership activates once the charge is confirmed.",
       "recurring": "Charge automatically each period (subscription)",
       "recurringHint": "The card is charged by itself each period, so you never have to chase anyone.",
-      "cashHint": "A {amount} ticket is recorded in the open shift in Cash: it shows in the cash count, on Home and in Reports. You cannot sell without an open shift."
+      "cashHint": "A {amount} ticket is recorded in Cash: it shows in the cash count, on Home and in Reports. If there is no open shift, one opens by itself when you charge."
     },
     "nextPeriod": "Next period: {from} – {to} · {cuts}",
     "nextPeriodCuts": { "one": "1 cut", "other": "{count} cuts" },
@@ -216,7 +216,7 @@
     "register": {
       "open": "Record a deposit",
       "title": "Record a deposit",
-      "intro": "For a deposit the client pays at the counter. You need an open shift: the money goes into the cash count with its payment method and is taken off automatically when you charge the appointment.",
+      "intro": "For a deposit the client pays at the counter. You don't need to open the register: the money goes into the cash count with its payment method and is taken off automatically when you charge the appointment.",
       "loading": "Loading appointments…",
       "noAppointments": "There are no upcoming appointments without a deposit.",
       "appointment": "Which appointment?",

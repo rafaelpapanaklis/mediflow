@@ -16,7 +16,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { assertBarberPermission, type BarberContext } from "@/lib/barber-auth";
 import { BarberCajaError, DEFAULT_BARBER_TZ, isSaleCancelled, money, toNum, zonedMidnightUtc, zonedParts } from "@/lib/barber/commissions";
-import { createCounterTicketTx } from "@/lib/barber/cash";
+import { createCounterTicketTx, puedeAbrirTurnoAlCobrar, turnoDeMostradorTx } from "@/lib/barber/cash";
 import { giftCardSaleLineDescription, giftCardTagNeedle } from "@/lib/barber/memberships-core";
 import { waMeLink } from "@/lib/barber/tienda-core";
 import {
@@ -327,13 +327,14 @@ function optPhone(v: unknown): string | null {
 /**
  * Vende una tarjeta: ticket de mostrador en el turno abierto (subtotal 0,
  * total = monto, con su método) + la tarjeta con saldo completo, en UNA
- * transacción. Sin turno abierto, 409 y no queda nada.
+ * transacción. Sin turno abierto se abre uno solo si quien vende también cobra
+ * en Caja (cash.manage); si no, 409 y no queda nada.
  */
 export async function sellGiftCard(
   ctx: BarberContext,
   input: SellGiftCardInput,
   now: Date = new Date(),
-): Promise<{ card: GiftCardRow; saleId: string; waHref: string }> {
+): Promise<{ card: GiftCardRow; saleId: string; waHref: string; newSessionAfterCut: string | null }> {
   assertBarberPermission(ctx, "giftcards.sell");
   if (!(await giftCardsReady(prisma))) throw sqlPending();
   const barbershopId = ctx.barbershopId;
@@ -365,6 +366,7 @@ export async function sellGiftCard(
     try {
       const out = await prisma.$transaction(
         async (tx) => {
+          const turno = await turnoDeMostradorTx(tx, { barbershopId, userId: ctx.barberUserId, now, puedeAbrir: puedeAbrirTurnoAlCobrar(ctx) });
           if (buyerClientId) {
             const c = await tx.barberClient.findFirst({ where: { id: buyerClientId, barbershopId }, select: { id: true } });
             if (!c) throw new BarberCajaError(404, "CLIENT_NOT_FOUND", "Cliente no encontrado");
@@ -387,18 +389,20 @@ export async function sellGiftCard(
             paymentMethod: input.paymentMethod,
             tag: { k: "giftcard", gc: id },
             now,
-            noSessionMessage: "Abre un turno de caja para vender la tarjeta de regalo",
+            turno,
+            noSessionMessage:
+              "No hay un turno abierto en Caja y desde tu usuario no se abre solo. Pide a quien cobra en Caja que la abra o que venda la tarjeta: así el dinero entra al corte.",
           });
           await tx.$executeRaw`
             UPDATE "barber_gift_cards" SET "saleId" = ${sale.id} WHERE "id" = ${id} AND "barbershopId" = ${barbershopId}
           `;
-          return { id, saleId: sale.id };
+          return { id, saleId: sale.id, trasCorte: turno?.trasCorte ?? null };
         },
         { maxWait: 5000, timeout: 15000 },
       );
       const detail = await getGiftCardDetail(ctx, out.id, now);
       if (!detail) throw new BarberCajaError(500, "INTERNAL", "La tarjeta no quedó guardada");
-      return { card: detail.card, saleId: out.saleId, waHref: detail.waHref };
+      return { card: detail.card, saleId: out.saleId, waHref: detail.waHref, newSessionAfterCut: out.trasCorte?.toISOString() ?? null };
     } catch (e) {
       const dup =
         (e instanceof Prisma.PrismaClientKnownRequestError && (e.code === "P2002" || e.code === "P2010")) &&

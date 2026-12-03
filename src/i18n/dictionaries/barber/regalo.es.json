@@ -39,7 +39,7 @@
     "expiresHint": "Déjalo vacío para que no venza.",
     "notRevenue": "El dinero entra a la caja de este turno, pero no cuenta como venta hasta que se use la tarjeta.",
     "submit": "Cobrar {amount}",
-    "noSession": "Abre un turno de caja para vender la tarjeta.",
+    "noSession": "No hay un turno abierto y desde aquí no se abre solo. Pide a quien cobra en Caja que la abra.",
     "cancel": "Cancelar"
   },
   "done": {

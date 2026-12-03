@@ -6,7 +6,8 @@ export const dynamic = "force-dynamic";
 
 // POST /api/barber/sales/[id]/cancel { reason } → cancela el ticket: ceros,
 // stock devuelto (RETURN), comisión borrada, canjes restituidos. Solo con el
-// turno aún abierto y la comisión sin pagar. cash.manage.
+// turno aún abierto y la comisión sin pagar. cash.manage. Un turno que se cerró
+// solo lo corrige el dueño, 7 días y con motivo.
 export async function POST(req: NextRequest, props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
   const ctx = await getBarberContext();

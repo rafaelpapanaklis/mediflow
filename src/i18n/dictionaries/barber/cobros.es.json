@@ -98,6 +98,7 @@
       "changeMethod": "Cambiar método",
       "cancel": "Cancelar ticket",
       "closedHint": "El turno de este ticket ya se cerró: ya no se cambia el método ni se cancela desde aquí.",
+      "correctHint": "El turno de este ticket se cerró solo: como dueño lo puedes corregir durante 7 días, con motivo. Queda escrito en el corte.",
       "noSessionHint": "Este ticket no entró a ningún turno de caja: no se cambia ni se cancela desde aquí.",
       "onlineHint": "Pagado en línea: el método no se cambia.",
       "changed": "Método cambiado a {method}.",
